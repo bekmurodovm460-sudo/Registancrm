@@ -6,6 +6,7 @@
 //  • /hisobot — kunlik statistika (faqat admin chat/guruhda)
 // =========================================================
 import jpeg from 'npm:jpeg-js@0.4.4';
+import { addProctorRequest, approveProctor, rejectProctor, PR_ROLE } from '../_shared/proctors.ts';
 import { admin, getSecret, getSetting, tg, webhookSecret } from '../_shared/common.ts';
 import { readSheet, rgbaToGray, gradeAnswers } from '../_shared/omr.js';
 import { cardPng, money, PRIZES, promoCode } from '../_shared/card.ts';
@@ -676,8 +677,10 @@ async function linkProctor(chatId: number, m: any) {
   const { data: p } = await admin.from('crm_proctors').select('*').eq('phone_digits', digits).eq('active', true).maybeSingle();
   if (!p) {
     await setSession(chatId, null);
-    await send(chatId, '⛔ Bu raqam nazoratchilar ro‘yxatida yo‘q. CRM administratoriga murojaat qiling.', { reply_markup: MENU });
-    await notifyAdmin(`⛔ Nazoratchilar bo‘limiga kirishga urinish: +998${esc(digits)} (@${esc(m.from?.username || '-')})`);
+    const name = [c.first_name, c.last_name].filter(Boolean).join(' ').trim() || m.from?.first_name || 'Nomaʼlum';
+    const isNew = await addProctorRequest(m.from.id, { name, digits, username: m.from?.username || null, at: new Date().toISOString() });
+    await send(chatId, '📨 Raqamingiz ro‘yxatda yo‘q — <b>ruxsat so‘rovi</b> administratorga yuborildi. Tasdiqlansa, shu yerga xabar keladi.', { reply_markup: MENU });
+    if (isNew) await notifyAccessRequest(m.from.id, name, digits, m.from?.username);
     return;
   }
   await admin.from('crm_proctors').update({ tg_user_id: m.from.id, tg_username: m.from.username || null, linked_at: new Date().toISOString() }).eq('id', p.id);
@@ -686,6 +689,37 @@ async function linkProctor(chatId: number, m: any) {
   return prChooseSchool(chatId, p);
 }
 
+// 🎓 Ruxsat so'rovi: imtihon boti admin chatiga va Markaz botidagi top menejerlarga (ikkalasidan ham tasdiqlash mumkin)
+async function notifyAccessRequest(tgId: number, name: string, digits: string, username?: string | null) {
+  const txt = `🆕 <b>Imtihon botiga ruxsat so‘rovi</b>\n👤 ${esc(name)}${username ? ' · @' + esc(username) : ''}\n📱 +998${esc(digits)} (Telegram tasdiqlagan)\n\nQaysi rol beriladi?`;
+  const kb = (p: string) => ({ inline_keyboard: [[ib('👮 Nazoratchi', `${p}:n:${tgId}`), ib('👩‍🏫 Ustoz', `${p}:u:${tgId}`)], [ib('⛔ Rad etish', `${p}:r:${tgId}`)]] });
+  await notifyAdmin(txt, kb('pq'));
+  const owners = (await getSetting<number[]>('botAdmins', [])).map(Number);
+  for (const o of owners) await tg(await token(), 'sendMessage', { chat_id: o, text: txt, parse_mode: 'HTML', reply_markup: kb('pq') }).catch(() => {});
+  const eduTok = await getSecret('edu_bot_token');
+  if (eduTok) {
+    const { data: tops } = await admin.from('crm_edu_bot_users').select('tg_id').eq('role', 'top');
+    for (const t of tops || []) await tg(eduTok, 'sendMessage', { chat_id: t.tg_id, text: txt, parse_mode: 'HTML', reply_markup: kb('epr:q') }).catch(() => {});
+  }
+}
+async function proctorDecision(chatId: number, data: string, fromId?: number) {
+  const adminChat = Number(await getSecret('telegram_admin_chat_id'));
+  const owners = (await getSetting<number[]>('botAdmins', [])).map(Number);
+  if (chatId !== adminChat && !owners.includes(Number(fromId))) return void send(chatId, '⛔ Ruxsat yo‘q.');
+  const [, act, idS] = data.split(':');
+  const tgId = Number(idS);
+  if (act === 'r') {
+    const r = await rejectProctor(tgId);
+    if (!r.ok) return void send(chatId, `ℹ️ ${esc(r.error)}`);
+    await send(tgId, '⛔ Imtihon botiga ruxsat so‘rovingiz rad etildi.').catch(() => {});
+    return void send(chatId, `⛔ Rad etildi: ${esc(r.name)}`);
+  }
+  const role = act === 'u' ? 'ustoz' : 'nazoratchi';
+  const r = await approveProctor(tgId, role);
+  if (!r.ok) return void send(chatId, `ℹ️ ${esc(r.error)}`);
+  await send(tgId, `✅ <b>${esc(r.name)}</b>, siz ${PR_ROLE[role]} sifatida tasdiqlandingiz!\nBoshlash uchun “${BTN_PROCTOR}” tugmasini bosing.`, { reply_markup: MENU }).catch(() => {});
+  return void send(chatId, `✅ ${esc(r.name)} — ${PR_ROLE[role]} qilindi.`);
+}
 async function prChooseSchool(chatId: number, p: any) {
   let q = admin.from('crm_schools').select('id,data').order('id');
   if (p.school_id) q = q.eq('id', p.school_id);
@@ -1508,6 +1542,7 @@ async function routeCallback(q: any) {
     }
   }
   if (data === 'noop') return;
+  if (data.startsWith('pq:')) return proctorDecision(chatId, data, q.from?.id);
   // 👩‍🏫 Ustozlar
   if (data.startsWith('tb:')) {
     const adminChat = Number(await getSecret('telegram_admin_chat_id'));

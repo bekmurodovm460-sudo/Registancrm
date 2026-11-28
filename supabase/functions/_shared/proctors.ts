@@ -1,0 +1,48 @@
+// =========================================================
+// 🎓 Imtihon boti ruxsatlari (crm_proctors): so'rov → top menejer tasdiqlaydi (imtihon botidan yoki Markaz botidan)
+// So'rovlar crm_settings.proctorRequests da: { [tgId]: { name, digits, username, at } }
+// =========================================================
+import { admin, getSecret, getSetting, tg } from './common.ts';
+
+export type ProctorReq = { name: string; digits: string; username?: string | null; at: string };
+export const PR_ROLE: Record<string, string> = { nazoratchi: '👮 Nazoratchi', ustoz: '👩‍🏫 Ustoz' };
+
+export async function proctorRequests(): Promise<Record<string, ProctorReq>> {
+  return ((await getSetting<Record<string, ProctorReq>>('proctorRequests', {})) || {}) as Record<string, ProctorReq>;
+}
+export async function addProctorRequest(tgId: number, r: ProctorReq) {
+  const all = await proctorRequests();
+  const fresh = all[String(tgId)] && Date.now() - new Date(all[String(tgId)].at).getTime() < 12 * 3600_000;
+  all[String(tgId)] = r;
+  await admin.from('crm_settings').upsert({ key: 'proctorRequests', value: all });
+  return !fresh; // 12 soat ichida takror bo'lsa — qayta xabar yubormaymiz
+}
+async function dropRequest(tgId: number) {
+  const all = await proctorRequests();
+  delete all[String(tgId)];
+  await admin.from('crm_settings').upsert({ key: 'proctorRequests', value: all });
+}
+/** Tasdiqlash: yangi qator yoki shu raqamli eski (bloklangan) qatorni faollashtirish */
+export async function approveProctor(tgId: number, role: 'nazoratchi' | 'ustoz') {
+  const req = (await proctorRequests())[String(tgId)];
+  if (!req) return { ok: false, error: 'So‘rov topilmadi yoki allaqachon ko‘rib chiqilgan' };
+  const { data: ex } = await admin.from('crm_proctors').select('id').eq('phone_digits', req.digits).maybeSingle();
+  const patch = { full_name: req.name, role, active: true, tg_user_id: tgId, tg_username: req.username || null, linked_at: new Date().toISOString() };
+  const { error } = ex ? await admin.from('crm_proctors').update(patch).eq('id', ex.id) : await admin.from('crm_proctors').insert({ ...patch, phone: '+998' + req.digits });
+  if (error) return { ok: false, error: error.message };
+  await dropRequest(tgId);
+  return { ok: true, name: req.name };
+}
+export async function rejectProctor(tgId: number) {
+  const req = (await proctorRequests())[String(tgId)];
+  if (!req) return { ok: false, error: 'So‘rov topilmadi' };
+  await dropRequest(tgId);
+  return { ok: true, name: req.name };
+}
+/** Imtihon boti nomidan foydalanuvchiga xabar */
+export async function examSend(chatId: number, text: string, extra: Record<string, unknown> = {}) {
+  const t = await getSecret('telegram_bot_token');
+  if (!t) return null;
+  return await tg(t, 'sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', ...extra }).catch(() => null);
+}
+export const esc2 = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

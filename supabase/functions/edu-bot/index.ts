@@ -7,6 +7,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.8.0';
 import { betaTool } from 'npm:@anthropic-ai/sdk@1.8.0/helpers/beta/json-schema';
 import { daysLabel, schedulePdf, toLessons } from '../_shared/schedule.ts';
+import { approveProctor, examSend, proctorRequests, PR_ROLE, rejectProctor } from '../_shared/proctors.ts';
 import { cycleOf, inkassaReport, inkTx, isMoveOut, P_INK, type InkP } from '../_shared/inkassa.ts';
 import { smsDirectors } from '../_shared/sms.ts';
 import { admin, getSecret, getSetting, SUPABASE_URL, tg, webhookSecret } from '../_shared/common.ts';
@@ -3243,8 +3244,144 @@ async function preApproveCallback(chatId: number, data: string) {
   }
 }
 
+// =========================================================
+// 🎓 Imtihon boti ruxsatlari (nazoratchi / ustoz) — Markaz botidan boshqarish
+// =========================================================
+async function eprList(chatId: number) {
+  const [{ data }, reqs] = await Promise.all([admin.from('crm_proctors').select('*').order('active', { ascending: false }).order('full_name').limit(60), proctorRequests()]);
+  const L = data || [];
+  const rq = Object.entries(reqs);
+  const lines = L.map((p: any, i: number) => `${p.active ? '🟢' : '⛔'} <b>${esc(p.full_name)}</b> · ${PR_ROLE[p.role] || p.role} · <code>${esc(p.phone)}</code>${p.school_id ? ` · ${esc(p.school_id)}` : ''}${p.tg_user_id ? ' · ✅ botda' : ' · ⚠️ botga kirmagan'}`);
+  const rows: any[] = L.slice(0, 30).map((p: any) => [ib(`${p.active ? '⛔ Bloklash' : '🟢 Ochish'} · ${String(p.full_name).slice(0, 22)}`, `epr:t:${p.id}`), ib(p.role === 'ustoz' ? '→ 👮' : '→ 👩‍🏫', `epr:r:${p.id}`)]);
+  rq.slice(0, 10).forEach(([id, r]) => rows.unshift([ib(`🆕 ${r.name.slice(0, 18)}: 👮`, `epr:q:n:${id}`), ib('👩‍🏫', `epr:q:u:${id}`), ib('⛔', `epr:q:r:${id}`)]));
+  rows.push([ib('➕ Raqam bilan qo‘shish', 'epr:add')], [ib('⬅️ Boshqaruv', 'adm:home')]);
+  await sendLong(chatId, `🎓 <b>Imtihon boti ruxsatlari</b>\nNazoratchi va ustozlar — raqami bilan; ular botda “📱 Raqamni yuborish” orqali kiradi.\n${rq.length ? `\n🆕 <b>Kutilayotgan so‘rovlar: ${rq.length}</b>\n${rq.map(([, r]) => `• ${esc(r.name)} · +998${esc(r.digits)}${r.username ? ' · @' + esc(r.username) : ''}`).join('\n')}\n` : ''}\n${lines.join('\n') || '<i>Hali yo‘q</i>'}`, { reply_markup: { inline_keyboard: rows } });
+}
+async function eprCallback(chatId: number, data: string, s: any) {
+  const p = data.split(':');
+  if (data === 'epr:list') return eprList(chatId);
+  if (data === 'epr:add') { await setSession(chatId, 'epr_phone', {}); return void send(chatId, '➕ Nazoratchi/ustozning telefon raqamini yozing:', { reply_markup: CANCEL_KB }); }
+  if (p[1] === 'q') {
+    const tgId = Number(p[3]);
+    if (p[2] === 'r') { const r = await rejectProctor(tgId); if (!r.ok) return void send(chatId, `ℹ️ ${esc(r.error)}`); await examSend(tgId, '⛔ Imtihon botiga ruxsat so‘rovingiz rad etildi.'); return void send(chatId, `⛔ Rad etildi: ${esc(r.name)}`); }
+    const role = p[2] === 'u' ? 'ustoz' : 'nazoratchi';
+    const r = await approveProctor(tgId, role);
+    if (!r.ok) return void send(chatId, `ℹ️ ${esc(r.error)}`);
+    await examSend(tgId, `✅ <b>${esc(r.name)}</b>, siz ${PR_ROLE[role]} sifatida tasdiqlandingiz!\nBoshlash uchun “👮 Nazoratchilar” tugmasini bosing.`);
+    return void send(chatId, `✅ ${esc(r.name)} — ${PR_ROLE[role]} (imtihon boti).`);
+  }
+  if (p[1] === 'role') {
+    if (s.step !== 'epr_role') return eprList(chatId);
+    const role = p[2] === 'u' ? 'ustoz' : 'nazoratchi';
+    const { data: ex } = await admin.from('crm_proctors').select('id').eq('phone_digits', s.data.digits).maybeSingle();
+    const row = { full_name: s.data.name, role, active: true };
+    const { error } = ex ? await admin.from('crm_proctors').update(row).eq('id', ex.id) : await admin.from('crm_proctors').insert({ ...row, phone: '+998' + s.data.digits });
+    await setSession(chatId, null);
+    if (error) return void send(chatId, `⚠️ ${esc(error.message)}`, { reply_markup: menu() });
+    await send(chatId, `✅ ${esc(s.data.name)} — ${PR_ROLE[role]}. U imtihon botida “👮 Nazoratchilar” → “📱 Raqamni yuborish” orqali kiradi.`, { reply_markup: menu() });
+    return eprList(chatId);
+  }
+  const id = Number(p[2]);
+  const { data: pr } = await admin.from('crm_proctors').select('*').eq('id', id).maybeSingle();
+  if (!pr) return eprList(chatId);
+  if (p[1] === 't') {
+    await admin.from('crm_proctors').update({ active: !pr.active }).eq('id', id);
+    if (pr.tg_user_id) await examSend(pr.tg_user_id, pr.active ? '⛔ Imtihon botidagi nazoratchi/ustoz ruxsatingiz yopildi.' : '✅ Imtihon botidagi ruxsatingiz qayta ochildi.');
+    await send(chatId, `${pr.active ? '⛔ Bloklandi' : '🟢 Ochildi'}: ${esc(pr.full_name)}`);
+    return eprList(chatId);
+  }
+  if (p[1] === 'r') {
+    const role = pr.role === 'ustoz' ? 'nazoratchi' : 'ustoz';
+    await admin.from('crm_proctors').update({ role }).eq('id', id);
+    await send(chatId, `🔁 ${esc(pr.full_name)} — endi ${PR_ROLE[role]}`);
+    return eprList(chatId);
+  }
+}
+async function eprStep(chatId: number, s: any, text: string): Promise<boolean> {
+  if (s.step === 'epr_phone') {
+    const ph = normPhone(text);
+    if (!ph) { await send(chatId, 'Raqamni to‘g‘ri yozing, masalan: 90 123 45 67'); return true; }
+    await setSession(chatId, 'epr_name', { digits: ph.slice(-9) }); await send(chatId, '👤 Ism-familiyasi:', { reply_markup: CANCEL_KB }); return true;
+  }
+  if (s.step === 'epr_name') {
+    if (text.length < 3) { await send(chatId, 'Ism-familiyani yozing.'); return true; }
+    await setSession(chatId, 'epr_role', { ...s.data, name: text.replace(/\s+/g, ' ').slice(0, 60) });
+    await send(chatId, `👤 <b>${esc(text)}</b> · +998${s.data.digits}\nQaysi rol?`, { reply_markup: { inline_keyboard: [[ib('👮 Nazoratchi', 'epr:role:n'), ib('👩‍🏫 Ustoz', 'epr:role:u')]] } });
+    return true;
+  }
+  return false;
+}
+
+// =========================================================
+// 🤖 Botlar sozlamasi — BotFather o'rniga (Bot API: nom, tavsif, qisqa tavsif, admin huquqlari, guruh/kanalga qo'shish)
+// =========================================================
+const BOTS: Record<string, { label: string; secret: string }> = { edu: { label: '🏫 Registan · Markaz', secret: 'edu_bot_token' }, exam: { label: '🎓 Imtihon boti', secret: 'telegram_bot_token' } };
+const BF_RIGHTS = ['can_manage_chat', 'can_delete_messages', 'can_invite_users', 'can_restrict_members', 'can_pin_messages', 'can_change_info', 'can_post_messages', 'can_edit_messages'];
+const BF_RNAME: Record<string, string> = { can_manage_chat: 'Boshqarish', can_delete_messages: 'Xabar o‘chirish', can_invite_users: 'Taklif qilish', can_restrict_members: 'Cheklash', can_pin_messages: 'Qadash', can_change_info: 'Ma’lumot o‘zgartirish', can_post_messages: 'Kanalga post', can_edit_messages: 'Postni tahrirlash' };
+async function bfTok(k: string) { const b = BOTS[k]; return b ? await getSecret(b.secret) : ''; }
+async function bfView(chatId: number, k: string) {
+  const t = await bfTok(k);
+  if (!t) return void send(chatId, '⚠️ Bot tokeni topilmadi.');
+  const [meR, nm, ds, sd, gr, ch] = await Promise.all([tg(t, 'getMe', {}), tg(t, 'getMyName', {}), tg(t, 'getMyDescription', {}), tg(t, 'getMyShortDescription', {}), tg(t, 'getMyDefaultAdministratorRights', {}), tg(t, 'getMyDefaultAdministratorRights', { for_channels: true })]);
+  const me0 = meR?.result || {};
+  const rights = (r: any) => BF_RIGHTS.filter(x => r?.result?.[x]).map(x => BF_RNAME[x]).join(', ') || '—';
+  const u = me0.username;
+  const grpAdmin = 'delete_messages+invite_users+pin_messages+restrict_members+manage_chat';
+  await send(chatId, `🤖 <b>${BOTS[k].label}</b>${u ? ` · @${esc(u)}` : ''}\n\n📛 Nomi: <b>${esc(nm?.result?.name || me0.first_name || '—')}</b>\n📝 Tavsif (“Bu bot nima qiladi?”): ${esc(ds?.result?.description || '—').slice(0, 300)}\n💬 Qisqa tavsif (profil): ${esc(sd?.result?.short_description || '—')}\n👥 Guruhda standart admin huquqlari: ${rights(gr)}\n📢 Kanalda standart huquqlar: ${rights(ch)}\n\n<i>Guruh/kanalga qo‘shish tugmasi botni shu huquqlar bilan admin qilib qo‘shishni taklif qiladi.</i>`, {
+    reply_markup: { inline_keyboard: [
+      [ib('📛 Nomini o‘zgartirish', `bf:n:${k}`), ib('📝 Tavsif', `bf:d:${k}`)],
+      [ib('💬 Qisqa tavsif', `bf:s:${k}`), ib('🛡 Standart admin huquqlari', `bf:r:${k}`)],
+      ...(u ? [[{ text: '👥 Guruhga admin qilib qo‘shish', url: `https://t.me/${u}?startgroup=registan&admin=${grpAdmin}` }], [{ text: '📢 Kanalga admin qilib qo‘shish', url: `https://t.me/${u}?startchannel=registan&admin=post_messages+edit_messages+delete_messages+invite_users` }]] : []),
+      ...(k === 'edu' ? [[ib('🔄 Buyruqlar menyusini yangilash', 'bf:c:edu')]] : []),
+      [ib('⬅️ Botlar', 'bf:list')]] }
+  });
+}
+async function bfCallback(chatId: number, data: string, s: any) {
+  const [, act, k, extra] = data.split(':');
+  if (act === 'list') return void send(chatId, '🤖 <b>Botlar sozlamasi</b> (BotFather o‘rniga)\nQaysi bot?', { reply_markup: { inline_keyboard: [...Object.entries(BOTS).map(([key, b]) => [ib(b.label, `bf:v:${key}`)]), [ib('⬅️ Boshqaruv', 'adm:home')]] } });
+  if (!BOTS[k]) return;
+  if (act === 'v') return bfView(chatId, k);
+  if (act === 'n' || act === 'd' || act === 's') {
+    await setSession(chatId, 'bf_edit', { k, f: act });
+    const what = act === 'n' ? 'yangi nomini (64 belgigacha)' : act === 'd' ? '“Bu bot nima qiladi?” tavsifini (512 belgigacha)' : 'qisqa tavsifini (120 belgigacha)';
+    return void send(chatId, `✏️ ${BOTS[k].label} — ${what} yozing.\nO‘chirish uchun: <b>-</b>`, { reply_markup: CANCEL_KB });
+  }
+  if (act === 'c') { await syncCommands(chatId, 'top'); return void send(chatId, '🔄 Buyruqlar menyusi yangilandi (har bir foydalanuvchiga roliga qarab /start bosganda ham yangilanadi).'); }
+  if (act === 'r') {
+    const t = await bfTok(k);
+    const cur = (await tg(t, 'getMyDefaultAdministratorRights', {}))?.result || {};
+    const sel = new Set<string>(s.step === 'bf_rights' && s.data.k === k ? s.data.sel : BF_RIGHTS.filter(x => cur[x]));
+    if (extra && extra !== 'save') { sel.has(extra) ? sel.delete(extra) : sel.add(extra); }
+    if (extra === 'save') {
+      const rights: Record<string, boolean> = { is_anonymous: false, can_manage_video_chats: false, can_promote_members: false };
+      for (const x of BF_RIGHTS) rights[x] = sel.has(x);
+      const r1 = await tg(t, 'setMyDefaultAdministratorRights', { rights });
+      const r2 = await tg(t, 'setMyDefaultAdministratorRights', { rights, for_channels: true });
+      await setSession(chatId, null);
+      await send(chatId, r1?.ok && r2?.ok ? '✅ Standart admin huquqlari saqlandi.' : `⚠️ Saqlanmadi: ${esc(r1?.description || r2?.description || '')}`);
+      return bfView(chatId, k);
+    }
+    await setSession(chatId, 'bf_rights', { k, sel: [...sel] });
+    return void send(chatId, `🛡 <b>${BOTS[k].label}</b> — guruh/kanalga admin qilib qo‘shilganda beriladigan huquqlar:`, { reply_markup: { inline_keyboard: [...BF_RIGHTS.map(x => [ib(`${sel.has(x) ? '☑️' : '⬜'} ${BF_RNAME[x]}`, `bf:r:${k}:${x}`)]), [ib('💾 Saqlash', `bf:r:${k}:save`), ib('⬅️ Orqaga', `bf:v:${k}`)]] } });
+  }
+}
+async function bfStep(chatId: number, s: any, text: string): Promise<boolean> {
+  if (s.step !== 'bf_edit') return false;
+  const { k, f } = s.data;
+  const t = await bfTok(k);
+  const v = text.trim() === '-' ? '' : text.trim();
+  const lim = f === 'n' ? 64 : f === 'd' ? 512 : 120;
+  if (v.length > lim) { await send(chatId, `⚠️ Juda uzun (${v.length}/${lim}). Qisqaroq yozing.`); return true; }
+  const r = f === 'n' ? await tg(t, 'setMyName', { name: v }) : f === 'd' ? await tg(t, 'setMyDescription', { description: v }) : await tg(t, 'setMyShortDescription', { short_description: v });
+  await setSession(chatId, null);
+  await send(chatId, r?.ok ? '✅ Saqlandi.' : `⚠️ Telegram rad etdi: ${esc(r?.description || '')}${/too many/i.test(r?.description || '') ? '\n(Nomni tez-tez o‘zgartirib bo‘lmaydi — keyinroq urinib ko‘ring.)' : ''}`, { reply_markup: menu() });
+  await bfView(chatId, k);
+  return true;
+}
+
 async function adminPanel(chatId: number) {
-  await send(chatId, '⚙️ <b>Boshqaruv</b>', { reply_markup: { inline_keyboard: [[ib('👥 Foydalanuvchilar va rollar', 'adm:users')], [ib('📊 Hisobot', 'adm:report'), ib('🔄 Sinxron', 'adm:sync')]] } });
+  const nReq = Object.keys(await proctorRequests()).length;
+  await send(chatId, '⚙️ <b>Boshqaruv</b>', { reply_markup: { inline_keyboard: [[ib('👥 Foydalanuvchilar va rollar', 'adm:users')], [ib(`🎓 Imtihon boti ruxsatlari${nReq ? ` (🆕 ${nReq})` : ''}`, 'epr:list')], [ib('🤖 Botlar sozlamasi (BotFather o‘rniga)', 'bf:list')], [ib('📊 Hisobot', 'adm:report'), ib('🔄 Sinxron', 'adm:sync')]] } });
 }
 
 // =========================================================
@@ -3877,7 +4014,7 @@ function cbAllowed(data: string, r: Role) {
   if (['go', 'home', 'acc', 'acl', 'acu'].includes(p)) return ['top', 'senior', 'service', 'teacher', 'media'].includes(r);
   if (r === 'media') return ['ai', 'ph', 'sch'].includes(p);
   if (r === 'top') return true;
-  if (r === 'senior') return !['pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);
+  if (r === 'senior') return !['epr', 'bf', 'pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);
   if (r === 'service') return svc.includes(p);
   if (r === 'teacher') return tch.includes(p);
   return false;
@@ -3991,6 +4128,7 @@ async function onMessage(m: any) {
 
   const s = await getSession(chatId);
   if (isTop && await catalogStep(chatId, s, text, m.from)) return;
+  if (isTop && (await eprStep(chatId, s, text) || await bfStep(chatId, s, text))) return;
   if (isMgr && String(s.step || '').startsWith('inkd_') && await inkdStep(chatId, s, m, text)) return;
   if (isTop && s.step === 'cq_op') {
     const res = await addCallOp(chatId, text);
@@ -4229,6 +4367,9 @@ async function onCallback(q: any) {
     return void send(chatId, 'Yangi rol:', { reply_markup: { inline_keyboard: [[ib('👑 Top', `ua:${id}:top`), ib('🧭 Katta', `ua:${id}:senior`), ib('🎧 Servis', `ua:${id}:service`), ib('👩‍🏫 O‘qituvchi', `ua:${id}:teacher`)], [ib('👔 Rahbar', `ua:${id}:director`), ib('🎬 Media', `ua:${id}:media`), ib('⛔ Bloklash', `ua:${id}:blocked`)], [ib('✏️ Ism / raqamni tahrirlash', `ue:${id}`)]] } });
   }
   if (data === 'adm:users') return usersPanel(chatId);
+  if (data === 'adm:home') return adminPanel(chatId);
+  if (data.startsWith('epr:')) return eprCallback(chatId, data, s);
+  if (data.startsWith('bf:')) return bfCallback(chatId, data, s);
   if (data === 'ub:list') return blockedPanel(chatId);
   if (data === 'vch:r') return voucherView(chatId, true);
   if (/^ue:[np]:\d+$/.test(data)) { const [, f, id] = data.split(':'); await setSession(chatId, 'ue_edit', { tgId: Number(id), field: f }); return void send(chatId, f === 'p' ? '📱 Yangi raqamni yozing (+998 90 123 45 67):' : '👤 Yangi ism-familiyani yozing:', { reply_markup: CANCEL_KB }); }
