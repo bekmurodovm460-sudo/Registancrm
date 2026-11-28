@@ -7,7 +7,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.8.0';
 import { betaTool } from 'npm:@anthropic-ai/sdk@1.8.0/helpers/beta/json-schema';
 import { daysLabel, schedulePdf, toLessons } from '../_shared/schedule.ts';
-import { approveProctor, examSend, proctorRequests, PR_ROLE, rejectProctor, schoolsList } from '../_shared/proctors.ts';
+import { approveProctor, examSend, olqLine, OLQ_ST, proctorRequests, PR_ROLE, rejectProctor, schoolsList } from '../_shared/proctors.ts';
 import { cycleOf, inkassaReport, inkTx, isMoveOut, P_INK, type InkP } from '../_shared/inkassa.ts';
 import { smsDirectors } from '../_shared/sms.ts';
 import { admin, getSecret, getSetting, SUPABASE_URL, tg, webhookSecret } from '../_shared/common.ts';
@@ -3399,9 +3399,45 @@ async function bfStep(chatId: number, s: any, text: string): Promise<boolean> {
   return true;
 }
 
+// 🏆 Maktablardan olimpiada / ochiq dars so'rovlari (imtihon botidan keladi) — top menejer tasdiqlaydi
+async function olqSchoolName(id: string) { const { data } = await admin.from('crm_schools').select('data').eq('id', id).maybeSingle(); return String((data?.data as any)?.name || id); }
+const olqBtns = (o: any) => ({ inline_keyboard: [[ib(o.preferred_date ? `✅ Tasdiqlash (${dmyY(o.preferred_date)})` : '✅ Tasdiqlash', `olq:a:${o.id}`), ib('📅 Boshqa sana', `olq:dt:${o.id}`)], [ib('❌ Rad etish', `olq:r:${o.id}`)]] });
+async function olqList(chatId: number) {
+  const { data } = await admin.from('crm_olympiad_requests').select('*').order('created_at', { ascending: false }).limit(15);
+  const L = data || [];
+  const pend = L.filter((o: any) => o.status === 'pending');
+  await send(chatId, `🏆 <b>Maktablardan so‘rovlar</b> · kutilmoqda: <b>${pend.length}</b>\n\n${(await Promise.all(L.slice(0, 8).map(async (o: any) => olqLine(o, await olqSchoolName(o.school_id))))).join('\n\n') || '<i>So‘rov yo‘q</i>'}`.slice(0, 4000), { reply_markup: { inline_keyboard: [...pend.slice(0, 8).map((o: any) => [ib(`✅ #${o.id}`, `olq:a:${o.id}`), ib(`📅 #${o.id}`, `olq:dt:${o.id}`), ib(`❌ #${o.id}`, `olq:r:${o.id}`)]), [ib('⬅️ Boshqaruv', 'adm:home')]] } });
+}
+async function olqDecide(chatId: number, id: number, status: 'approved' | 'rejected', date: string | null, from: any) {
+  const { data: o0 } = await admin.from('crm_olympiad_requests').select('*').eq('id', id).maybeSingle();
+  if (!o0) return void send(chatId, 'So‘rov topilmadi.');
+  if (o0.status !== 'pending') return void send(chatId, `ℹ️ #${id} allaqachon ko‘rib chiqilgan (${OLQ_ST[o0.status]}).`);
+  const by = me()?.full_name || from?.first_name || '';
+  const event_date = status === 'approved' ? (date || o0.preferred_date || null) : null;
+  const { data: o } = await admin.from('crm_olympiad_requests').update({ status, event_date, decided_by: by, decided_at: new Date().toISOString() }).eq('id', id).eq('status', 'pending').select('*').maybeSingle();
+  if (!o) return void send(chatId, `ℹ️ #${id} allaqachon ko‘rib chiqilgan.`);
+  const school = await olqSchoolName(o.school_id);
+  await send(chatId, `${OLQ_ST[status]}: #${o.id} · ${esc(school)}${event_date ? ` · ${dmyY(event_date)}` : status === 'approved' ? ' · sana keyin kelishiladi' : ''}`, { reply_markup: menu() });
+  const msg = status === 'approved'
+    ? `✅ <b>So‘rovingiz tasdiqlandi!</b>\n\n${olqLine(o, school)}\n\nRegistan o‘quv markazi siz bilan bog‘lanadi.`
+    : `❌ <b>So‘rovingiz hozircha qabul qilinmadi</b>\n\n${olqLine(o, school)}\n\nSavol bo‘lsa, Registan o‘quv markaziga murojaat qiling.`;
+  const { data: reps } = await admin.from('crm_proctors').select('tg_user_id').eq('role', 'maktab').eq('school_id', o.school_id).eq('active', true);
+  const ids = new Set([Number(o.requester_tg), ...(reps || []).map((r: any) => Number(r.tg_user_id)).filter(Boolean)]);
+  for (const t of ids) await examSend(t, msg);
+  await notifyOthers(`🏆 Maktab so‘rovi #${o.id} (${esc(school)}, ${esc(o.subject)}): ${OLQ_ST[status]}${event_date ? ' · ' + dmyY(event_date) : ''} · ${esc(by)}`, from?.id);
+}
+async function olqCallback(chatId: number, data: string) {
+  const [, act, idS] = data.split(':');
+  if (act === 'list') return olqList(chatId);
+  const id = Number(idS);
+  if (act === 'a') return olqDecide(chatId, id, 'approved', null, als.getStore()?.from);
+  if (act === 'r') return olqDecide(chatId, id, 'rejected', null, als.getStore()?.from);
+  if (act === 'dt') { await setSession(chatId, 'olq_dt', { id }); return void send(chatId, `📅 #${id} — o‘tkazish sanasini yozing (masalan: <b>15.12.2026</b> yoki <b>15.12</b>):`, { reply_markup: CANCEL_KB }); }
+}
 async function adminPanel(chatId: number) {
   const nReq = Object.keys(await proctorRequests()).length;
-  await send(chatId, '⚙️ <b>Boshqaruv</b>', { reply_markup: { inline_keyboard: [[ib('👥 Foydalanuvchilar va rollar', 'adm:users')], [ib(`🎓 Imtihon boti ruxsatlari${nReq ? ` (🆕 ${nReq})` : ''}`, 'epr:list')], [ib('🤖 Botlar sozlamasi (BotFather o‘rniga)', 'bf:list')], [ib('📊 Hisobot', 'adm:report'), ib('🔄 Sinxron', 'adm:sync')]] } });
+  const { count: nOlq } = await admin.from('crm_olympiad_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending');
+  await send(chatId, '⚙️ <b>Boshqaruv</b>', { reply_markup: { inline_keyboard: [[ib('👥 Foydalanuvchilar va rollar', 'adm:users')], [ib(`🎓 Imtihon boti ruxsatlari${nReq ? ` (🆕 ${nReq})` : ''}`, 'epr:list')], [ib(`🏆 Maktab so‘rovlari (olimpiada)${nOlq ? ` (🆕 ${nOlq})` : ''}`, 'olq:list')], [ib('🤖 Botlar sozlamasi (BotFather o‘rniga)', 'bf:list')], [ib('📊 Hisobot', 'adm:report'), ib('🔄 Sinxron', 'adm:sync')]] } });
 }
 
 // =========================================================
@@ -4034,7 +4070,7 @@ function cbAllowed(data: string, r: Role) {
   if (['go', 'home', 'acc', 'acl', 'acu'].includes(p)) return ['top', 'senior', 'service', 'teacher', 'media'].includes(r);
   if (r === 'media') return ['ai', 'ph', 'sch'].includes(p);
   if (r === 'top') return true;
-  if (r === 'senior') return !['epr', 'bf', 'pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);
+  if (r === 'senior') return !['olq', 'epr', 'bf', 'pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);
   if (r === 'service') return svc.includes(p);
   if (r === 'teacher') return tch.includes(p);
   return false;
@@ -4149,6 +4185,12 @@ async function onMessage(m: any) {
   const s = await getSession(chatId);
   if (isTop && await catalogStep(chatId, s, text, m.from)) return;
   if (isTop && (await eprStep(chatId, s, text) || await bfStep(chatId, s, text))) return;
+  if (isTop && s.step === 'olq_dt') {
+    const d = parseDue(text);
+    if (!d) return void send(chatId, 'Sanani yozing: <b>15.12.2026</b>');
+    await setSession(chatId, null);
+    return olqDecide(chatId, Number(s.data.id), 'approved', d, m.from);
+  }
   if (isMgr && String(s.step || '').startsWith('inkd_') && await inkdStep(chatId, s, m, text)) return;
   if (isTop && s.step === 'cq_op') {
     const res = await addCallOp(chatId, text);
@@ -4390,6 +4432,7 @@ async function onCallback(q: any) {
   if (data === 'adm:home') return adminPanel(chatId);
   if (data.startsWith('epr:')) return eprCallback(chatId, data, s);
   if (data.startsWith('bf:')) return bfCallback(chatId, data, s);
+  if (data.startsWith('olq:')) return olqCallback(chatId, data);
   if (data === 'ub:list') return blockedPanel(chatId);
   if (data === 'vch:r') return voucherView(chatId, true);
   if (/^ue:[np]:\d+$/.test(data)) { const [, f, id] = data.split(':'); await setSession(chatId, 'ue_edit', { tgId: Number(id), field: f }); return void send(chatId, f === 'p' ? '📱 Yangi raqamni yozing (+998 90 123 45 67):' : '👤 Yangi ism-familiyani yozing:', { reply_markup: CANCEL_KB }); }

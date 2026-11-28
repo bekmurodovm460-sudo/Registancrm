@@ -53,3 +53,11 @@ export async function schoolsList(): Promise<{ id: string; name: string }[]> {
   const { data } = await admin.from('crm_schools').select('id,data').order('id');
   return (data || []).map((x: any) => ({ id: String(x.id), name: String(x.data?.name || x.id) }));
 }
+
+// 🏆 Olimpiada / ochiq dars so'rovi (maktab → Registan)
+export const OLQ_KIND: Record<string, string> = { olimpiada: '🏆 Olimpiada', ochiq_dars: '📖 Ochiq dars' };
+export const OLQ_ST: Record<string, string> = { pending: '⏳ Ko‘rib chiqilmoqda', approved: '✅ Tasdiqlandi', rejected: '❌ Rad etildi' };
+const dd = (iso?: string | null) => { if (!iso) return ''; const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${d}.${m}.${y}`; };
+export const olqLine = (o: any, school: string) =>
+  `${OLQ_KIND[o.kind] || o.kind} so‘rovi <b>#${o.id}</b> · 🏫 <b>${esc2(school)}</b>\n📚 Fan: <b>${esc2(o.subject)}</b>${o.grades ? ` · 🎓 ${esc2(o.grades)}-sinflar` : ''}${o.students ? ` · 👥 ~${o.students} o‘quvchi` : ''}\n📅 Qulay sana: ${o.preferred_date ? dd(o.preferred_date) : 'kelishiladi'}${o.note ? `\n💬 ${esc2(o.note)}` : ''}\n👤 ${esc2(o.requester_name || '')}${o.requester_phone ? ` · <code>${esc2(o.requester_phone)}</code>` : ''}` +
+  ((o.status || 'pending') !== 'pending' ? `\n${OLQ_ST[o.status]}${o.event_date ? ` · sana: <b>${dd(o.event_date)}</b>` : ''}${o.answer ? `\n📝 ${esc2(o.answer)}` : ''}` : '');
