@@ -10,7 +10,7 @@ export type RosterRec = { name: string; cls: string; school: string; phone: stri
 const norm = (s: unknown) => String(s ?? '').toLowerCase().replace(/[ʻʼ‘’'`´]/g, '').replace(/\s+/g, ' ').trim();
 
 const H = {
-  name: /(student|candidate|pupil)?\s*name|^ism|ismi|f\.?\s*i\.?\s*sh|fio|фио|o.?quvchi|ученик|familiya|фамилия|имя/,
+  name: /(student|candidate|pupil)?\s*name|^ism|ismi|f\.?\s*i\.?\s*sh|fio|фио|o.?quvchi|ученик|familiya|фамилия|имя|наименование/,
   cls: /^class|class name|sinf|^section|группа|класс|^grade|^guruh/,
   school: /maktab|school|школа|^muassasa|ta.?lim muassasa/,
   phone: /phone|mobile|^tel|raqam|телефон|номер тел/,
@@ -103,6 +103,8 @@ export function parseRoster(sheets: { name: string; rows: unknown[][] }[]) {
       if (heading) { current = heading; hasClassInfo = true; continue; }
       if (!looksName(cellName)) continue;
       if (/^(jami|итого|всего|total)/i.test(cellName)) continue;
+      // Takrorlangan sarlavha qatori (har varaqda) — o'quvchi emas
+      if (/наименовани|фамилия|^ф\.?\s*и\.?\s*о|familiya|ism[\s-]*sharif|o.?quvchi\s+(ism|f)/i.test(cellName)) continue;
       const cls = (h && h.cls >= 0 ? crmClass(r[h.cls]) : '') || current || sheetClass;
       if (cls) hasClassInfo = true;
       const school = h && h.school >= 0 ? String(r[h.school] ?? '').trim() : '';

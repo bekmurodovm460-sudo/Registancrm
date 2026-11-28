@@ -7,7 +7,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.8.0';
 import { betaTool } from 'npm:@anthropic-ai/sdk@1.8.0/helpers/beta/json-schema';
 import { daysLabel, schedulePdf, toLessons } from '../_shared/schedule.ts';
-import { approveProctor, examSend, proctorRequests, PR_ROLE, rejectProctor } from '../_shared/proctors.ts';
+import { approveProctor, examSend, proctorRequests, PR_ROLE, rejectProctor, schoolsList } from '../_shared/proctors.ts';
 import { cycleOf, inkassaReport, inkTx, isMoveOut, P_INK, type InkP } from '../_shared/inkassa.ts';
 import { smsDirectors } from '../_shared/sms.ts';
 import { admin, getSecret, getSetting, SUPABASE_URL, tg, webhookSecret } from '../_shared/common.ts';
@@ -3252,15 +3252,35 @@ async function eprList(chatId: number) {
   const L = data || [];
   const rq = Object.entries(reqs);
   const lines = L.map((p: any, i: number) => `${p.active ? '🟢' : '⛔'} <b>${esc(p.full_name)}</b> · ${PR_ROLE[p.role] || p.role} · <code>${esc(p.phone)}</code>${p.school_id ? ` · ${esc(p.school_id)}` : ''}${p.tg_user_id ? ' · ✅ botda' : ' · ⚠️ botga kirmagan'}`);
-  const rows: any[] = L.slice(0, 30).map((p: any) => [ib(`${p.active ? '⛔ Bloklash' : '🟢 Ochish'} · ${String(p.full_name).slice(0, 22)}`, `epr:t:${p.id}`), ib(p.role === 'ustoz' ? '→ 👮' : '→ 👩‍🏫', `epr:r:${p.id}`)]);
-  rq.slice(0, 10).forEach(([id, r]) => rows.unshift([ib(`🆕 ${r.name.slice(0, 18)}: 👮`, `epr:q:n:${id}`), ib('👩‍🏫', `epr:q:u:${id}`), ib('⛔', `epr:q:r:${id}`)]));
+  const rows: any[] = L.slice(0, 30).map((p: any) => [ib(`${p.active ? '⛔ Bloklash' : '🟢 Ochish'} · ${String(p.full_name).slice(0, 22)}`, `epr:t:${p.id}`), ...(p.role === 'maktab' ? [] : [ib(p.role === 'ustoz' ? '→ 👮' : '→ 👩‍🏫', `epr:r:${p.id}`)])]);
+  rq.slice(0, 10).forEach(([id, r]) => rows.unshift([ib(`🆕 ${r.name.slice(0, 16)}: 👮`, `epr:q:n:${id}`), ib('👩‍🏫', `epr:q:u:${id}`), ib('🏫', `epr:q:m:${id}`), ib('⛔', `epr:q:r:${id}`)]));
   rows.push([ib('➕ Raqam bilan qo‘shish', 'epr:add')], [ib('⬅️ Boshqaruv', 'adm:home')]);
-  await sendLong(chatId, `🎓 <b>Imtihon boti ruxsatlari</b>\nNazoratchi va ustozlar — raqami bilan; ular botda “📱 Raqamni yuborish” orqali kiradi.\n${rq.length ? `\n🆕 <b>Kutilayotgan so‘rovlar: ${rq.length}</b>\n${rq.map(([, r]) => `• ${esc(r.name)} · +998${esc(r.digits)}${r.username ? ' · @' + esc(r.username) : ''}`).join('\n')}\n` : ''}\n${lines.join('\n') || '<i>Hali yo‘q</i>'}`, { reply_markup: { inline_keyboard: rows } });
+  await sendLong(chatId, `🎓 <b>Imtihon boti ruxsatlari</b>\nNazoratchi, ustoz va 🏫 maktab vakillari — raqami bilan; ular botda “📱 Raqamni yuborish” orqali kiradi.\n${rq.length ? `\n🆕 <b>Kutilayotgan so‘rovlar: ${rq.length}</b>\n${rq.map(([, r]) => `• ${esc(r.name)} · +998${esc(r.digits)}${r.username ? ' · @' + esc(r.username) : ''}`).join('\n')}\n` : ''}\n${lines.join('\n') || '<i>Hali yo‘q</i>'}`, { reply_markup: { inline_keyboard: rows } });
 }
 async function eprCallback(chatId: number, data: string, s: any) {
   const p = data.split(':');
   if (data === 'epr:list') return eprList(chatId);
   if (data === 'epr:add') { await setSession(chatId, 'epr_phone', {}); return void send(chatId, '➕ Nazoratchi/ustozning telefon raqamini yozing:', { reply_markup: CANCEL_KB }); }
+  if (p[1] === 'qs' || p[1] === 'rs') {
+    const sid = p.slice(p[1] === 'qs' ? 3 : 2).join(':');
+    if (p[1] === 'qs') {
+      const tgId = Number(p[2]);
+      const r = await approveProctor(tgId, 'maktab', sid);
+      if (!r.ok) return void send(chatId, `ℹ️ ${esc(r.error)}`);
+      await examSend(tgId, `✅ <b>${esc(r.name)}</b>, siz maktab vakili sifatida tasdiqlandingiz!\n/maktab — maktab profili (natijalar, sinflar statistikasi, sinf rahbarlari, tadbirlar, o‘zlashtirish ballari).`);
+      return void send(chatId, `✅ ${esc(r.name)} — 🏫 maktab vakili (${esc(sid)}).`);
+    }
+    if (s.step !== 'epr_role') return eprList(chatId);
+    const { data: ex } = await admin.from('crm_proctors').select('id').eq('phone_digits', s.data.digits).maybeSingle();
+    const row = { full_name: s.data.name, role: 'maktab', school_id: sid, active: true };
+    const { error } = ex ? await admin.from('crm_proctors').update(row).eq('id', ex.id) : await admin.from('crm_proctors').insert({ ...row, phone: '+998' + s.data.digits });
+    await setSession(chatId, null);
+    if (error) return void send(chatId, `⚠️ ${esc(error.message)}`, { reply_markup: menu() });
+    await send(chatId, `✅ ${esc(s.data.name)} — 🏫 maktab vakili (${esc(sid)}). U imtihon botida “👮 Nazoratchilar” → “📱 Raqamni yuborish” orqali kiradi.`, { reply_markup: menu() });
+    return eprList(chatId);
+  }
+  if (p[1] === 'q' && p[2] === 'm') return void send(chatId, '🏫 Qaysi maktab vakili?', { reply_markup: { inline_keyboard: (await schoolsList()).map(x => [ib(`🏫 ${x.name}`, `epr:qs:${p[3]}:${x.id}`)]) } });
+  if (p[1] === 'role' && p[2] === 'm') return void send(chatId, '🏫 Qaysi maktab?', { reply_markup: { inline_keyboard: (await schoolsList()).map(x => [ib(`🏫 ${x.name}`, `epr:rs:${x.id}`)]) } });
   if (p[1] === 'q') {
     const tgId = Number(p[3]);
     if (p[2] === 'r') { const r = await rejectProctor(tgId); if (!r.ok) return void send(chatId, `ℹ️ ${esc(r.error)}`); await examSend(tgId, '⛔ Imtihon botiga ruxsat so‘rovingiz rad etildi.'); return void send(chatId, `⛔ Rad etildi: ${esc(r.name)}`); }
@@ -3306,7 +3326,7 @@ async function eprStep(chatId: number, s: any, text: string): Promise<boolean> {
   if (s.step === 'epr_name') {
     if (text.length < 3) { await send(chatId, 'Ism-familiyani yozing.'); return true; }
     await setSession(chatId, 'epr_role', { ...s.data, name: text.replace(/\s+/g, ' ').slice(0, 60) });
-    await send(chatId, `👤 <b>${esc(text)}</b> · +998${s.data.digits}\nQaysi rol?`, { reply_markup: { inline_keyboard: [[ib('👮 Nazoratchi', 'epr:role:n'), ib('👩‍🏫 Ustoz', 'epr:role:u')]] } });
+    await send(chatId, `👤 <b>${esc(text)}</b> · +998${s.data.digits}\nQaysi rol?`, { reply_markup: { inline_keyboard: [[ib('👮 Nazoratchi', 'epr:role:n'), ib('👩‍🏫 Ustoz', 'epr:role:u')], [ib('🏫 Maktab vakili', 'epr:role:m')]] } });
     return true;
   }
   return false;

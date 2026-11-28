@@ -5,7 +5,8 @@
 import { admin, getSecret, getSetting, tg } from './common.ts';
 
 export type ProctorReq = { name: string; digits: string; username?: string | null; at: string };
-export const PR_ROLE: Record<string, string> = { nazoratchi: '👮 Nazoratchi', ustoz: '👩‍🏫 Ustoz' };
+export const PR_ROLE: Record<string, string> = { nazoratchi: '👮 Nazoratchi', ustoz: '👩‍🏫 Ustoz', maktab: '🏫 Maktab vakili' };
+export type PrRole = 'nazoratchi' | 'ustoz' | 'maktab';
 
 export async function proctorRequests(): Promise<Record<string, ProctorReq>> {
   return ((await getSetting<Record<string, ProctorReq>>('proctorRequests', {})) || {}) as Record<string, ProctorReq>;
@@ -23,11 +24,12 @@ async function dropRequest(tgId: number) {
   await admin.from('crm_settings').upsert({ key: 'proctorRequests', value: all });
 }
 /** Tasdiqlash: yangi qator yoki shu raqamli eski (bloklangan) qatorni faollashtirish */
-export async function approveProctor(tgId: number, role: 'nazoratchi' | 'ustoz') {
+export async function approveProctor(tgId: number, role: PrRole, schoolId: string | null = null) {
   const req = (await proctorRequests())[String(tgId)];
   if (!req) return { ok: false, error: 'So‘rov topilmadi yoki allaqachon ko‘rib chiqilgan' };
   const { data: ex } = await admin.from('crm_proctors').select('id').eq('phone_digits', req.digits).maybeSingle();
-  const patch = { full_name: req.name, role, active: true, tg_user_id: tgId, tg_username: req.username || null, linked_at: new Date().toISOString() };
+  if (role === 'maktab' && !schoolId) return { ok: false, error: 'Maktab tanlanmagan' };
+  const patch = { full_name: req.name, role, active: true, tg_user_id: tgId, tg_username: req.username || null, linked_at: new Date().toISOString(), ...(role === 'maktab' ? { school_id: schoolId } : {}) };
   const { error } = ex ? await admin.from('crm_proctors').update(patch).eq('id', ex.id) : await admin.from('crm_proctors').insert({ ...patch, phone: '+998' + req.digits });
   if (error) return { ok: false, error: error.message };
   await dropRequest(tgId);
@@ -46,3 +48,8 @@ export async function examSend(chatId: number, text: string, extra: Record<strin
   return await tg(t, 'sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', ...extra }).catch(() => null);
 }
 export const esc2 = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+export async function schoolsList(): Promise<{ id: string; name: string }[]> {
+  const { data } = await admin.from('crm_schools').select('id,data').order('id');
+  return (data || []).map((x: any) => ({ id: String(x.id), name: String(x.data?.name || x.id) }));
+}

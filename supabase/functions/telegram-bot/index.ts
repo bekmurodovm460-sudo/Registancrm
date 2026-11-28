@@ -6,7 +6,7 @@
 //  • /hisobot — kunlik statistika (faqat admin chat/guruhda)
 // =========================================================
 import jpeg from 'npm:jpeg-js@0.4.4';
-import { addProctorRequest, approveProctor, rejectProctor, PR_ROLE } from '../_shared/proctors.ts';
+import { addProctorRequest, approveProctor, rejectProctor, PR_ROLE, schoolsList } from '../_shared/proctors.ts';
 import { admin, getSecret, getSetting, tg, webhookSecret } from '../_shared/common.ts';
 import { readSheet, rgbaToGray, gradeAnswers } from '../_shared/omr.js';
 import { cardPng, money, PRIZES, promoCode } from '../_shared/card.ts';
@@ -666,6 +666,7 @@ async function startProctor(chatId: number, userId: number) {
     });
     return;
   }
+  if (p.role === 'maktab') return schoolHome(chatId, userId);
   return prChooseSchool(chatId, p);
 }
 
@@ -684,15 +685,16 @@ async function linkProctor(chatId: number, m: any) {
     return;
   }
   await admin.from('crm_proctors').update({ tg_user_id: m.from.id, tg_username: m.from.username || null, linked_at: new Date().toISOString() }).eq('id', p.id);
-  await send(chatId, `✅ Xush kelibsiz, <b>${esc(p.full_name)}</b>! (${p.role === 'ustoz' ? '👩‍🏫 Ustoz' : '👮 Nazoratchi'})`, { reply_markup: { remove_keyboard: true } });
+  await send(chatId, `✅ Xush kelibsiz, <b>${esc(p.full_name)}</b>! (${PR_ROLE[p.role] || p.role})`, { reply_markup: { remove_keyboard: true } });
   await notifyAdmin(`👮 ${esc(p.full_name)} Telegram’ni bog‘ladi (@${esc(m.from?.username || '-')})`);
+  if (p.role === 'maktab') return schoolHome(chatId, m.from.id);
   return prChooseSchool(chatId, p);
 }
 
 // 🎓 Ruxsat so'rovi: imtihon boti admin chatiga va Markaz botidagi top menejerlarga (ikkalasidan ham tasdiqlash mumkin)
 async function notifyAccessRequest(tgId: number, name: string, digits: string, username?: string | null) {
   const txt = `🆕 <b>Imtihon botiga ruxsat so‘rovi</b>\n👤 ${esc(name)}${username ? ' · @' + esc(username) : ''}\n📱 +998${esc(digits)} (Telegram tasdiqlagan)\n\nQaysi rol beriladi?`;
-  const kb = (p: string) => ({ inline_keyboard: [[ib('👮 Nazoratchi', `${p}:n:${tgId}`), ib('👩‍🏫 Ustoz', `${p}:u:${tgId}`)], [ib('⛔ Rad etish', `${p}:r:${tgId}`)]] });
+  const kb = (p: string) => ({ inline_keyboard: [[ib('👮 Nazoratchi', `${p}:n:${tgId}`), ib('👩‍🏫 Ustoz', `${p}:u:${tgId}`)], [ib('🏫 Maktab vakili', `${p}:m:${tgId}`), ib('⛔ Rad etish', `${p}:r:${tgId}`)]] });
   await notifyAdmin(txt, kb('pq'));
   const owners = (await getSetting<number[]>('botAdmins', [])).map(Number);
   for (const o of owners) await tg(await token(), 'sendMessage', { chat_id: o, text: txt, parse_mode: 'HTML', reply_markup: kb('pq') }).catch(() => {});
@@ -706,8 +708,16 @@ async function proctorDecision(chatId: number, data: string, fromId?: number) {
   const adminChat = Number(await getSecret('telegram_admin_chat_id'));
   const owners = (await getSetting<number[]>('botAdmins', [])).map(Number);
   if (chatId !== adminChat && !owners.includes(Number(fromId))) return void send(chatId, '⛔ Ruxsat yo‘q.');
-  const [, act, idS] = data.split(':');
+  const [, act, idS, sid] = data.split(':');
   const tgId = Number(idS);
+  if (act === 'm') return void send(chatId, '🏫 Qaysi maktab vakili?', { reply_markup: { inline_keyboard: (await schoolsList()).map(x => [ib(`🏫 ${x.name}`, `pq:ms:${tgId}:${x.id}`)]) } });
+  if (act === 'ms') {
+    const r = await approveProctor(tgId, 'maktab', sid);
+    if (!r.ok) return void send(chatId, `ℹ️ ${esc(r.error)}`);
+    await send(tgId, `✅ <b>${esc(r.name)}</b>, siz <b>${esc(await schoolName(sid))}</b> vakili sifatida tasdiqlandingiz!
+/maktab — maktab profili (natijalar, statistika, sinf rahbarlari, tadbirlar).`, { reply_markup: { inline_keyboard: [[ib('🏫 Maktab profili', 'sp:home')]] } }).catch(() => {});
+    return void send(chatId, `✅ ${esc(r.name)} — 🏫 ${esc(await schoolName(sid))} vakili.`);
+  }
   if (act === 'r') {
     const r = await rejectProctor(tgId);
     if (!r.ok) return void send(chatId, `ℹ️ ${esc(r.error)}`);
@@ -720,6 +730,244 @@ async function proctorDecision(chatId: number, data: string, fromId?: number) {
   await send(tgId, `✅ <b>${esc(r.name)}</b>, siz ${PR_ROLE[role]} sifatida tasdiqlandingiz!\nBoshlash uchun “${BTN_PROCTOR}” tugmasini bosing.`, { reply_markup: MENU }).catch(() => {});
   return void send(chatId, `✅ ${esc(r.name)} — ${PR_ROLE[role]} qilindi.`);
 }
+// =========================================================
+// 🏫 MAKTAB PROFILI (rol "maktab", o'z maktabi): natijalar, sinflar statistikasi, sinf rahbarlari,
+// Registan o'tkazgan olimpiada / ochiq dars rasmlari, o'zlashtirish test ballari.
+// Kiritish: nazoratchi/ustozlar va bot adminlari (📸 tadbir, 📝 ballar).
+// =========================================================
+// Uzun xabar — qator bo'yicha bo'lib (HTML teglari qator ichida yopiladi), tugmalar oxirgisida
+async function sendLong(chatId: number, text: string, extra: Record<string, unknown> = {}) {
+  const parts: string[] = []; let cur = '';
+  for (const line of text.split('\n')) { if ((cur + '\n' + line).length > 3900 && cur) { parts.push(cur); cur = line; } else cur = cur ? cur + '\n' + line : line; }
+  if (cur) parts.push(cur);
+  for (let i = 0; i < parts.length; i++) await send(chatId, parts[i], i === parts.length - 1 ? extra : {});
+}
+const EV_KIND: Record<string, string> = { olimpiada: '🏆 Olimpiada', ochiq_dars: '📖 Ochiq dars' };
+const clsSort = (a: string, b: string) => (parseInt(a) || 99) - (parseInt(b) || 99) || a.localeCompare(b);
+const nrm = (s: unknown) => String(s ?? '').toLowerCase().replace(/[ʻʼ‘’'`´]/g, '').replace(/[^a-zа-яё0-9]+/gi, ' ').trim();
+const fmtD = (iso: string) => { const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${d}.${m}.${y}`; };
+const todayIso = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+async function schoolName(id: string) { const { data } = await admin.from('crm_schools').select('data').eq('id', id).maybeSingle(); return String((data?.data as any)?.name || id); }
+async function schoolStudents(sid: string) {
+  const all: any[] = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const { data } = await admin.from('crm_students').select('id,data').eq('school_id', sid).range(from, from + 999);
+    all.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return all.map((x: any) => ({ id: Number(x.id), name: String(x.data?.fullName || ''), cls: String(x.data?.className || '—'), q1: x.data?.q1, q2: x.data?.q2, score: x.data?.score == null || x.data?.score === '' ? null : Number(x.data.score) }));
+}
+async function isStaffUser(userId?: number) {
+  if (!userId) return false;
+  const adminChat = Number(await getSecret('telegram_admin_chat_id'));
+  const owners = (await getSetting<number[]>('botAdmins', [])).map(Number);
+  if (userId === adminChat || owners.includes(userId)) return true;
+  const p = await getProctor(userId);
+  return !!p && p.role !== 'maktab';
+}
+async function schoolOf(userId?: number): Promise<{ id: string; name: string; p: any } | null> {
+  if (!userId) return null;
+  const p = await getProctor(userId);
+  if (!p || p.role !== 'maktab' || !p.school_id) return null;
+  return { id: p.school_id, name: await schoolName(p.school_id), p };
+}
+async function schoolHome(chatId: number, userId?: number) {
+  const sc = await schoolOf(userId);
+  if (!sc) return void send(chatId, '⛔ Maktab profili faqat ro‘yxatdan o‘tgan maktab vakillari uchun. “👮 Nazoratchilar” orqali raqamingizni yuboring — administrator tasdiqlaydi.', { reply_markup: MENU });
+  const [st, { count: ev }, { count: ms }, { data: cls }] = await Promise.all([
+    schoolStudents(sc.id),
+    admin.from('crm_school_events').select('id', { count: 'exact', head: true }).eq('school_id', sc.id).eq('draft', false),
+    admin.from('crm_mastery_scores').select('id', { count: 'exact', head: true }).eq('school_id', sc.id),
+    admin.from('crm_classes').select('name').eq('school_id', sc.id)
+  ]);
+  const scored = st.filter(x => x.score != null);
+  const avg = scored.length ? Math.round(scored.reduce((a, x) => a + (x.score as number), 0) / scored.length * 10) / 10 : 0;
+  await send(chatId, `🏫 <b>${esc(sc.name)}</b> · maktab profili\n👤 ${esc(sc.p.full_name)}\n\n👥 O‘quvchilar: <b>${st.length}</b> · sinflar: <b>${(cls || []).length}</b>\n📊 Registan testida qatnashgan: <b>${scored.length}</b>${scored.length ? ` · o‘rtacha ball: <b>${avg}</b>` : ''}\n🏆 Olimpiada va ochiq darslar: <b>${ev || 0}</b>\n📝 O‘zlashtirish ballari: <b>${ms || 0}</b> ta yozuv`, {
+    reply_markup: { inline_keyboard: [
+      [ib('📊 Natijalar (sinflar bo‘yicha)', 'sp:res')], [ib('📈 Sinflar statistikasi', 'sp:st'), ib('👩‍🏫 Sinf rahbarlari', 'sp:tch')],
+      [ib('🏆 Olimpiada va ochiq darslar', 'sp:ev')], [ib('📝 O‘zlashtirish test ballari', 'sp:ms')]] }
+  });
+}
+async function schoolClasses(sid: string) {
+  const [{ data: cls }, st] = await Promise.all([admin.from('crm_classes').select('name,data').eq('school_id', sid), schoolStudents(sid)]);
+  const names = [...new Set([...(cls || []).map((c: any) => String(c.name)), ...st.map(x => x.cls)])].filter(x => x && x !== '—').sort(clsSort);
+  return { names, st, cls: cls || [] };
+}
+async function schoolCallback(chatId: number, data: string, userId?: number) {
+  const sc = await schoolOf(userId);
+  if (!sc) return void send(chatId, '⛔ Maktab profili yopiq.');
+  const p = data.split(':');
+  if (data === 'sp:home') return schoolHome(chatId, userId);
+  if (data === 'sp:res') {
+    const { names, st } = await schoolClasses(sc.id);
+    const btns = names.map(n => ib(`${n} · ${st.filter(x => x.cls === n && x.score != null).length}/${st.filter(x => x.cls === n).length}`, `sp:rc:${n}`));
+    const rows: any[] = []; for (let i = 0; i < btns.length; i += 3) rows.push(btns.slice(i, i + 3));
+    rows.push([ib('⬅️ Maktab profili', 'sp:home')]);
+    return void send(chatId, `📊 <b>${esc(sc.name)} — natijalar</b>\nSinfni tanlang (qatnashgan/jami):`, { reply_markup: { inline_keyboard: rows } });
+  }
+  if (p[1] === 'rc') {
+    const cls = p.slice(2).join(':');
+    const st = (await schoolStudents(sc.id)).filter(x => x.cls === cls);
+    const sc1 = st.filter(x => x.score != null).sort((a, b) => (b.score as number) - (a.score as number));
+    const none = st.filter(x => x.score == null);
+    const { data: ms } = await admin.from('crm_mastery_scores').select('test_name,test_date,student_name,score,max_score').eq('school_id', sc.id).eq('class_name', cls).order('test_date', { ascending: false }).limit(300);
+    const tests = [...new Set((ms || []).map((x: any) => `${x.test_name}|${x.test_date}`))].slice(0, 3);
+    const msLines = tests.map(k => { const [tn, td] = k.split('|'); const L = (ms || []).filter((x: any) => x.test_name === tn && x.test_date === td); const avg = L.reduce((a: number, x: any) => a + Number(x.score), 0) / (L.length || 1); return `📝 ${esc(tn)} · ${fmtD(td)} — ${L.length} ta · o‘rtacha <b>${Math.round(avg * 10) / 10}</b>${L[0]?.max_score ? `/${L[0].max_score}` : ''}`; });
+    return sendLong(chatId, `📊 <b>${esc(sc.name)} · ${esc(cls)}</b>\n👥 ${st.length} o‘quvchi · qatnashgan ${sc1.length}\n\n${sc1.map((x, i) => `${i + 1}. ${esc(x.name)} — <b>${x.score}</b>${x.q1 != null ? ` (1-fan ${x.q1}, 2-fan ${x.q2 ?? '—'})` : ''}`).join('\n') || '<i>Hali natija yo‘q</i>'}${none.length ? `\n\n▫️ Natijasi yo‘q: ${none.length} ta` : ''}${msLines.length ? `\n\n<b>O‘zlashtirish testlari:</b>\n${msLines.join('\n')}` : ''}`, { reply_markup: { inline_keyboard: [[ib('⬅️ Sinflar', 'sp:res'), ib('🏫 Profil', 'sp:home')]] } });
+  }
+  if (data === 'sp:st') {
+    const { names, st } = await schoolClasses(sc.id);
+    const lines = names.map(n => {
+      const L = st.filter(x => x.cls === n), S = L.filter(x => x.score != null).map(x => x.score as number);
+      const avg = S.length ? Math.round(S.reduce((a, b) => a + b, 0) / S.length * 10) / 10 : null;
+      return `<b>${esc(n)}</b> · ${L.length} o‘q. · qatnashdi ${S.length} (${L.length ? Math.round(S.length / L.length * 100) : 0}%)${avg != null ? ` · o‘rtacha <b>${avg}</b> · eng yuqori ${Math.max(...S)}` : ''}`;
+    });
+    const all = st.filter(x => x.score != null).map(x => x.score as number);
+    const best = names.map(n => { const S = st.filter(x => x.cls === n && x.score != null).map(x => x.score as number); return { n, a: S.length ? S.reduce((a, b) => a + b, 0) / S.length : -1 }; }).filter(x => x.a >= 0).sort((a, b) => b.a - a.a).slice(0, 3);
+    return sendLong(chatId, `📈 <b>${esc(sc.name)} — sinflar statistikasi</b>\nJami: ${st.length} o‘quvchi · qatnashgan ${all.length}${all.length ? ` · o‘rtacha ${Math.round(all.reduce((a, b) => a + b, 0) / all.length * 10) / 10}` : ''}${best.length ? `\n🥇 Eng yaxshi sinflar: ${best.map(x => `${esc(x.n)} (${Math.round(x.a * 10) / 10})`).join(', ')}` : ''}\n\n${lines.join('\n')}`, { reply_markup: { inline_keyboard: [[ib('⬅️ Maktab profili', 'sp:home')]] } });
+  }
+  if (data === 'sp:tch') {
+    const { names, cls } = await schoolClasses(sc.id);
+    const m = new Map(cls.map((c: any) => [String(c.name), c.data || {}]));
+    const lines = names.map(n => { const d: any = m.get(n) || {}; return `<b>${esc(n)}</b> — ${d.teacher ? esc(d.teacher) : '<i>kiritilmagan</i>'}${d.phone ? ` · <code>${esc(d.phone)}</code>` : ''}`; });
+    const btns = names.map(n => ib(`✏️ ${n}`, `sp:te:${n}`));
+    const rows: any[] = []; for (let i = 0; i < btns.length; i += 4) rows.push(btns.slice(i, i + 4));
+    rows.push([ib('⬅️ Maktab profili', 'sp:home')]);
+    return sendLong(chatId, `👩‍🏫 <b>${esc(sc.name)} — sinf rahbarlari</b>\n<i>O‘zgartirish uchun sinfni bosing.</i>\n\n${lines.join('\n')}`, { reply_markup: { inline_keyboard: rows } });
+  }
+  if (p[1] === 'te') {
+    const cls = p.slice(2).join(':');
+    await setSession(chatId, 'sp_teacher', { school: sc.id, cls });
+    return void send(chatId, `✏️ <b>${esc(cls)}</b> sinf rahbari: ism-familiyasi va telefonini yozing.\nMasalan: <i>Karimova Dilnoza, 90 123 45 67</i>`, { reply_markup: { keyboard: [[{ text: BTN_CANCEL }]], resize_keyboard: true } });
+  }
+  if (data === 'sp:ev') {
+    const { data: ev } = await admin.from('crm_school_events').select('*').eq('school_id', sc.id).eq('draft', false).order('event_date', { ascending: false }).limit(15);
+    const L = ev || [];
+    return void send(chatId, `🏆 <b>Registan o‘quv markazi o‘tkazgan tadbirlar</b> · ${esc(sc.name)}\n\n${L.map((e: any) => `${EV_KIND[e.kind] || e.kind} · <b>${esc(e.title)}</b> · ${fmtD(e.event_date)} · 📷 ${(e.photos || []).length}${e.note ? `\n   <i>${esc(e.note)}</i>` : ''}`).join('\n') || '<i>Hali tadbir kiritilmagan</i>'}`.slice(0, 4000), { reply_markup: { inline_keyboard: [...L.map((e: any) => [ib(`📷 ${e.title}`.slice(0, 60), `sp:ep:${e.id}`)]), [ib('⬅️ Maktab profili', 'sp:home')]] } });
+  }
+  if (p[1] === 'ep') {
+    const { data: e } = await admin.from('crm_school_events').select('*').eq('id', Number(p[2])).eq('school_id', sc.id).maybeSingle();
+    if (!e) return void send(chatId, 'Topilmadi.');
+    return sendEventPhotos(chatId, e);
+  }
+  if (data === 'sp:ms') {
+    const { data: ms } = await admin.from('crm_mastery_scores').select('class_name,test_name,test_date,score,max_score').eq('school_id', sc.id).order('test_date', { ascending: false }).limit(2000);
+    const g = new Map<string, any[]>();
+    (ms || []).forEach((x: any) => { const k = `${x.class_name}|${x.test_name}|${x.test_date}`; g.set(k, [...(g.get(k) || []), x]); });
+    const keys = [...g.keys()].slice(0, 20);
+    await setSession(chatId, 'sp_ms', { keys });
+    return void send(chatId, `📝 <b>O‘zlashtirish test ballari</b> · ${esc(sc.name)}\n\n${keys.map(k => { const [c, t, d] = k.split('|'); const L = g.get(k)!; const avg = L.reduce((a, x) => a + Number(x.score), 0) / L.length; return `<b>${esc(c)}</b> · ${esc(t)} · ${fmtD(d)} — ${L.length} ta · o‘rtacha <b>${Math.round(avg * 10) / 10}</b>${L[0].max_score ? `/${L[0].max_score}` : ''}`; }).join('\n') || '<i>Hali kiritilmagan</i>'}`.slice(0, 4000), { reply_markup: { inline_keyboard: [...keys.map((k, i) => { const [c, t] = k.split('|'); return [ib(`📝 ${c} · ${t}`.slice(0, 60), `sp:mt:${i}`)]; }), [ib('⬅️ Maktab profili', 'sp:home')]] } });
+  }
+  if (p[1] === 'mt') {
+    const s = await getSession(chatId);
+    const k = s.step === 'sp_ms' ? s.data.keys?.[Number(p[2])] : null;
+    if (!k) return schoolCallback(chatId, 'sp:ms', userId);
+    const [c, t, d] = k.split('|');
+    const { data: L } = await admin.from('crm_mastery_scores').select('student_name,score,max_score').eq('school_id', sc.id).eq('class_name', c).eq('test_name', t).eq('test_date', d).order('score', { ascending: false });
+    return sendLong(chatId, `📝 <b>${esc(c)} · ${esc(t)}</b> · ${fmtD(d)}\n\n${(L || []).map((x: any, i: number) => `${i + 1}. ${esc(x.student_name)} — <b>${x.score}</b>${x.max_score ? `/${x.max_score}` : ''}`).join('\n')}`, { reply_markup: { inline_keyboard: [[ib('⬅️ Ballar', 'sp:ms'), ib('🏫 Profil', 'sp:home')]] } });
+  }
+}
+async function sendEventPhotos(chatId: number, e: any) {
+  const ph: string[] = (e.photos || []).slice(0, 30);
+  const cap = `${EV_KIND[e.kind] || ''} · <b>${esc(e.title)}</b> · ${fmtD(e.event_date)}${e.note ? `\n${esc(e.note)}` : ''}`;
+  if (!ph.length) return void send(chatId, `${cap}\n\n<i>Rasm yo‘q</i>`);
+  for (let i = 0; i < ph.length; i += 10) {
+    const chunk = ph.slice(i, i + 10).map((f, j) => ({ type: 'photo', media: f, ...(i === 0 && j === 0 ? { caption: cap, parse_mode: 'HTML' } : {}) }));
+    await tg(await token(), chunk.length === 1 ? 'sendPhoto' : 'sendMediaGroup', chunk.length === 1 ? { chat_id: chatId, photo: chunk[0].media, caption: cap, parse_mode: 'HTML' } : { chat_id: chatId, media: chunk });
+  }
+}
+async function seAskPhotos(chatId: number, d: any, date: string, userId?: number) {
+  const who = (await getProctor(userId!))?.full_name || '';
+  const { data: e, error } = await admin.from('crm_school_events').insert({ school_id: d.school, kind: d.kind, title: d.title, event_date: date, draft: true, photos: [], created_by_tg: userId, created_by_name: who }).select('id').single();
+  if (error || !e) return void send(chatId, `⚠️ ${esc(error?.message || 'Saqlanmadi')}`, { reply_markup: MENU });
+  await setSession(chatId, 'se_photos', { ...d, date, eventId: e.id });
+  return void send(chatId, '📷 Rasmlarni yuboring (albom ham bo‘ladi). Izoh yozsangiz — tadbirga qo‘shiladi.\nTugagach “✅ Saqlash”.', { reply_markup: { inline_keyboard: [[ib('✅ Saqlash', 'se:ok')]] } });
+}
+async function notifySchool(sid: string, text: string, kb?: unknown) {
+  const { data } = await admin.from('crm_proctors').select('tg_user_id').eq('role', 'maktab').eq('school_id', sid).eq('active', true);
+  for (const r of data || []) if (r.tg_user_id) await send(r.tg_user_id, text, kb ? { reply_markup: kb } : {}).catch(() => {});
+}
+
+// --- kiritish (Registan xodimlari): tadbir rasmlari ---
+async function seStart(chatId: number, userId?: number, kind = 'se') {
+  if (!(await isStaffUser(userId))) return void send(chatId, '⛔ Faqat Registan nazoratchi/ustozlari va adminlar kiritadi.');
+  const p = await getProctor(userId!);
+  const { data: sch } = await admin.from('crm_schools').select('id,data').order('id');
+  const list = (sch || []).filter((x: any) => !p?.school_id || x.id === p.school_id);
+  return void send(chatId, kind === 'se' ? '📸 <b>Tadbir rasmlari</b> — qaysi maktab?' : '📝 <b>O‘zlashtirish ballari</b> — qaysi maktab?', { reply_markup: { inline_keyboard: list.map((x: any) => [ib(`🏫 ${(x.data as any)?.name || x.id}`, `${kind}:s:${x.id}`)]) } });
+}
+async function staffCallback(chatId: number, data: string, userId?: number) {
+  if (!(await isStaffUser(userId))) return void send(chatId, '⛔ Ruxsat yo‘q.');
+  const p = data.split(':');
+  const s = await getSession(chatId);
+  if (data === 'se:new') return seStart(chatId, userId, 'se');
+  if (data === 'sm:new') return seStart(chatId, userId, 'sm');
+  if (p[0] === 'se' && p[1] === 's') return void send(chatId, `🏫 ${esc(await schoolName(p[2]))}\nTadbir turi?`, { reply_markup: { inline_keyboard: [[ib('🏆 Olimpiada', `se:k:${p[2]}:olimpiada`), ib('📖 Ochiq dars', `se:k:${p[2]}:ochiq_dars`)]] } });
+  if (p[0] === 'se' && p[1] === 'k') { await setSession(chatId, 'se_title', { school: p[2], kind: p[3] }); return void send(chatId, `${EV_KIND[p[3]]} — nomini yozing (masalan: <i>Matematika olimpiadasi, 5–6-sinflar</i>):`, { reply_markup: { keyboard: [[{ text: BTN_CANCEL }]], resize_keyboard: true } }); }
+  if (p[0] === 'se' && p[1] === 'd') { if (s.step !== 'se_date') return seStart(chatId, userId); return seAskPhotos(chatId, s.data, p[2], userId); }
+  if (data === 'se:ok') {
+    if (s.step !== 'se_photos') return seStart(chatId, userId);
+    const { data: cur } = await admin.from('crm_school_events').select('photos').eq('id', s.data.eventId).maybeSingle();
+    if (!(cur?.photos || []).length) return void send(chatId, '📷 Kamida bitta rasm yuboring.');
+    const { data: e, error } = await admin.from('crm_school_events').update({ draft: false, note: s.data.note || null }).eq('id', s.data.eventId).select('*').single();
+    await setSession(chatId, null);
+    if (error || !e) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error?.message || '')}`, { reply_markup: MENU });
+    await send(chatId, `✅ Saqlandi: ${EV_KIND[e.kind]} · ${esc(e.title)} · 📷 ${e.photos.length}`, { reply_markup: MENU });
+    await notifySchool(e.school_id, `🏆 <b>Registan o‘quv markazi</b> yangi tadbir rasmlarini qo‘shdi:\n${EV_KIND[e.kind]} · <b>${esc(e.title)}</b> · ${fmtD(e.event_date)} · 📷 ${e.photos.length}`, { inline_keyboard: [[ib('📷 Ko‘rish', `sp:ep:${e.id}`)]] });
+    return;
+  }
+  // --- o'zlashtirish ballari ---
+  if (p[0] === 'sm' && p[1] === 's') {
+    const { data: cls } = await admin.from('crm_classes').select('name').eq('school_id', p[2]);
+    const names = (cls || []).map((c: any) => String(c.name)).sort(clsSort);
+    const btns = names.map(n => ib(n, `sm:c:${p[2]}:${n}`));
+    const rows: any[] = []; for (let i = 0; i < btns.length; i += 4) rows.push(btns.slice(i, i + 4));
+    return void send(chatId, `🏫 ${esc(await schoolName(p[2]))} — qaysi sinf?`, { reply_markup: { inline_keyboard: rows } });
+  }
+  if (p[0] === 'sm' && p[1] === 'c') { await setSession(chatId, 'sm_test', { school: p[2], cls: p.slice(3).join(':') }); return void send(chatId, `📝 <b>${esc(p.slice(3).join(':'))}</b> — test nomi (masalan: <i>Matematika · 1-chorak</i>):`, { reply_markup: { keyboard: [[{ text: BTN_CANCEL }]], resize_keyboard: true } }); }
+  if (data === 'sm:x') { await setSession(chatId, null); return void send(chatId, '❌ Bekor qilindi.', { reply_markup: MENU }); }
+  if (data === 'sm:ok') {
+    if (s.step !== 'sm_confirm') return seStart(chatId, userId, 'sm');
+    const rows = (s.data.rows || []).map((r: any) => ({ school_id: s.data.school, class_name: s.data.cls, test_name: s.data.test, test_date: todayIso(), student_name: r.name, student_id: r.sid || null, score: r.score, max_score: s.data.max || null, created_by_tg: userId }));
+    const { error } = await admin.from('crm_mastery_scores').insert(rows);
+    await setSession(chatId, null);
+    if (error) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error.message)}`, { reply_markup: MENU });
+    const avg = rows.reduce((a: number, r: any) => a + Number(r.score), 0) / rows.length;
+    await send(chatId, `✅ ${rows.length} ta ball saqlandi: ${esc(s.data.cls)} · ${esc(s.data.test)} · o‘rtacha ${Math.round(avg * 10) / 10}`, { reply_markup: MENU });
+    await notifySchool(s.data.school, `📝 <b>O‘zlashtirish test ballari</b> kiritildi:\n${esc(s.data.cls)} · ${esc(s.data.test)} · ${rows.length} o‘quvchi · o‘rtacha <b>${Math.round(avg * 10) / 10}</b>${s.data.max ? `/${s.data.max}` : ''}`, { inline_keyboard: [[ib('📝 Ko‘rish', 'sp:ms')]] });
+  }
+}
+// "Ism Familiya 85" qatorlari yoki Excel (ism + ball ustunlari) → CRM o'quvchilari bilan moslash
+async function masteryPreview(chatId: number, s: any, lines: { name: string; score: number }[]) {
+  if (!lines.length) return void send(chatId, '⚠️ Ball topilmadi. Har qatorda: <i>Ism Familiya 85</i> yoki Excel (ism va ball ustunlari).');
+  const st = (await schoolStudents(s.data.school)).filter(x => x.cls === s.data.cls);
+  const byName = new Map(st.map(x => [nrm(x.name), x]));
+  const rows = lines.map(l => { const m = byName.get(nrm(l.name)) || st.find(x => nrm(x.name).startsWith(nrm(l.name)) || nrm(l.name).startsWith(nrm(x.name))); return { name: m?.name || l.name, sid: m?.id || null, score: l.score }; });
+  const matched = rows.filter(r => r.sid).length;
+  await setSession(chatId, 'sm_confirm', { ...s.data, rows });
+  await send(chatId, `🧾 <b>${esc(s.data.cls)} · ${esc(s.data.test)}</b>${s.data.max ? ` (maks. ${s.data.max})` : ''}\n${rows.length} ta ball · CRM ro‘yxati bilan mos: <b>${matched}</b>${rows.length - matched ? ` · ⚠️ ${rows.length - matched} tasi ro‘yxatda topilmadi (shunday saqlanadi)` : ''}\n\n${rows.slice(0, 40).map((r, i) => `${i + 1}. ${r.sid ? '' : '⚠️ '}${esc(r.name)} — <b>${r.score}</b>`).join('\n')}${rows.length > 40 ? `\n… yana ${rows.length - 40}` : ''}`.slice(0, 4000), { reply_markup: { inline_keyboard: [[ib('✅ Saqlash', 'sm:ok'), ib('❌ Bekor', 'sm:x')]] } });
+}
+function parseScoreLines(text: string) {
+  return String(text).split('\n').map(l => l.trim()).filter(Boolean).map(l => { const m = l.replace(/^\d+[.)]\s*/, '').match(/^(.+?)[\s:—–,-]+(\d+(?:[.,]\d+)?)\s*$/); return m ? { name: m[1].trim(), score: Number(m[2].replace(',', '.')) } : null; }).filter(Boolean) as { name: string; score: number }[];
+}
+async function masteryFile(chatId: number, m: any, s: any) {
+  try {
+    const bytes = await downloadTelegramFile(m.document.file_id);
+    const wb = XLSX.read(bytes, { type: 'array' });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' }) as unknown[][];
+    const hi = rows.findIndex(r => r.some(c => /ism|name|f\.?i|фио|фамил/i.test(String(c))) && r.some(c => /ball|score|natija|балл/i.test(String(c))));
+    let iN = -1, iS = -1;
+    if (hi >= 0) { iN = rows[hi].findIndex(c => /ism|name|f\.?i|фио|фамил/i.test(String(c))); iS = rows[hi].findIndex(c => /ball|score|natija|балл/i.test(String(c))); }
+    const out: { name: string; score: number }[] = [];
+    for (const r of rows.slice(hi + 1)) {
+      const name = iN >= 0 ? String(r[iN] || '').trim() : String(r.find(c => /[a-zа-я]{2,}\s+[a-zа-я]{2,}/i.test(String(c))) || '').trim();
+      const sc = iS >= 0 ? Number(String(r[iS]).replace(',', '.')) : Number(String([...r].reverse().find(c => /^\d+([.,]\d+)?$/.test(String(c).trim())) || '').replace(',', '.'));
+      if (name && name.split(/\s+/).length >= 2 && Number.isFinite(sc) && String(r[iS] ?? sc) !== '') out.push({ name: name.replace(/^\d+[.)]\s*/, ''), score: sc });
+    }
+    return masteryPreview(chatId, s, out);
+  } catch (e) { return void send(chatId, `⚠️ Faylni o‘qib bo‘lmadi: ${esc((e as Error).message)}`); }
+}
+
 async function prChooseSchool(chatId: number, p: any) {
   let q = admin.from('crm_schools').select('id,data').order('id');
   if (p.school_id) q = q.eq('id', p.school_id);
@@ -1029,7 +1277,8 @@ async function sendHome(chatId: number, firstName = '', userId?: number) {
     [ib('👩‍🏫 Ustozlar', 'go:teacher')]
   ];
   // Nazoratchi/ustozlar uchun: Excel ro'yxatni CRM'ga yuklash (ota-onalarga ko'rinmaydi)
-  if (pr) rows.push([ib('📥 Excel yuklash (CRM’ga ro‘yxat)', 'xl:start')]);
+  if (pr?.role === 'maktab') rows.unshift([ib('🏫 Maktab profili', 'sp:home')]);
+  else if (pr) rows.push([ib('📥 Excel yuklash (CRM’ga ro‘yxat)', 'xl:start')], [ib('📸 Tadbir rasmlari', 'se:new'), ib('📝 O‘zlashtirish ballari', 'sm:new')]);
   if (app) rows.push([{ text: '📱 Ilovani ochish', web_app: { url: app } }]);
   const caption = '<b>Registan LC</b> — you belong here! 🧡\n\n' +
     '🧒 <b>Kids Mock</b> — imtihonga ro‘yxatdan o‘tish\n' +
@@ -1403,15 +1652,59 @@ async function onMessage(m: any) {
   if (text === M_CONTACT || text === BTN_CONTACT || text === '/aloqa') { await Promise.all([setSession(chatId, null), answerContact(chatId)]); return; }
   if (text === '/hisobot') return answerReport(chatId);
   if (text === M_PROCTOR || text === BTN_PROCTOR || text === '/nazorat') return startProctor(chatId, m.from?.id);
+  if (text === '/maktab' || text === '🏫 Maktab profili') return schoolHome(chatId, m.from?.id);
   if (text === '/excel' || text === '📥 Excel yuklash') return excelSection(chatId, m.from?.id);
   if (text === M_HELP || text === BTN_HELP || text === '/yordam' || text === '/help') return sendHelp(chatId);
   if (text === M_TEACHER || text === '/ustoz') return startTeacher(chatId, m.from?.id);
   if (text === '/admin') return void send(chatId, `🛠 Edutizim boshqaruvi alohida botga ko‘chirildi (CRM → 🤖 Telegram Bot → “Edutizim boti”).\nTelegram ID’ingiz: <code>${m.from?.id}</code>`, { reply_markup: MENU });
 
-  if (isSheetFile(m.document)) return handleEvalbeeFile(chatId, m);
+  if (isSheetFile(m.document)) { const s0 = await getSession(chatId); if (s0.step === 'sm_scores') return masteryFile(chatId, m, s0); return handleEvalbeeFile(chatId, m); }
 
   const s = await getSession(chatId);
   switch (s.step) {
+    case 'sp_teacher': {
+      const sc = await schoolOf(m.from?.id);
+      if (!sc || sc.id !== s.data.school) { await setSession(chatId, null); return void send(chatId, '⛔ Ruxsat yo‘q.', { reply_markup: MENU }); }
+      const ph = (raw.match(/(\+?998)?[\s-]*\(?\d{2}\)?[\s-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}/) || [''])[0];
+      const d9 = ph.replace(/\D/g, '').slice(-9);
+      const name = raw.replace(ph, '').replace(/[,;·]+\s*$/, '').replace(/^[,;·\s]+/, '').trim();
+      if (name.length < 3) return void send(chatId, 'Ism-familiyani yozing, masalan: <i>Karimova Dilnoza, 90 123 45 67</i>');
+      const { data: c } = await admin.from('crm_classes').select('data').eq('school_id', s.data.school).eq('name', s.data.cls).maybeSingle();
+      const nd = { ...((c?.data as any) || { name: s.data.cls, schoolId: s.data.school }), teacher: name, phone: d9.length === 9 ? '+998' + d9 : ((c?.data as any)?.phone || '') };
+      const { error } = c ? await admin.from('crm_classes').update({ data: nd }).eq('school_id', s.data.school).eq('name', s.data.cls) : await admin.from('crm_classes').insert({ name: s.data.cls, data: { ...nd, schoolId: s.data.school } });
+      await setSession(chatId, null);
+      await send(chatId, error ? `⚠️ ${esc(error.message)}` : `✅ ${esc(s.data.cls)} sinf rahbari: <b>${esc(name)}</b>${nd.phone ? ' · ' + esc(nd.phone) : ''}`, { reply_markup: MENU });
+      return schoolCallback(chatId, 'sp:tch', m.from?.id);
+    }
+    case 'se_title':
+      if (raw.length < 3) return void send(chatId, 'Tadbir nomini yozing.');
+      await setSession(chatId, 'se_date', { ...s.data, title: raw.slice(0, 120) });
+      return void send(chatId, '📅 Tadbir sanasi? Tugma yoki <b>kk.oo.yyyy</b>:', { reply_markup: { inline_keyboard: [[ib(`Bugun · ${fmtD(todayIso())}`, `se:d:${todayIso()}`)]] } });
+    case 'se_date': {
+      const mm = raw.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+      if (!mm) return void send(chatId, 'Sanani yozing: <b>25.11.2026</b>');
+      return seAskPhotos(chatId, s.data, `${mm[3]}-${mm[2].padStart(2, '0')}-${mm[1].padStart(2, '0')}`, m.from?.id);
+    }
+    case 'se_photos': {
+      const ph = m.photo?.length ? m.photo[m.photo.length - 1].file_id : (m.document && /^image\//.test(m.document.mime_type || '') ? m.document.file_id : null);
+      if (ph) { const { data: n } = await admin.rpc('crm_school_event_add_photo', { p_id: s.data.eventId, p_file: ph }); if (!m.media_group_id || Number(n) % 5 === 1) await send(chatId, `📷 ${n} ta rasm qabul qilindi. Yana yuboring yoki “✅ Saqlash”.`, { reply_markup: { inline_keyboard: [[ib('✅ Saqlash', 'se:ok')]] } }); return; }
+      if (raw) { await setSession(chatId, 'se_photos', { ...s.data, note: raw.slice(0, 300) }); return void send(chatId, '💬 Izoh qo‘shildi. Rasmlarni yuboring va “✅ Saqlash”.', { reply_markup: { inline_keyboard: [[ib('✅ Saqlash', 'se:ok')]] } }); }
+      return;
+    }
+    case 'sm_test':
+      if (raw.length < 3) return void send(chatId, 'Test nomini yozing.');
+      await setSession(chatId, 'sm_max', { ...s.data, test: raw.slice(0, 80) });
+      return void send(chatId, '🔢 Maksimal ball (masalan: <b>100</b>). Bilmasangiz: <b>-</b>');
+    case 'sm_max': {
+      const mx = raw === '-' ? null : Number(raw.replace(',', '.'));
+      if (raw !== '-' && !(mx! > 0)) return void send(chatId, 'Raqam yozing (masalan: 100) yoki <b>-</b>');
+      await setSession(chatId, 'sm_scores', { ...s.data, max: mx });
+      return void send(chatId, `📝 Endi ballarni yuboring:
+• har qatorda <i>Ism Familiya 85</i>
+• yoki Excel fayl (ism va ball ustunlari)`);
+    }
+    case 'sm_scores':
+      return masteryPreview(chatId, s, parseScoreLines(raw));
     case 'ro_school_text': {
       const sc = crmSchool(text);
       if (!sc) return void send(chatId, 'Maktab raqamini yozing, masalan: 15');
@@ -1543,6 +1836,8 @@ async function routeCallback(q: any) {
   }
   if (data === 'noop') return;
   if (data.startsWith('pq:')) return proctorDecision(chatId, data, q.from?.id);
+  if (data.startsWith('sp:')) return schoolCallback(chatId, data, q.from?.id);
+  if (data.startsWith('se:') || data.startsWith('sm:')) return staffCallback(chatId, data, q.from?.id);
   // 👩‍🏫 Ustozlar
   if (data.startsWith('tb:')) {
     const adminChat = Number(await getSecret('telegram_admin_chat_id'));
