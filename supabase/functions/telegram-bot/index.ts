@@ -115,7 +115,24 @@ const baseVariant = (subject1?: string, level?: string) => `${subject1 === 'Rus 
 const variantOf = (subject1?: string, level?: string, subject2?: string, level2?: string) =>
   `${baseVariant(subject1, level)}+${SC[subject2 || ''] || 'ENG'}-${LC(level2)}`;
 
+// 🔗 Markaz boti bilan ulash: imtihon boti bildirishnomalari Markaz botidagi top menejerlarga boradi
+// (setting examAlertsToEdu=false bo'lsa — avvalgidek imtihon botidagi admin chatga). Ustoz tasdiq tugmalari Markaz botida ham ishlaydi (xt:).
+async function eduRecipients(): Promise<{ tok: string; ids: string[] } | null> {
+  const tok = await getSecret('edu_bot_token');
+  if (!tok || (await getSetting<boolean>('examAlertsToEdu', true)) === false) return null;
+  const [{ data: tops }, owners, chat] = await Promise.all([admin.from('crm_edu_bot_users').select('tg_id').eq('role', 'top'), getSetting<string[]>('botAdmins', []), getSecret('telegram_admin_chat_id')]);
+  const ids = [...new Set([...(tops || []).map((t: any) => String(t.tg_id)), ...(owners || []).map(String), String(chat || '')].filter(Boolean))];
+  return ids.length ? { tok, ids } : null;
+}
+const toEduMarkup = (mk: any) => mk?.inline_keyboard ? { inline_keyboard: mk.inline_keyboard.map((r: any[]) => r.map((b: any) => b.callback_data && /^(tu|tb):/.test(b.callback_data) ? { ...b, callback_data: 'xt:' + b.callback_data } : b)) } : undefined;
 async function notifyAdmin(text: string, markup?: unknown) {
+  const er = await eduRecipients();
+  if (er) {
+    const mk = toEduMarkup(markup);
+    let ok = 0;
+    for (const id of er.ids) { const r = await tg(er.tok, 'sendMessage', { chat_id: id, text: `🎓 <i>Imtihon boti</i>\n${text}`, parse_mode: 'HTML', ...(mk ? { reply_markup: mk } : {}) }).catch(() => null); if (r?.ok) ok++; }
+    if (ok) return;
+  }
   const chat = await getSecret('telegram_admin_chat_id');
   if (chat) await tg(await token(), 'sendMessage', { chat_id: chat, text, parse_mode: 'HTML', ...(markup ? { reply_markup: markup } : {}) }).catch(() => {});
 }
@@ -695,13 +712,13 @@ async function linkProctor(chatId: number, m: any) {
 async function notifyAccessRequest(tgId: number, name: string, digits: string, username?: string | null) {
   const txt = `🆕 <b>Imtihon botiga ruxsat so‘rovi</b>\n👤 ${esc(name)}${username ? ' · @' + esc(username) : ''}\n📱 +998${esc(digits)} (Telegram tasdiqlagan)\n\nQaysi rol beriladi?`;
   const kb = (p: string) => ({ inline_keyboard: [[ib('👮 Nazoratchi', `${p}:n:${tgId}`), ib('👩‍🏫 Ustoz', `${p}:u:${tgId}`)], [ib('🏫 Maktab vakili', `${p}:m:${tgId}`), ib('⛔ Rad etish', `${p}:r:${tgId}`)]] });
-  await notifyAdmin(txt, kb('pq'));
-  const owners = (await getSetting<number[]>('botAdmins', [])).map(Number);
-  for (const o of owners) await tg(await token(), 'sendMessage', { chat_id: o, text: txt, parse_mode: 'HTML', reply_markup: kb('pq') }).catch(() => {});
-  const eduTok = await getSecret('edu_bot_token');
-  if (eduTok) {
-    const { data: tops } = await admin.from('crm_edu_bot_users').select('tg_id').eq('role', 'top');
-    for (const t of tops || []) await tg(eduTok, 'sendMessage', { chat_id: t.tg_id, text: txt, parse_mode: 'HTML', reply_markup: kb('epr:q') }).catch(() => {});
+  const er = await eduRecipients();
+  let ok = 0;
+  if (er) for (const id of er.ids) { const r = await tg(er.tok, 'sendMessage', { chat_id: id, text: txt, parse_mode: 'HTML', reply_markup: kb('epr:q') }).catch(() => null); if (r?.ok) ok++; }
+  if (!ok) {
+    const chat = await getSecret('telegram_admin_chat_id');
+    const owners = (await getSetting<number[]>('botAdmins', [])).map(String);
+    for (const o of new Set([String(chat || ''), ...owners].filter(Boolean))) await tg(await token(), 'sendMessage', { chat_id: o, text: txt, parse_mode: 'HTML', reply_markup: kb('pq') }).catch(() => {});
   }
 }
 async function proctorDecision(chatId: number, data: string, fromId?: number) {
