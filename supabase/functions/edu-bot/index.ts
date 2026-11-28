@@ -46,6 +46,7 @@ const B_ADMIN = '⚙️ Boshqaruv';
 const B_MY = '📊 Mening natijam';
 const B_MYTASK = '📋 Vazifalarim';
 const B_MYDEBT = '🔴 Qarzdor o‘quvchilarim';
+const B_PDF = '📄 Kitob PDF yuklash';
 const B_BELL = '🔔 Qo‘ng‘iroqchalar';
 const B_PRICE = '💲 Narx nazorati';
 const B_NEW = '🆕 Yangi talabalar';
@@ -58,20 +59,20 @@ const persist = (rows: string[][], ph = 'Bo‘limni tanlang…') => ({ ...kb(row
 const MENU = persist([[B_IN, B_OUT], [B_INK, B_EXP], [B_BELL, B_PRICE], [B_NEW, B_MGR], [B_ATT, B_RISK], [B_STATS, B_SCHED], [B_BOOK, B_BOOKS], [B_PUB, B_STOCK], [B_MEDIA, B_AI], [B_REPORTS, B_PHONES], [B_DEBT, B_FIND], [B_TEACH, B_TASKS], [B_LEAD, B_ORDER], [B_LREQ, B_VOUCH], [B_CALL], [B_ADMIN]]);
 const MENU_SENIOR = persist([[B_ATT, B_RISK], [B_NEW, B_MGR], [B_STATS, B_EXP], [B_INK, B_SCHED], [B_STOCK, B_MEDIA], [B_AI, B_REPORTS], [B_PHONES], [B_BELL, B_PRICE], [B_DEBT, B_FIND], [B_TEACH, B_TASKS], [B_LEAD, B_ORDER], [B_LREQ, B_VOUCH], [B_CALL]]);
 const MENU_SERVICE = persist([[B_ATT, B_RISK], [B_NEW, B_MY], [B_FIND, B_DEBT], [B_LEAD, B_ORDER], [B_LREQ, B_CALL], [B_SCHED, B_AI], [B_PHONES]]);
-const MENU_TEACHER = persist([[B_MY, B_MYTASK], [B_MYDEBT], [B_SCHED, B_PHONES], [B_AI]]);
+const MENU_TEACHER = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 const MENU_DIRECTOR = persist([[B_REPORTS], [B_STATS, B_EXP], [B_INK, B_ATT], [B_TEACH, B_NEW], [B_RISK, B_STOCK], [B_SCHED, B_AI], [B_PHONES]]);
 const MENU_MEDIA = persist([[B_MEDIA, B_AI], [B_SCHED, B_PHONES]]);
-const MENU_TEACHER_BOOK = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_SCHED, B_PHONES], [B_AI]]);
+const MENU_TEACHER_BOOK = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 // Bosh sahifadagi bosib tanlanadigan (inline) bo'limlar — rolga qarab
-const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR };
+const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR };
 const GO_ROWS: Record<string, string[][]> = {
   top: [['kirim', 'chiqim'], ['inkassa', 'xarajat'], ['bell', 'narx'], ['yangi', 'mgr'], ['davomat', 'xavf'], ['stat', 'jadval'], ['kitob', 'kitoblar'], ['nashriyot', 'ombor'], ['montaj', 'ai'], ['hisobot', 'raqam'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call'], ['admin']],
   senior: [['davomat', 'xavf'], ['yangi', 'mgr'], ['stat', 'xarajat'], ['inkassa', 'jadval'], ['ombor', 'montaj'], ['ai', 'hisobot'], ['raqam'], ['bell', 'narx'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call']],
   service: [['davomat', 'xavf'], ['yangi', 'natijam'], ['qidir', 'qarz'], ['lid', 'buyurtma'], ['lidsorov', 'call'], ['jadval', 'ai'], ['raqam']],
-  teacher: [['natijam', 'myvazifa'], ['myqarz'], ['jadval', 'raqam'], ['ai']],
+  teacher: [['natijam', 'myvazifa'], ['myqarz', 'pdf'], ['jadval', 'raqam'], ['ai']],
   media: [['montaj', 'ai'], ['jadval', 'raqam']],
   director: [['hisobot'], ['stat', 'xarajat'], ['inkassa', 'davomat'], ['ustoz', 'yangi'], ['xavf', 'ombor'], ['jadval', 'ai'], ['raqam']],
-  teacherBook: [['natijam', 'myvazifa'], ['myqarz', 'kitob'], ['jadval', 'raqam'], ['ai']]
+  teacherBook: [['natijam', 'myvazifa'], ['myqarz', 'kitob'], ['pdf'], ['jadval', 'raqam'], ['ai']]
 };
 const homeKb = (r: string, withAcc = false) => ({ inline_keyboard: [...(GO_ROWS[r] || []).map(row => row.map(k => ({ text: GO[k], callback_data: `go:${k}` }))), ...(withAcc ? [[{ text: '🔑 Edutizim akkauntim', callback_data: 'acc' }]] : [])] });
 type Role = 'top' | 'senior' | 'director' | 'service' | 'teacher' | 'media' | 'pending' | 'blocked' | 'none';
@@ -675,6 +676,74 @@ const supBtns = (o: any) => o.status === 'approved' ? [[...(o.accepted_at ? [] :
 const supplierText = (o: any) => `📚 <b>Registan LC — kitob buyurtmasi #${o.id}</b>\n\n📘 ${esc(o.book)}\n📦 Soni: <b>${o.qty} ta</b>\n${priceLine(o.qty, o.unit_price)}\n${payLine(o)}\n👩‍🏫 Ustoz: ${esc(o.teacher_name)}${o.group_name ? `\n👥 Guruh: ${esc(o.group_name)}` : ''}${o.note ? `\n💬 ${esc(o.note)}` : ''}`;
 
 // =========================================================
+// 📄 Ustoz kerakli kitobni PDF qilib yuklaydi → nashriyot profilida ko'rinadi (fayl Telegram'da, bazada file_id)
+// =========================================================
+const isPdf = (d: any) => !!d && (/pdf/i.test(String(d.mime_type || '')) || /\.pdf$/i.test(String(d.file_name || '')));
+const mb = (n: number) => n ? `${(n / 1048576).toFixed(n > 10485760 ? 0 : 1)} MB` : '';
+const pdfLine = (x: any, showSup = false) => `<b>#${x.id}</b> · 📄 <b>${esc(x.title)}</b>${x.file_size ? ` · ${mb(Number(x.file_size))}` : ''}\n   👩‍🏫 ${esc(x.teacher_name || '')} · ${dmy(new Date(x.created_at).getTime())}${showSup ? ` · 🏪 ${x.supplier ? '@' + esc(x.supplier) : 'hamma nashriyot'}` : ''}${x.note ? `\n   💬 <i>${esc(x.note)}</i>` : ''}${x.seen_at ? '\n   👁 nashriyot ko‘rdi' : ''}`;
+async function pdfStart(chatId: number) {
+  await setSession(chatId, 'pdf_file', {});
+  await send(chatId, '📄 <b>Kitob PDF yuklash</b>\n\nKerakli kitobning <b>PDF faylini</b> shu yerga yuboring (📎 → Fayl).\nNashriyot uni o‘z profilida ko‘radi va yuklab oladi.', { reply_markup: CANCEL_KB });
+  await send(chatId, 'Yoki avval yuklaganlaringiz:', { reply_markup: { inline_keyboard: [[ib('📂 Mening PDF larim', 'pdf:my')]] } });
+}
+async function pdfAskSupplier(chatId: number, d: any) {
+  const L = await supplierList();
+  await setSession(chatId, 'pdf_sup', { ...d, sups: L });
+  await send(chatId, `📄 <b>${esc(d.title)}</b>\n\n🏪 Qaysi nashriyotga?`, { reply_markup: { inline_keyboard: [...L.map((x, i) => [ib(`🏪 @${x}`, `pdf:s:${i}`)]), [ib('🏪 Hamma nashriyotlarga', 'pdf:s:-1')]] } });
+}
+async function pdfSave(chatId: number, d: any, from: any) {
+  const u = me();
+  const { data: x, error } = await admin.from('crm_edu_book_pdfs').insert({
+    teacher_tg: from.id, teacher_name: u?.full_name || from.first_name || 'Ustoz', employee_id: u?.employee_id || null,
+    title: d.title, note: d.note || null, file_id: d.fileId, file_unique_id: d.fileUid || null, file_name: d.fileName || null, file_size: d.fileSize || null, supplier: d.supplier || null
+  }).select('*').single();
+  await setSession(chatId, null);
+  if (error || !x) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error?.message || '')}`, { reply_markup: menu() });
+  const targets = x.supplier ? [x.supplier] : await supplierList();
+  const chats = await supplierChats();
+  let n = 0;
+  for (const sp of targets) {
+    const id = chats[supKey(sp)];
+    if (!id) continue;
+    const r = await tg(await token(), 'sendDocument', { chat_id: id, document: x.file_id, parse_mode: 'HTML', caption: `📄 <b>Ustozdan yangi PDF kitob</b> · #${x.id}\n📘 ${esc(x.title)}\n👩‍🏫 ${esc(x.teacher_name)}${x.note ? `\n💬 ${esc(x.note)}` : ''}`.slice(0, 1000) }).catch(() => null);
+    if (r?.ok) n++;
+  }
+  await send(chatId, `✅ PDF saqlandi: <b>#${x.id}</b> · ${esc(x.title)}\n🏪 ${x.supplier ? '@' + esc(x.supplier) : 'Hamma nashriyotlar'}${n ? ` — ${n} ta nashriyotga yuborildi` : ' — nashriyot botga ulangach, profilida ko‘radi'}.`, { reply_markup: menu() });
+}
+async function pdfMine(chatId: number, tgId: number) {
+  const { data } = await admin.from('crm_edu_book_pdfs').select('*').eq('teacher_tg', tgId).order('created_at', { ascending: false }).limit(20);
+  const L = data || [];
+  await send(chatId, L.length ? `📂 <b>Mening PDF larim (${L.length})</b>\n\n${L.map(x => pdfLine(x, true)).join('\n\n')}`.slice(0, 4000) : '📂 Hali PDF yuklamagansiz.', { reply_markup: { inline_keyboard: [...L.slice(0, 10).map(x => [ib(`📥 #${x.id} ${x.title}`.slice(0, 60), `pdf:o:${x.id}`)]), [ib('➕ Yangi PDF yuklash', 'pdf:new')]] } });
+}
+async function pdfSend(chatId: number, x: any) {
+  const r = await tg(await token(), 'sendDocument', { chat_id: chatId, document: x.file_id, parse_mode: 'HTML', caption: `📄 <b>${esc(x.title)}</b> · #${x.id}\n👩‍🏫 ${esc(x.teacher_name || '')}${x.note ? `\n💬 ${esc(x.note)}` : ''}`.slice(0, 1000) }).catch(() => null);
+  if (!r?.ok) await send(chatId, `⚠️ Fayl yuborilmadi: ${esc(r?.description || '')}`);
+  return !!r?.ok;
+}
+// Nashriyot (yoki top) uchun ro'yxat: sup berilsa — unga yuborilgan va “hamma nashriyot” uchun yuklanganlar
+async function pdfListFor(chatId: number, sup: string | null, cbPrefix: string) {
+  let q = admin.from('crm_edu_book_pdfs').select('*').order('created_at', { ascending: false }).limit(25);
+  if (sup) q = q.or(`supplier.eq.${sup},supplier.is.null`);
+  const { data } = await q;
+  const L = data || [];
+  await send(chatId, L.length ? `📄 <b>Ustozlar PDF kitoblari (${L.length})</b>\n\n${L.map(x => pdfLine(x, !sup)).join('\n\n')}`.slice(0, 4000) : '📄 Hali ustozlar PDF yuklamagan.', { reply_markup: { inline_keyboard: L.slice(0, 15).map(x => [ib(`📥 #${x.id} ${x.title}`.slice(0, 60), `${cbPrefix}${x.id}`)]) } });
+}
+async function pdfCallback(chatId: number, data: string, s: any, from: any) {
+  if (data === 'pdf:new') return pdfStart(chatId);
+  if (data === 'pdf:my') return pdfMine(chatId, from.id);
+  if (data.startsWith('pdf:o:')) {
+    const { data: x } = await admin.from('crm_edu_book_pdfs').select('*').eq('id', Number(data.slice(6))).maybeSingle();
+    if (!x || Number(x.teacher_tg) !== Number(from.id)) return void send(chatId, 'Fayl topilmadi.');
+    return void pdfSend(chatId, x);
+  }
+  if (data.startsWith('pdf:s:')) {
+    if (s.step !== 'pdf_sup') return pdfStart(chatId);
+    const i = Number(data.slice(6));
+    const { sups, ...rest } = s.data;
+    return pdfSave(chatId, { ...rest, supplier: i < 0 ? null : sups?.[i] || null }, from);
+  }
+}
+// =========================================================
 // 🏪 Kitob yetkazuvchi (@MarsKitob) profili: buyurtmalar, “tayyor”, hisob-kitob, kitoblar va narxlar (katalog)
 // =========================================================
 const B_SUP_ORD = '📚 Buyurtmalar';
@@ -682,7 +751,8 @@ const B_SUP_ALL = '🗂 Barcha buyurtmalar';
 const B_SUP_SUM = '💰 Hisob-kitob';
 const B_SUP_CAT = '📘 Kitoblar va narxlar';
 const B_SUP_DEBT = '💳 Qarzlar';
-const MENU_SUPPLIER = persist([[B_SUP_ORD, B_SUP_ALL], [B_SUP_DEBT, B_SUP_SUM], [B_SUP_CAT]]);
+const B_SUP_PDF = '📄 Ustozlar PDF kitoblari';
+const MENU_SUPPLIER = persist([[B_SUP_ORD, B_SUP_ALL], [B_SUP_DEBT, B_SUP_SUM], [B_SUP_PDF], [B_SUP_CAT]]);
 const CAT_SUBJ = ['Nemis tili', 'Turk tili', 'Ingliz tili', 'Rus tili'];
 async function isSupplier(from: any): Promise<string | null> {
   if (!from?.id) return null;
@@ -945,7 +1015,7 @@ async function pubsView(chatId: number) {
   const st = await pubStats();
   const lines = st.map((p, i) => `<b>${i + 1}. @${esc(p.name)}</b> · ${p.chat ? '✅ botga ulangan' : '⚠️ /start bosmagan'}\n   📘 ${p.books} ta kitob · 📚 shu oy ${p.orders} ta buyurtma (${p.qty} dona) · <b>${sum(p.total)}</b>${p.pending ? `\n   ⏳ ${p.pending} ta tasdiq kutilmoqda` : ''}${p.approved ? ` · 📦 ${p.approved} ta tayyorlanmoqda` : ''}${p.debt ? `\n   💳 qarz: <b>${sum(p.debt)}</b>` : ''}`);
   await send(chatId, `🏪 <b>Nashriyotlar</b>\nUstoz buyurtmada nashriyotni tanlaydi va uning qo‘shgan kitoblaridan oladi.\n\n${lines.join('\n\n') || '<i>Nashriyot yo‘q</i>'}`, {
-    reply_markup: { inline_keyboard: [...st.map((p, i) => [ib(`🏪 @${p.name}`, `pub:v:${i}`)]), [ib('💳 Barcha qarzlar', 'bkd:all'), ib('➕ Nashriyot qo‘shish', 'pub:add')]] }
+    reply_markup: { inline_keyboard: [...st.map((p, i) => [ib(`🏪 @${p.name}`, `pub:v:${i}`)]), [ib('💳 Barcha qarzlar', 'bkd:all'), ib('📄 Ustozlar PDF', 'pdfa:list')], [ib('➕ Nashriyot qo‘shish', 'pub:add')]] }
   });
 }
 async function pubCallback(chatId: number, data: string, s: any) {
@@ -989,6 +1059,12 @@ async function supplierUpdate(update: any, sup: string) {
     tg(await token(), 'answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
     if (data === 'sup:list') return supplierOrders(chatId, sup);
     if (data === 'sup:all') return supplierOrders(chatId, sup, true);
+    if (data.startsWith('sup:pdf:')) {
+      const { data: x } = await admin.from('crm_edu_book_pdfs').select('*').eq('id', Number(data.slice(8))).maybeSingle();
+      if (!x || (x.supplier && !sameSup(x.supplier, sup))) return void send(chatId, '⛔ Bu fayl sizga yuborilmagan.');
+      if (await pdfSend(chatId, x) && !x.seen_at) await admin.from('crm_edu_book_pdfs').update({ seen_at: new Date().toISOString(), seen_by: '@' + sup }).eq('id', x.id);
+      return;
+    }
     if (data.startsWith('sup:acc:')) return supplierAccept(chatId, Number(data.slice(8)), sup);
     if (data.startsWith('sup:d:')) return supplierReady(chatId, Number(data.slice(6)), sup);
     if (data.startsWith('sup:')) return catalogCallback(chatId, data, await getSession(chatId), from, sup);
@@ -1000,7 +1076,7 @@ async function supplierUpdate(update: any, sup: string) {
   const text = String(m.text || '').trim();
   if (text === '/start' || text === '/menu') {
     await setSession(chatId, null);
-    await send(chatId, `🏪 <b>Kitob yetkazuvchi profili</b> · @${esc(sup)} · Registan LC\n\nBu yerda:\n• ${B_SUP_ORD} — ustozlarning buyurtmalari (narxi bilan); tayyor bo‘lsa “📦 tayyor” bosasiz\n• ${B_SUP_CAT} — kitob qo‘shish, narxni o‘zgartirish\n• ${B_SUP_DEBT} — Registan LC ning sizdan qarzga olgan kitoblari va to‘lash muddatlari\n• ${B_SUP_SUM} — shu oy hisob-kitob\n\nYangi buyurtma kelsa — shu yerga xabar keladi.`, { reply_markup: MENU_SUPPLIER });
+    await send(chatId, `🏪 <b>Kitob yetkazuvchi profili</b> · @${esc(sup)} · Registan LC\n\nBu yerda:\n• ${B_SUP_ORD} — ustozlarning buyurtmalari (narxi bilan); tayyor bo‘lsa “📦 tayyor” bosasiz\n• ${B_SUP_CAT} — kitob qo‘shish, narxni o‘zgartirish\n• ${B_SUP_PDF} — ustozlar yuklagan kerakli kitoblar (PDF)\n• ${B_SUP_DEBT} — Registan LC ning sizdan qarzga olgan kitoblari va to‘lash muddatlari\n• ${B_SUP_SUM} — shu oy hisob-kitob\n\nYangi buyurtma kelsa — shu yerga xabar keladi.`, { reply_markup: MENU_SUPPLIER });
     return supplierOrders(chatId, sup);
   }
   if (text === B_CANCEL || text === '/cancel') { await setSession(chatId, null); return void send(chatId, '❌ Bekor qilindi.', { reply_markup: MENU_SUPPLIER }); }
@@ -1008,6 +1084,7 @@ async function supplierUpdate(update: any, sup: string) {
   if (text === B_SUP_ALL) return supplierOrders(chatId, sup, true);
   if (text === B_SUP_SUM) return supplierSummary(chatId, sup);
   if (text === B_SUP_DEBT) return bookDebtsView(chatId, sup, true);
+  if (text === B_SUP_PDF) return pdfListFor(chatId, sup, 'sup:pdf:');
   if (text === B_SUP_CAT) { await setSession(chatId, null); return catalogView(chatId, sup); }
   const s = await getSession(chatId);
   if (await catalogStep(chatId, s, text, from, sup)) return;
@@ -3505,18 +3582,18 @@ const ACCESS: Record<string, Role[]> = {
   // matn tugmalari
   [B_IN]: ['top'], [B_OUT]: ['top'], [B_STATS]: ['top', 'senior'], [B_EXP]: ['top', 'senior'], [B_INK]: ['top', 'senior'], [B_SCHED]: ['top', 'senior', 'service', 'teacher', 'media'], [B_PHONES]: ['top', 'senior', 'service', 'teacher', 'media'], [B_BOOK]: ['teacher', 'top'], [B_BOOKS]: ['top'], [B_PUB]: ['top'], [B_STOCK]: ['top', 'senior'], [B_MEDIA]: ['top', 'senior', 'media'], [B_REPORTS]: ['top', 'senior'], [B_AI]: ['top', 'senior', 'service', 'teacher', 'media'], [B_TEACH]: ['top', 'senior'], [B_TASKS]: ['top', 'senior'], [B_ADMIN]: ['top'], [B_BELL]: ['top', 'senior'], [B_PRICE]: ['top', 'senior'], [B_NEW]: ['top', 'senior', 'service'], [B_MGR]: ['top', 'senior'],
   [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service'], [B_DEBT]: ['top', 'senior', 'service'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_VOUCH]: ['top', 'senior'],
-  [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher']
+  [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher'], [B_PDF]: ['teacher']
 };
 function cbAllowed(data: string, r: Role) {
   const p = data.split(':')[0];
   const top = ['kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ex', 'exc', 'st', 'ua', 'ur', 'urs', 'adm', 'trp', 'txl', 'tnew', 'tt', 'tp', 'td', 'tc'];
   const svc = ['ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys'];
-  const tch = ['ai', 'sch', 'ph', 'bkt', 'tk', 'ti', 'my', 'x'];
+  const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x'];
   if (p === 'brq') return r === 'blocked';
   if (['go', 'home', 'acc', 'acl', 'acu'].includes(p)) return ['top', 'senior', 'service', 'teacher', 'media'].includes(r);
   if (r === 'media') return ['ai', 'ph', 'sch'].includes(p);
   if (r === 'top') return true;
-  if (r === 'senior') return !['pub', 'bkd', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);
+  if (r === 'senior') return !['pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);
   if (r === 'service') return svc.includes(p);
   if (r === 'teacher') return tch.includes(p);
   return false;
@@ -3625,6 +3702,7 @@ async function onMessage(m: any) {
   if (r === 'teacher' && (text === B_MY || cmd === '/natijam')) return myStats(chatId, 'm');
   if (r === 'teacher' && (text === B_MYTASK || cmd === '/vazifalarim')) return myTasks(chatId);
   if (r === 'teacher' && (text === B_MYDEBT || cmd === '/qarzim')) return myDebtors(chatId);
+  if (r === 'teacher' && (text === B_PDF || cmd === '/pdf')) return pdfStart(chatId);
 
   const s = await getSession(chatId);
   if (isTop && await catalogStep(chatId, s, text, m.from)) return;
@@ -3680,6 +3758,26 @@ async function onMessage(m: any) {
       if (!price || price < 1000) return void send(chatId, 'Bitta kitob narxini so‘mda yozing, masalan: 85000 yoki 85k');
       return bookPayoutConfirm(chatId, s.data.id, price);
     }
+    case 'pdf_file': {
+      if (r !== 'teacher') break;
+      const doc = m.document;
+      if (!doc) return void send(chatId, '📎 PDF faylni <b>fayl</b> sifatida yuboring (rasm emas).');
+      if (!isPdf(doc)) return void send(chatId, '⚠️ Bu PDF emas. Faqat <b>.pdf</b> fayl yuboring.');
+      const nm = String(doc.file_name || '').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim();
+      await setSession(chatId, 'pdf_title', { fileId: doc.file_id, fileUid: doc.file_unique_id, fileName: doc.file_name || null, fileSize: Number(doc.file_size) || null, defTitle: nm.slice(0, 80) });
+      return void send(chatId, `✅ Fayl qabul qilindi${doc.file_size ? ` (${mb(Number(doc.file_size))})` : ''}.\n\n📘 Kitob nomi va darajasini yozing (masalan: <i>Netzwerk neu A2 — mashq kitobi</i>)${nm ? `\nYoki “${B_SKIP}” — nomi: <b>${esc(nm.slice(0, 80))}</b>` : ''}`, { reply_markup: nm ? SKIP_KB : CANCEL_KB });
+    }
+    case 'pdf_title': {
+      if (r !== 'teacher') break;
+      const title = text === B_SKIP ? s.data.defTitle : text.replace(/\s+/g, ' ').slice(0, 100);
+      if (!title || title.length < 2) return void send(chatId, 'Kitob nomini yozing.');
+      await setSession(chatId, 'pdf_note', { ...s.data, title });
+      return void send(chatId, `💬 Izoh (ixtiyoriy): nechta nusxa, qaysi guruh uchun, muddat…\nYoki “${B_SKIP}”.`, { reply_markup: SKIP_KB });
+    }
+    case 'pdf_note':
+      if (r !== 'teacher') break;
+      await send(chatId, '✅', { reply_markup: menu() });
+      return pdfAskSupplier(chatId, { ...s.data, note: text === B_SKIP ? '' : text.slice(0, 300) });
     case 'bk_due': {
       if (r !== 'teacher' && !isTop) break;
       const due = parseDue(text);
@@ -3898,6 +3996,9 @@ async function onCallback(q: any) {
   if (data.startsWith('sup:d:')) return supplierReady(chatId, Number(data.slice(6)));
   if (data.startsWith('pub:')) return pubCallback(chatId, data, s);
   if (data.startsWith('bkd:')) return bookDebtCallback(chatId, data);
+  if (data === 'pdfa:list') return pdfListFor(chatId, null, 'pdfa:o:');
+  if (data.startsWith('pdfa:o:')) { const { data: x } = await admin.from('crm_edu_book_pdfs').select('*').eq('id', Number(data.slice(7))).maybeSingle(); return x ? void pdfSend(chatId, x) : void send(chatId, 'Fayl topilmadi.'); }
+  if (data.startsWith('pdf:')) return pdfCallback(chatId, data, s, q.from);
   if (data.startsWith('sup:')) return catalogCallback(chatId, data, s, q.from);
   if (data.startsWith('bkt:')) return bookTeacherCallback(chatId, data, s, q.from);
   if (data.startsWith('bko:')) return bookOrderAction(chatId, data, q.from);
