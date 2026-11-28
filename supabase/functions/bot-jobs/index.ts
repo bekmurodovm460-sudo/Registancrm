@@ -304,7 +304,7 @@ async function fridayInkassa(force = false) {
   ]);
   const grp = await getSetting<number | null>('reportsChatId', null);
   const tops = new Set<string>([...(ids || []).map(String), String(chat || ''), ...(users || []).map(u => String(u.tg_id)), grp ? String(grp) : ''].filter(Boolean));
-  for (const id of tops) await tg(token, 'sendMessage', { chat_id: id, text, parse_mode: 'HTML', ...(String(id) === String(grp) ? {} : { reply_markup: { inline_keyboard: [[{ text: '💵 Batafsil', callback_data: 'ink:cur' }]] } }) }).catch(() => {});
+  for (const id of tops) await tg(token, 'sendMessage', { chat_id: id, text, parse_mode: 'HTML', ...(String(id) === String(grp) ? {} : { reply_markup: { inline_keyboard: [[{ text: '💵 Batafsil', callback_data: 'ink:cur' }], [{ text: '🏦 Bankka topshirdim — tasdiqlash', callback_data: 'inkd:new' }]] } }) }).catch(() => {});
   const sms = await eduBotInternal({ action: 'smsReport', kind: 'inkassa' }).catch(e => ({ error: String(e) }));
   return { sent: tops.size, sms };
 }

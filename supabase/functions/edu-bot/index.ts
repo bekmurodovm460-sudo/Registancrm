@@ -29,6 +29,7 @@ const B_SYNC = '🔄 Sinxron';
 const B_STATS = '📈 Statistika';
 const B_EXP = '🧾 Xarajatlar';
 const B_INK = '💵 Naqd inkassa';
+const B_INKD = '🧾 Inkassa cheklari';
 const B_SCHED = '🗓 Dars jadvali';
 const B_PHONES = '📞 Kerakli raqamlar';
 const B_BOOK = '📚 Kitob buyurtma';
@@ -56,22 +57,22 @@ const B_SKIP = '⏭ O‘tkazib yuborish';
 
 const kb = (rows: string[][]) => ({ keyboard: rows.map(r => r.map(text => ({ text }))), resize_keyboard: true });
 const persist = (rows: string[][], ph = 'Bo‘limni tanlang…') => ({ ...kb(rows), is_persistent: true, input_field_placeholder: ph });
-const MENU = persist([[B_IN, B_OUT], [B_INK, B_EXP], [B_BELL, B_PRICE], [B_NEW, B_MGR], [B_ATT, B_RISK], [B_STATS, B_SCHED], [B_BOOK, B_BOOKS], [B_PUB, B_STOCK], [B_MEDIA, B_AI], [B_REPORTS, B_PHONES], [B_DEBT, B_FIND], [B_TEACH, B_TASKS], [B_LEAD, B_ORDER], [B_LREQ, B_VOUCH], [B_CALL], [B_ADMIN]]);
-const MENU_SENIOR = persist([[B_ATT, B_RISK], [B_NEW, B_MGR], [B_STATS, B_EXP], [B_INK, B_SCHED], [B_STOCK, B_MEDIA], [B_AI, B_REPORTS], [B_PHONES], [B_BELL, B_PRICE], [B_DEBT, B_FIND], [B_TEACH, B_TASKS], [B_LEAD, B_ORDER], [B_LREQ, B_VOUCH], [B_CALL]]);
+const MENU = persist([[B_IN, B_OUT], [B_INK, B_INKD], [B_EXP], [B_BELL, B_PRICE], [B_NEW, B_MGR], [B_ATT, B_RISK], [B_STATS, B_SCHED], [B_BOOK, B_BOOKS], [B_PUB, B_STOCK], [B_MEDIA, B_AI], [B_REPORTS, B_PHONES], [B_DEBT, B_FIND], [B_TEACH, B_TASKS], [B_LEAD, B_ORDER], [B_LREQ, B_VOUCH], [B_CALL], [B_ADMIN]]);
+const MENU_SENIOR = persist([[B_ATT, B_RISK], [B_NEW, B_MGR], [B_STATS, B_EXP], [B_INK, B_INKD], [B_SCHED], [B_STOCK, B_MEDIA], [B_AI, B_REPORTS], [B_PHONES], [B_BELL, B_PRICE], [B_DEBT, B_FIND], [B_TEACH, B_TASKS], [B_LEAD, B_ORDER], [B_LREQ, B_VOUCH], [B_CALL]]);
 const MENU_SERVICE = persist([[B_ATT, B_RISK], [B_NEW, B_MY], [B_FIND, B_DEBT], [B_LEAD, B_ORDER], [B_LREQ, B_CALL], [B_SCHED, B_AI], [B_PHONES]]);
 const MENU_TEACHER = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
-const MENU_DIRECTOR = persist([[B_REPORTS], [B_STATS, B_EXP], [B_INK, B_ATT], [B_TEACH, B_NEW], [B_RISK, B_STOCK], [B_SCHED, B_AI], [B_PHONES]]);
+const MENU_DIRECTOR = persist([[B_REPORTS], [B_STATS, B_EXP], [B_INK, B_INKD], [B_ATT], [B_TEACH, B_NEW], [B_RISK, B_STOCK], [B_SCHED, B_AI], [B_PHONES]]);
 const MENU_MEDIA = persist([[B_MEDIA, B_AI], [B_SCHED, B_PHONES]]);
 const MENU_TEACHER_BOOK = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 // Bosh sahifadagi bosib tanlanadigan (inline) bo'limlar — rolga qarab
-const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR };
+const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR };
 const GO_ROWS: Record<string, string[][]> = {
-  top: [['kirim', 'chiqim'], ['inkassa', 'xarajat'], ['bell', 'narx'], ['yangi', 'mgr'], ['davomat', 'xavf'], ['stat', 'jadval'], ['kitob', 'kitoblar'], ['nashriyot', 'ombor'], ['montaj', 'ai'], ['hisobot', 'raqam'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call'], ['admin']],
-  senior: [['davomat', 'xavf'], ['yangi', 'mgr'], ['stat', 'xarajat'], ['inkassa', 'jadval'], ['ombor', 'montaj'], ['ai', 'hisobot'], ['raqam'], ['bell', 'narx'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call']],
+  top: [['kirim', 'chiqim'], ['inkassa', 'inkchek'], ['xarajat'], ['bell', 'narx'], ['yangi', 'mgr'], ['davomat', 'xavf'], ['stat', 'jadval'], ['kitob', 'kitoblar'], ['nashriyot', 'ombor'], ['montaj', 'ai'], ['hisobot', 'raqam'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call'], ['admin']],
+  senior: [['davomat', 'xavf'], ['yangi', 'mgr'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['jadval'], ['ombor', 'montaj'], ['ai', 'hisobot'], ['raqam'], ['bell', 'narx'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call']],
   service: [['davomat', 'xavf'], ['yangi', 'natijam'], ['qidir', 'qarz'], ['lid', 'buyurtma'], ['lidsorov', 'call'], ['jadval', 'ai'], ['raqam']],
   teacher: [['natijam', 'myvazifa'], ['myqarz', 'pdf'], ['jadval', 'raqam'], ['ai']],
   media: [['montaj', 'ai'], ['jadval', 'raqam']],
-  director: [['hisobot'], ['stat', 'xarajat'], ['inkassa', 'davomat'], ['ustoz', 'yangi'], ['xavf', 'ombor'], ['jadval', 'ai'], ['raqam']],
+  director: [['hisobot'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['davomat'], ['ustoz', 'yangi'], ['xavf', 'ombor'], ['jadval', 'ai'], ['raqam']],
   teacherBook: [['natijam', 'myvazifa'], ['myqarz', 'kitob'], ['pdf'], ['jadval', 'raqam'], ['ai']]
 };
 const homeKb = (r: string, withAcc = false) => ({ inline_keyboard: [...(GO_ROWS[r] || []).map(row => row.map(k => ({ text: GO[k], callback_data: `go:${k}` }))), ...(withAcc ? [[{ text: '🔑 Edutizim akkauntim', callback_data: 'acc' }]] : [])] });
@@ -2043,7 +2044,290 @@ async function inkassa(chatId: number, p0: string = 'cur') {
   let text: string;
   try { text = await inkassaReport(edu, p); } catch (e) { return void send(chatId, `⚠️ Kassa tarixini olib bo‘lmadi: ${esc((e as Error).message)}`, { reply_markup: menu() }); }
   const b = (x: InkP) => ib((x === p ? '• ' : '') + P_INK[x], `ink:${x}`);
-  await send(chatId, text, { reply_markup: { inline_keyboard: [[b('cur'), b('prev')], [b('month'), b('pmonth')], [b('w8')]] } });
+  await send(chatId, text, { reply_markup: { inline_keyboard: [[b('cur'), b('prev')], [b('month'), b('pmonth')], [b('w8')], [ib('🏦 Bankka topshirdim', 'inkd:new'), ib('🧾 Cheklar', 'inkd:all')]] } });
+}
+
+// =========================================================
+// 🏦 Inkassa bankka topshirildi → tasdiqlash: summa → sana → Google Sheet (majburiy, bot tekshiradi) → chek rasmi
+// 🧾 Haftalik ko'rinish (cheklari bilan) va kiritilmagan haftalarni keyin kiritish
+// =========================================================
+const INK_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1eWVXYafmDg-4PigKbkVH6R4zJnkTsLBQbbaxqu4q42Y/edit?gid=0#gid=0';
+async function inkSheetCfg() {
+  const url = String((await getSetting<string>('inkSheetUrl', INK_SHEET_URL)) || INK_SHEET_URL);
+  const id = url.match(/\/d\/([A-Za-z0-9_-]{20,})/)?.[1] || '';
+  const gid = url.match(/gid=(\d+)/)?.[1] || '0';
+  const branch = String((await getSetting<string>('inkSheetBranch', 'Qarshi Globus')) || 'Qarshi Globus');
+  const hook = (await getSetting<{ url?: string; secret?: string } | null>('inkSheetHook', null)) || null;
+  return { url, csv: id ? `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}` : '', branch, hook: hook?.url ? hook : null };
+}
+function parseCsv(t: string): string[][] {
+  const rows: string[][] = []; let row: string[] = [], cell = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q) { if (ch === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; continue; }
+    if (ch === '"') q = true; else if (ch === ',') { row.push(cell); cell = ''; } else if (ch === '\n') { row.push(cell.replace(/\r$/, '')); rows.push(row); row = []; cell = ''; } else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell.replace(/\r$/, '')); rows.push(row); }
+  return rows;
+}
+const numOf = (s: unknown) => { const t = String(s ?? '').trim(); const d = t.replace(/[^\d]/g, ''); return d ? (/^-/.test(t) ? -1 : 1) * Number(d) : null; };
+const normName = (s: unknown) => String(s ?? '').toLowerCase().replace(/[ʻʼ‘’'`´\s\-]/g, '');
+// Sheet'dagi filial qatori: Holati, farq, "Filiallar topshirdi" (jami)
+async function inkSheetRow(): Promise<{ ok: boolean; total?: number | null; diff?: number | null; status?: string; note?: string; error?: string }> {
+  const c = await inkSheetCfg();
+  if (!c.csv) return { ok: false, error: 'Sheet havolasi noto‘g‘ri' };
+  try {
+    const r = await fetch(c.csv + `&_=${Date.now()}`, { redirect: 'follow' });
+    const txt = await r.text();
+    if (!r.ok || /<html/i.test(txt.slice(0, 200))) return { ok: false, error: `Sheet ochilmadi (${r.status}) — “Havolaga ega hamma ko‘ra oladi” bo‘lishi kerak` };
+    const rows = parseCsv(txt);
+    const h = rows.find(x => x.some(v => /filial/i.test(v)) && x.some(v => /holat/i.test(v))) || [];
+    const ix = (re: RegExp, d: number) => { const i = h.findIndex(v => re.test(v)); return i >= 0 ? i : d; };
+    const iName = ix(/^\s*filial\s*$/i, 2), iSt = ix(/holat/i, 4), iTot = ix(/topshir/i, 6), iNote = ix(/izoh/i, 7);
+    const row = rows.find(x => normName(x[iName]) === normName(c.branch)) || rows.find(x => x.some(v => normName(v) === normName(c.branch)));
+    if (!row) return { ok: false, error: `Sheet'da “${c.branch}” qatori topilmadi` };
+    return { ok: true, total: numOf(row[iTot]), diff: numOf(row[iSt + 1]), status: String(row[iSt] || '').trim(), note: String(row[iNote] || '').trim() };
+  } catch (e) { return { ok: false, error: String((e as Error).message || e).slice(0, 120) }; }
+}
+const sheetState = (r: any) => r?.ok ? `📊 Sheet · <b>${esc((r as any).branch || '')}</b>topshirgan: <b>${r.total != null ? sum(r.total) : '—'}</b> · holati: <b>${esc(r.status || '—')}</b>${r.diff ? ` (${r.diff > 0 ? '+' : '−'}${sum(Math.abs(r.diff))})` : ''}` : `⚠️ Sheet: ${esc(r?.error || 'o‘qib bo‘lmadi')}`;
+// Inkassa davrlari (Shanba–Juma, Juma bankka) — oxirgi 8 tasi, Edutizim bo'yicha summasi
+const isoD = (ms: number) => new Date(ms + TZ).toISOString().slice(0, 10);
+const cycFromIso = (iso: string) => new Date(iso + 'T00:00:00Z').getTime() - TZ;
+// [0] — joriy davr (hali Juma kelmagan bo'lishi mumkin), keyingilari — o'tganlar
+function lastCycles(n = 8) {
+  const c = cycleOf(Date.now());
+  return Array.from({ length: n }, (_, k) => ({ from: c.from - k * 7 * DAY, to: c.to - k * 7 * DAY, bank: c.bank - k * 7 * DAY }));
+}
+const cycOpen = (c: { bank: number }) => Date.now() < c.bank; // Juma hali kelmagan
+async function inkExpected(cycles: { from: number; to: number }[]) {
+  const from = Math.min(...cycles.map(c => c.from)), to = Math.min(Date.now(), Math.max(...cycles.map(c => c.to)));
+  const tx = await inkTx(edu, from, to);
+  const m = new Map<string, number>();
+  for (const t of tx) if (t.type === 'payIn') { const k = isoD(cycleOf(new Date(t.date).getTime()).from); m.set(k, (m.get(k) || 0) + t.amount); }
+  return m;
+}
+const cycLabel = (c: { from: number; bank: number }) => `${dmy(c.from)}–${dmy(c.bank)}`;
+function parsePast(t: string): string | null {
+  const m = String(t).trim().match(/^(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?$/);
+  if (!m) return null;
+  const today = new Date(Date.now() + TZ); const t0 = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  let y = m[3] ? Number(m[3].length === 2 ? '20' + m[3] : m[3]) : today.getUTCFullYear();
+  const d = Number(m[1]), mo = Number(m[2]);
+  let dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCDate() !== d || dt.getUTCMonth() !== mo - 1) return null;
+  if (!m[3] && dt.getTime() > t0) dt = new Date(Date.UTC(--y, mo - 1, d));
+  if (dt.getTime() > t0) return null;
+  return dt.toISOString().slice(0, 10);
+}
+
+async function inkdStart(chatId: number, cycleIso?: string) {
+  await typing(chatId);
+  const cyc = lastCycles(8);
+  const c = cycleIso ? cyc.find(x => isoD(x.from) === cycleIso) || cycleOf(cycFromIso(cycleIso)) : (cycOpen(cyc[0]) ? cyc[1] : cyc[0]);
+  let expected = 0;
+  try { expected = (await inkExpected([c])).get(isoD(c.from)) || 0; } catch { /* Edutizim javob bermasa — summa qo'lda */ }
+  const { data: prev } = await admin.from('crm_edu_inkassa_deposits').select('amount').eq('cycle_from', isoD(c.from));
+  const done = (prev || []).reduce((a: number, x: any) => a + Number(x.amount), 0);
+  const sh = await inkSheetRow();
+  const d = { cycleFrom: isoD(c.from), bankDate: isoD(c.bank), expected, sheetBefore: sh.ok ? sh.total ?? null : null };
+  await setSession(chatId, 'inkd_amt', d);
+  const left = Math.max(0, expected - done);
+  await send(chatId, `🏦 <b>Inkassa bankka topshirildi</b>\n📅 Davr: <b>${cycLabel(c)}</b> (Juma ${dmy(c.bank)})\n💵 Edutizim bo‘yicha: <b>${sum(expected)}</b>${done ? `\n✅ Shu davrga avval topshirilgan: ${sum(done)}` : ''}\n${sheetState({ ...sh, branch: (await inkSheetCfg()).branch + ' · ' })}\n\nQancha topshirdingiz? Tugmani bosing yoki summani yozing:`, {
+    reply_markup: { inline_keyboard: [...(left ? [[ib(`✅ ${sum(left)}`, `inkd:a:${left}`)]] : []), [ib('📅 Boshqa hafta', 'inkd:wk'), ib('❌ Bekor', 'x')]] }
+  });
+}
+async function inkdAskDate(chatId: number, d: any) {
+  await setSession(chatId, 'inkd_date', d);
+  const b = (k: number, l: string) => ib(`${l} · ${dmyY(isoD(Date.now() - k * DAY))}`, `inkd:d:${isoD(Date.now() - k * DAY)}`);
+  const bank = d.bankDate <= isoD(Date.now()) ? [ib(`Juma · ${dmyY(d.bankDate)}`, `inkd:d:${d.bankDate}`)] : [];
+  await send(chatId, `💵 <b>${sum(d.amount)}</b>\n\n📅 Bankka qachon topshirildi? Tanlang yoki sanani yozing (masalan: <b>27.11</b>):`, { reply_markup: { inline_keyboard: [[b(0, 'Bugun'), b(1, 'Kecha')], ...(bank.length ? [bank] : [])] } });
+}
+async function inkdAskSheet(chatId: number, d: any, warn = '') {
+  const c = await inkSheetCfg();
+  await setSession(chatId, 'inkd_sheet', d);
+  await send(chatId, `${warn ? warn + '\n\n' : ''}📊 <b>Google Sheet'ga kiriting — majburiy</b>\nFilial: <b>${esc(c.branch)}</b> · summa <b>${sum(d.amount)}</b> · ${dmyY(d.depositDate)}\n\n1) “📊 Sheetni ochish” → ma’lumotni kiriting\n2) “✅ Kiritdim — tekshirish” — bot sheet'da “${esc(c.branch)}” topshirgan summasi oshganini tekshiradi.`, {
+    reply_markup: { inline_keyboard: [[{ text: '📊 Sheetni ochish', url: c.url }], ...(c.hook ? [[ib('📤 Bot o‘zi sheetga kiritsin', 'inkd:hook')]] : []), [ib('✅ Kiritdim — tekshirish', 'inkd:chk')], [ib('❌ Bekor', 'x')]] }
+  });
+}
+async function inkdCheck(chatId: number, d: any) {
+  await typing(chatId);
+  const sh = await inkSheetRow();
+  if (!sh.ok) {
+    await setSession(chatId, 'inkd_sheet', { ...d, sheetErr: sh.error });
+    return void send(chatId, `⚠️ Sheet'ni tekshirib bo‘lmadi: ${esc(sh.error || '')}`, { reply_markup: { inline_keyboard: [[ib('🔁 Qayta tekshirish', 'inkd:chk')], [ib('⚠️ Tekshiruvsiz davom etish', 'inkd:skip')]] } });
+  }
+  const before = d.sheetBefore, after = sh.total ?? null;
+  const grew = before != null && after != null ? after - before : null;
+  if (grew != null && grew <= 0) return inkdAskSheet(chatId, d, `⚠️ <b>Sheet'da o‘zgarish ko‘rinmadi</b> — “${esc((await inkSheetCfg()).branch)}” topshirgan: ${sum(after || 0)} (avval ham ${sum(before || 0)}).\nAvval sheet'ga kiriting. Kiritgan bo‘lsangiz — Google 1–5 daqiqada yangilaydi, keyin qayta tekshiring.`);
+  const st = `${after != null ? sum(after) : '—'}${grew != null ? ` (+${sum(grew)})` : ''} · ${sh.status || ''}`;
+  const d2 = { ...d, sheetOk: true, sheetAfter: after, sheetStatus: st };
+  await setSession(chatId, 'inkd_photo', d2);
+  await send(chatId, `✅ <b>Sheet tasdiqlandi</b>: topshirgan ${st}${grew != null && grew !== d.amount ? `\n<i>ℹ️ Sheet'dagi o‘sish (${sum(grew)}) topshirilgan summadan (${sum(d.amount)}) farq qiladi — tekshirib qo‘ying.</i>` : ''}\n\n🧾 Endi <b>bank chekining rasmini</b> yuboring:`, { reply_markup: CANCEL_KB });
+}
+async function inkdHookPost(chatId: number, d: any, from: any) {
+  const c = await inkSheetCfg();
+  if (!c.hook) return inkdAskSheet(chatId, d);
+  await typing(chatId);
+  try {
+    const r = await fetch(c.hook.url!, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ secret: c.hook.secret, branch: c.branch, date: dmyY(d.depositDate), week: `${dmyY(d.cycleFrom)}–${dmyY(d.bankDate)}`, amount: d.amount, by: me()?.full_name || from?.first_name || '' }) });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok || !out?.ok) return inkdAskSheet(chatId, d, `⚠️ Bot sheetga yoza olmadi: ${esc(out?.error || r.status)}. Qo‘lda kiriting.`);
+  } catch (e) { return inkdAskSheet(chatId, d, `⚠️ Bot sheetga yoza olmadi: ${esc((e as Error).message)}. Qo‘lda kiriting.`); }
+  await send(chatId, '📤 Sheetga yozildi. Tekshiryapman…');
+  return inkdCheck(chatId, d);
+}
+async function inkdSave(chatId: number, d: any, file: { id: string; kind: string }, from: any) {
+  const by = me()?.full_name || from?.first_name || '';
+  const { data: x, error } = await admin.from('crm_edu_inkassa_deposits').insert({
+    by_tg: from.id, by_name: by, amount: d.amount, expected: d.expected || null, cycle_from: d.cycleFrom, bank_date: d.bankDate, deposit_date: d.depositDate,
+    sheet_ok: !!d.sheetOk, sheet_before: d.sheetBefore ?? null, sheet_after: d.sheetAfter ?? null, sheet_status: d.sheetStatus || (d.sheetErr ? `tekshirilmadi: ${d.sheetErr}` : null),
+    photo_file_id: file.id, photo_kind: file.kind
+  }).select('*').single();
+  await setSession(chatId, null);
+  if (error || !x) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error?.message || '')}`, { reply_markup: menu() });
+  const cap = `🏦 <b>Inkassa bankka topshirildi</b> · #${x.id}\n📅 Davr: ${dmyY(x.cycle_from)}–${dmyY(x.bank_date)} · topshirildi ${dmyY(x.deposit_date)}\n💵 <b>${sum(x.amount)}</b>${x.expected ? ` (Edutizim: ${sum(x.expected)}${x.amount < x.expected ? ` · ⚠️ ${sum(x.expected - x.amount)} kam` : ''})` : ''}\n📊 Sheet: ${x.sheet_ok ? '✅ ' + esc(x.sheet_status || '') : '⚠️ tekshirilmadi'}\n👤 ${esc(by)}`;
+  await send(chatId, `✅ Saqlandi.\n\n${cap}`, { reply_markup: menu() });
+  for (const id of await topIds()) if (id !== String(from.id)) await tg(await token(), file.kind === 'photo' ? 'sendPhoto' : 'sendDocument', { chat_id: id, [file.kind === 'photo' ? 'photo' : 'document']: file.id, caption: cap.slice(0, 1000), parse_mode: 'HTML' }).catch(() => {});
+}
+async function inkdSendCheck(chatId: number, id: number) {
+  const { data: x } = await admin.from('crm_edu_inkassa_deposits').select('*').eq('id', id).maybeSingle();
+  if (!x) return void send(chatId, 'Topilmadi.');
+  const cap = `🧾 #${x.id} · ${dmyY(x.deposit_date)} · <b>${sum(x.amount)}</b> · ${esc(x.by_name || '')}\n📅 Davr ${dmyY(x.cycle_from)}–${dmyY(x.bank_date)} · 📊 ${x.sheet_ok ? '✅' : '⚠️'} ${esc(x.sheet_status || '')}`;
+  await tg(await token(), x.photo_kind === 'photo' ? 'sendPhoto' : 'sendDocument', { chat_id: chatId, [x.photo_kind === 'photo' ? 'photo' : 'document']: x.photo_file_id, caption: cap.slice(0, 1000), parse_mode: 'HTML' });
+}
+// 🧾 Haftalik: har davr — kerak (Edutizim), topshirilgan, cheklar
+async function inkdWeekly(chatId: number, mine = false, from?: any) {
+  await typing(chatId);
+  const cyc = lastCycles(8);
+  let exp = new Map<string, number>(); let expErr = '';
+  try { exp = await inkExpected(cyc); } catch (e) { expErr = (e as Error).message; }
+  let q = admin.from('crm_edu_inkassa_deposits').select('*').gte('cycle_from', isoD(cyc[cyc.length - 1].from)).order('deposit_date', { ascending: false });
+  if (mine && from?.id) q = q.eq('by_tg', from.id);
+  const { data } = await q;
+  const L = data || [];
+  const blocks: string[] = []; const btns: any[] = [];
+  let missing = 0;
+  for (const c of cyc) {
+    const k = isoD(c.from), e = exp.get(k) || 0, ds = L.filter((x: any) => x.cycle_from === k), got = ds.reduce((a: number, x: any) => a + Number(x.amount), 0);
+    if (!ds.length && e > 0 && !cycOpen(c)) missing++;
+    const mark = !ds.length ? (cycOpen(c) ? '⏳ joriy davr (Juma kelmagan)' : e ? '❌ kiritilmagan' : '—') : got >= e ? '✅' : `⚠️ ${sum(e - got)} kam`;
+    blocks.push(`📅 <b>${cycLabel(c)}</b> · kerak ${sum(e)} · topshirildi <b>${sum(got)}</b> ${mark}${ds.map((x: any) => `\n   • ${dmyY(x.deposit_date)} — ${sum(x.amount)} · ${esc(x.by_name || '')} · 📊${x.sheet_ok ? '✅' : '⚠️'} · 🧾 #${x.id}`).join('')}`);
+    ds.forEach((x: any) => btns.push(ib(`🧾 #${x.id} ${dmy(cycFromIso(x.deposit_date))} ${sum(x.amount).replace(' so‘m', '')}`, `inkd:p:${x.id}`)));
+  }
+  const rows: any[] = [];
+  for (let i = 0; i < Math.min(btns.length, 16); i += 2) rows.push(btns.slice(i, i + 2));
+  rows.push([ib(mine ? '👥 Hammasi' : '👤 Faqat meniki', mine ? 'inkd:all' : 'inkd:mine'), ib(`📅 Kiritilmagan haftalar${missing ? ` (${missing})` : ''}`, 'inkd:wk')]);
+  rows.push([ib('🏦 Bankka topshirdim', 'inkd:new')]);
+  if (role() === 'top') rows.push([ib('⚙️ Sheet sozlash', 'inkd:cfg')]);
+  await sendLong(chatId, `🧾 <b>Inkassa cheklari · haftalar bo‘yicha</b>${mine ? ' · faqat meniki' : ''}\n<i>Davr: Shanba–Juma, Juma bankka. “Kerak” — Edutizim “Naqd Inkassa” kirimi.</i>${expErr ? `\n⚠️ Edutizim: ${esc(expErr)}` : ''}\n\n${blocks.join('\n\n')}`, { reply_markup: { inline_keyboard: rows } });
+}
+async function inkdMissing(chatId: number) {
+  await typing(chatId);
+  const cyc = lastCycles(8);
+  let exp = new Map<string, number>();
+  try { exp = await inkExpected(cyc); } catch { /* */ }
+  const { data } = await admin.from('crm_edu_inkassa_deposits').select('cycle_from,amount').gte('cycle_from', isoD(cyc[cyc.length - 1].from));
+  const got = new Map<string, number>(); (data || []).forEach((x: any) => got.set(x.cycle_from, (got.get(x.cycle_from) || 0) + Number(x.amount)));
+  const list = cyc.map(c => ({ c, k: isoD(c.from), e: exp.get(isoD(c.from)) || 0, g: got.get(isoD(c.from)) || 0 }));
+  const miss = list.filter(x => x.e > 0 && x.g < x.e && !cycOpen(x.c));
+  await send(chatId, `📅 <b>Haftani tanlang</b>\n${miss.length ? `Kiritilmagan / kam: <b>${miss.length}</b> ta` : '✅ Oxirgi 8 hafta hammasi kiritilgan'}\n\n${list.map(x => `${x.g >= x.e && x.g ? '✅' : x.g ? '⚠️' : x.e ? '❌' : '▫️'} ${cycLabel(x.c)} · kerak ${sum(x.e)}${x.g ? ` · topshirildi ${sum(x.g)}` : ''}`).join('\n')}`, {
+    reply_markup: { inline_keyboard: list.map(x => [ib(`${x.g >= x.e && x.g ? '✅' : x.g ? '⚠️' : x.e ? '❌' : '▫️'} ${cycLabel(x.c)} · ${sum(Math.max(0, x.e - x.g))}`, `inkd:w:${x.k}`)]) }
+  });
+}
+const APPS_SCRIPT = (secret: string) => `// Registan bot → shu Google Sheet'ga inkassa qatorini yozadi.
+// O'rnatish: Sheet → Kengaytmalar → Apps Script → shu kodni qo'ying → Saqlash →
+// Joylashtirish (Deploy) → Yangi joylashtirish → Turi: Veb-ilova → "Kim ishga tushiradi": Men,
+// "Kimga ruxsat": Hamma → Joylashtirish → chiqqan /exec havolani botga yuboring (⚙️ Sheet sozlash).
+const SECRET = '${secret}';
+const SHEET_NAME = 'Registan bot'; // shu nomli varaq bo'lmasa — yaratiladi
+
+function doPost(e) {
+  try {
+    const d = JSON.parse(e.postData.contents);
+    if (d.secret !== SECRET) return out({ ok: false, error: 'secret' });
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = ss.getSheetByName(SHEET_NAME) || ss.insertSheet(SHEET_NAME);
+    if (sh.getLastRow() === 0) sh.appendRow(['Sana', 'Filial', 'Hafta', 'Summa', 'Kim', 'Kiritilgan vaqt']);
+    sh.appendRow([d.date, d.branch, d.week, Number(d.amount), d.by, new Date()]);
+    return out({ ok: true });
+  } catch (err) { return out({ ok: false, error: String(err) }); }
+}
+function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+`;
+async function inkdCallback(chatId: number, data: string, s: any, from: any) {
+  const p = data.split(':');
+  if (data === 'inkd:new') return inkdStart(chatId);
+  if (data === 'inkd:wk') return inkdMissing(chatId);
+  if (p[1] === 'w') return inkdStart(chatId, p[2]);
+  if (data === 'inkd:mine') return inkdWeekly(chatId, true, from);
+  if (data === 'inkd:all') return inkdWeekly(chatId, false, from);
+  if (p[1] === 'p') return inkdSendCheck(chatId, Number(p[2]));
+  if (data === 'inkd:cfg') {
+    if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer.');
+    const c = await inkSheetCfg();
+    const secret = c.hook?.secret || crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+    await setSession(chatId, 'inkd_cfg', { secret });
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    form.append('document', new Blob([APPS_SCRIPT(secret)], { type: 'text/plain' }), 'registan_inkassa_apps_script.gs');
+    form.append('caption', 'Apps Script kodi (bot sheetga o‘zi yozishi uchun) — ichida yo‘riqnoma bor.');
+    await tg(await token(), 'sendDocument', form).catch(() => {});
+    return void send(chatId, `⚙️ <b>Sheet sozlamalari</b>\n📊 Sheet: ${esc(c.url)}\n🏢 Filial qatori: <b>${esc(c.branch)}</b>\n📤 Bot yozishi: ${c.hook ? '✅ ulangan' : '❌ ulanmagan'}\n\nYuboring:\n• Apps Script <b>/exec</b> havolasi — bot sheetga o‘zi yozadi\n• yoki yangi Google Sheet havolasi — tekshiruv shu sheetda bo‘ladi\n• yoki <b>filial: Qarshi Globus</b> — qator nomi`, { reply_markup: CANCEL_KB });
+  }
+  if (p[1] === 'a') {
+    if (s.step !== 'inkd_amt') return inkdStart(chatId);
+    return inkdAskDate(chatId, { ...s.data, amount: Number(p[2]) });
+  }
+  if (p[1] === 'd') {
+    if (s.step !== 'inkd_date') return inkdStart(chatId);
+    return inkdAskSheet(chatId, { ...s.data, depositDate: p[2] });
+  }
+  if (data === 'inkd:chk') { if (s.step !== 'inkd_sheet') return inkdStart(chatId); return inkdCheck(chatId, s.data); }
+  if (data === 'inkd:hook') { if (s.step !== 'inkd_sheet') return inkdStart(chatId); return inkdHookPost(chatId, s.data, from); }
+  if (data === 'inkd:skip') {
+    if (s.step !== 'inkd_sheet' || !s.data.sheetErr) return inkdStart(chatId);
+    await setSession(chatId, 'inkd_photo', { ...s.data, sheetOk: false });
+    return void send(chatId, '⚠️ Sheet tekshirilmadi deb yoziladi.\n\n🧾 Bank chekining <b>rasmini</b> yuboring:', { reply_markup: CANCEL_KB });
+  }
+}
+// Matn/rasm qadamlari; qayta ishlansa true
+async function inkdStep(chatId: number, s: any, m: any, text: string): Promise<boolean> {
+  switch (s.step) {
+    case 'inkd_amt': {
+      const a = parseAmount(text);
+      if (!a || a < 1000) { await send(chatId, 'Summani yozing, masalan: <b>6 250 000</b> yoki <b>6.25 mln</b>'); return true; }
+      await inkdAskDate(chatId, { ...s.data, amount: a }); return true;
+    }
+    case 'inkd_date': {
+      const d = parsePast(text);
+      if (!d) { await send(chatId, 'Sanani yozing, masalan: <b>27.11</b> (kelajakdagi sana bo‘lmaydi)'); return true; }
+      await inkdAskSheet(chatId, { ...s.data, depositDate: d }); return true;
+    }
+    case 'inkd_sheet':
+      await send(chatId, 'Avval sheet\'ga kiriting va “✅ Kiritdim — tekshirish” ni bosing.'); return true;
+    case 'inkd_photo': {
+      const ph = m.photo?.length ? m.photo[m.photo.length - 1] : null;
+      const doc = m.document && (/^image\//.test(m.document.mime_type || '') || /pdf/i.test(m.document.mime_type || '')) ? m.document : null;
+      if (!ph && !doc) { await send(chatId, '🧾 Chekning <b>rasmini</b> yuboring (yoki PDF).'); return true; }
+      await inkdSave(chatId, s.data, ph ? { id: ph.file_id, kind: 'photo' } : { id: doc.file_id, kind: 'document' }, m.from); return true;
+    }
+    case 'inkd_cfg': {
+      if (role() !== 'top') return false;
+      const t = text.trim();
+      if (/script\.google\.com\/macros\/s\/[^/]+\/exec/i.test(t)) {
+        await admin.from('crm_settings').upsert({ key: 'inkSheetHook', value: { url: t.match(/https:\/\/script\.google\.com\/macros\/s\/[^/\s]+\/exec/i)?.[0], secret: s.data.secret } });
+        await setSession(chatId, null); await send(chatId, '✅ Bot endi sheetga o‘zi yoza oladi (“📤 Bot o‘zi sheetga kiritsin” tugmasi chiqadi).', { reply_markup: menu() }); return true;
+      }
+      if (/docs\.google\.com\/spreadsheets\/d\//i.test(t)) {
+        await admin.from('crm_settings').upsert({ key: 'inkSheetUrl', value: t });
+        await setSession(chatId, null); await send(chatId, '✅ Sheet havolasi saqlandi.', { reply_markup: menu() }); return true;
+      }
+      const f = t.match(/^filial\s*:\s*(.{2,60})$/i);
+      if (f) { await admin.from('crm_settings').upsert({ key: 'inkSheetBranch', value: f[1].trim() }); await setSession(chatId, null); await send(chatId, `✅ Filial qatori: <b>${esc(f[1].trim())}</b>`, { reply_markup: menu() }); return true; }
+      await send(chatId, '⚠️ /exec havola, sheet havolasi yoki “filial: …” yuboring.'); return true;
+    }
+  }
+  return false;
 }
 
 async function expenseCategory(chatId: number, idx: number) {
@@ -3580,7 +3864,7 @@ async function myStats(chatId: number, which: 'm' | 'pm' = 'm') {
 // =========================================================
 const ACCESS: Record<string, Role[]> = {
   // matn tugmalari
-  [B_IN]: ['top'], [B_OUT]: ['top'], [B_STATS]: ['top', 'senior'], [B_EXP]: ['top', 'senior'], [B_INK]: ['top', 'senior'], [B_SCHED]: ['top', 'senior', 'service', 'teacher', 'media'], [B_PHONES]: ['top', 'senior', 'service', 'teacher', 'media'], [B_BOOK]: ['teacher', 'top'], [B_BOOKS]: ['top'], [B_PUB]: ['top'], [B_STOCK]: ['top', 'senior'], [B_MEDIA]: ['top', 'senior', 'media'], [B_REPORTS]: ['top', 'senior'], [B_AI]: ['top', 'senior', 'service', 'teacher', 'media'], [B_TEACH]: ['top', 'senior'], [B_TASKS]: ['top', 'senior'], [B_ADMIN]: ['top'], [B_BELL]: ['top', 'senior'], [B_PRICE]: ['top', 'senior'], [B_NEW]: ['top', 'senior', 'service'], [B_MGR]: ['top', 'senior'],
+  [B_IN]: ['top'], [B_OUT]: ['top'], [B_STATS]: ['top', 'senior'], [B_EXP]: ['top', 'senior'], [B_INK]: ['top', 'senior'], [B_INKD]: ['top', 'senior'], [B_SCHED]: ['top', 'senior', 'service', 'teacher', 'media'], [B_PHONES]: ['top', 'senior', 'service', 'teacher', 'media'], [B_BOOK]: ['teacher', 'top'], [B_BOOKS]: ['top'], [B_PUB]: ['top'], [B_STOCK]: ['top', 'senior'], [B_MEDIA]: ['top', 'senior', 'media'], [B_REPORTS]: ['top', 'senior'], [B_AI]: ['top', 'senior', 'service', 'teacher', 'media'], [B_TEACH]: ['top', 'senior'], [B_TASKS]: ['top', 'senior'], [B_ADMIN]: ['top'], [B_BELL]: ['top', 'senior'], [B_PRICE]: ['top', 'senior'], [B_NEW]: ['top', 'senior', 'service'], [B_MGR]: ['top', 'senior'],
   [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service'], [B_DEBT]: ['top', 'senior', 'service'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_VOUCH]: ['top', 'senior'],
   [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher'], [B_PDF]: ['teacher']
 };
@@ -3664,6 +3948,7 @@ async function onMessage(m: any) {
   if (isMgr && (text === B_EXP || cmd === '/xarajat')) return expenses(chatId, 'week');
   if (isMgr && cmd === '/xarajat_oy') return expenses(chatId, 'month');
   if (isMgr && (text === B_INK || cmd === '/inkassa')) return inkassa(chatId, 'cur');
+  if (isMgr && (text === B_INKD || cmd === '/inkchek')) return inkdWeekly(chatId, false, m.from);
   if ((text === B_SCHED || cmd === '/jadval')) return scheduleSend(chatId, false);
   if ((text === B_MEDIA || cmd === '/montaj') && ['top', 'senior', 'media'].includes(r)) return mediaOpen(chatId);
   if (isMgr && (text === B_REPORTS || cmd === '/hisobot')) return reportsHub(chatId);
@@ -3706,6 +3991,7 @@ async function onMessage(m: any) {
 
   const s = await getSession(chatId);
   if (isTop && await catalogStep(chatId, s, text, m.from)) return;
+  if (isMgr && String(s.step || '').startsWith('inkd_') && await inkdStep(chatId, s, m, text)) return;
   if (isTop && s.step === 'cq_op') {
     const res = await addCallOp(chatId, text);
     if (res.startsWith('⚠️')) return void send(chatId, res);
@@ -3990,6 +4276,7 @@ async function onCallback(q: any) {
   if (data.startsWith('dbt:t:')) return debtTeacher(chatId, data.slice(6));
   if (data === 'st:sync') { await sync(chatId); return stats(chatId); }
   if (data.startsWith('ex:')) return expenses(chatId, data.slice(3) as Period);
+  if (data.startsWith('inkd:')) return inkdCallback(chatId, data, s, q.from);
   if (data.startsWith('ink:')) return inkassa(chatId, data.slice(4));
   if (data === 'sch:r') return scheduleSend(chatId, true);
   if (data.startsWith('ph:')) return phonesCallback(chatId, data);
