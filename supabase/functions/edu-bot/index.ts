@@ -70,7 +70,7 @@ const MENU_SENIOR = persist([[B_FCALL, B_FDAY], [B_FPROM], [B_ATT, B_RISK], [B_N
 const MENU_SERVICE = persist([[B_FCALL, B_FPROM], [B_ATT, B_RISK], [B_NEW, B_MY], [B_FIND, B_DEBT], [B_LEAD, B_ORDER], [B_LREQ, B_CALL], [B_SCHED, B_AI], [B_PHONES]]);
 const MENU_TEACHER = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 const MENU_DIRECTOR = persist([[B_REPORTS, B_FDAY], [B_STATS, B_EXP], [B_INK, B_INKD], [B_ATT], [B_TEACH, B_NEW], [B_RISK, B_STOCK], [B_SCHED, B_AI], [B_PHONES]]);
-const MENU_FINANCE = persist([[B_FCALL, B_FPROM], [B_FDAY, B_FKPI], [B_DEBT, B_FIND], [B_FBR, B_PHONES]]);
+const MENU_FINANCE = persist([[B_FCALL, B_FPROM], [B_FDAY, B_FKPI], [B_DEBT, B_FIND], [B_FBR]]);
 const MENU_MEDIA = persist([[B_MEDIA, B_AI], [B_SCHED, B_PHONES]]);
 const MENU_TEACHER_BOOK = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 // Bosh sahifadagi bosib tanlanadigan (inline) bo'limlar — rolga qarab
@@ -81,7 +81,7 @@ const GO_ROWS: Record<string, string[][]> = {
   service: [['davomat', 'xavf'], ['yangi', 'natijam'], ['qidir', 'qarz'], ['lid', 'buyurtma'], ['lidsorov', 'call'], ['jadval', 'ai'], ['raqam']],
   teacher: [['natijam', 'myvazifa'], ['myqarz', 'pdf'], ['jadval', 'raqam'], ['ai']],
   media: [['montaj', 'ai'], ['jadval', 'raqam']],
-  finance: [['fcall', 'fprom'], ['fday', 'fkpi'], ['qarz', 'qidir'], ['ffil', 'raqam']],
+  finance: [['fcall', 'fprom'], ['fday', 'fkpi'], ['qarz', 'qidir'], ['ffil']],
   director: [['hisobot'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['davomat'], ['ustoz', 'yangi'], ['xavf', 'ombor'], ['jadval', 'ai'], ['raqam']],
   teacherBook: [['natijam', 'myvazifa'], ['myqarz', 'kitob'], ['pdf'], ['jadval', 'raqam'], ['ai']]
 };
@@ -3098,7 +3098,8 @@ async function syncCommands(chatId: number | string, r: Role) {
   // Pastki chapdagi Mini App tugmasi: xodimlarga — 📊 Davomat, qolganlarga — buyruqlar
   const media = r === 'media';
   const url = media ? await getSetting<string>('eduMontajAppUrl', '') : ['top', 'senior', 'service', 'teacher', 'finance'].includes(r) ? await getSetting<string>('eduAttendanceAppUrl', '') : '';
-  await tg(await token(), 'setChatMenuButton', { chat_id: Number(chatId), menu_button: url ? { type: 'web_app', text: media ? '🎬 Montaj' : '📊 Davomat', web_app: { url } } : { type: 'commands' } }).catch(() => {});
+  const fin = r === 'finance';
+  await tg(await token(), 'setChatMenuButton', { chat_id: Number(chatId), menu_button: url ? { type: 'web_app', text: media ? '🎬 Montaj' : fin ? '💰 Kassa' : '📊 Davomat', web_app: { url: fin ? `${url.split('#')[0]}#kassa` : url } } : { type: 'commands' } }).catch(() => {});
 }
 
 async function resolveUser(from: any): Promise<{ role: Role; user: any }> {
@@ -4192,6 +4193,8 @@ async function sendLong(chatId: number, text: string, extra: Record<string, unkn
 // 📊 Animatsiyali davomat (Mini App): Toq va Juft kunlar alohida
 async function attAppRow(): Promise<any[]> {
   const url = await getSetting<string>('eduAttendanceAppUrl', '');
+  // Moliyachiga — faqat kassa (davomat ko'rinmaydi)
+  if (role() === 'finance') return url ? [[{ text: '💰 Kassa (Mini App)', web_app: { url: `${url.split('#')[0]}#kassa` } }]] : [];
   return url ? [[{ text: '📊 Davomat: Toq / Juft (animatsiya)', web_app: { url } }]] : [];
 }
 async function attendanceView(chatId: number, day: 'today' | 'yesterday' = 'today') {
@@ -4781,7 +4784,7 @@ async function myStats(chatId: number, which: 'm' | 'pm' = 'm') {
 // =========================================================
 const ACCESS: Record<string, Role[]> = {
   // matn tugmalari
-  [B_IN]: ['top'], [B_OUT]: ['top'], [B_STATS]: ['top', 'senior'], [B_EXP]: ['top', 'senior'], [B_INK]: ['top', 'senior'], [B_INKD]: ['top', 'senior'], [B_SCHED]: ['top', 'senior', 'service', 'teacher', 'media'], [B_PHONES]: ['top', 'senior', 'service', 'teacher', 'media', 'finance'], [B_BOOK]: ['teacher', 'top'], [B_BOOKS]: ['top'], [B_PUB]: ['top'], [B_STOCK]: ['top', 'senior'], [B_MEDIA]: ['top', 'senior', 'media'], [B_REPORTS]: ['top', 'senior'], [B_AI]: ['top', 'senior', 'service', 'teacher', 'media'], [B_TEACH]: ['top', 'senior'], [B_TASKS]: ['top', 'senior'], [B_ADMIN]: ['top'], [B_BELL]: ['top', 'senior'], [B_PRICE]: ['top', 'senior'], [B_NEW]: ['top', 'senior', 'service'], [B_MGR]: ['top', 'senior'],
+  [B_IN]: ['top'], [B_OUT]: ['top'], [B_STATS]: ['top', 'senior'], [B_EXP]: ['top', 'senior'], [B_INK]: ['top', 'senior'], [B_INKD]: ['top', 'senior'], [B_SCHED]: ['top', 'senior', 'service', 'teacher', 'media'], [B_PHONES]: ['top', 'senior', 'service', 'teacher', 'media'], [B_BOOK]: ['teacher', 'top'], [B_BOOKS]: ['top'], [B_PUB]: ['top'], [B_STOCK]: ['top', 'senior'], [B_MEDIA]: ['top', 'senior', 'media'], [B_REPORTS]: ['top', 'senior'], [B_AI]: ['top', 'senior', 'service', 'teacher', 'media'], [B_TEACH]: ['top', 'senior'], [B_TASKS]: ['top', 'senior'], [B_ADMIN]: ['top'], [B_BELL]: ['top', 'senior'], [B_PRICE]: ['top', 'senior'], [B_NEW]: ['top', 'senior', 'service'], [B_MGR]: ['top', 'senior'],
   [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
   [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher'], [B_PDF]: ['teacher']
 };
@@ -4793,7 +4796,7 @@ function cbAllowed(data: string, r: Role) {
   const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x'];
   if (p === 'brq') return r === 'blocked';
   if (['go', 'home', 'acc', 'acl', 'acu'].includes(p)) return ['top', 'senior', 'service', 'teacher', 'media', 'finance'].includes(r);
-  if (r === 'finance') return ['fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'ph', 'x'].includes(p);
+  if (r === 'finance') return ['fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'x'].includes(p);
   if (r === 'media') return ['ai', 'ph', 'sch'].includes(p);
   if (r === 'top') return true;
   if (r === 'senior') return !['al', 'olq', 'epr', 'bf', 'pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);

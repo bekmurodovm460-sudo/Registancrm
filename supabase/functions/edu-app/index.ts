@@ -358,7 +358,7 @@ Deno.serve(async req => {
       return json(await kassaCancelApp(user, u, String(body.id || '')));
     }
     if (body.action === 'attendance') {
-      if (role === 'media') return json({ ok: false, error: 'Davomat media roli uchun yopiq' }, 403);
+      if (role === 'media' || role === 'finance') return json({ ok: false, error: role === 'finance' ? 'Moliyachiga faqat kassa ochiq' : 'Davomat media roli uchun yopiq' }, 403);
       const kind = body.kind === 'juft' ? 'juft' : 'toq';
       const today = localYmd(Date.now());
       let day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day || '')) ? String(body.day) : lastDayOf(kind);

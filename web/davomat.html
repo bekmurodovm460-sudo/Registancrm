@@ -104,6 +104,7 @@
   @keyframes rot { to { transform: rotate(360deg); } }
   /* ---------- Bo'lim almashtirgich va 💰 Kassa ---------- */
   .sect { position: relative; z-index: 1; display: inline-flex; gap: 4px; margin-top: 12px; background: rgba(255,255,255,.12); border-radius: 12px; padding: 4px; }
+  .sect[hidden] { display: none; }
   .sect button { border: 0; background: none; color: #C7D2FE; font: 700 13px Inter, sans-serif; padding: 7px 12px; border-radius: 9px; cursor: pointer; }
   .sect button.on { background: #fff; color: var(--navy); }
   body.kassa .att-only { display: none !important; }
@@ -305,7 +306,10 @@ async function loadKassa() {
   try {
     const d = await api({ action: 'kassa' });
     if (!d.ok) throw new Error(d.error || 'Xatolik');
-    K.data = d; renderKassa();
+    K.data = d;
+    // Moliyachiga faqat kassa: davomat bo'limi ko'rinmaydi
+    if (d.role === 'finance') $('sect').hidden = true; else if (['top', 'senior'].includes(d.role)) $('sect').hidden = false;
+    renderKassa();
   } catch (e) { $('kassa').innerHTML = `<div class="kbox"><div class="err">⚠️ ${esc(e.message)}</div></div>`; }
   finally { btn.classList.remove('spin'); }
 }
@@ -375,7 +379,7 @@ $('sect').addEventListener('click', e => { const b = e.target.closest('button');
 // Bugungi kun turini avtomatik tanlash (Du/Ch/Ju → toq, Se/Pa/Sh → juft)
 (() => { const wd = new Date(Date.now() + 5 * 3600e3).getUTCDay(); if (PAT.juft.includes(wd)) { state.kind = 'juft'; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.k === 'juft')); $('tabs').classList.add('juft'); } })();
 // #kassa bilan ochilsa — darhol kassa (botdagi “💰 Kassa” tugmasidan)
-if (location.hash === '#kassa') { $('sect').hidden = false; setSection('kassa'); } else load();
+if (location.hash === '#kassa') { setSection('kassa'); } else load();
 </script>
 </body>
 </html>
