@@ -89,3 +89,18 @@ supabase/
 - `meet.jit.si` hozir xonani ochish uchun birinchi kirgan odamdan (moderator) Google/GitHub orqali kirishni so‘raydi; a’zolar keyin oddiy kiradi. Boshqa Jitsi server (masalan o‘zingizniki yoki 8x8.vc) ⚙️ Sozlamalar → Jitsi domeni’da o‘zgartiriladi.
 - Bot kitob fayllarini `protect_content` bilan yuboradi (forward/saqlash cheklanadi). Faqat tarqatishga huquqingiz bor kitoblarni yuklang.
 - Bepul Supabase: Storage 1 GB, edge function so‘rovi ~150 s — juda ko‘p qatnashchili tanlovda sertifikatlar yuborilishi uzilsa, “↻ Qayta e’lon” bosing (qayta yuborishda ballar takrorlanmaydi).
+
+## «Yosh kitobxon» (20–30 yosh) — bot
+
+- Ro‘yxatda **tug‘ilgan yil** so‘raladi; faqat 20–30 yoshdagilar o‘tadi (`ka_settings.ageRange`).
+- Menyu: 🎧 Audio kitoblar · 📄 PDF kitoblar (bosilsa fayl yuklanadi) · 🎓 Tayyorlov kurslari (F.I.Sh., tug‘ilgan yil, telefon, shahar, onlayn/oflayn, qulay vaqt) + avvalgi bo‘limlar.
+- **Bot adminligi (CRM’siz):** botga `/admin KOD` (kod: `ka_secrets.bot_admin_code`). So‘ng audio/PDF faylni izohi `Nomi — Muallif` bilan yuborsangiz — kitob qo‘shiladi; `/arizalar` (CSV), `/statistika`, `/kitobadmin`.
+
+## 🎥 Video-darslar (Zoom + CRM)
+
+- 8x8 **JaaS**: ilova ichida video, ekran ulashish, chat, qo‘l ko‘tarish, kutish xonasi, yozib olish. Ustoz — moderator, a’zo — oddiy qatnashuvchi (token serverda imzolanadi, `ka-meet`).
+- Sozlash: CRM → ⚙️ Sozlamalar → 🎥 Video: App ID, API Key ID, shaxsiy kalit (.pk). JaaS Webhooks’ga ko‘rsatilgan manzilni qo‘shing (Recording uploaded, Room destroyed).
+- Bosh sahifa: “🎥 Yangi dars” (darhol), “📅 Rejalashtirish”; 📅 Darslar jadvali (hafta); 📋 Davomat (kim qancha o‘tirdi, kelmaganlar, Excel); 🎬 Yozuvlar (8x8 havolasi 24 soat).
+- A’zolar Telegram’dagi “🎥 Darsga kirish” tugmasi bilan Mini App ichida kiradi (`meet.html?m=<id>`), 15 daqiqa oldin ochiladi.
+- PWA: `manifest.webmanifest`, `sw.js` — “⬇️ Ilovani o‘rnatish”.
+- Funksiyalar GitHub’dagi aniq commit’dan import qilinib joylangan (`import 'https://raw.githubusercontent.com/…/<sha>/…'`).
