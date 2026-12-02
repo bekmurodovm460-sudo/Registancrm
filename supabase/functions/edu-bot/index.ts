@@ -3930,6 +3930,8 @@ async function finStudents(branch?: string | null) {
       // Aktiv — guruhda haqiqatan "active" holatda (tugatgan/chiqib ketganlar sanalmaydi; Edutizim'dagi aktiv soniga mos)
       const st = { ...toStudent(r), branch: String(r.data?._branch?.id || ''), branchName: String(r.data?._branch?.name || ''), frozen: gl.some(g => g?.state === 'frozen') && !gl.some(g => g?.state === 'active') };
       if (Array.isArray(r.data?.groupsList)) st.active = gl.some(g => g?.state === 'active');
+      // Edutizim holati ("Aktiv" filtri) bo'lsa — aynan Edutizimdagi son bilan bir xil
+      if (r.data?._state) st.active = r.data._state === 'active';
       if (!branch || st.branch === branch) out.push(st);
     });
     if (!data || data.length < 1000) break;
@@ -4645,14 +4647,18 @@ async function chalData(force = false) {
   brs.forEach(b => acc.set(b.id, { active: 0, newStudents: 0, leftNew: 0, leftActive: 0 }));
   const t = (v: any) => { const x = v ? Date.parse(String(v)) : NaN; return Number.isFinite(x) ? x : NaN; };
   for (let from = 0; from < 40000; from += 1000) {
-    const { data } = await admin.from('crm_edu_students').select('br:data->_branch->>id,gl:data->groupsList,nd:data->>newDate,ad:data->>archiveDate').range(from, from + 999);
+    const { data } = await admin.from('crm_edu_students').select('br:data->_branch->>id,gl:data->groupsList,nd:data->>newDate,ad:data->>archiveDate,st:data->>_state,ps:data->>prevState').range(from, from + 999);
     for (const r of (data || []) as any[]) {
       const br = r.br ?? r.data?._branch?.id, gl = r.gl ?? r.data?.groupsList;
       const a = acc.get(String(br || '')); if (!a) continue;
-      if (Array.isArray(gl) && gl.some((g: any) => g?.state === 'active')) a.active++;
+      const st = r.st ?? r.data?._state, ps = r.ps ?? r.data?.prevState;
+      // Aktiv va yangi — Edutizim holati bo'yicha (Edutizimdagi "Aktiv"/"Yangi" sonlari bilan bir xil)
+      if (st ? st === 'active' : Array.isArray(gl) && gl.some((g: any) => g?.state === 'active')) a.active++;
+      if (st === 'new') a.newStudents++;
       const nd = t(r.nd ?? r.data?.newDate), ad = t(r.ad ?? r.data?.archiveDate);
-      if (nd >= start && nd <= now) a.newStudents++;
-      if (ad >= weekFrom && ad <= now) { if (nd >= start) a.leftNew++; else a.leftActive++; }
+      if (!st && nd >= start && nd <= now) a.newStudents++;
+      // Arxiv (oxirgi 7 kun): arxivgacha holati — yangi yoki aktiv talaba
+      if (ad >= weekFrom && ad <= now && st !== 'active' && st !== 'new') { if (ps === 'new') a.leftNew++; else if (ps === 'active' || !ps) a.leftActive++; }
     }
     if (!data || data.length < 1000) break;
   }

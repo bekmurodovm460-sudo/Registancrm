@@ -58,8 +58,8 @@ async function linkedLogin(base: string, site: string, phone: string, password: 
   throw new Error('Edutizim: kirib bo‘lmadi');
 }
 
-async function fetchPage(base: string, path: string, headers: Record<string, string>, page: number, limit: number) {
-  const res = await fetch(`${base}${path}`, { method: 'POST', headers, body: JSON.stringify({ page, limit }) });
+async function fetchPage(base: string, path: string, headers: Record<string, string>, page: number, limit: number, extra: Record<string, unknown> = {}) {
+  const res = await fetch(`${base}${path}`, { method: 'POST', headers, body: JSON.stringify({ ...extra, page, limit }) });
   if (res.status === 401) throw new Error('Edutizim sessiyasi rad etildi (401)');
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`${path}: ${res.status} ${body?.message || ''}`);
@@ -69,22 +69,33 @@ async function fetchPage(base: string, path: string, headers: Record<string, str
 }
 
 // 1-sahifadan jami sonni bilib, qolgan sahifalarni 8 tadan parallel olamiz
-async function fetchAll(base: string, path: string, headers: Record<string, string>) {
+async function fetchAll(base: string, path: string, headers: Record<string, string>, extra: Record<string, unknown> = {}) {
   const seen = new Map<string, any>();
   const add = (items: any[]) => items.forEach(it => {
     const id = String(it?._id ?? it?.id ?? it?.uuid ?? '');
     if (id && !seen.has(id)) seen.set(id, it);
   });
-  const first = await fetchPage(base, path, headers, 1, 100);
+  const first = await fetchPage(base, path, headers, 1, 100, extra);
   add(first.items);
   const limit = first.items.length || 100;
   const pages = first.total ? Math.min(300, Math.ceil(first.total / limit)) : 1;
   for (let p = 2; p <= pages; p += 8) {
     const batch = [];
-    for (let q = p; q < p + 8 && q <= pages; q++) batch.push(fetchPage(base, path, headers, q, limit));
+    for (let q = p; q < p + 8 && q <= pages; q++) batch.push(fetchPage(base, path, headers, q, limit, extra));
     (await Promise.all(batch)).forEach(r => add(r.items));
   }
   return [...seen.values()];
+}
+
+// Edutizim o'quvchi holati (Edutizim'dagi "Aktiv" / "Yangi" sonlari aynan shu filtr bilan): id → 'active' | 'new'
+async function studentStates(base: string, headers: Record<string, string>) {
+  const m = new Map<string, string>();
+  for (const st of ['new', 'active']) {
+    const list = await fetchAll(base, '/student-list/students-pagin', headers, { state: st }).catch(() => null);
+    if (!list) return null;
+    list.forEach((x: any) => m.set(String(x._id ?? x.uuid), st));
+  }
+  return m;
 }
 
 const nameOf = (s: any) =>
@@ -915,12 +926,13 @@ Deno.serve(async req => {
       const headers = { ...baseHeaders(site), Authorization: `Bearer ${auth.token}`, branch: br.id };
       const students = await fetchAll(base, '/student-list/students-pagin', headers);
       const groups = await fetchAll(base, '/group-pagin', headers).catch(() => []);
+      const states = await studentStates(base, headers);
       students.forEach(s => sRows.push({
         id: String(s._id ?? s.uuid),
         full_name: nameOf(s),
         phone: phoneOf(s),
         groups: groupsOf(s),
-        data: { ...s, _branch: br },
+        data: { ...s, _branch: br, ...(states ? { _state: states.get(String(s._id ?? s.uuid)) || 'other' } : {}) },
         synced_at: now
       }));
       groups.forEach(g => gRows.push({ id: String(g._id), name: g.name || '', data: { ...g, _branch: br }, synced_at: now }));
@@ -940,7 +952,8 @@ Deno.serve(async req => {
             const headers = { ...baseHeaders(site), Authorization: `Bearer ${la.token}`, branch: b.id };
             const students = await fetchAll(base, '/student-list/students-pagin', headers);
             const groups = await fetchAll(base, '/group-pagin', headers).catch(() => []);
-            students.forEach(st => sRows.push({ id: String(st._id ?? st.uuid), full_name: nameOf(st), phone: phoneOf(st), groups: groupsOf(st), data: { ...st, _branch: b }, synced_at: now }));
+            const states = await studentStates(base, headers);
+            students.forEach(st => sRows.push({ id: String(st._id ?? st.uuid), full_name: nameOf(st), phone: phoneOf(st), groups: groupsOf(st), data: { ...st, _branch: b, ...(states ? { _state: states.get(String(st._id ?? st.uuid)) || 'other' } : {}) }, synced_at: now }));
             groups.forEach(g => gRows.push({ id: String(g._id), name: g.name || '', data: { ...g, _branch: b }, synced_at: now }));
             extra.push({ token: la.token, br: b });
           }
