@@ -75,7 +75,7 @@ const B_SKIP = '⏭ O‘tkazib yuborish';
 
 const kb = (rows: string[][]) => ({ keyboard: rows.map(r => r.map(text => ({ text }))), resize_keyboard: true });
 const persist = (rows: string[][], ph = 'Bo‘limni tanlang…') => ({ ...kb(rows), is_persistent: true, input_field_placeholder: ph });
-const MENU_SECTIONS = persist([[S_FIN, S_EDU], [S_SALE, S_BOOK], [S_ADM]]);
+const MENU_SECTIONS = persist([[B_CHAL], [S_FIN, S_EDU], [S_SALE, S_BOOK], [S_ADM]]);
 const MENU = MENU_SECTIONS;
 const MENU_SENIOR = MENU_SECTIONS;
 const MENU_SERVICE = persist([[B_CHAL], [B_FCALL, B_FPROM], [B_ATT, B_RISK], [B_NEW, B_MY], [B_FIND, B_DEBT], [B_LEAD, B_ORDER], [B_LREQ, B_CALL], [B_SCHED, B_AI], [B_PHONES]]);
@@ -109,7 +109,7 @@ const SEC_BY_LABEL: Record<string, string> = Object.fromEntries(Object.entries(S
 const sectionItems = (key: string, r: string) => (SECTIONS[key]?.items || []).filter(k => GO[k] && (!ACCESS[GO[k]] || ACCESS[GO[k]].includes(r as Role)));
 const pairs = <T,>(a: T[]) => a.reduce((acc: T[][], x, i) => (i % 2 ? acc[acc.length - 1].push(x) : acc.push([x]), acc), []);
 const homeKb = (r: string, withAcc = false) => SECTION_ROLES.includes(r)
-  ? { inline_keyboard: [...pairs(Object.entries(SECTIONS).filter(([k]) => sectionItems(k, r).length).map(([k, v]) => ib(v.label, `sec:${k}`))), ...(withAcc ? [[{ text: '🔑 Edutizim akkauntim', callback_data: 'acc' }]] : [])] }
+  ? { inline_keyboard: [[{ text: '🏆 Challenge', callback_data: 'go:chal' }], ...pairs(Object.entries(SECTIONS).filter(([k]) => sectionItems(k, r).length).map(([k, v]) => ib(v.label, `sec:${k}`))), ...(withAcc ? [[{ text: '🔑 Edutizim akkauntim', callback_data: 'acc' }]] : [])] }
   : { inline_keyboard: [...(GO_ROWS[r] || []).map(row => row.map(k => ({ text: GO[k], callback_data: `go:${k}` }))), ...(withAcc ? [[{ text: '🔑 Edutizim akkauntim', callback_data: 'acc' }]] : [])] };
 type Role = 'top' | 'senior' | 'director' | 'service' | 'teacher' | 'media' | 'finance' | 'pending' | 'blocked' | 'none';
 type Ctx = { role: Role; user: any; menu: any; from: any; book?: boolean };
@@ -180,7 +180,37 @@ async function notifyOthers(text: string, exceptId?: number) {
   for (const id of await topIds()) if (id !== String(exceptId)) await send(id, text).catch(() => {});
 }
 
+// O'quvchi qaysi filialda (izoh yozish/o'qish shu filial akkaunti orqali)
+async function studentBranches(ids: string[]) {
+  const m = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 300) {
+    const { data } = await admin.from('crm_edu_students').select('id,br:data->_branch->>id').in('id', ids.slice(i, i + 300));
+    (data || []).forEach((r: any) => { const b = r.br ?? r.data?._branch?.id; if (b) m.set(String(r.id), String(b)); });
+  }
+  return m;
+}
 async function edu(action: string, body: Record<string, unknown> = {}): Promise<any> {
+  // Izohlar: o'quvchi filialiga qarab (ikki filial — har biri o'z akkaunti bilan)
+  if (action === 'comment' && body.studentId && !body.branchId) {
+    const b = (await studentBranches([String(body.studentId)])).get(String(body.studentId));
+    if (b) return eduRaw(action, { ...body, branchId: b });
+  }
+  if (action === 'commentsFor' && Array.isArray(body.studentIds) && !body.branchId) {
+    const ids = (body.studentIds as any[]).map(String);
+    const bm = await studentBranches(ids);
+    const groups = new Map<string, string[]>();
+    ids.forEach(id => { const b = bm.get(id) || ''; groups.set(b, [...(groups.get(b) || []), id]); });
+    if (groups.size > 1) {
+      const comments: Record<string, any[]> = {};
+      for (const [b, list] of groups) { const r = await eduRaw(action, { ...body, studentIds: list, ...(b ? { branchId: b } : {}) }); Object.assign(comments, r?.comments || {}); }
+      return { ok: true, comments };
+    }
+    const only = [...groups.keys()][0];
+    if (only) return eduRaw(action, { ...body, branchId: only });
+  }
+  return eduRaw(action, body);
+}
+async function eduRaw(action: string, body: Record<string, unknown> = {}): Promise<any> {
   const secret = await getSecret('cron_secret');
   // Edutizim bir vaqtdagi ko'p kirishni rad etadi — kirish xatosida biroz kutib qayta urinamiz
   for (let attempt = 0; ; attempt++) {
@@ -238,15 +268,46 @@ const line = (s: any, i?: number) =>
   `${i !== undefined ? `<b>${i + 1}.</b> ` : ''}👤 <b>${esc(s.name)}</b>${s.phone ? ` · ${esc(s.phone)}` : ''}\n` +
   `   💳 Balans: <b>${s.balance < 0 ? '🔴 ' : ''}${sum(s.balance)}</b>${s.groups ? `\n   👥 ${esc(String(s.groups).slice(0, 80))}` : ''}${s.status ? ` · ${esc(s.status)}` : ''}${monthLine(s.month)}`;
 
-async function allBalances() {
+// branch: null/undefined — hammasi. Aktiv — Edutizim holati (_state / filial bo'yicha _states), bo'lmasa guruh soni
+async function allBalances(branch?: string | null) {
   const out: any[] = [];
-  for (let from = 0; from < 20000; from += 1000) {
-    const { data } = await admin.from('crm_edu_students').select('id,full_name,phone,groups,balance:data->balance,gc:data->groupsCount').range(from, from + 999);
-    (data || []).forEach((r: any) => out.push(toStudent(r)));
+  for (let from = 0; from < 40000; from += 1000) {
+    const { data } = await admin.from('crm_edu_students').select('id,full_name,phone,groups,balance:data->balance,gc:data->groupsCount,st:data->>_state,sts:data->_states,br:data->_branch->>id').range(from, from + 999);
+    (data || []).forEach((r: any) => {
+      const x = toStudent(r);
+      const st = r.st ?? r.data?._state, sts = (r.sts ?? r.data?._states) as Record<string, string> | undefined, br = r.br ?? r.data?._branch?.id;
+      if (branch) {
+        if (sts && sts[branch]) x.active = sts[branch] === 'active';
+        else if (String(br || '') !== branch) return;
+        else if (st) x.active = st === 'active';
+      } else if (st) x.active = st === 'active';
+      out.push(x);
+    });
     if (!data || data.length < 1000) break;
   }
   return out;
 }
+// 🏫 Filial tanlagich (top, katta menejer, servis): oxirgi tanlov foydalanuvchi bo'yicha eslab qolinadi; moliyachi — o'z filiali
+async function viewBranch(): Promise<string | null> {
+  if (role() === 'finance') return await myFinBranch(); // 'pending:<nom>' — filial hali ulanmagan
+  const id = String(als.getStore()?.from?.id || '');
+  const v = (await getSetting<Record<string, string | null>>('viewBranch', {})) || {};
+  const b = v[id];
+  return b && (await finBranches()).some(x => x.id === b) ? b : null;
+}
+async function setViewBranch(b: string | null) {
+  const id = String(als.getStore()?.from?.id || '');
+  if (!id) return;
+  const v = (await getSetting<Record<string, string | null>>('viewBranch', {})) || {};
+  await admin.from('crm_settings').upsert({ key: 'viewBranch', value: { ...v, [id]: b } });
+}
+async function brRow(view: string, cur: string | null) {
+  if (!['top', 'senior', 'service'].includes(role())) return [] as any[];
+  const brs = await finBranches();
+  if (brs.length < 2) return [] as any[];
+  return [[ib(`${!cur ? '• ' : ''}Hammasi`, `vb:${view}:all`), ...brs.map(b => ib(`${cur === b.id ? '• ' : ''}${brShort(b.name).replace(/^Qarshi\s+/i, '')}`, `vb:${view}:${b.id}`))]];
+}
+async function brTitle(b: string | null) { if (!b) return ''; const x = (await finBranches()).find(y => y.id === b); return x ? ` · 🏫 ${esc(brShort(x.name))}` : ''; }
 
 async function findAnswer(chatId: number, q: string) {
   if (q.trim().length < 3) return void send(chatId, 'Kamida 3 harf yoki telefon raqamini yozing.');
@@ -261,10 +322,11 @@ async function findAnswer(chatId: number, q: string) {
   await send(chatId, `🔍 Topildi (${list.length}):\n\n${body}\n\nYana qidirish uchun ism yoki raqam yozing.`.slice(0, 4000), { reply_markup: { inline_keyboard: rows } });
 }
 
-async function debtors(chatId: number, scope: 'active' | 'all' = 'active') {
+async function debtors(chatId: number, scope: 'active' | 'all' = 'active', branch?: string | null) {
   await typing(chatId);
-  const list = (await allBalances()).filter(s => s.balance < 0 && (scope === 'all' || s.active)).sort((a, b) => a.balance - b.balance);
-  if (!list.length) return void send(chatId, '✅ Qarzdorlar yo‘q.', { reply_markup: menu() });
+  const b = branch !== undefined ? branch : await viewBranch();
+  const list = (await allBalances(b)).filter(s => s.balance < 0 && (scope === 'all' || s.active)).sort((a, b) => a.balance - b.balance);
+  if (!list.length) return void send(chatId, `✅ Qarzdorlar yo‘q${await brTitle(b)}.`, { reply_markup: { inline_keyboard: await brRow('dbt', b) } });
   const top = list.slice(0, 20);
   await setSession(chatId, 'find', { found: top });
   const total = list.reduce((a, b) => a + b.balance, 0);
@@ -272,7 +334,8 @@ async function debtors(chatId: number, scope: 'active' | 'all' = 'active') {
   rows.push([ib('👩‍🏫 Ustozlar bo‘yicha', 'dbt:t')]);
   rows.push([scope === 'active' ? ib('📋 Barcha qarzdorlar (ketganlar bilan)', 'dbt:all') : ib('✅ Faqat aktiv qarzdorlar', 'dbt:active')]);
   if (role() === 'top') rows.push([ib('📩 Qarzdorlarga SMS yuborish', 'sms')]);
-  await send(chatId, `🔴 <b>${scope === 'active' ? 'Aktiv o‘quvchilar qarzi' : 'Barcha qarzdorlar'}: ${list.length}</b> · jami <b>${sum(-total)}</b>\nEng katta 20 tasi:\n\n${top.map((s, i) => `<b>${i + 1}.</b> ${esc(s.name)} — <b>${sum(-s.balance)}</b>${s.active ? '' : ' · <i>guruhda emas</i>'}${s.phone ? ` · ${esc(s.phone)}` : ''}`).join('\n')}`, {
+  rows.push(...(await brRow(scope === 'active' ? 'dbt' : 'dbta', b)));
+  await send(chatId, `🔴 <b>${scope === 'active' ? 'Aktiv o‘quvchilar qarzi' : 'Barcha qarzdorlar'}${await brTitle(b)}: ${list.length}</b> · jami <b>${sum(-total)}</b>\nEng katta 20 tasi:\n\n${top.map((s, i) => `<b>${i + 1}.</b> ${esc(s.name)} — <b>${sum(-s.balance)}</b>${s.active ? '' : ' · <i>guruhda emas</i>'}${s.phone ? ` · ${esc(s.phone)}` : ''}`).join('\n')}`, {
     reply_markup: { inline_keyboard: rows }
   });
 }
@@ -374,10 +437,11 @@ async function myDebtors(chatId: number) {
 // ---------------------------------------------------------
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const mln = (n: number) => (Math.abs(n) >= 1_000_000 ? (Math.round(n / 100_000) / 10).toString().replace('.', ',') + ' mln so‘m' : sum(n));
-async function stats(chatId: number) {
+async function stats(chatId: number, branch?: string | null) {
   await typing(chatId);
+  const b = branch !== undefined ? branch : await viewBranch();
   const [all, lastSync] = await Promise.all([
-    allBalances(),
+    allBalances(b),
     admin.from('crm_edu_students').select('synced_at').order('synced_at', { ascending: false }).limit(1).maybeSingle()
   ]);
   const active = all.filter(s => s.active);
@@ -408,9 +472,9 @@ async function stats(chatId: number) {
     .map(([g, v], i) => `${i + 1}. ${esc(g.slice(0, 40))} — <b>${v.n}</b> ta · ${mln(v.sum)}`).join('\n');
   const t = lastSync.data?.synced_at ? new Date(lastSync.data.synced_at).toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
   await send(chatId,
-    `📈 <b>Statistika</b>\n\n` +
+    `📈 <b>Statistika</b>${await brTitle(b)}\n\n` +
     `👥 Bazada jami: <b>${all.length}</b>\n` +
-    `✅ <b>Aktiv o‘quvchilar</b> (guruhda o‘qiyotgan): <b>${active.length}</b>\n` +
+    `✅ <b>Aktiv o‘quvchilar</b> (Edutizim holati): <b>${active.length}</b>\n` +
     `💤 Guruhda emas (ketgan / lid): <b>${inactive.length}</b>\n\n` +
     `🔴 <b>Aktivlar qarzi</b>\n` +
     `Qarzdor: <b>${aDebt.length}</b> ta (${pct(aDebt.length, active.length)}% aktivlarning)\n` +
@@ -421,7 +485,7 @@ async function stats(chatId: number) {
     `🟤 <b>Ketganlar qarzi</b> (guruhda emas): <b>${iDebt.length}</b> ta · ${mln(iDebtSum)}\n` +
     `💰 <b>Umumiy qarz:</b> ${mln(aDebtSum + iDebtSum)}\n\n` +
     `<i>🔄 Ma’lumot: ${t} holatiga (har soatda yangilanadi)</i>`,
-    { reply_markup: { inline_keyboard: [[ib('🔴 Aktiv qarzdorlar ro‘yxati', 'dbt:active')], [ib('📋 Barcha qarzdorlar', 'dbt:all'), ib('🔄 Yangilash', 'st:sync')], ...(role() === 'top' ? [[ib('📩 Qarzdorlarga SMS', 'sms')]] : []), [ib('🏫 Oy boshi → hozir (markaz va ustozlar)', 'trp:m')]] } });
+    { reply_markup: { inline_keyboard: [...(await brRow('st', b)), [ib('🔴 Aktiv qarzdorlar ro‘yxati', 'dbt:active')], [ib('📋 Barcha qarzdorlar', 'dbt:all'), ib('🔄 Yangilash', 'st:sync')], ...(role() === 'top' ? [[ib('📩 Qarzdorlarga SMS', 'sms')]] : []), [ib('🏫 Oy boshi → hozir (markaz va ustozlar)', 'trp:m')]] } });
 }
 
 // ---------------------------------------------------------
@@ -4016,13 +4080,13 @@ async function finCallList(branch?: string | null) {
 }
 async function finCallsView(chatId: number, branch?: string | null) {
   await typing(chatId);
-  const b = branch ?? await myFinBranch();
+  const b = branch !== undefined ? branch : await viewBranch();
   const { items, done } = await finCallList(b);
   const todo = items.filter(x => !x.called).slice(0, 25);
   await setSession(chatId, 'find', { found: todo.map(x => ({ id: x.id, name: x.name, phone: x.phone, balance: x.balance, groups: x.groups, active: true })) });
   const lines = todo.map((x, i) => `<b>${i + 1}. ${esc(x.name)}</b>${x.phone ? ` · <code>${esc(x.phone)}</code>` : ''}\n   ${x.why}${x.groups ? ` · 👥 ${esc(String(x.groups).slice(0, 30))}` : ''}`);
   const rows: any[] = todo.slice(0, 15).map((x, i) => [ib(`${i + 1}. 🤝 Va’da`, `fc:${i}:p`), ib('📵', `fc:${i}:n`), ib('✅ To‘ladi', `fc:${i}:y`), ib('❌', `fc:${i}:r`)]);
-  rows.push([ib('🔄 Yangilash', `fin:calls:${b || 'all'}`)]);
+  rows.push([ib('🔄 Yangilash', `fin:calls:${b || 'all'}`)], ...(await brRow('calls', b)));
   const d25 = FIN_DEADLINE - localDay();
   await sendLong(chatId, `📞 <b>Bugungi qo‘ng‘iroqlar</b>${b ? ` · ${esc(b.startsWith('pending:') ? b.slice(8) : brShort((await finBranches()).find(x => x.id === b)?.name || ''))}` : ''}${pendingNote(b)}\n✅ Qilindi: <b>${done}</b> / ${items.length}${d25 >= 0 ? ` · ⏰ ${FIN_DEADLINE}-sanagacha <b>${d25}</b> kun` : ''}\n<i>Tartib: va’da muddati kelgan → balansi yangi tugagan → qarzdorlar (kattasidan) → 25-sanagacha to‘lashi kerak bo‘lganlar.</i>\n<i>Tugmalar: 🤝 va’da oldim · 📵 ko‘tarmadi · ✅ to‘ladi/to‘laydi bugun · ❌ rad etdi</i>\n\n${lines.join('\n') || '✅ Bugun qo‘ng‘iroq qilinadigan o‘quvchi qolmadi'}`, { reply_markup: { inline_keyboard: rows } });
 }
@@ -4207,14 +4271,22 @@ async function collectedAll(from: number, to: number) {
   }
   return ok ? total : null;
 }
-async function finDailyText() {
-  const brs = await finBranches();
-  const all = await finSnapshot(null);
+// Bitta filial kassasi kirimi
+async function collectedFor(b: string, from: number, to: number) {
+  const meta = await edu('kassaMeta', { branchId: b }).catch(() => null);
+  if (!meta?.ok) return null;
+  const inc = await txFor('payIn', from, to, meta.cashboxes || [], b).catch(() => null);
+  return inc ? inc.filter((t: any) => !/inkassa/i.test(t.method || '') || t.category !== '—').reduce((a: number, t: any) => a + t.amount, 0) : null;
+}
+async function finDailyText(branch: string | null = null) {
+  const brs = branch ? [] : await finBranches();
+  const all = await finSnapshot(branch);
   const plans = await payPlans(all.act.map(s => s.id));
   const exp25 = all.act.reduce((a, s) => a + chargeUntil(plans.get(s.id) || [], FIN_DEADLINE), 0);
   const expMonth = all.act.reduce((a, s) => a + chargeUntil(plans.get(s.id) || [], daysInMonth()), 0);
   const d0 = dayStart(Date.now()), m0 = new Date(monthStartIso(0)).getTime();
-  const [today, month] = await Promise.all([collectedAll(d0, Date.now()), collectedAll(m0, Date.now())]);
+  const coll = (a: number, z: number) => branch ? collectedFor(branch, a, z) : collectedAll(a, z);
+  const [today, month] = await Promise.all([coll(d0, Date.now()), coll(m0, Date.now())]);
   const { data: yd } = await admin.from('crm_fin_daily').select('*').lt('day', ymdNow()).order('day', { ascending: false }).limit(1);
   const y = yd?.[0];
   const dlt = (a: number, b?: number | null) => b == null ? '' : a > b ? ` (↑ ${a - b})` : a < b ? ` (↓ ${b - a})` : ' (=)';
@@ -4225,15 +4297,17 @@ async function finDailyText() {
   const kept = (pr || []).filter((p: any) => p.status === 'kept').length, broken = (pr || []).filter((p: any) => p.status === 'broken').length;
   const { data: calls } = await admin.from('crm_fin_calls').select('id').eq('day', ymdNow());
   const perBr = brs.length > 1 ? (await Promise.all(brs.map(async b => { const x = await finSnapshot(b.id); return `• ${esc(brShort(b.name))}: aktiv ${x.active} · qarzdor ${x.debtors} (${x.active ? (x.debtors / x.active * 100).toFixed(1) : 0}%) · ${sum(x.debtSum)}`; }))).join('\n') : '';
-  const text = `📊 <b>Moliya nazorati · ${dmyY(ymdNow())}</b>\n\n💵 Bugun yig‘ildi: <b>${today == null ? '—' : sum(today)}</b>\n🗓 Shu oy yig‘ildi: <b>${month == null ? '—' : sum(month)}</b>\n🎯 ${FIN_DEADLINE}-sanagacha yig‘ilishi kerak (darslar bo‘yicha): ${sum(exp25)}${day <= FIN_DEADLINE ? `\n⏳ Qoldi: <b>${sum(left25)}</b> · ${daysTo25} kun · kuniga ~<b>${sum(Math.ceil(left25 / Math.max(1, daysTo25)))}</b>` : ''}\n📆 Oylik jami yechim (taxminiy): ${sum(expMonth)}\n\n👥 Aktiv: <b>${all.active}</b>${dlt(all.active, y?.active)}\n🔴 Qarzdorlar: <b>${all.debtors}</b>${dlt(all.debtors, y?.debtors)} · ${all.active ? (all.debtors / all.active * 100).toFixed(1) : 0}% · <b>${sum(all.debtSum)}</b>\n🧊 Muzlatilgan: ${all.frozen}${perBr ? `\n\n<b>Filiallar:</b>\n${perBr}` : ''}\n\n📞 Bugun qo‘ng‘iroq: ${(calls || []).length} · 🤝 va’da bajarildi: ${kept} · ❌ buzildi: ${broken}`;
-  const rl = await rentLine().catch(() => '');
+  const text = `📊 <b>Moliya nazorati · ${dmyY(ymdNow())}</b>${await brTitle(branch)}\n\n💵 Bugun yig‘ildi: <b>${today == null ? '—' : sum(today)}</b>\n🗓 Shu oy yig‘ildi: <b>${month == null ? '—' : sum(month)}</b>\n🎯 ${FIN_DEADLINE}-sanagacha yig‘ilishi kerak (darslar bo‘yicha): ${sum(exp25)}${day <= FIN_DEADLINE ? `\n⏳ Qoldi: <b>${sum(left25)}</b> · ${daysTo25} kun · kuniga ~<b>${sum(Math.ceil(left25 / Math.max(1, daysTo25)))}</b>` : ''}\n📆 Oylik jami yechim (taxminiy): ${sum(expMonth)}\n\n👥 Aktiv: <b>${all.active}</b>${dlt(all.active, y?.active)}\n🔴 Qarzdorlar: <b>${all.debtors}</b>${dlt(all.debtors, y?.debtors)} · ${all.active ? (all.debtors / all.active * 100).toFixed(1) : 0}% · <b>${sum(all.debtSum)}</b>\n🧊 Muzlatilgan: ${all.frozen}${perBr ? `\n\n<b>Filiallar:</b>\n${perBr}` : ''}\n\n📞 Bugun qo‘ng‘iroq: ${(calls || []).length} · 🤝 va’da bajarildi: ${kept} · ❌ buzildi: ${broken}`;
+  const rl = branch ? '' : await rentLine().catch(() => '');
   return { text: rl ? `${text}\n${rl}` : text, all, today, month, expMonth };
 }
-async function finDailyView(chatId: number) {
+async function finDailyView(chatId: number, branch?: string | null) {
   await typing(chatId);
-  const r = await finDailyText();
+  const b0 = branch !== undefined ? branch : await viewBranch();
+  const b = b0 && b0.startsWith('pending:') ? null : b0;
+  const r = await finDailyText(b);
   const mb = await myFinBranch();
-  await send(chatId, r.text + pendingNote(mb), { reply_markup: { inline_keyboard: [...(await kassaAppRow()), [ib('🖼 Filiallar jadvali (rasm)', 'fin:tbl')], [ib('📞 Bugungi qo‘ng‘iroqlar', 'fin:calls:all'), ib('🤝 Va’dalar', 'fin:prom')], ...(role() === 'top' ? [[ib('💼 Moliyachi KPI', 'fin:kpi:all'), ib('⚙️ Sozlamalar', 'fin:set')]] : [])] } });
+  await send(chatId, r.text + pendingNote(mb), { reply_markup: { inline_keyboard: [...(await brRow('fday', b)), ...(await kassaAppRow()), [ib('🖼 Filiallar jadvali (rasm)', 'fin:tbl')], [ib('📞 Bugungi qo‘ng‘iroqlar', `fin:calls:${b || 'all'}`), ib('🤝 Va’dalar', 'fin:prom')], ...(role() === 'top' ? [[ib('💼 Moliyachi KPI', `fin:kpi:${b || 'all'}`), ib('⚙️ Sozlamalar', 'fin:set')]] : [])] } });
 }
 // 🖼 Filiallar jadvali — rasm (qarzdorlar foizi, muzlatilganlar)
 const xmlEsc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -4883,19 +4957,32 @@ async function attAppRow(): Promise<any[]> {
   if (role() === 'finance') return url ? [[{ text: '💰 Kassa (Mini App)', web_app: { url: `${url.split('#')[0]}#kassa` } }]] : [];
   return url ? [[{ text: '📊 Davomat: Toq / Juft (animatsiya)', web_app: { url } }]] : [];
 }
-async function attendanceView(chatId: number, day: 'today' | 'yesterday' = 'today') {
+// Filial bo'yicha Edutizim chaqiruvi: bitta filial yoki hammasi (ketma-ket, har qatorga filial nomi)
+async function eduByBranch(action: string, body: Record<string, unknown>, branch: string | null) {
+  const brs = await finBranches();
+  if (branch || brs.length < 2) return edu(action, branch ? { ...body, branchId: branch } : body);
+  const rows: any[] = []; const errs: string[] = [];
+  for (const b of brs) {
+    const r = await edu(action, { ...body, branchId: b.id });
+    if (r?.ok) (r.rows || []).forEach((x: any) => rows.push({ ...x, _br: brShort(b.name).replace(/^Qarshi\s+/i, '') }));
+    else errs.push(`${brShort(b.name)}: ${r?.error || 'xato'}`);
+  }
+  return rows.length || !errs.length ? { ok: true, rows, warn: errs.join('; ') } : { ok: false, error: errs.join('; ') };
+}
+async function attendanceView(chatId: number, day: 'today' | 'yesterday' = 'today', branch?: string | null) {
   await typing(chatId);
+  const b = branch !== undefined ? branch : await viewBranch();
   const d0 = dayStart(Date.now()) - (day === 'yesterday' ? DAY : 0);
   // Edutizim sana filtri kun bo'yicha keng — aniq dars kunini lessonDate bo'yicha ajratamiz
   const ymd = new Date(d0 + TZ).toISOString().slice(0, 10);
-  const r = await edu('absences', { fromDate: `${ymd}T00:00:00.000Z`, toDate: `${ymd}T23:59:59.999Z` });
-  if (!r.ok) return void send(chatId, `⚠️ Edutizim: ${esc(r.error)}`, { reply_markup: menu() });
+  const r = await eduByBranch('absences', { fromDate: `${ymd}T00:00:00.000Z`, toDate: `${ymd}T23:59:59.999Z` }, b);
+  if (!r.ok) return void send(chatId, `⚠️ Edutizim: ${esc(r.error)}`, { reply_markup: { inline_keyboard: await brRow('att', b) } });
   const seen = new Set<string>();
   const rows = (r.rows || []).filter((x: any) => !x.lessonDate || String(x.lessonDate).slice(0, 10) === ymd).filter((x: any) => { const k = `${x.studentId}|${x.groupId}`; if (seen.has(k)) return false; seen.add(k); return true; })
     .sort((a: any, b: any) => (a.manager || '').localeCompare(b.manager || '') || a.name.localeCompare(b.name));
-  const label = `${day === 'today' ? 'Bugun' : 'Kecha'} · ${dmy(d0)}`;
+  const label = `${day === 'today' ? 'Bugun' : 'Kecha'} · ${dmy(d0)}${await brTitle(b)}`;
   const nav = [ib(day === 'today' ? '• Bugun' : 'Bugun', 'att:today'), ib(day === 'yesterday' ? '• Kecha' : 'Kecha', 'att:yesterday')];
-  const appRow = await attAppRow();
+  const appRow = [...(await brRow('att' + (day === 'yesterday' ? 'y' : ''), b)), ...(await attAppRow())];
   if (!rows.length) return void send(chatId, `📅 <b>Davomat · ${label}</b>\n\n✅ Kelmagan o‘quvchi yo‘q (yoki davomat hali belgilanmagan).`, { reply_markup: { inline_keyboard: [nav, ...appRow] } });
   const cm = await edu('commentsFor', { studentIds: rows.map((x: any) => x.studentId) });
   const comments = cm.comments || {};
@@ -4907,7 +4994,7 @@ async function attendanceView(chatId: number, day: 'today' | 'yesterday' = 'toda
   const mgrLines = [...byMgr.entries()].map(([k, v]) => `👤 ${esc(k)}: ${v.done}/${v.n} ${v.done === v.n ? '✅' : '⏳'}`).join('\n');
   const list = rows.map((x: any, i: number) => {
     const n = todayNote(x.studentId);
-    return `<b>${i + 1}. ${x.state === 'unreasonable' ? '🔴' : '🟡'} ${esc(x.name)}</b> · ${esc(x.phone)}\n   ${esc(x.group)} · ${esc(firstName(x.teacher))}${x.balance < 0 ? ` · 💳 ${sum(x.balance)}` : ''}\n   ` +
+    return `<b>${i + 1}. ${x.state === 'unreasonable' ? '🔴' : '🟡'} ${esc(x.name)}</b> · ${esc(x.phone)}${x._br ? ` · 🏫 ${esc(x._br)}` : ''}\n   ${esc(x.group)} · ${esc(firstName(x.teacher))}${x.balance < 0 ? ` · 💳 ${sum(x.balance)}` : ''}\n   ` +
       (n ? noteLine(n) : `⚠️ bugun izoh yo‘q · mas’ul: ${esc(x.manager || '—')}${(comments[x.studentId] || [])[0] ? `\n   <i>oxirgi: ${esc(noteOf(comments[x.studentId][0]).who)} · ${dmy(new Date(comments[x.studentId][0].at).getTime())}</i>` : ''}`);
   }).join('\n');
   await setSession(chatId, 'att', { day, list: rows.map((x: any) => ({ id: x.studentId, name: x.name, phone: x.phone })) });
@@ -5143,12 +5230,47 @@ function myManager(r: any) {
 }
 const periodKb = (cb: string, which: string) => [ib(which === 'm' ? '• Bu oy' : 'Bu oy', `${cb}:m`), ib(which === 'pm' ? '• O‘tgan oy' : 'O‘tgan oy', `${cb}:pm`)];
 
-async function newStudentsView(chatId: number, which: string = 'm') {
+// Asosiy akkaunt ko'rmaydigan filial (Imperial): yangi talabalar sinxronlangan bazadan (newDate shu oyda)
+async function newStudentsSynced(which: string, branch: string) {
+  const mr = monthRange(which);
+  const out: any[] = [];
+  for (let from = 0; from < 40000; from += 1000) {
+    const { data } = await admin.from('crm_edu_students').select('id,full_name,phone,groups,nd:data->>newDate,ad:data->>archiveDate,st:data->>_state,sts:data->_states,br:data->_branch->>id,mod:data->moderator->>fullName,gl:data->groupsList').range(from, from + 999);
+    for (const r of (data || []) as any[]) {
+      const sts = (r.sts ?? r.data?._states) || {}, br = r.br ?? r.data?._branch?.id;
+      if (!(sts[branch] || br === branch)) continue;
+      const nd = Date.parse(String(r.nd ?? r.data?.newDate ?? ''));
+      if (!(nd >= mr.from && nd <= mr.to)) continue;
+      const st = sts[branch] || (r.st ?? r.data?._state);
+      const gl = (r.gl ?? r.data?.groupsList) || [];
+      out.push({ id: r.id, name: r.full_name, phone: r.phone || '', date: new Date(nd).toISOString(), group: gl[0]?.name || r.groups || '', teacher: '', manager: r.mod ?? r.data?.moderator?.fullName ?? '—', state: st === 'active' || st === 'new' ? 'active' : 'left', leftAt: r.ad ?? r.data?.archiveDate ?? null });
+    }
+    if (!data || data.length < 1000) break;
+  }
+  return { ok: true, newStudents: out.sort((a, b) => b.date.localeCompare(a.date)), label: `${mr.label} (${dmy(mr.from)}–${dmy(mr.to)})` };
+}
+let mainBrCache: { at: number; id: string | null } | null = null;
+async function mainBranchId() {
+  if (mainBrCache && Date.now() - mainBrCache.at < 3600_000) return mainBrCache.id;
+  const id = (await edu('kassaMeta').catch(() => null))?.branch?.id || null;
+  if (id) mainBrCache = { at: Date.now(), id };
+  return id;
+}
+async function newStudentsView(chatId: number, which: string = 'm', branch?: string | null) {
   await typing(chatId);
-  const r = await teacherReport(which);
+  const b = branch !== undefined ? branch : await viewBranch();
+  // Globus (asosiy akkaunt) — Edutizim hisoboti; boshqa filial — sinxron baza
+  const mainBr = await mainBranchId();
+  let r: any = b && b !== mainBr ? await newStudentsSynced(which, b) : await teacherReport(which);
+  if (!b && r.ok) {
+    // Hammasi: asosiy filial hisobotiga boshqa filiallar (sinxron bazadan) qo'shiladi
+    const extra: any[] = [];
+    for (const x of (await finBranches()).filter(y => y.id !== mainBr)) { const e = await newStudentsSynced(which, x.id); extra.push(...e.newStudents); }
+    if (extra.length) { const ids = new Set((r.newStudents || []).map((x: any) => x.id)); r = { ...r, newStudents: [...(r.newStudents || []), ...extra.filter(x => !ids.has(x.id))] }; }
+  }
   if (!r.ok) return void send(chatId, `⚠️ ${esc(r.error)}`, { reply_markup: menu() });
   let list = r.newStudents || [];
-  let head = `🆕 <b>Yangi talabalar · ${r.label}</b>\nMarkazga birinchi marta qo‘shilganlar: <b>${list.length}</b>`;
+  let head = `🆕 <b>Yangi talabalar · ${r.label}</b>${await brTitle(b)}\nMarkazga birinchi marta qo‘shilganlar: <b>${list.length}</b>`;
   if (role() === 'service') {
     const m = myManager(r);
     list = list.filter((x: any) => m && x.managerId === m.id);
@@ -5165,7 +5287,7 @@ async function newStudentsView(chatId: number, which: string = 'm') {
   const goneLines = gone.slice(0, 100).map((x: any, i: number) => `${i + 1}. <b>${esc(x.name)}</b> · ${esc(x.phone)}\n   🗓 ${dmy(new Date(x.date).getTime())} → 🚪 ${x.leftAt ? dmy(new Date(x.leftAt).getTime()) : '—'} · ${esc(x.leftGroup || x.firstGroup || x.group)}${mgrTag(x)}${x.reason ? `\n   <i>${esc(String(x.reason).slice(0, 70))}</i>` : ''}`).join('\n');
   await sendLong(chatId,
     `${head}\n\n✅ <b>Hozir o‘qiyotganlar (${act.length})</b>\n${actLines || '—'}${act.length > 100 ? `\n… yana ${act.length - 100}` : ''}\n\n🚪 <b>Ketganlar (${gone.length})</b>\n${goneLines || '—'}${gone.length > 100 ? `\n… yana ${gone.length - 100}` : ''}`,
-    { reply_markup: { inline_keyboard: monthKb('nst', which) } });
+    { reply_markup: { inline_keyboard: [...(await brRow('nst', b)), ...monthKb('nst', which)] } });
 }
 
 async function managersView(chatId: number, which: string = 'm') {
@@ -5223,21 +5345,23 @@ async function accountSave(chatId: number, s: Session, password: string, msgId?:
   await send(chatId, `✅ Edutizim akkauntingiz ulandi (${esc(s.data.phone)}). Endi izohlar sizning nomingizdan tushadi.\n🔒 Parol xabaringiz chatdan o‘chirildi.`, { reply_markup: menu() });
 }
 
-async function riskView(chatId: number) {
+async function riskView(chatId: number, branch?: string | null) {
   await typing(chatId);
-  const r = await edu('absenceRisk', { days: 21 });
-  if (!r.ok) return void send(chatId, `⚠️ Edutizim: ${esc(r.error)}`, { reply_markup: menu() });
+  const b = branch !== undefined ? branch : await viewBranch();
+  const r = await eduByBranch('absenceRisk', { days: 21 }, b);
+  const br0 = await brRow('risk', b);
+  if (!r.ok) return void send(chatId, `⚠️ Edutizim${await brTitle(b)}: ${esc(r.error)}`, { reply_markup: { inline_keyboard: br0 } });
   const rows = r.rows || [];
-  if (!rows.length) return void send(chatId, '✅ Ketma-ket 2+ dars qoldirgan aktiv o‘quvchi yo‘q.', { reply_markup: menu() });
+  if (!rows.length) return void send(chatId, `✅ Ketma-ket 2+ dars qoldirgan aktiv o‘quvchi yo‘q${await brTitle(b)}.`, { reply_markup: { inline_keyboard: br0 } });
   const red = rows.filter((x: any) => x.streak >= 3).length;
   await setSession(chatId, 'risk', { list: rows.map((x: any) => ({ id: x.studentId, name: x.name, phone: x.phone })) });
   const cm = (await edu('commentsFor', { studentIds: rows.map((x: any) => x.studentId), limit: 1 })).comments || {};
-  const list = rows.map((x: any, i: number) => `<b>${i + 1}. ${x.streak >= 3 ? '🔴' : '🟠'} ${esc(x.name)}</b> — <b>${x.streak} dars</b> ketma-ket${x.unreasonable ? ` (sababsiz ${x.unreasonable})` : ''}\n   ${esc(x.group)} · ${esc(firstName(x.teacher))} · ${esc(x.phone)}\n   📆 ${x.dates.map((d: string) => dmy(new Date(d).getTime())).join(', ')} · mas’ul: ${esc(firstName(x.manager) || '—')}` +
+  const list = rows.map((x: any, i: number) => `<b>${i + 1}. ${x.streak >= 3 ? '🔴' : '🟠'} ${esc(x.name)}</b>${x._br ? ` · 🏫 ${esc(x._br)}` : ''} — <b>${x.streak} dars</b> ketma-ket${x.unreasonable ? ` (sababsiz ${x.unreasonable})` : ''}\n   ${esc(x.group)} · ${esc(firstName(x.teacher))} · ${esc(x.phone)}\n   📆 ${x.dates.map((d: string) => dmy(new Date(d).getTime())).join(', ')} · mas’ul: ${esc(firstName(x.manager) || '—')}` +
     ((cm[x.studentId] || [])[0] ? `\n   ${noteLine(cm[x.studentId][0], 80)}` : '\n   ⚠️ izoh yo‘q')).join('\n');
   const btns = rows.slice(0, 24).map((x: any, i: number) => ib(`✍️ ${i + 1}. ${x.name.slice(0, 22)}`, `rc:${i}`));
-  const kbRows: any[] = [];
+  const kbRows: any[] = [...br0];
   for (let i = 0; i < btns.length; i += 2) kbRows.push(btns.slice(i, i + 2));
-  await sendLong(chatId, `⚠️ <b>Notcoming xavfi</b> — ketma-ket kelmayotganlar: <b>${rows.length}</b>\n🔴 3+ dars: ${red} · 🟠 2 dars (keyingi darsda chiqariladi): ${rows.length - red}\n\nEdutizim ketma-ket 3 dars qoldirganni notcoming qiladi — hoziroq qo‘ng‘iroq qiling.\n\n${list}`, { reply_markup: { inline_keyboard: kbRows } });
+  await sendLong(chatId, `⚠️ <b>Notcoming xavfi</b>${await brTitle(b)} — ketma-ket kelmayotganlar: <b>${rows.length}</b>\n🔴 3+ dars: ${red} · 🟠 2 dars (keyingi darsda chiqariladi): ${rows.length - red}\n\nEdutizim ketma-ket 3 dars qoldirganni notcoming qiladi — hoziroq qo‘ng‘iroq qiling.\n\n${list}`, { reply_markup: { inline_keyboard: kbRows } });
 }
 
 async function askStudentNote(chatId: number, st: any, back: string) {
@@ -5478,7 +5602,7 @@ function cbAllowed(data: string, r: Role) {
   const p = data.split(':')[0];
   if (p === 'flg') return r !== 'blocked';
   const top = ['kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ex', 'exc', 'st', 'ua', 'ur', 'urs', 'adm', 'trp', 'txl', 'tnew', 'tt', 'tp', 'td', 'tc'];
-  const svc = ['chl', 'ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys'];
+  const svc = ['vb', 'chl', 'ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys'];
   const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x'];
   if (p === 'brq') return r === 'blocked';
   if (['go', 'home', 'sec', 'acc', 'acl', 'acu'].includes(p)) return ['top', 'senior', 'service', 'teacher', 'media', 'finance'].includes(r);
@@ -5513,7 +5637,7 @@ async function startMsg(chatId: number, m: any) {
   const body = dir
     ? `📑 <b>Hisobotlar</b> — kunlik, haftalik, oylik (avtomatik shu chatga keladi)\n📈 <b>Statistika</b> · 🧾 <b>Xarajatlar</b> · 💵 <b>Naqd inkassa</b>\n📅 <b>Davomat</b> · ⚠️ <b>Xavf ostida</b>\n👩‍🏫 <b>O‘qituvchilar</b> · 🆕 <b>Yangi talabalar</b>\n📦 <b>Kitoblar ombori</b> · 🗓 <b>Dars jadvali</b> · 🤖 <b>AI yordamchi</b>`
     : SECTION_ROLES.includes(r)
-    ? Object.entries(SECTIONS).filter(([k]) => sectionItems(k, r).length).map(([, v]) => v.title).join('\n')
+    ? '🏆 <b>Challenge</b> — filiallar o‘rtasida sof +75 aktiv musobaqasi\n' + Object.entries(SECTIONS).filter(([k]) => sectionItems(k, r).length).map(([, v]) => v.title).join('\n')
     : r === 'top'
     ? `💰 <b>Kirim / Chiqim</b> — Edutizim kassasi\n🆕 <b>Yangi talabalar</b> · 🎧 <b>Menejerlar</b> konversiyasi\n📅 <b>Davomat</b> — kelmaganlar va menejer izohlari\n⚠️ <b>Xavf ostida</b> — notcoming bo‘lay deganlar\n📈 <b>Statistika</b> · 🧾 <b>Xarajatlar</b> · 💵 <b>Naqd inkassa</b>\n🔴 <b>Qarzdorlar</b> · 🔍 <b>O‘quvchi</b>\n👩‍🏫 <b>O‘qituvchilar</b> — hisobot, konversiya, Excel\n📋 <b>Vazifalar</b> — ustozlarga topshiriq\n⚙️ <b>Boshqaruv</b> — rollar, hisobot, sinxron`
     : r === 'senior'
@@ -5917,6 +6041,20 @@ async function onCallback(q: any) {
   if (data === 'adm:report') return report(chatId);
   if (data === 'adm:sync') return sync(chatId);
   // Davomat / xavf
+  if (data.startsWith('vb:')) {
+    const [, view, bid] = data.split(':');
+    const b = bid === 'all' ? null : bid;
+    if (role() === 'service' && !['att', 'atty', 'risk', 'calls'].includes(view)) return void send(chatId, '⛔ Ruxsat yo‘q.');
+    await setViewBranch(b);
+    if (view === 'fday') return finDailyView(chatId, b);
+    if (view === 'calls') return finCallsView(chatId, b);
+    if (view === 'dbt' || view === 'dbta') return debtors(chatId, view === 'dbta' ? 'all' : 'active', b);
+    if (view === 'st') return stats(chatId, b);
+    if (view === 'att' || view === 'atty') return attendanceView(chatId, view === 'atty' ? 'yesterday' : 'today', b);
+    if (view === 'risk') return riskView(chatId, b);
+    if (view === 'nst') return newStudentsView(chatId, 'm', b);
+    return;
+  }
   if (data.startsWith('att:')) return attendanceView(chatId, data.slice(4) as any);
   if (data.startsWith('ac:') && s.step === 'att') { const st = s.data.list?.[Number(data.slice(3))]; if (st) return askStudentNote(chatId, st, 'att'); }
   if (data.startsWith('ch:') && s.step === 'find') { const st = s.data.found?.[Number(data.slice(3))]; if (st) return commentHistory(chatId, st); }

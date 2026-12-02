@@ -795,7 +795,7 @@ Deno.serve(async req => {
     if (['meta', 'pushLead', 'kassaMeta', 'kassaPay', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'smsMeta', 'sendSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice', 'paymentDates', 'studentTxMany', 'mustPayMany', 'employeeGet', 'studentGetMany'].includes(body.action)) {
       let br = body.branchId ? branches.find(b => b.id === body.branchId) : branches[0];
       // Asosiy akkaunt ko'rmaydigan filial (masalan Imperial) — shu filial biriktirilgan shaxsiy akkaunt orqali (faqat o'qish va SMS)
-      if (!br && body.branchId && ['kassaMeta', 'kassaTx', 'teacherReport', 'smsMeta', 'sendSms', 'studentTxMany', 'mustPayMany', 'absences', 'read'].includes(body.action)) {
+      if (!br && body.branchId && ['kassaMeta', 'kassaTx', 'teacherReport', 'smsMeta', 'sendSms', 'studentTxMany', 'mustPayMany', 'absences', 'absenceRisk', 'read', 'commentsFor', 'comment'].includes(body.action)) {
         const { data: accs } = await admin.from('crm_edu_accounts').select('phone,password,branches').eq('ok', true).not('branches', 'is', null);
         const acc = (accs || []).find((a: any) => ((a.branches || []) as any[]).some((b: any) => String(b?.id) === String(body.branchId)));
         if (acc) {
