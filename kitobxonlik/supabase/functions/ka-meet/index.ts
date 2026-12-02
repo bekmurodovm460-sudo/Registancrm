@@ -177,6 +177,23 @@ Deno.serve(async req => {
   }
 
   const action = String(body.action || '');
+
+  // Bir martalik: JaaS kalit juftligini serverda yaratish (shaxsiy kalit bazadan chiqmaydi, ochiq kalit qaytadi).
+  // Faqat bazaning o'zidan (pg_net, cron_secret bilan) chaqiriladi.
+  if (action === 'genkey') {
+    const secret = await getSecret('cron_secret');
+    if (!secret || req.headers.get('x-cron-secret') !== secret) return json({ ok: false }, 403);
+    const existing = await getSecret('jaas_public_key');
+    if (existing && !body.force) return json({ ok: true, existed: true, publicKey: existing });
+    const kp = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+    const pem = (der: ArrayBuffer, label: string) => `-----BEGIN ${label}-----\n${btoa(String.fromCharCode(...new Uint8Array(der))).match(/.{1,64}/g)!.join('\n')}\n-----END ${label}-----`;
+    const priv = pem(await crypto.subtle.exportKey('pkcs8', kp.privateKey), 'PRIVATE KEY');
+    const pub = pem(await crypto.subtle.exportKey('spki', kp.publicKey), 'PUBLIC KEY');
+    await admin.from('ka_secrets').upsert([{ key: 'jaas_private_key', value: priv }, { key: 'jaas_public_key', value: pub }]);
+    keyCache = null;
+    return json({ ok: true, publicKey: pub });
+  }
+
   try {
     // Davomat (token bilan — Telegram ichida ham, brauzerda ham ishlaydi)
     if (action === 'ping') {
