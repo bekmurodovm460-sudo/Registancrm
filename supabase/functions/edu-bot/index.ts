@@ -450,8 +450,8 @@ const dmy = (ms: number) => { const d = new Date(ms + TZ); return `${String(d.ge
 const bar = (part: number, whole: number) => { const n = whole ? Math.round((part / whole) * 10) : 0; return '▰'.repeat(n) + '▱'.repeat(10 - n); };
 const delta = (cur: number, prev: number) => !prev ? '' : cur >= prev ? ` · ▲ ${pct(cur - prev, prev)}%` : ` · ▼ ${pct(prev - cur, prev)}%`;
 
-async function txFor(type: 'payIn' | 'payOut', from: number, to: number, cashboxes: any[]) {
-  const res = await Promise.all(cashboxes.map(c => edu('kassaTx', { cashboxId: c.id, type, dateFrom: new Date(from).toISOString(), dateTo: new Date(to).toISOString() })));
+async function txFor(type: 'payIn' | 'payOut', from: number, to: number, cashboxes: any[], branchId?: string) {
+  const res = await Promise.all(cashboxes.map(c => edu('kassaTx', { cashboxId: c.id, type, dateFrom: new Date(from).toISOString(), dateTo: new Date(to).toISOString(), ...(branchId ? { branchId } : {}) })));
   const err = res.find(r => !r.ok);
   if (err) throw new Error(err.error || 'Edutizim xatosi');
   return res.flatMap(r => r.tx || []).filter((t: any) => !t.cancelled && t.type === type);
@@ -3917,36 +3917,84 @@ async function promisesCheck() {
 }
 
 // ---------------- 📩 0 balansda avtomatik SMS ----------------
+const LOW_SMS_DEF = 'Hurmatli ota-ona! {ism}ning Registan LC dagi hisobida 1 ta darslik mablag‘ qoldi. Darslar to‘xtamasligi uchun to‘lovni o‘z vaqtida amalga oshiring. Rahmat!';
+const DEBT_SMS_DEF = 'Hurmatli ota-ona! {ism}ning Registan LC dagi qarzi {qarz}. Iltimos, to‘lovni bugun amalga oshiring. Rahmat!';
+// SMS filial bo'yicha: har filial o'z Edutizim SMS integratsiyasi orqali (Imperial — biriktirilgan akkaunt bilan)
+async function smsByBranch(list: any[], textOf: (s: any) => string, by: string) {
+  const groups = new Map<string, any[]>();
+  list.forEach(s => { const k = s.branch || ''; groups.set(k, [...(groups.get(k) || []), s]); });
+  let sent = 0, failed = 0; const okIds = new Set<string>();
+  for (const [br, items] of groups) {
+    const meta = await edu('smsMeta', br ? { branchId: br } : {}).catch(() => null);
+    const integ = (meta?.integrations || [])[0]?.id;
+    if (!integ) { failed += items.length; continue; }
+    const r = await edu('sendSms', { ...(br ? { branchId: br } : {}), messages: items.map(x => ({ studentId: x.id, content: textOf(x) })), to: 'parent', integrationId: integ, by }).catch(() => null);
+    const n = Number(r?.sent) || 0; sent += n; failed += Number(r?.failed) || (r?.ok ? 0 : items.length);
+    if (n) items.forEach(x => okIds.add(x.id));
+  }
+  return { sent, failed, okIds };
+}
+// 1 dars narxi: o'quvchining aktiv guruhlari bo'yicha eng katta dars narxi (pay_plan)
+const lessonPrice = (groups: any[]) => Math.max(0, ...((groups || []).map((g: any) => Number(g.price) || 0)));
 async function zeroBalanceSms() {
   const cfg = (await getSetting<any>('finZeroSms', { enabled: true })) || { enabled: true };
+  const low = (await getSetting<any>('finLowSms', { enabled: true })) || { enabled: true };
   const st = (await finStudents()).filter(s => s.active);
   const ids = st.map(s => s.id);
   const prev = new Map<string, any>();
   for (let i = 0; i < ids.length; i += 500) { const { data } = await admin.from('crm_fin_balance_state').select('*').in('student_id', ids.slice(i, i + 500)); (data || []).forEach((r: any) => prev.set(r.student_id, r)); }
+  const plans = await payPlans(ids);
   const first = prev.size === 0;
   const now = new Date().toISOString();
-  const ups: any[] = [], queue: any[] = [];
+  const ups: any[] = [], queue: any[] = [], lowQ: any[] = [];
   for (const s of st) {
     const p = prev.get(s.id);
-    const row: any = { student_id: s.id, balance: s.balance, updated_at: now, zero_at: p?.zero_at || null, zero_sms_at: p?.zero_sms_at || null };
+    const lp = lessonPrice(plans.get(s.id) || []);
+    const row: any = { student_id: s.id, balance: s.balance, updated_at: now, zero_at: p?.zero_at || null, zero_sms_at: p?.zero_sms_at || null, low_sms_at: p?.low_sms_at || null, debtor_sms_at: p?.debtor_sms_at || null };
     if (p && p.balance > 0 && s.balance <= 0) { row.zero_at = now; if (!p.zero_sms_at) queue.push(s); }
     if (s.balance > 0) { row.zero_sms_at = null; }
-    if (!p || p.balance !== s.balance || row.zero_at !== p.zero_at || row.zero_sms_at !== p.zero_sms_at) ups.push(row);
+    // 1 darslik pul qoldi: balans 1 dars narxigacha tushdi (bir marta; balans ko'tarilsa qayta yoqiladi)
+    if (lp > 0 && s.balance > 0 && s.balance <= lp && p && !p.low_sms_at) lowQ.push(s);
+    if (lp > 0 && s.balance > lp) row.low_sms_at = null;
+    if (s.balance >= 0) row.debtor_sms_at = null;
+    if (!p || p.balance !== s.balance || row.zero_at !== p.zero_at || row.zero_sms_at !== p.zero_sms_at || row.low_sms_at !== p.low_sms_at || row.debtor_sms_at !== p.debtor_sms_at) ups.push(row);
   }
-  let sent = 0, failed = 0;
+  let sent = 0, failed = 0, lowSent = 0;
   if (!first && cfg.enabled !== false && queue.length) {
-    const meta = await edu('smsMeta');
-    const integ = (meta.integrations || [])[0]?.id;
-    if (integ) {
-      const list = queue.slice(0, 150);
-      const r = await edu('sendSms', { messages: list.map(s => ({ studentId: s.id, content: fillSms(cfg.text || ZERO_SMS_DEF, s) })), to: cfg.to || 'parent', integrationId: integ, by: 'Bot (0 balans)' });
-      sent = Number(r?.sent) || 0; failed = Number(r?.failed) || 0;
-      if (sent) { const sentIds = new Set(list.map(s => s.id)); ups.forEach(u => { if (sentIds.has(u.student_id)) u.zero_sms_at = now; }); }
-      if (sent || failed) await notifyTops(`📩 <b>Balansi tugagan o‘quvchilarga avto-SMS</b>: ${sent} ta${failed ? ` · ⚠️ xato ${failed}` : ''}\n${list.slice(0, 10).map(s => esc(s.name)).join(', ')}${list.length > 10 ? '…' : ''}`).catch(() => {});
-    }
+    const list = queue.slice(0, 150);
+    const r = await smsByBranch(list, x => fillSms(cfg.text || ZERO_SMS_DEF, x), 'Bot (0 balans)');
+    sent = r.sent; failed = r.failed;
+    ups.forEach(u => { if (r.okIds.has(u.student_id)) u.zero_sms_at = now; });
+    if (sent || failed) await notifyTops(`📩 <b>Balansi tugagan o‘quvchilarga avto-SMS</b>: ${sent} ta${failed ? ` · ⚠️ xato ${failed}` : ''}\n${list.slice(0, 10).map(x => esc(x.name)).join(', ')}${list.length > 10 ? '…' : ''}`).catch(() => {});
+  }
+  if (!first && low.enabled !== false && lowQ.length) {
+    const list = lowQ.slice(0, 150);
+    const r = await smsByBranch(list, x => fillSms(low.text || LOW_SMS_DEF, x), 'Bot (1 darslik qoldi)');
+    lowSent = r.sent; failed += r.failed;
+    const byId = new Map(ups.map(u => [u.student_id, u]));
+    for (const x of list) if (r.okIds.has(x.id)) { const u = byId.get(x.id); if (u) u.low_sms_at = now; else ups.push({ ...prev.get(x.id), student_id: x.id, balance: x.balance, low_sms_at: now, updated_at: now }); }
+    if (lowSent) await notifyTops(`📩 <b>1 darslik pul qolganlarga SMS</b>: ${lowSent} ta\n${list.slice(0, 10).map(x => esc(x.name)).join(', ')}${list.length > 10 ? '…' : ''}`).catch(() => {});
   }
   for (let i = 0; i < ups.length; i += 500) await admin.from('crm_fin_balance_state').upsert(ups.slice(i, i + 500));
-  return { checked: st.length, crossed: queue.length, sent, failed, init: first };
+  return { checked: st.length, crossed: queue.length, sent, failed, low: lowQ.length, lowSent, init: first };
+}
+// Qarzdorlarga kun ora (har o'quvchiga ~2 kunda bir marta), yakshanbadan tashqari, 10:00 dan
+async function debtorSms(force = false) {
+  const cfg = (await getSetting<any>('finDebtSms', { enabled: true })) || { enabled: true };
+  if (cfg.enabled === false && !force) return { skipped: 'off' };
+  const st = (await finStudents()).filter(s => s.active && s.balance < 0);
+  const ids = st.map(s => s.id);
+  const prev = new Map<string, any>();
+  for (let i = 0; i < ids.length; i += 500) { const { data } = await admin.from('crm_fin_balance_state').select('student_id,debtor_sms_at').in('student_id', ids.slice(i, i + 500)); (data || []).forEach((r: any) => prev.set(r.student_id, r)); }
+  const cutoff = Date.now() - 44 * 3600_000;
+  const due = st.filter(s => { const t = prev.get(s.id)?.debtor_sms_at; return !t || new Date(t).getTime() < cutoff; }).sort((a, b) => a.balance - b.balance).slice(0, 300);
+  if (!due.length) return { sent: 0, due: 0 };
+  const r = await smsByBranch(due, x => fillSms(cfg.text || DEBT_SMS_DEF, x), 'Bot (qarzdorlar)');
+  const now = new Date().toISOString();
+  const rows = due.filter(x => r.okIds.has(x.id)).map(x => ({ student_id: x.id, balance: x.balance, debtor_sms_at: now, updated_at: now }));
+  for (let i = 0; i < rows.length; i += 500) await admin.from('crm_fin_balance_state').upsert(rows.slice(i, i + 500));
+  await notifyTops(`📩 <b>Qarzdorlarga SMS</b> (kun ora): ${r.sent} ta${r.failed ? ` · ⚠️ xato ${r.failed}` : ''}`).catch(() => {});
+  return { sent: r.sent, failed: r.failed, due: due.length };
 }
 
 // ---------------- 📊 Moliya nazorati (kunlik) va filiallar jadvali ----------------
@@ -3962,6 +4010,20 @@ async function collectedRange(from: number, to: number) {
   const inc = await txFor('payIn', from, to, meta.cashboxes || []).catch(() => []);
   return inc.filter((t: any) => !/inkassa/i.test(t.method || '') || t.category !== '—').reduce((a: number, t: any) => a + t.amount, 0);
 }
+// Barcha filiallar kassalari bo'yicha kirim (Imperial — biriktirilgan akkaunt orqali)
+async function collectedAll(from: number, to: number) {
+  const brs = await finBranches();
+  if (brs.length <= 1) return collectedRange(from, to);
+  let total = 0, ok = false;
+  for (const b of brs) {
+    const meta = await edu('kassaMeta', { branchId: b.id }).catch(() => null);
+    if (!meta?.ok) continue;
+    const inc = await txFor('payIn', from, to, meta.cashboxes || [], b.id).catch(() => null);
+    if (!inc) continue;
+    ok = true; total += inc.filter((t: any) => !/inkassa/i.test(t.method || '') || t.category !== '—').reduce((a: number, t: any) => a + t.amount, 0);
+  }
+  return ok ? total : null;
+}
 async function finDailyText() {
   const brs = await finBranches();
   const all = await finSnapshot(null);
@@ -3969,7 +4031,7 @@ async function finDailyText() {
   const exp25 = all.act.reduce((a, s) => a + chargeUntil(plans.get(s.id) || [], FIN_DEADLINE), 0);
   const expMonth = all.act.reduce((a, s) => a + chargeUntil(plans.get(s.id) || [], daysInMonth()), 0);
   const d0 = dayStart(Date.now()), m0 = new Date(monthStartIso(0)).getTime();
-  const [today, month] = await Promise.all([collectedRange(d0, Date.now()), collectedRange(m0, Date.now())]);
+  const [today, month] = await Promise.all([collectedAll(d0, Date.now()), collectedAll(m0, Date.now())]);
   const { data: yd } = await admin.from('crm_fin_daily').select('*').lt('day', ymdNow()).order('day', { ascending: false }).limit(1);
   const y = yd?.[0];
   const dlt = (a: number, b?: number | null) => b == null ? '' : a > b ? ` (↑ ${a - b})` : a < b ? ` (↓ ${b - a})` : ' (=)';
@@ -3981,7 +4043,8 @@ async function finDailyText() {
   const { data: calls } = await admin.from('crm_fin_calls').select('id').eq('day', ymdNow());
   const perBr = brs.length > 1 ? (await Promise.all(brs.map(async b => { const x = await finSnapshot(b.id); return `• ${esc(brShort(b.name))}: aktiv ${x.active} · qarzdor ${x.debtors} (${x.active ? (x.debtors / x.active * 100).toFixed(1) : 0}%) · ${sum(x.debtSum)}`; }))).join('\n') : '';
   const text = `📊 <b>Moliya nazorati · ${dmyY(ymdNow())}</b>\n\n💵 Bugun yig‘ildi: <b>${today == null ? '—' : sum(today)}</b>\n🗓 Shu oy yig‘ildi: <b>${month == null ? '—' : sum(month)}</b>\n🎯 ${FIN_DEADLINE}-sanagacha yig‘ilishi kerak (darslar bo‘yicha): ${sum(exp25)}${day <= FIN_DEADLINE ? `\n⏳ Qoldi: <b>${sum(left25)}</b> · ${daysTo25} kun · kuniga ~<b>${sum(Math.ceil(left25 / Math.max(1, daysTo25)))}</b>` : ''}\n📆 Oylik jami yechim (taxminiy): ${sum(expMonth)}\n\n👥 Aktiv: <b>${all.active}</b>${dlt(all.active, y?.active)}\n🔴 Qarzdorlar: <b>${all.debtors}</b>${dlt(all.debtors, y?.debtors)} · ${all.active ? (all.debtors / all.active * 100).toFixed(1) : 0}% · <b>${sum(all.debtSum)}</b>\n🧊 Muzlatilgan: ${all.frozen}${perBr ? `\n\n<b>Filiallar:</b>\n${perBr}` : ''}\n\n📞 Bugun qo‘ng‘iroq: ${(calls || []).length} · 🤝 va’da bajarildi: ${kept} · ❌ buzildi: ${broken}`;
-  return { text, all, today, month, expMonth };
+  const rl = await rentLine().catch(() => '');
+  return { text: rl ? `${text}\n${rl}` : text, all, today, month, expMonth };
 }
 async function finDailyView(chatId: number) {
   await typing(chatId);
@@ -4179,62 +4242,118 @@ async function finTick(force: string | boolean = false) {
     res.daily = ids.length;
   }
   res.nudge = await finNudge(force === 'nudge').catch(e => ({ error: String(e) }));
+  if (await due('finDebtSmsDay', h >= 10 && new Date(Date.now() + TZ).getUTCDay() !== 0)) res.debtSms = await debtorSms(force === 'finDebtSmsDay').catch(e => ({ error: String(e) }));
   if (await due('finRentDay', h >= 9)) res.rent = await rentRemind().catch(e => ({ error: String(e) }));
   res.month = await finMonthClose(force === 'month').catch(e => ({ error: String(e) }));
   return res;
 }
 
-// ---------------- 🏠 Arenda (ijara): har oy belgilangan sanagacha ----------------
-type RentCfg = { amount: number; currency: 'USD' | 'UZS'; dueDay: number };
-const RENT_DEF: RentCfg = { amount: 2000, currency: 'USD', dueDay: 10 };
+// ---------------- 🏠 Arenda (ijara): har oy belgilangan sanagacha; to'lovlar Edutizim chiqimidan + qo'lda ----------------
+type RentCfg = { amount: number; currency: 'USD' | 'UZS'; dueDay: number; match?: string };
+const RENT_DEF: RentCfg = { amount: 2000, currency: 'USD', dueDay: 10, match: 'arenda|ijara|аренда|ижара' };
 async function rentCfg(): Promise<RentCfg> { return { ...RENT_DEF, ...((await getSetting<Partial<RentCfg>>('finRent', {})) || {}) }; }
 const rentMoney = (n: number, cur: string) => cur === 'USD' ? `${String(Math.round((Number(n) || 0) * 100) / 100).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} $` : sum(n);
 const RENT_METHOD: Record<string, string> = { naqd: '💵 Naqd', karta: '💳 Karta', bank: '🏦 Bank o‘tkazma' };
 const monthName = (mk: string) => { const [y, m] = mk.split('-').map(Number); return `${['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'][m - 1]} ${y}`; };
-async function rentStatus(month = monthKeyOf()) {
+// 💱 Markaziy bank (cbu.uz) rasmiy USD kursi — kuniga bir marta yangilanadi, xato bo'lsa oxirgisi
+async function usdRate(): Promise<{ rate: number; date: string }> {
+  const saved = (await getSetting<{ rate: number; date: string; day?: string }>('usdRate', { rate: 0, date: '' })) || { rate: 0, date: '' };
+  if (saved.rate && saved.day === ymdNow()) return saved;
+  try {
+    const r = await fetch('https://cbu.uz/uz/arkhiv-kursov-valyut/json/USD/', { signal: AbortSignal.timeout(8000) });
+    const j = await r.json();
+    const rate = Number(String(j?.[0]?.Rate || '').replace(',', '.'));
+    if (rate > 1000) { const v = { rate, date: String(j[0].Date || ''), day: ymdNow() }; await admin.from('crm_settings').upsert({ key: 'usdRate', value: v }); return v; }
+  } catch (e) { console.error('cbu rate', String(e)); }
+  return saved.rate ? saved : { rate: 12800, date: 'taxminiy' };
+}
+// Arenda davri: to'lov muddati (dueDay) — bugun muddatdan keyin bo'lsa va shu oy to'liq yopilgan bo'lsa keyingi oy
+const dueOf = (mk: string, day: number) => `${mk}-${String(Math.min(day, 28)).padStart(2, '0')}`;
+const addMonth = (mk: string, n: number) => { const [y, m] = mk.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+// Edutizim chiqimlari (barcha filiallar kassalari): kategoriya yoki izohida "arenda/ijara"
+const rentEduCache = new Map<string, { at: number; v: any[] }>();
+async function rentEduPayments(fromYmd: string, toMs: number, match: string) {
+  const key = `${fromYmd}|${match}`;
+  const c = rentEduCache.get(key);
+  if (c && Date.now() - c.at < 10 * 60_000) return c.v;
+  const re = new RegExp(match || RENT_DEF.match!, 'i');
+  const from = Date.parse(fromYmd + 'T00:00:00Z') - TZ;
+  const brs = await finBranches();
+  const out: any[] = [];
+  for (const b of brs.length ? brs : [{ id: '', name: '' }]) {
+    const meta = await edu('kassaMeta', b.id ? { branchId: b.id } : {}).catch(() => null);
+    if (!meta?.ok) continue;
+    const tx = await txFor('payOut', from, toMs, meta.cashboxes || [], b.id || undefined).catch(() => [] as any[]);
+    tx.filter((t: any) => !isMoveOut(t) && re.test(`${t.category || ''} ${t.comment || ''}`) && !(t.id && out.some(o => o.id === t.id))).forEach((t: any) => out.push({ id: t.id || null, amount: Number(t.amount) || 0, date: t.date, category: t.category, comment: t.comment || '', branch: brShort(b.name) }));
+  }
+  rentEduCache.set(key, { at: Date.now(), v: out });
+  return out;
+}
+async function rentStatus(monthOverride?: string) {
   const cfg = await rentCfg();
-  const { data } = await admin.from('crm_fin_rent').select('*').eq('month', month).order('paid_on');
-  const rows = (data || []) as any[];
-  const paid = rows.reduce((a, r) => a + (Number(r.amount) || 0), 0);
-  const due = `${month}-${String(Math.min(cfg.dueDay, 28)).padStart(2, '0')}`;
-  const daysLeft = Math.round((Date.parse(due) - Date.parse(ymdNow())) / 86400_000);
-  return { cfg, rows, paid, left: Math.max(0, cfg.amount - paid), due, daysLeft, month };
+  const fx = await usdRate();
+  const toUzs = (n: number, cur: string) => cur === 'USD' ? Math.round(n * fx.rate) : n;
+  const totalUzs = toUzs(cfg.amount, cfg.currency);
+  const calc = async (month: string) => {
+    const due = dueOf(month, cfg.dueDay);
+    const start = dueOf(addMonth(month, -1), cfg.dueDay); // o'tgan muddatdan keyingi kun bu davrga
+    const startNext = new Date(Date.parse(start) + DAY).toISOString().slice(0, 10);
+    const [edu0, { data: man }] = await Promise.all([
+      rentEduPayments(startNext, Date.now(), cfg.match || RENT_DEF.match!),
+      admin.from('crm_fin_rent').select('*').eq('month', month).order('paid_on')
+    ]);
+    const eduRows = edu0.map(t => ({ src: 'edu', uzs: t.amount, date: new Date(new Date(t.date).getTime() + TZ).toISOString().slice(0, 10), text: `${t.category}${t.comment ? ' · ' + String(t.comment).slice(0, 40) : ''}`, branch: t.branch }));
+    const manRows = (man || []).map((r: any) => ({ src: 'bot', uzs: Number(r.amount_uzs) || toUzs(Number(r.amount) || 0, r.currency), date: r.paid_on, text: `${RENT_METHOD[r.method] || r.method || ''}${r.by_name ? ' · ' + r.by_name : ''}`, branch: '' }));
+    const rows = [...eduRows, ...manRows].sort((a, b) => a.date.localeCompare(b.date));
+    const paid = rows.reduce((a, r) => a + r.uzs, 0);
+    return { month, due, rows, paid };
+  };
+  let p = await calc(monthOverride || monthKeyOf());
+  // Muddat o'tgan va to'liq yopilgan — keyingi oy arendasini yig'ish boshlanadi
+  if (!monthOverride && ymdNow() > p.due && p.paid >= totalUzs) p = await calc(addMonth(p.month, 1));
+  const left = Math.max(0, totalUzs - p.paid);
+  const daysLeft = Math.round((Date.parse(p.due) - Date.parse(ymdNow())) / DAY);
+  const perDay = left > 0 ? Math.ceil(left / Math.max(1, daysLeft)) : 0;
+  return { cfg, fx, totalUzs, ...p, left, daysLeft, perDay };
 }
 const rentCanPay = () => ['top', 'finance'].includes(role());
 async function rentView(chatId: number) {
+  await typing(chatId);
   const st = await rentStatus();
   const c = st.cfg;
-  const state = st.left <= 0 ? '✅ <b>To‘langan</b>'
-    : st.daysLeft > 0 ? `⏳ To‘lanmagan — <b>${c.dueDay}-sanagacha ${st.daysLeft} kun</b> qoldi`
+  const today = await collectedAll(dayStart(Date.now()), Date.now());
+  const state = st.left <= 0 ? '✅ <b>To‘liq to‘langan</b>'
+    : st.daysLeft > 0 ? `⏳ Muddat: <b>${dmyY(st.due)}</b> — <b>${st.daysLeft} kun</b> qoldi`
     : st.daysLeft === 0 ? '⏰ <b>Bugun oxirgi kun!</b>'
     : `🔴 <b>Kechikdi: ${-st.daysLeft} kun</b>`;
-  const lines = st.rows.map(r => `• ${r.paid_on.slice(8, 10)}.${r.paid_on.slice(5, 7)} — <b>${rentMoney(r.amount, r.currency)}</b>${r.amount_uzs ? ` (${sum(r.amount_uzs)})` : ''} · ${RENT_METHOD[r.method] || esc(r.method || '')}${r.by_name ? ` · ${esc(r.by_name)}` : ''}`);
+  const lines = st.rows.map(r => `• ${r.date.slice(8, 10)}.${r.date.slice(5, 7)} — <b>${sum(r.uzs)}</b> · ${r.src === 'edu' ? '🧾 Edutizim' : '✍️ bot'}${r.branch ? ` (${esc(r.branch)})` : ''} · ${esc(r.text)}`);
   const kb: any[] = [];
-  if (rentCanPay() && st.left > 0) kb.push([ib('✅ To‘lovni kiritish', 'rent:pay')]);
-  kb.push([ib('🗂 Oylar tarixi', 'rent:h')]);
+  if (rentCanPay()) kb.push([ib('➕ Edutizimga kirmagan to‘lov', 'rent:pay')]);
+  kb.push([ib('🗂 Oylar tarixi', 'rent:h'), ib('🔄 Yangilash', 'rent:r')]);
   if (role() === 'top') kb.push([ib('⚙️ Summa va muddat', 'rent:cfg')]);
   await send(chatId,
-    `🏠 <b>Arenda · ${monthName(st.month)}</b>\n\n💲 Oylik: <b>${rentMoney(c.amount, c.currency)}</b> · muddat: har oyning <b>${c.dueDay}-sanasi</b>gacha\n` +
-    `${state}\n💰 To‘landi: <b>${rentMoney(st.paid, c.currency)}</b>${st.left > 0 ? ` · qoldi: <b>${rentMoney(st.left, c.currency)}</b>` : ''}` +
-    (lines.length ? `\n\n${lines.join('\n')}` : ''), { reply_markup: { inline_keyboard: kb } });
+    `🏠 <b>Arenda · ${monthName(st.month)}</b>\n\n` +
+    `💲 Oylik: <b>${rentMoney(c.amount, c.currency)}</b>${c.currency === 'USD' ? ` ≈ <b>${sum(st.totalUzs)}</b> (kurs ${String(st.fx.rate).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}${st.fx.date ? ', ' + esc(st.fx.date) : ''})` : ''}\n` +
+    `${state}\n\n💰 To‘landi: <b>${sum(st.paid)}</b>${st.totalUzs ? ` (${Math.min(100, Math.round(st.paid / st.totalUzs * 100))}%)` : ''}\n` +
+    (st.left > 0 ? `🔻 Qoldi: <b>${sum(st.left)}</b>\n📅 Har kuni yig‘ish kerak: <b>${sum(st.perDay)}</b>\n💵 Bugungi kassa kirimi: <b>${today == null ? '—' : sum(today)}</b>${today != null ? (today >= st.perDay ? ' ✅ arenda ulushiga yetadi' : ' ⚠️ arenda ulushidan kam') : ''}\n` : '') +
+    (lines.length ? `\n<b>To‘lovlar:</b>\n${lines.join('\n')}` : `\n<i>Bu davrda Edutizim’da “arenda/ijara” chiqimi topilmadi.</i>`) +
+    `\n\n<i>Edutizim chiqimlari (kategoriya yoki izohida “arenda”) avtomatik hisoblanadi.</i>`, { reply_markup: { inline_keyboard: kb } });
 }
 async function rentHistory(chatId: number) {
-  const cfg = await rentCfg();
-  const { data } = await admin.from('crm_fin_rent').select('month,amount,paid_on').order('month', { ascending: false }).limit(200);
-  const by = new Map<string, { s: number; last: string }>();
-  (data || []).forEach((r: any) => { const x = by.get(r.month) || { s: 0, last: '' }; x.s += Number(r.amount) || 0; if (r.paid_on > x.last) x.last = r.paid_on; by.set(r.month, x); });
-  const months: string[] = [];
-  for (let i = 0; i < 12; i++) { const d = new Date(Date.now() + TZ); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - i); months.push(d.toISOString().slice(0, 7)); }
-  const rows = months.filter((m, i) => i === 0 || by.has(m)).map(m => {
-    const x = by.get(m); const late = x && x.last > `${m}-${String(Math.min(cfg.dueDay, 28)).padStart(2, '0')}`;
-    return `${x && x.s >= cfg.amount ? (late ? '🟡' : '✅') : x ? '🟠' : '⬜'} ${monthName(m)}: <b>${rentMoney(x?.s || 0, cfg.currency)}</b>${x ? ` · ${x.last.slice(8, 10)}.${x.last.slice(5, 7)}` : ''}${late ? ' (kechikib)' : ''}`;
-  });
+  await typing(chatId);
+  const rows: string[] = [];
+  let mk = monthKeyOf();
+  for (let i = 0; i < 4; i++) {
+    const st = await rentStatus(mk);
+    const late = st.rows.length && st.rows[st.rows.length - 1].date > st.due;
+    rows.push(`${st.paid >= st.totalUzs ? (late ? '🟡' : '✅') : st.paid ? '🟠' : '⬜'} ${monthName(mk)}: <b>${sum(st.paid)}</b> / ${sum(st.totalUzs)}${late ? ' (kechikib)' : ''}`);
+    mk = addMonth(mk, -1);
+  }
   await send(chatId, `🗂 <b>Arenda tarixi</b>\n✅ o‘z vaqtida · 🟡 kechikib · 🟠 qisman · ⬜ to‘lanmagan\n\n${rows.join('\n')}`, { reply_markup: { inline_keyboard: [[ib('⬅️ Arenda', 'rent:v')]] } });
 }
 async function rentAskMethod(chatId: number, amount: number) {
   await setSession(chatId, 'fin_rent_m', { amount });
-  const cfg = await rentCfg();
-  await send(chatId, `💲 Summa: <b>${rentMoney(amount, cfg.currency)}</b>\nTo‘lov turi?`, { reply_markup: { inline_keyboard: [Object.entries(RENT_METHOD).map(([k, v]) => ib(v, `rent:m:${k}`)), [ib('❌ Bekor', 'x')]] } });
+  await send(chatId, `💲 Summa: <b>${sum(amount)}</b>\nTo‘lov turi?`, { reply_markup: { inline_keyboard: [Object.entries(RENT_METHOD).map(([k, v]) => ib(v, `rent:m:${k}`)), [ib('❌ Bekor', 'x')]] } });
 }
 async function rentAskDate(chatId: number, data: any) {
   await setSession(chatId, 'fin_rent_date', data);
@@ -4243,21 +4362,22 @@ async function rentAskDate(chatId: number, data: any) {
 }
 async function rentSave(chatId: number, data: any, paidOn: string, from: any) {
   if (!rentCanPay()) return void send(chatId, '⛔ To‘lovni top menejer yoki moliyachi kiritadi.');
-  const cfg = await rentCfg();
+  const st0 = await rentStatus();
   const by = me()?.full_name || [from?.first_name, from?.last_name].filter(Boolean).join(' ');
-  const { error } = await admin.from('crm_fin_rent').insert({ month: monthKeyOf(), amount: data.amount, currency: cfg.currency, paid_on: paidOn, method: data.method || null, by_tg: from?.id || chatId, by_name: by || null });
+  const { error } = await admin.from('crm_fin_rent').insert({ month: st0.month, amount: data.amount, currency: 'UZS', amount_uzs: data.amount, paid_on: paidOn, method: data.method || null, by_tg: from?.id || chatId, by_name: by || null });
   await setSession(chatId, null);
   if (error) return void send(chatId, '⚠️ Saqlab bo‘lmadi: ' + esc(error.message), { reply_markup: menu() });
   await send(chatId, '✅ Arenda to‘lovi saqlandi.', { reply_markup: menu() });
-  const st = await rentStatus();
+  const st = await rentStatus(st0.month);
   const R = await finRecipients();
-  const msg = `🏠 <b>Arenda to‘landi</b> · ${monthName(st.month)}\n💲 ${rentMoney(data.amount, cfg.currency)} · ${RENT_METHOD[data.method] || ''} · ${paidOn.slice(8, 10)}.${paidOn.slice(5, 7)}\n👤 ${esc(by)}\n${st.left > 0 ? `Qoldi: <b>${rentMoney(st.left, cfg.currency)}</b>` : '✅ Shu oy to‘liq yopildi'}`;
+  const msg = `🏠 <b>Arenda to‘lovi</b> · ${monthName(st.month)}\n💲 ${sum(data.amount)} · ${RENT_METHOD[data.method] || ''} · ${paidOn.slice(8, 10)}.${paidOn.slice(5, 7)}\n👤 ${esc(by)}\n${st.left > 0 ? `Qoldi: <b>${sum(st.left)}</b>` : '✅ Shu oy to‘liq yopildi'}`;
   for (const id of new Set([...R.tops, ...R.fin])) if (String(id) !== String(chatId)) await send(id, msg).catch(() => {});
   return rentView(chatId);
 }
 async function rentCallback(chatId: number, data: string, s: any, from: any) {
   const p = data.split(':');
   if (p[1] === 'v') return rentView(chatId);
+  if (p[1] === 'r') { rentEduCache.clear(); return rentView(chatId); }
   if (p[1] === 'h') return rentHistory(chatId);
   if (p[1] === 'cfg') {
     if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer.');
@@ -4269,7 +4389,7 @@ async function rentCallback(chatId: number, data: string, s: any, from: any) {
   if (p[1] === 'pay') {
     const st = await rentStatus();
     await setSession(chatId, 'fin_rent_amt', {});
-    return void send(chatId, `💲 Qancha to‘landi? Tugmani bosing yoki summani yozing (${st.cfg.currency === 'USD' ? 'dollarda, masalan 1000' : 'so‘mda'}):`, { reply_markup: { inline_keyboard: [[ib(`To‘liq: ${rentMoney(st.left || st.cfg.amount, st.cfg.currency)}`, `rent:a:${st.left || st.cfg.amount}`)], [ib('❌ Bekor', 'x')]] } });
+    return void send(chatId, `➕ Edutizim’ga chiqim qilib kiritilmagan arenda to‘lovi.\n💲 Necha so‘m? (masalan <b>3600000</b> yoki <b>3.6 mln</b>)`, { reply_markup: { inline_keyboard: st.left > 0 ? [[ib(`Qolgan hammasi: ${sum(st.left)}`, `rent:a:${st.left}`)], [ib('❌ Bekor', 'x')]] : [[ib('❌ Bekor', 'x')]] } });
   }
   if (p[1] === 'a') { if (s.step !== 'fin_rent_amt') return void send(chatId, 'Amal eskirgan — qaytadan oching.'); return rentAskMethod(chatId, Number(p[2]) || 0); }
   if (p[1] === 'm') { if (s.step !== 'fin_rent_m') return void send(chatId, 'Amal eskirgan — qaytadan oching.'); return rentAskDate(chatId, { ...s.data, method: p[2] }); }
@@ -4278,8 +4398,8 @@ async function rentCallback(chatId: number, data: string, s: any, from: any) {
 async function rentStep(chatId: number, s: any, text: string, from: any): Promise<boolean> {
   if (s.step === 'fin_rent_amt') {
     if (!rentCanPay()) return false;
-    const a = Number(String(text).replace(/[^\d.,]/g, '').replace(',', '.'));
-    if (!(a > 0)) { await send(chatId, 'Summani son bilan yozing, masalan <b>2000</b>'); return true; }
+    const a = parseAmount(text);
+    if (!(a >= 1000)) { await send(chatId, 'Summani so‘mda yozing, masalan <b>3600000</b>'); return true; }
     await rentAskMethod(chatId, a); return true;
   }
   if (s.step === 'fin_rent_date') {
@@ -4292,25 +4412,36 @@ async function rentStep(chatId: number, s: any, text: string, from: any): Promis
     const m = String(text).trim().toUpperCase().match(/^([\d\s]+)\s*(USD|\$|UZS|SO.?M)?\s+(\d{1,2})$/);
     const amount = m ? Number(m[1].replace(/\s/g, '')) : 0, day = m ? Number(m[3]) : 0;
     if (!m || !(amount > 0) || day < 1 || day > 28) { await send(chatId, 'Masalan: <code>2000 USD 10</code> (sana 1–28)'); return true; }
-    const currency = m[2] && !/USD|\$/.test(m[2]) ? 'UZS' : m[2] ? 'USD' : (await rentCfg()).currency;
-    await admin.from('crm_settings').upsert({ key: 'finRent', value: { amount, currency, dueDay: day } });
+    const old = await rentCfg();
+    const currency = m[2] && !/USD|\$/.test(m[2]) ? 'UZS' : m[2] ? 'USD' : old.currency;
+    await admin.from('crm_settings').upsert({ key: 'finRent', value: { amount, currency, dueDay: day, match: old.match } });
     await setSession(chatId, null); await send(chatId, '✅ Arenda sozlamasi saqlandi.', { reply_markup: menu() });
     await rentView(chatId); return true;
   }
   return false;
 }
+// Qisqa qator — moliya nazorati va ertalabki reja uchun
+async function rentLine() {
+  const st = await rentStatus();
+  if (st.left <= 0) return `🏠 Arenda (${monthName(st.month)}): ✅ to‘langan`;
+  return `🏠 Arenda: to‘landi ${sum(st.paid)} / ${sum(st.totalUzs)} · qoldi <b>${sum(st.left)}</b> · ${st.daysLeft >= 0 ? `${st.daysLeft} kun` : `🔴 ${-st.daysLeft} kun kechikdi`} · kuniga <b>${sum(st.perDay)}</b>`;
+}
 // Eslatma: muddatdan 5 kun oldin har kuni, muddat o'tsa — kechikish (to'liq to'languncha)
 async function rentRemind() {
   const st = await rentStatus();
-  if (st.left <= 0 || st.daysLeft > 5) return { skipped: st.left <= 0 ? 'paid' : 'early' };
-  const c = st.cfg;
-  const txt = st.daysLeft > 0 ? `🏠 <b>Arenda eslatmasi</b>: ${c.dueDay}-sanagacha <b>${st.daysLeft} kun</b> qoldi.\nTo‘lanishi kerak: <b>${rentMoney(st.left, c.currency)}</b>`
-    : st.daysLeft === 0 ? `⏰ <b>Arenda: bugun oxirgi kun!</b>\nTo‘lanishi kerak: <b>${rentMoney(st.left, c.currency)}</b>`
-    : `🔴 <b>Arenda kechikdi: ${-st.daysLeft} kun</b>\nTo‘lanmagan: <b>${rentMoney(st.left, c.currency)}</b>`;
+  if (st.left <= 0) return { skipped: 'paid' };
+  // Har kuni ertalab: arenda yig'ilishi (bugundan boshlab kunlik ulush), muddat yaqinlashsa/o'tsa — kuchliroq
+  const head = st.daysLeft > 0 ? `🏠 <b>Arenda yig‘ilishi</b> · muddat ${dmyY(st.due)} (<b>${st.daysLeft} kun</b>)`
+    : st.daysLeft === 0 ? '⏰ <b>Arenda: bugun oxirgi kun!</b>'
+    : `🔴 <b>Arenda kechikdi: ${-st.daysLeft} kun</b>`;
+  const txt = `${head}
+💰 To‘landi: ${sum(st.paid)} / ${sum(st.totalUzs)}
+🔻 Qoldi: <b>${sum(st.left)}</b>
+📅 Bugun arendaga yig‘ish kerak: <b>${sum(st.perDay)}</b>`;
   const R = await finRecipients();
   const ids = [...new Set([...R.tops, ...R.fin])];
   for (const id of ids) await send(id, txt, { reply_markup: { inline_keyboard: [[ib('🏠 Arenda', 'rent:v')]] } }).catch(() => {});
-  return { sent: ids.length, daysLeft: st.daysLeft };
+  return { sent: ids.length, daysLeft: st.daysLeft, left: st.left };
 }
 
 // ---------------- Router ----------------
@@ -4318,8 +4449,9 @@ async function finSettings(chatId: number) {
   const z = (await getSetting<any>('finZeroSms', { enabled: true })) || { enabled: true };
   const k = await finKpiCfg(null);
   const nd = await nudgeCfg();
-  await send(chatId, `⚙️ <b>Moliya sozlamalari</b>\n\n📩 0 balansda avto-SMS (ota-onaga): <b>${z.enabled === false ? '❌ o‘chiq' : '✅ yoqilgan'}</b>\n<code>${esc(z.text || ZERO_SMS_DEF)}</code>\n\n🔔 Moliyachiga savollar (har 4 soatda, ${nd.hours.map(x => x + ':00').join(', ')}, yakshanbadan tashqari): <b>${nd.enabled ? '✅ yoqilgan' : '❌ o‘chiq'}</b>\n\n💼 KPI: yopilgan × ${sum(k.perClosed)} + ${sum(k.fixed)} fiksa + ${k.bonusPct}%+ bo‘lsa ${sum(k.bonus)}\n⏰ To‘lov muddati: oyning ${FIN_DEADLINE}-sanasi`, {
-    reply_markup: { inline_keyboard: [[ib(z.enabled === false ? '✅ Avto-SMS yoqish' : '❌ Avto-SMS o‘chirish', 'fin:zt')], [ib('✏️ SMS matni', 'fin:zx'), ib('⚙️ KPI formula', 'fin:cfgk')], [ib(nd.enabled ? '🔕 Savollarni o‘chirish' : '🔔 Savollarni yoqish', 'fin:nt'), ib('👁 Namuna', 'fin:nx')], [ib('🖼 Jadvalni hozir yuborish', 'fin:tbl')]] }
+  const lw = (await getSetting<any>('finLowSms', { enabled: true })) || {}, ds = (await getSetting<any>('finDebtSms', { enabled: true })) || {};
+  await send(chatId, `⚙️ <b>Moliya sozlamalari</b>\n\n📩 0 balansda avto-SMS (ota-onaga): <b>${z.enabled === false ? '❌ o‘chiq' : '✅ yoqilgan'}</b>\n<code>${esc(z.text || ZERO_SMS_DEF)}</code>\n\n📩 1 darslik pul qolganda SMS: <b>${lw.enabled === false ? '❌ o‘chiq' : '✅ yoqilgan'}</b>\n<code>${esc(lw.text || LOW_SMS_DEF)}</code>\n\n📩 Qarzdorlarga SMS (kun ora, 10:00, yakshanbasiz): <b>${ds.enabled === false ? '❌ o‘chiq' : '✅ yoqilgan'}</b>\n<code>${esc(ds.text || DEBT_SMS_DEF)}</code>\n\n🔔 Moliyachiga savollar (har 4 soatda, ${nd.hours.map(x => x + ':00').join(', ')}, yakshanbadan tashqari): <b>${nd.enabled ? '✅ yoqilgan' : '❌ o‘chiq'}</b>\n\n💼 KPI: yopilgan × ${sum(k.perClosed)} + ${sum(k.fixed)} fiksa + ${k.bonusPct}%+ bo‘lsa ${sum(k.bonus)}\n⏰ To‘lov muddati: oyning ${FIN_DEADLINE}-sanasi`, {
+    reply_markup: { inline_keyboard: [[ib(z.enabled === false ? '✅ Avto-SMS yoqish' : '❌ Avto-SMS o‘chirish', 'fin:zt')], [ib('✏️ SMS matni', 'fin:zx'), ib('⚙️ KPI formula', 'fin:cfgk')], [ib(lw.enabled === false ? '✅ 1-darslik SMS yoqish' : '❌ 1-darslik SMS o‘chirish', 'fin:st:finLowSms'), ib('✏️ Matn', 'fin:sx:finLowSms')], [ib(ds.enabled === false ? '✅ Qarzdor SMS yoqish' : '❌ Qarzdor SMS o‘chirish', 'fin:st:finDebtSms'), ib('✏️ Matn', 'fin:sx:finDebtSms')], [ib(nd.enabled ? '🔕 Savollarni o‘chirish' : '🔔 Savollarni yoqish', 'fin:nt'), ib('👁 Namuna', 'fin:nx')], [ib('🖼 Jadvalni hozir yuborish', 'fin:tbl')]] }
   });
 }
 async function finCallback(chatId: number, data: string, s: any, from: any) {
@@ -4333,6 +4465,8 @@ async function finCallback(chatId: number, data: string, s: any, from: any) {
   if (p[1] === 'kpi') { if (!top && r !== 'finance') return void send(chatId, '⛔ Faqat top menejer va moliyachi.'); return finKpiView(chatId, r === 'finance' ? undefined : brArg(p[2])); }
   if (!top) return void send(chatId, '⛔ Faqat top menejer.');
   if (p[1] === 'set') return finSettings(chatId);
+  if (p[1] === 'st' && ['finLowSms', 'finDebtSms'].includes(p[2])) { const z = (await getSetting<any>(p[2], { enabled: true })) || {}; await admin.from('crm_settings').upsert({ key: p[2], value: { ...z, enabled: z.enabled === false } }); return finSettings(chatId); }
+  if (p[1] === 'sx' && ['finLowSms', 'finDebtSms'].includes(p[2])) { await setSession(chatId, 'fin_smsx', { key: p[2] }); return void send(chatId, '✏️ Yangi SMS matnini yozing. <b>{ism}</b> — o‘quvchi ismi, <b>{qarz}</b> — qarz summasi.', { reply_markup: CANCEL_KB }); }
   if (p[1] === 'nt') { const n = await nudgeCfg(); await admin.from('crm_settings').upsert({ key: 'finNudge', value: { ...n, enabled: !n.enabled } }); return finSettings(chatId); }
   if (p[1] === 'nx') { await typing(chatId); const { data: u } = await admin.from('crm_edu_bot_users').select('tg_id,full_name,branch_id').eq('role', 'finance').limit(1).maybeSingle(); const d = await finNudgeData(u || { tg_id: chatId, full_name: 'Moliyachi', branch_id: null }); return void send(chatId, '👁 <b>Namuna</b> (moliyachiga shunday boradi):\n\n' + nudgeText(d, localDay())); }
   if (p[1] === 'zt') { const z = (await getSetting<any>('finZeroSms', { enabled: true })) || {}; await admin.from('crm_settings').upsert({ key: 'finZeroSms', value: { ...z, enabled: z.enabled === false } }); return finSettings(chatId); }
@@ -4369,6 +4503,13 @@ async function finStep(chatId: number, s: any, text: string, from: any): Promise
       if (n.length !== 4 || n.some(x => !(x >= 0)) || n[2] > 100) { await send(chatId, '4 ta son: <code>5000 2000000 90 500000</code>'); return true; }
       await admin.from('crm_settings').upsert({ key: 'finKpi', value: { perClosed: n[0], fixed: n[1], bonusPct: n[2], bonus: n[3] } });
       await setSession(chatId, null); await send(chatId, '✅ KPI formulasi saqlandi.', { reply_markup: menu() }); await finKpiView(chatId, null); return true;
+    }
+    case 'fin_smsx': {
+      if (role() !== 'top' || !['finLowSms', 'finDebtSms'].includes(s.data.key)) return false;
+      if (text.length < 20) { await send(chatId, 'Matn juda qisqa.'); return true; }
+      const z = (await getSetting<any>(s.data.key, { enabled: true })) || {};
+      await admin.from('crm_settings').upsert({ key: s.data.key, value: { ...z, text: text.slice(0, 400) } });
+      await setSession(chatId, null); await send(chatId, '✅ SMS matni saqlandi.', { reply_markup: menu() }); await finSettings(chatId); return true;
     }
     case 'fin_zx': {
       if (role() !== 'top') return false;
