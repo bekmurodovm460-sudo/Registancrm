@@ -772,16 +772,23 @@ async function meetFn(action, body = {}) {
   if (error) { let msg = error.message; try { const j = await error.context.json(); msg = j.error || msg; } catch (e) { /* */ } return { ok: false, error: msg }; }
   return data;
 }
-function openRoom(join) {
+// Oyna bosish paytida darhol ochiladi (aks holda brauzer popup'ni bloklaydi), manzil keyin beriladi
+const preOpen = () => { try { return window.open('', 'ka-meet'); } catch (e) { return null; } };
+function openRoom(join, w) {
+  if (join.fallback) { // JaaS hali ulanmagan: bepul Jitsi yangi oynada
+    if (w) w.location.href = join.url; else location.href = join.url;
+    toast('Dars bepul Jitsi’da ochildi. Ilova ichidagi video va avtomatik davomat uchun ⚙️ Sozlamalar → 🎥 Video’ni ulang.');
+    return;
+  }
   try { localStorage.setItem('ka-meet-join', JSON.stringify(join)); } catch (e) { /* */ }
-  const w = window.open('meet.html', 'ka-meet');
-  if (!w) location.href = 'meet.html';
+  if (w) w.location.href = 'meet.html'; else location.href = 'meet.html';
 }
 window.startLesson = async id => {
+  const w = preOpen();
   toast('Dars xonasi ochilmoqda…');
   const r = await meetFn('token', { meetingId: id });
-  if (!r.ok) return toast(r.error, false);
-  openRoom(r);
+  if (!r.ok) { w?.close(); return toast(r.error, false); }
+  openRoom(r, w);
   setTimeout(render, 1500);
 };
 window.newLesson = () => {
@@ -799,11 +806,12 @@ window.newLesson = () => {
 };
 window.instantLesson = async () => {
   const groupId = Number($('nl-group').value) || null;
+  const w = preOpen();
   const r = await meetFn('instant', { title: $('nl-title').value.trim(), groupId, lobby: $('nl-lobby').checked, record: $('nl-record').checked });
-  if (!r.ok) return toast(r.error, false);
+  if (!r.ok) { w?.close(); return toast(r.error, false); }
   closeModal();
   if (groupId) fn('meeting_notify', { id: r.meeting.id });
-  openRoom(r);
+  openRoom(r, w);
   setTimeout(render, 1500);
 };
 window.scheduleLesson = async (id) => {

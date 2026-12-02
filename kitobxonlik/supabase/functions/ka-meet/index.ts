@@ -9,7 +9,7 @@
 //  ?hook=<maxfiy> — JaaS webhook: yozuv tayyor (RECORDING_UPLOADED), xona yopildi (ROOM_DESTROYED)
 // Shaxsiy kalit faqat serverda (ka_secrets) — brauzerga hech qachon chiqmaydi.
 // =========================================================
-import { admin, botToken, callerStaff, cors, esc, fmtDate, getSecret, json, notifyStaff } from '../_shared/common.ts';
+import { admin, botToken, callerStaff, cors, esc, fmtDate, getSecret, getSetting, json, jitsiUrl, notifyStaff } from '../_shared/common.ts';
 
 const enc = new TextEncoder();
 const b64u = (b: Uint8Array | string) => {
@@ -197,7 +197,12 @@ Deno.serve(async req => {
     }
 
     const cfg = await jaasConfig();
-    if (!cfg) return json({ ok: false, error: 'Video-dars sozlanmagan: admin ⚙️ Sozlamalar → 🎥 Video (JaaS) bo‘limini to‘ldirsin.' });
+    // JaaS kalitlari kiritilmaguncha — bepul meet.jit.si yangi oynada (davomat avtomatik yozilmaydi)
+    const fallback = async (mt: any, name: string) => {
+      const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
+      return json({ ok: true, fallback: true, url: jitsiUrl(jitsi.domain, mt.room, name), meeting: { id: mt.id, title: mt.title, status: mt.status } });
+    };
+    if (!cfg && !(staff && ['admin', 'moderator'].includes(staff.role))) return json({ ok: false, error: 'Video-dars hali sozlanmagan. Ustozingiz yuborgan havoladan foydalaning.' });
 
     // ---- Xodim (CRM / PWA)
     if (staff && ['admin', 'moderator'].includes(staff.role)) {
@@ -209,6 +214,7 @@ Deno.serve(async req => {
         }).select('*').single();
         if (error) return json({ ok: false, error: error.message });
         const live = await startMeeting(mt, staff.id);
+        if (!cfg) return fallback(live, staff.full_name || 'Ustoz');
         return tokenResponse(cfg, live, { id: staff.id, name: staff.full_name || 'Ustoz', moderator: true }, { m: live.id, st: staff.id, n: staff.full_name || 'Ustoz' });
       }
       if (action === 'token' || action === 'end') {
@@ -221,9 +227,11 @@ Deno.serve(async req => {
           return json({ ok: true });
         }
         const live = await startMeeting(mt, staff.id);
+        if (!cfg) return fallback(live, staff.full_name || 'Ustoz');
         return tokenResponse(cfg, live, { id: staff.id, name: staff.full_name || 'Ustoz', moderator: true }, { m: live.id, st: staff.id, n: staff.full_name || 'Ustoz' });
       }
     }
+    if (!cfg) return json({ ok: false, error: 'Video-dars hali sozlanmagan' });
 
     // ---- A'zo (Telegram Mini App)
     if (action === 'token' && body.initData) {
