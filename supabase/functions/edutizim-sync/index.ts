@@ -615,7 +615,7 @@ async function getStudent(base: string, headers: Record<string, string>, id: str
 }
 
 // 💳 To'lov rejasi: har bir o'quvchining faol guruhlari, 1 dars narxi va dars kunlari (bot "oy oxirigacha" hisobi uchun)
-async function savePayPlan(base: string, headers: Record<string, string>) {
+async function savePayPlan(base: string, headers: Record<string, string>, stamp?: string, clear = true) {
   const ts = await pageAll(base, headers, '/teacher-students-pagin', {}, 200, 40);
   const { data: grs } = await admin.from('crm_edu_groups').select('id,name,days:data->courseDay->days,endsAt:data->endsAt');
   const gmap = new Map((grs || []).map((g: any) => [g.id, g]));
@@ -627,11 +627,11 @@ async function savePayPlan(base: string, headers: Record<string, string>) {
     const list = plan.get(sid) || plan.set(sid, []).get(sid)!;
     if (!list.some(x => x.gid === gid)) list.push({ gid, name: g.group?.name || gr.name || '', price: Number(g.price) || 0, days: Array.isArray(gr.days) ? gr.days.map(Number) : [], endsAt: gr.endsAt || null });
   }
-  const now = new Date().toISOString();
+  const now = stamp || new Date().toISOString();
   const rows = [...plan].map(([student_id, groups]) => ({ student_id, groups, updated_at: now }));
   for (let i = 0; i < rows.length; i += 500) await admin.from('crm_edu_pay_plan').upsert(rows.slice(i, i + 500));
   // Endi hech qaysi faol guruhda bo'lmaganlar — rejasi bo'shatiladi
-  if (rows.length) await admin.from('crm_edu_pay_plan').update({ groups: [], updated_at: now }).lt('updated_at', now);
+  if (clear && rows.length) await admin.from('crm_edu_pay_plan').update({ groups: [], updated_at: now }).lt('updated_at', now);
   return rows.length;
 }
 
@@ -900,7 +900,8 @@ Deno.serve(async req => {
       if (error) throw error;
     }
     let payPlan: number | string = 0;
-    try { payPlan = await savePayPlan(base, { ...baseHeaders(site), Authorization: `Bearer ${auth.token}`, branch: targets[0].id }); } catch (e) { payPlan = String((e as Error).message || e).slice(0, 120); }
+    // Har bir filial uchun (ikkinchi filial biriktirilsa — u ham)
+    try { let n = 0; const stamp = new Date().toISOString(); for (let i = 0; i < targets.length; i++) n += Number(await savePayPlan(base, { ...baseHeaders(site), Authorization: `Bearer ${auth.token}`, branch: targets[i].id }, stamp, i === targets.length - 1)) || 0; payPlan = n; } catch (e) { payPlan = String((e as Error).message || e).slice(0, 120); }
     const stats = { students: sRows.length, groups: gRows.length, payPlan, branches: targets.map(b => b.name), ms: Date.now() - started, by: role };
     await admin.from('crm_sync_log').insert({ source: 'edutizim', ok: true, message: `${sRows.length} o‘quvchi, ${gRows.length} guruh (${targets.map(b => b.name).join(', ')})`, stats });
     return json({ ok: true, ...stats });
