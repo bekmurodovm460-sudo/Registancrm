@@ -88,12 +88,14 @@ async function fetchAll(base: string, path: string, headers: Record<string, stri
 }
 
 // Edutizim o'quvchi holati (Edutizim'dagi "Aktiv" / "Yangi" sonlari aynan shu filtr bilan): id → 'active' | 'new'
-async function studentStates(base: string, headers: Record<string, string>) {
+// Umumiy ro'yxatda bo'lmagan aktiv/yangi o'quvchilar `students` ga qo'shiladi
+async function studentStates(base: string, headers: Record<string, string>, students: any[]) {
   const m = new Map<string, string>();
+  const have = new Set(students.map((x: any) => String(x._id ?? x.uuid)));
   for (const st of ['new', 'active']) {
     const list = await fetchAll(base, '/student-list/students-pagin', headers, { state: st }).catch(() => null);
     if (!list) return null;
-    list.forEach((x: any) => m.set(String(x._id ?? x.uuid), st));
+    list.forEach((x: any) => { const id = String(x._id ?? x.uuid); m.set(id, st); if (!have.has(id)) { have.add(id); students.push(x); } });
   }
   return m;
 }
@@ -926,7 +928,7 @@ Deno.serve(async req => {
       const headers = { ...baseHeaders(site), Authorization: `Bearer ${auth.token}`, branch: br.id };
       const students = await fetchAll(base, '/student-list/students-pagin', headers);
       const groups = await fetchAll(base, '/group-pagin', headers).catch(() => []);
-      const states = await studentStates(base, headers);
+      const states = await studentStates(base, headers, students);
       students.forEach(s => sRows.push({
         id: String(s._id ?? s.uuid),
         full_name: nameOf(s),
@@ -952,7 +954,7 @@ Deno.serve(async req => {
             const headers = { ...baseHeaders(site), Authorization: `Bearer ${la.token}`, branch: b.id };
             const students = await fetchAll(base, '/student-list/students-pagin', headers);
             const groups = await fetchAll(base, '/group-pagin', headers).catch(() => []);
-            const states = await studentStates(base, headers);
+            const states = await studentStates(base, headers, students);
             students.forEach(st => sRows.push({ id: String(st._id ?? st.uuid), full_name: nameOf(st), phone: phoneOf(st), groups: groupsOf(st), data: { ...st, _branch: b, ...(states ? { _state: states.get(String(st._id ?? st.uuid)) || 'other' } : {}) }, synced_at: now }));
             groups.forEach(g => gRows.push({ id: String(g._id), name: g.name || '', data: { ...g, _branch: b }, synced_at: now }));
             extra.push({ token: la.token, br: b });
