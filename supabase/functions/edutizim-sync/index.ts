@@ -271,6 +271,7 @@ async function eduRead(base: string, headers: Record<string, string>, b: any) {
   let total: number | null = null, raw = '', extra: any = null;
   for (let page = Number(b.page) || 1, n = 0; n < maxPages; page++, n++) {
     const res = await fetch(`${base}${path}`, { method: b.method === 'get' ? 'GET' : 'POST', headers, body: b.method === 'get' ? undefined : JSON.stringify({ ...(b.body || {}), page, limit }) });
+    if (res.status === 401) throw new Error('Edutizim sessiyasi rad etildi (401)');
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, status: res.status, error: `${res.status} ${body?.message || ''}`.trim(), raw: JSON.stringify(body).slice(0, 600) };
     if (n === 0 && b.raw) raw = JSON.stringify(body).slice(0, Number(b.raw) > 1 ? Number(b.raw) : 3000);
@@ -774,7 +775,7 @@ Deno.serve(async req => {
     if (body.requirePersonal && WRITE.has(body.action) && !personal) {
       return json({ ok: false, needAccount: true, error: personalErr ? `Shaxsiy Edutizim akkauntiga kirib bo‘lmadi: ${personalErr}` : 'Shaxsiy Edutizim akkaunti ulanmagan' });
     }
-    if (!auth) auth = await login(base, site, phone, password);
+    if (!auth) auth = await linkedLogin(base, site, phone, password);
     const branches: { id: string; name: string }[] = auth.branches.map((b: any) => ({ id: String(b._id), name: b.name }));
     if (body.action === 'test') return json({ ok: true, branches });
     // 'cron' roli = ichki chaqiruv (pg_cron yoki Telegram bot admin bo'limi, x-cron-secret bilan)
@@ -967,6 +968,8 @@ Deno.serve(async req => {
     return json({ ok: true, ...stats });
   } catch (e) {
     const message = String((e as Error).message || e);
+    // Token eskirgan/bekor qilingan bo'lsa — kesh tozalanadi, keyingi so'rov qayta kiradi
+    if (/\b401\b|sessiya/i.test(message)) await admin.from('crm_secrets').delete().like('key', 'eduTok:%');
     await admin.from('crm_sync_log').insert({ source: 'edutizim', ok: false, message });
     return json({ ok: false, error: message });
   }
