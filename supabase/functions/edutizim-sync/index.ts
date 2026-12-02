@@ -37,6 +37,27 @@ async function login(base: string, site: string, phone: string, password: string
   throw new Error('Edutizimga kirib bo‘lmadi (telefon/parolni tekshiring): ' + last);
 }
 
+// Biriktirilgan (shaxsiy) akkaunt tokeni 10 daqiqa keshlanadi: Edutizim bir vaqtdagi ikki kirishni rad etadi ("AllreadyExist")
+async function linkedLogin(base: string, site: string, phone: string, password: string) {
+  const key = 'eduTok:' + phone.replace(/\D/g, '').slice(-9);
+  const read = async () => { const { data } = await admin.from('crm_secrets').select('value').eq('key', key).maybeSingle(); try { const v = JSON.parse(String(data?.value || 'null')); return v && Date.now() - v.at < 10 * 60_000 ? v : null; } catch { return null; } };
+  const c = await read();
+  if (c) return { token: c.token, branches: c.branches };
+  for (let i = 0; i < 3; i++) {
+    try {
+      const la = await login(base, site, phone, password);
+      await admin.from('crm_secrets').upsert({ key, value: JSON.stringify({ token: la.token, branches: la.branches, at: Date.now() }) });
+      return la;
+    } catch (e) {
+      if (!/AllreadyExist|AlreadyExist/i.test(String((e as Error).message)) || i === 2) throw e;
+      await new Promise(r => setTimeout(r, 1200 + i * 800));
+      const c2 = await read();
+      if (c2) return { token: c2.token, branches: c2.branches };
+    }
+  }
+  throw new Error('Edutizim: kirib bo‘lmadi');
+}
+
 async function fetchPage(base: string, path: string, headers: Record<string, string>, page: number, limit: number) {
   const res = await fetch(`${base}${path}`, { method: 'POST', headers, body: JSON.stringify({ page, limit }) });
   if (res.status === 401) throw new Error('Edutizim sessiyasi rad etildi (401)');
@@ -764,7 +785,7 @@ Deno.serve(async req => {
         const { data: accs } = await admin.from('crm_edu_accounts').select('phone,password,branches').eq('ok', true).not('branches', 'is', null);
         const acc = (accs || []).find((a: any) => ((a.branches || []) as any[]).some((b: any) => String(b?.id) === String(body.branchId)));
         if (acc) {
-          const la = await login(base, site, acc.phone, acc.password);
+          const la = await linkedLogin(base, site, acc.phone, acc.password);
           const b2 = (la.branches || []).map((x: any) => ({ id: String(x._id), name: x.name })).find((x: any) => x.id === String(body.branchId));
           if (b2) { auth = la; br = b2; }
         }
@@ -912,7 +933,7 @@ Deno.serve(async req => {
         const want = ((a.branches || []) as any[]).filter((b: any) => b?.id && !seen.has(String(b.id)));
         if (!want.length) continue;
         try {
-          const la = await login(base, site, a.phone, a.password);
+          const la = await linkedLogin(base, site, a.phone, a.password);
           for (const b of (la.branches || []).map((x: any) => ({ id: String(x._id), name: x.name })).filter((x: any) => want.some((w: any) => String(w.id) === x.id) && !seen.has(x.id))) {
             seen.add(b.id);
             const headers = { ...baseHeaders(site), Authorization: `Bearer ${la.token}`, branch: b.id };
