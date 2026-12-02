@@ -83,12 +83,13 @@ Deno.serve(async req => {
           admin.from('crm_mock_registrations').select(REG_COLS).eq('chat_id', chatId).order('created_at', { ascending: false }).limit(20)
         ]);
         const all = tests.data || [];
-        const proctor = await getProctor();
+        const [proctor, teacherRow] = await Promise.all([getProctor(), admin.from('crm_exam_teachers').select('status').eq('tg_id', chatId).maybeSingle()]);
         return json({
           ok: true,
           user: { id: user.id, first_name: user.first_name, username: user.username },
           sessions,
           tests: all.filter(t => !t.variant && t.kind !== 'school'),
+          teacher: teacherRow.data?.status === 'active',
           proctor: proctor ? { id: proctor.id, name: proctor.full_name, role: proctor.role, school: proctor.school_id } : null,
           mockTests: all.filter(t => t.variant).map(t => ({ code: t.code, variant: t.variant, session: t.session, num_questions: t.num_questions, num_options: t.num_options })),
           keys: keys.data || [],
@@ -112,8 +113,23 @@ Deno.serve(async req => {
         return json({ ok: true, test: t });
       }
 
-      // ---------- Kids Mock ro'yxatdan o'tish ----------
+      // ---------- Kids Mock: ustoz bo'limi (imtihon botining ichki API'si orqali) ----------
+      case 'tHome':
+      case 'tSet':
+      case 'tSecond': {
+        const op = body.action === 'tHome' ? 'home' : body.action === 'tSet' ? 'set' : 'second';
+        const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/telegram-bot`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') },
+          body: JSON.stringify({ internal: 'km', op, tgId: chatId, sid: body.sid, code: body.code, L: body.L, g: body.g, regId: body.regId })
+        });
+        const out = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+        if (out?.error === 'not_teacher') return json({ ok: false, notTeacher: true, error: 'Avval botdagi “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.' });
+        return json(out);
+      }
+
+      // ---------- Kids Mock ro'yxatdan o'tish (ota-onalar uchun yopilgan: ro'yxatni Kids ustozi qiladi) ----------
       case 'register': {
+        if (body.action === 'register') return json({ ok: false, error: 'Ro‘yxatga olishni endi farzandingizning Kids guruhi ustozi qiladi.' });
         const name = String(body.name || '').trim().replace(/\s+/g, ' ').slice(0, 80);
         const grade = String(body.grade || '').trim().slice(0, 30);
         const digits = String(body.phone || '').replace(/\D/g, '');
