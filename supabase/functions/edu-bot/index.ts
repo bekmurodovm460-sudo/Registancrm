@@ -3738,7 +3738,8 @@ async function myFinBranch(): Promise<string | null> {
   if (role() !== 'finance') return null;
   const u = me();
   if (u?.branch_id) return u.branch_id;
-  const hint = ((await getSetting<Record<string, string>>('eduPreBranch', {})) || {})[String(u?.phone || '').replace(/\D/g, '').slice(-9)];
+  const hints = (await getSetting<Record<string, string>>('eduPreBranch', {})) || {};
+  const hint = hints[String(u?.phone || '').replace(/\D/g, '').slice(-9)] || (u?.tg_username ? hints['@' + String(u.tg_username).toLowerCase()] : undefined);
   if (!hint) return null;
   const b = (await finBranches()).find(x => brShort(x.name).toLowerCase() === brShort(hint).toLowerCase());
   if (b) { await admin.from('crm_edu_bot_users').update({ branch_id: b.id }).eq('tg_id', u.tg_id); return b.id; }
