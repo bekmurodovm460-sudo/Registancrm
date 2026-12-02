@@ -7,7 +7,7 @@
 // =========================================================
 import jpeg from 'npm:jpeg-js@0.4.4';
 import { addProctorRequest, approveProctor, rejectProctor, PR_ROLE, schoolsList, olqLine, OLQ_KIND, OLQ_ST } from '../_shared/proctors.ts';
-import { admin, getSecret, getSetting, tg, webhookSecret } from '../_shared/common.ts';
+import { admin, getSecret, getSetting, ownerAdminChat, tg, webhookSecret } from '../_shared/common.ts';
 import { readSheet, rgbaToGray, gradeAnswers } from '../_shared/omr.js';
 import { cardPng, money, PRIZES, promoCode } from '../_shared/card.ts';
 import * as XLSX from 'npm:xlsx@0.18.5';
@@ -722,7 +722,7 @@ async function notifyAccessRequest(tgId: number, name: string, digits: string, u
   }
 }
 async function proctorDecision(chatId: number, data: string, fromId?: number) {
-  const adminChat = Number(await getSecret('telegram_admin_chat_id'));
+  const adminChat = Number(await ownerAdminChat()) || -1;
   const owners = (await getSetting<number[]>('botAdmins', [])).map(Number);
   if (chatId !== adminChat && !owners.includes(Number(fromId))) return void send(chatId, '⛔ Ruxsat yo‘q.');
   const [, act, idS, sid] = data.split(':');
@@ -776,7 +776,7 @@ async function schoolStudents(sid: string) {
 }
 async function isStaffUser(userId?: number) {
   if (!userId) return false;
-  const adminChat = Number(await getSecret('telegram_admin_chat_id'));
+  const adminChat = Number(await ownerAdminChat()) || -1;
   const owners = (await getSetting<number[]>('botAdmins', [])).map(Number);
   if (userId === adminChat || owners.includes(userId)) return true;
   const p = await getProctor(userId);
@@ -1939,7 +1939,7 @@ async function routeCallback(q: any) {
   if (data.startsWith('se:') || data.startsWith('sm:')) return staffCallback(chatId, data, q.from?.id);
   // 👩‍🏫 Ustozlar
   if (data.startsWith('tb:')) {
-    const adminChat = Number(await getSecret('telegram_admin_chat_id'));
+    const adminChat = Number(await ownerAdminChat()) || -1;
     const owners = await getSetting<number[]>('botAdmins', []);
     if (chatId !== adminChat && !owners.map(Number).includes(Number(q.from?.id))) return;
     const { data: bt } = await admin.from('crm_exam_teachers').update({ status: 'blocked', updated_at: new Date().toISOString() }).eq('tg_id', Number(data.slice(3))).select('full_name').maybeSingle();
@@ -1947,7 +1947,7 @@ async function routeCallback(q: any) {
     return void send(chatId, `🚫 Ustoz bloklandi: ${esc(bt?.full_name || data.slice(3))}`);
   }
   if (data.startsWith('tu:')) {
-    const adminChat = Number(await getSecret('telegram_admin_chat_id'));
+    const adminChat = Number(await ownerAdminChat()) || -1;
     const owners = await getSetting<number[]>('botAdmins', []);
     if (chatId !== adminChat && !owners.map(Number).includes(Number(q.from?.id))) return;
     const { data: bt } = await admin.from('crm_exam_teachers').update({ status: 'active', updated_at: new Date().toISOString() }).eq('tg_id', Number(data.slice(3))).select('full_name').maybeSingle();

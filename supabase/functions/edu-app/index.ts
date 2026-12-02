@@ -6,7 +6,7 @@
 //    shaxsiy Edutizim akkaunti nomidan — botdagi “💰 Kirim / 💸 Chiqim” bilan bir xil qoidalar)
 // Davomat faqat o'qiladi.
 // =========================================================
-import { admin, cors, getSecret, getSetting, json, SUPABASE_URL, tg } from '../_shared/common.ts';
+import { admin, cors, getSecret, getSetting, json, ownerAdminChat, SUPABASE_URL, tg } from '../_shared/common.ts';
 
 const enc = new TextEncoder();
 async function hmac(key: Uint8Array, msg: string) {
@@ -108,8 +108,8 @@ async function kassaCancelApp(user: any, u: any, id: string) {
 const fullName = (o: any) => [o?.firstName, o?.lastName].filter(Boolean).join(' ').trim() || String(o?.fullName || '').trim();
 
 async function roleOf(tgId: number) {
-  const [owners, chat] = await Promise.all([getSetting<any[]>('botAdmins', []), getSecret('telegram_admin_chat_id')]);
-  if ([...(owners || []).map(String), String(chat || '')].includes(String(tgId))) return { role: 'top', user: null as any };
+  const [owners, chat] = await Promise.all([getSetting<any[]>('botAdmins', []), ownerAdminChat()]);
+  if ([...(owners || []).map(String), chat].filter(Boolean).includes(String(tgId))) return { role: 'top', user: null as any };
   const { data } = await admin.from('crm_edu_bot_users').select('role,full_name,employee_id').eq('tg_id', tgId).maybeSingle();
   return { role: String(data?.role || 'none'), user: data };
 }

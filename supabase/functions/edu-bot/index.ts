@@ -11,7 +11,7 @@ import { approveProctor, examSend, olqLine, OLQ_ST, proctorRequests, PR_ROLE, re
 import { cycleOf, inkassaReport, inkTx, isMoveOut, P_INK, type InkP } from '../_shared/inkassa.ts';
 import { smsDirectors } from '../_shared/sms.ts';
 import { svgPng } from '../_shared/card.ts';
-import { admin, getSecret, getSetting, SUPABASE_URL, tg, webhookSecret } from '../_shared/common.ts';
+import { admin, getSecret, getSetting, ownerAdminChat, SUPABASE_URL, tg, webhookSecret } from '../_shared/common.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as XLSX from 'npm:xlsx@0.18.5';
 
@@ -144,7 +144,12 @@ async function adminIds(): Promise<string[]> {
   const [ids, chat] = await Promise.all([cached<any[]>('botAdmins', []), getSecret('telegram_admin_chat_id')]);
   return [...new Set([...(ids || []).map(x => String(x).trim()), String(chat || '').trim()].filter(Boolean))];
 }
-async function isAdmin(userId?: number) { return !!userId && (await adminIds()).includes(String(userId)); }
+// Egalik (top huquqi) — botAdmins + admin chat (agar adminChatIsOwner o'chirilmagan bo'lsa). Bildirishnomalar uchun adminIds() alohida.
+async function ownerIds(): Promise<string[]> {
+  const [ids, chat] = await Promise.all([cached<any[]>('botAdmins', []), ownerAdminChat()]);
+  return [...new Set([...(ids || []).map(x => String(x).trim()), chat].filter(Boolean))];
+}
+async function isAdmin(userId?: number) { return !!userId && (await ownerIds()).includes(String(userId)); }
 // Boshqa adminlarga xabar (amalni bajargan o'zidan tashqari)
 async function notifyOthers(text: string, exceptId?: number) {
   for (const id of await topIds()) if (id !== String(exceptId)) await send(id, text).catch(() => {});
@@ -3104,7 +3109,7 @@ async function syncCommands(chatId: number | string, r: Role) {
 
 async function resolveUser(from: any): Promise<{ role: Role; user: any }> {
   if (!from?.id) return { role: 'none', user: null };
-  if ((await adminIds()).includes(String(from.id))) return { role: 'top', user: { tg_id: from.id, full_name: from.first_name || 'Owner', owner: true } };
+  if ((await ownerIds()).includes(String(from.id))) return { role: 'top', user: { tg_id: from.id, full_name: from.first_name || 'Owner', owner: true } };
   const { data } = await admin.from('crm_edu_bot_users').select('*').eq('tg_id', from.id).maybeSingle();
   // Rahbar: ruxsatlar katta menejer bilan bir xil (hammasini ko'radi, kassa/SMS o'zgartirmaydi), o'z menyusi va hisobotlari bilan
   if (data?.role === 'director') return { role: 'senior', user: { ...data, director: true } };

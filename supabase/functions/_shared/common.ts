@@ -54,3 +54,10 @@ export async function tg(token: string, method: string, body: Record<string, unk
   });
   return await res.json();
 }
+
+/** Admin chat (telegram_admin_chat_id) egalik huquqini oladimi? `adminChatIsOwner=false` bo'lsa — faqat bildirishnomalar boradi,
+ *  top/egalik huquqi berilmaydi (masalan admin chat moliyachining akkaunti bo'lsa). Egalik uchun ID qaytaradi, aks holda ''. */
+export async function ownerAdminChat(): Promise<string> {
+  const [chat, keep] = await Promise.all([getSecret('telegram_admin_chat_id'), getSetting<boolean>('adminChatIsOwner', true)]);
+  return keep === false ? '' : String(chat || '').trim();
+}
