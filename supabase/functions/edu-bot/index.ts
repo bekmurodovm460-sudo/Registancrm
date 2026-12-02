@@ -27,6 +27,14 @@ const B_FPROM = '🤝 To‘lov va’dalari';
 const B_FDAY = '📊 Moliya nazorati';
 const B_FKPI = '💼 Moliyachi KPI';
 const B_FBR = '🏫 Filial';
+const B_RENT = '🏠 Arenda';
+// Ixcham menyu: 5 ta katta bo'lim (top va katta menejer)
+const S_FIN = '💼 Moliya';
+const S_EDU = '🎓 O‘quv jarayoni';
+const S_SALE = '🎧 Sotuv va lidlar';
+const S_BOOK = '📚 Kitob va media';
+const S_ADM = '⚙️ Boshqaruv va hisobot';
+const B_HOME = '🏠 Bosh menyu';
 const B_EXAM = '🎓 Imtihon boti';
 const B_FIND = '🔍 O‘quvchi';
 const B_DEBT = '🔴 Qarzdorlar';
@@ -65,27 +73,42 @@ const B_SKIP = '⏭ O‘tkazib yuborish';
 
 const kb = (rows: string[][]) => ({ keyboard: rows.map(r => r.map(text => ({ text }))), resize_keyboard: true });
 const persist = (rows: string[][], ph = 'Bo‘limni tanlang…') => ({ ...kb(rows), is_persistent: true, input_field_placeholder: ph });
-const MENU = persist([[B_IN, B_OUT], [B_FCALL, B_FDAY], [B_FPROM, B_FKPI], [B_INK, B_INKD], [B_EXP], [B_BELL, B_PRICE], [B_NEW, B_MGR], [B_ATT, B_RISK], [B_STATS, B_SCHED], [B_BOOK, B_BOOKS], [B_PUB, B_STOCK], [B_MEDIA, B_AI], [B_REPORTS, B_PHONES], [B_DEBT, B_FIND], [B_TEACH, B_TASKS], [B_LEAD, B_ORDER], [B_LREQ, B_VOUCH], [B_CALL, B_EXAM], [B_ADMIN]]);
-const MENU_SENIOR = persist([[B_FCALL, B_FDAY], [B_FPROM], [B_ATT, B_RISK], [B_NEW, B_MGR], [B_STATS, B_EXP], [B_INK, B_INKD], [B_SCHED], [B_STOCK, B_MEDIA], [B_AI, B_REPORTS], [B_PHONES], [B_BELL, B_PRICE], [B_DEBT, B_FIND], [B_TEACH, B_TASKS], [B_LEAD, B_ORDER], [B_LREQ, B_VOUCH], [B_CALL, B_EXAM]]);
+const MENU_SECTIONS = persist([[S_FIN, S_EDU], [S_SALE, S_BOOK], [S_ADM]]);
+const MENU = MENU_SECTIONS;
+const MENU_SENIOR = MENU_SECTIONS;
 const MENU_SERVICE = persist([[B_FCALL, B_FPROM], [B_ATT, B_RISK], [B_NEW, B_MY], [B_FIND, B_DEBT], [B_LEAD, B_ORDER], [B_LREQ, B_CALL], [B_SCHED, B_AI], [B_PHONES]]);
 const MENU_TEACHER = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 const MENU_DIRECTOR = persist([[B_REPORTS, B_FDAY], [B_STATS, B_EXP], [B_INK, B_INKD], [B_ATT], [B_TEACH, B_NEW], [B_RISK, B_STOCK], [B_SCHED, B_AI], [B_PHONES]]);
-const MENU_FINANCE = persist([[B_FCALL, B_FPROM], [B_FDAY, B_FKPI], [B_DEBT, B_FIND], [B_FBR]]);
+const MENU_FINANCE = persist([[B_FCALL, B_FPROM], [B_FDAY, B_FKPI], [B_DEBT, B_FIND], [B_RENT, B_FBR]]);
 const MENU_MEDIA = persist([[B_MEDIA, B_AI], [B_SCHED, B_PHONES]]);
 const MENU_TEACHER_BOOK = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 // Bosh sahifadagi bosib tanlanadigan (inline) bo'limlar — rolga qarab
-const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR };
+const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT };
 const GO_ROWS: Record<string, string[][]> = {
   top: [['kirim', 'chiqim'], ['fcall', 'fday'], ['fprom', 'fkpi'], ['inkassa', 'inkchek'], ['xarajat'], ['bell', 'narx'], ['yangi', 'mgr'], ['davomat', 'xavf'], ['stat', 'jadval'], ['kitob', 'kitoblar'], ['nashriyot', 'ombor'], ['montaj', 'ai'], ['hisobot', 'raqam'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon'], ['admin']],
   senior: [['davomat', 'xavf'], ['yangi', 'mgr'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['jadval'], ['ombor', 'montaj'], ['ai', 'hisobot'], ['raqam'], ['bell', 'narx'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon']],
   service: [['davomat', 'xavf'], ['yangi', 'natijam'], ['qidir', 'qarz'], ['lid', 'buyurtma'], ['lidsorov', 'call'], ['jadval', 'ai'], ['raqam']],
   teacher: [['natijam', 'myvazifa'], ['myqarz', 'pdf'], ['jadval', 'raqam'], ['ai']],
   media: [['montaj', 'ai'], ['jadval', 'raqam']],
-  finance: [['fcall', 'fprom'], ['fday', 'fkpi'], ['qarz', 'qidir'], ['ffil']],
+  finance: [['fcall', 'fprom'], ['fday', 'fkpi'], ['qarz', 'qidir'], ['arenda', 'ffil']],
   director: [['hisobot'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['davomat'], ['ustoz', 'yangi'], ['xavf', 'ombor'], ['jadval', 'ai'], ['raqam']],
   teacherBook: [['natijam', 'myvazifa'], ['myqarz', 'kitob'], ['pdf'], ['jadval', 'raqam'], ['ai']]
 };
-const homeKb = (r: string, withAcc = false) => ({ inline_keyboard: [...(GO_ROWS[r] || []).map(row => row.map(k => ({ text: GO[k], callback_data: `go:${k}` }))), ...(withAcc ? [[{ text: '🔑 Edutizim akkauntim', callback_data: 'acc' }]] : [])] });
+// Katta bo'limlar: har biri ichidagi tugmalar (GO kalitlari); rolga ruxsat yo'qlari ko'rinmaydi
+const SECTIONS: Record<string, { label: string; title: string; items: string[] }> = {
+  fin: { label: S_FIN, title: '💼 <b>Moliya</b> — kassa, qarzdorlar, to‘lov va’dalari, inkassa, xarajatlar, arenda, KPI', items: ['kirim', 'chiqim', 'fcall', 'fday', 'fprom', 'fkpi', 'qarz', 'qidir', 'arenda', 'xarajat', 'inkassa', 'inkchek', 'narx'] },
+  edu: { label: S_EDU, title: '🎓 <b>O‘quv jarayoni</b> — davomat, xavf ostidagilar, o‘qituvchilar, vazifalar, jadval, imtihon boti', items: ['davomat', 'xavf', 'ustoz', 'vazifa', 'jadval', 'bell', 'imtihon'] },
+  sale: { label: S_SALE, title: '🎧 <b>Sotuv va lidlar</b> — yangi talabalar, menejerlar, lidlar, buyurtmalar, call center, vaucherlar', items: ['yangi', 'mgr', 'lid', 'buyurtma', 'lidsorov', 'call', 'vaucher'] },
+  book: { label: S_BOOK, title: '📚 <b>Kitob va media</b> — kitob buyurtmalari, nashriyotlar, ombor, video montaj', items: ['kitob', 'kitoblar', 'nashriyot', 'ombor', 'montaj'] },
+  adm: { label: S_ADM, title: '⚙️ <b>Boshqaruv va hisobot</b> — hisobotlar, statistika, rollar va sozlamalar, AI, raqamlar', items: ['hisobot', 'stat', 'admin', 'ai', 'raqam'] }
+};
+const SECTION_ROLES = ['top', 'senior'];
+const SEC_BY_LABEL: Record<string, string> = Object.fromEntries(Object.entries(SECTIONS).map(([k, v]) => [v.label, k]));
+const sectionItems = (key: string, r: string) => (SECTIONS[key]?.items || []).filter(k => GO[k] && (!ACCESS[GO[k]] || ACCESS[GO[k]].includes(r as Role)));
+const pairs = <T,>(a: T[]) => a.reduce((acc: T[][], x, i) => (i % 2 ? acc[acc.length - 1].push(x) : acc.push([x]), acc), []);
+const homeKb = (r: string, withAcc = false) => SECTION_ROLES.includes(r)
+  ? { inline_keyboard: [...pairs(Object.entries(SECTIONS).filter(([k]) => sectionItems(k, r).length).map(([k, v]) => ib(v.label, `sec:${k}`))), ...(withAcc ? [[{ text: '🔑 Edutizim akkauntim', callback_data: 'acc' }]] : [])] }
+  : { inline_keyboard: [...(GO_ROWS[r] || []).map(row => row.map(k => ({ text: GO[k], callback_data: `go:${k}` }))), ...(withAcc ? [[{ text: '🔑 Edutizim akkauntim', callback_data: 'acc' }]] : [])] };
 type Role = 'top' | 'senior' | 'director' | 'service' | 'teacher' | 'media' | 'finance' | 'pending' | 'blocked' | 'none';
 type Ctx = { role: Role; user: any; menu: any; from: any; book?: boolean };
 const als = new AsyncLocalStorage<Ctx>();
@@ -4096,8 +4119,138 @@ async function finTick(force: string | boolean = false) {
     await finTableSend(ids);
     res.daily = ids.length;
   }
+  if (await due('finRentDay', h >= 9)) res.rent = await rentRemind().catch(e => ({ error: String(e) }));
   res.month = await finMonthClose(force === 'month').catch(e => ({ error: String(e) }));
   return res;
+}
+
+// ---------------- 🏠 Arenda (ijara): har oy belgilangan sanagacha ----------------
+type RentCfg = { amount: number; currency: 'USD' | 'UZS'; dueDay: number };
+const RENT_DEF: RentCfg = { amount: 2000, currency: 'USD', dueDay: 10 };
+async function rentCfg(): Promise<RentCfg> { return { ...RENT_DEF, ...((await getSetting<Partial<RentCfg>>('finRent', {})) || {}) }; }
+const rentMoney = (n: number, cur: string) => cur === 'USD' ? `${String(Math.round((Number(n) || 0) * 100) / 100).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} $` : sum(n);
+const RENT_METHOD: Record<string, string> = { naqd: '💵 Naqd', karta: '💳 Karta', bank: '🏦 Bank o‘tkazma' };
+const monthName = (mk: string) => { const [y, m] = mk.split('-').map(Number); return `${['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'][m - 1]} ${y}`; };
+async function rentStatus(month = monthKeyOf()) {
+  const cfg = await rentCfg();
+  const { data } = await admin.from('crm_fin_rent').select('*').eq('month', month).order('paid_on');
+  const rows = (data || []) as any[];
+  const paid = rows.reduce((a, r) => a + (Number(r.amount) || 0), 0);
+  const due = `${month}-${String(Math.min(cfg.dueDay, 28)).padStart(2, '0')}`;
+  const daysLeft = Math.round((Date.parse(due) - Date.parse(ymdNow())) / 86400_000);
+  return { cfg, rows, paid, left: Math.max(0, cfg.amount - paid), due, daysLeft, month };
+}
+const rentCanPay = () => ['top', 'finance'].includes(role());
+async function rentView(chatId: number) {
+  const st = await rentStatus();
+  const c = st.cfg;
+  const state = st.left <= 0 ? '✅ <b>To‘langan</b>'
+    : st.daysLeft > 0 ? `⏳ To‘lanmagan — <b>${c.dueDay}-sanagacha ${st.daysLeft} kun</b> qoldi`
+    : st.daysLeft === 0 ? '⏰ <b>Bugun oxirgi kun!</b>'
+    : `🔴 <b>Kechikdi: ${-st.daysLeft} kun</b>`;
+  const lines = st.rows.map(r => `• ${r.paid_on.slice(8, 10)}.${r.paid_on.slice(5, 7)} — <b>${rentMoney(r.amount, r.currency)}</b>${r.amount_uzs ? ` (${sum(r.amount_uzs)})` : ''} · ${RENT_METHOD[r.method] || esc(r.method || '')}${r.by_name ? ` · ${esc(r.by_name)}` : ''}`);
+  const kb: any[] = [];
+  if (rentCanPay() && st.left > 0) kb.push([ib('✅ To‘lovni kiritish', 'rent:pay')]);
+  kb.push([ib('🗂 Oylar tarixi', 'rent:h')]);
+  if (role() === 'top') kb.push([ib('⚙️ Summa va muddat', 'rent:cfg')]);
+  await send(chatId,
+    `🏠 <b>Arenda · ${monthName(st.month)}</b>\n\n💲 Oylik: <b>${rentMoney(c.amount, c.currency)}</b> · muddat: har oyning <b>${c.dueDay}-sanasi</b>gacha\n` +
+    `${state}\n💰 To‘landi: <b>${rentMoney(st.paid, c.currency)}</b>${st.left > 0 ? ` · qoldi: <b>${rentMoney(st.left, c.currency)}</b>` : ''}` +
+    (lines.length ? `\n\n${lines.join('\n')}` : ''), { reply_markup: { inline_keyboard: kb } });
+}
+async function rentHistory(chatId: number) {
+  const cfg = await rentCfg();
+  const { data } = await admin.from('crm_fin_rent').select('month,amount,paid_on').order('month', { ascending: false }).limit(200);
+  const by = new Map<string, { s: number; last: string }>();
+  (data || []).forEach((r: any) => { const x = by.get(r.month) || { s: 0, last: '' }; x.s += Number(r.amount) || 0; if (r.paid_on > x.last) x.last = r.paid_on; by.set(r.month, x); });
+  const months: string[] = [];
+  for (let i = 0; i < 12; i++) { const d = new Date(Date.now() + TZ); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - i); months.push(d.toISOString().slice(0, 7)); }
+  const rows = months.filter((m, i) => i === 0 || by.has(m)).map(m => {
+    const x = by.get(m); const late = x && x.last > `${m}-${String(Math.min(cfg.dueDay, 28)).padStart(2, '0')}`;
+    return `${x && x.s >= cfg.amount ? (late ? '🟡' : '✅') : x ? '🟠' : '⬜'} ${monthName(m)}: <b>${rentMoney(x?.s || 0, cfg.currency)}</b>${x ? ` · ${x.last.slice(8, 10)}.${x.last.slice(5, 7)}` : ''}${late ? ' (kechikib)' : ''}`;
+  });
+  await send(chatId, `🗂 <b>Arenda tarixi</b>\n✅ o‘z vaqtida · 🟡 kechikib · 🟠 qisman · ⬜ to‘lanmagan\n\n${rows.join('\n')}`, { reply_markup: { inline_keyboard: [[ib('⬅️ Arenda', 'rent:v')]] } });
+}
+async function rentAskMethod(chatId: number, amount: number) {
+  await setSession(chatId, 'fin_rent_m', { amount });
+  const cfg = await rentCfg();
+  await send(chatId, `💲 Summa: <b>${rentMoney(amount, cfg.currency)}</b>\nTo‘lov turi?`, { reply_markup: { inline_keyboard: [Object.entries(RENT_METHOD).map(([k, v]) => ib(v, `rent:m:${k}`)), [ib('❌ Bekor', 'x')]] } });
+}
+async function rentAskDate(chatId: number, data: any) {
+  await setSession(chatId, 'fin_rent_date', data);
+  const y = new Date(Date.now() + TZ - 86400_000).toISOString().slice(0, 10);
+  await send(chatId, '📅 Qachon to‘landi? Tugmani bosing yoki sanani yozing (masalan <b>08.12</b>):', { reply_markup: { inline_keyboard: [[ib('Bugun', `rent:d:${ymdNow()}`), ib('Kecha', `rent:d:${y}`)], [ib('❌ Bekor', 'x')]] } });
+}
+async function rentSave(chatId: number, data: any, paidOn: string, from: any) {
+  if (!rentCanPay()) return void send(chatId, '⛔ To‘lovni top menejer yoki moliyachi kiritadi.');
+  const cfg = await rentCfg();
+  const by = me()?.full_name || [from?.first_name, from?.last_name].filter(Boolean).join(' ');
+  const { error } = await admin.from('crm_fin_rent').insert({ month: monthKeyOf(), amount: data.amount, currency: cfg.currency, paid_on: paidOn, method: data.method || null, by_tg: from?.id || chatId, by_name: by || null });
+  await setSession(chatId, null);
+  if (error) return void send(chatId, '⚠️ Saqlab bo‘lmadi: ' + esc(error.message), { reply_markup: menu() });
+  await send(chatId, '✅ Arenda to‘lovi saqlandi.', { reply_markup: menu() });
+  const st = await rentStatus();
+  const R = await finRecipients();
+  const msg = `🏠 <b>Arenda to‘landi</b> · ${monthName(st.month)}\n💲 ${rentMoney(data.amount, cfg.currency)} · ${RENT_METHOD[data.method] || ''} · ${paidOn.slice(8, 10)}.${paidOn.slice(5, 7)}\n👤 ${esc(by)}\n${st.left > 0 ? `Qoldi: <b>${rentMoney(st.left, cfg.currency)}</b>` : '✅ Shu oy to‘liq yopildi'}`;
+  for (const id of new Set([...R.tops, ...R.fin])) if (String(id) !== String(chatId)) await send(id, msg).catch(() => {});
+  return rentView(chatId);
+}
+async function rentCallback(chatId: number, data: string, s: any, from: any) {
+  const p = data.split(':');
+  if (p[1] === 'v') return rentView(chatId);
+  if (p[1] === 'h') return rentHistory(chatId);
+  if (p[1] === 'cfg') {
+    if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer.');
+    const c = await rentCfg();
+    await setSession(chatId, 'fin_rent_cfg', {});
+    return void send(chatId, `⚙️ Arenda sozlamasi — <b>summa, valyuta, sana</b> yozing:\nHozir: <code>${c.amount} ${c.currency} ${c.dueDay}</code>\nMasalan: <code>2000 USD 10</code> yoki <code>25000000 UZS 5</code>`, { reply_markup: CANCEL_KB });
+  }
+  if (!rentCanPay()) return void send(chatId, '⛔ To‘lovni top menejer yoki moliyachi kiritadi.');
+  if (p[1] === 'pay') {
+    const st = await rentStatus();
+    await setSession(chatId, 'fin_rent_amt', {});
+    return void send(chatId, `💲 Qancha to‘landi? Tugmani bosing yoki summani yozing (${st.cfg.currency === 'USD' ? 'dollarda, masalan 1000' : 'so‘mda'}):`, { reply_markup: { inline_keyboard: [[ib(`To‘liq: ${rentMoney(st.left || st.cfg.amount, st.cfg.currency)}`, `rent:a:${st.left || st.cfg.amount}`)], [ib('❌ Bekor', 'x')]] } });
+  }
+  if (p[1] === 'a') { if (s.step !== 'fin_rent_amt') return void send(chatId, 'Amal eskirgan — qaytadan oching.'); return rentAskMethod(chatId, Number(p[2]) || 0); }
+  if (p[1] === 'm') { if (s.step !== 'fin_rent_m') return void send(chatId, 'Amal eskirgan — qaytadan oching.'); return rentAskDate(chatId, { ...s.data, method: p[2] }); }
+  if (p[1] === 'd') { if (s.step !== 'fin_rent_date') return void send(chatId, 'Amal eskirgan — qaytadan oching.'); return rentSave(chatId, s.data, p[2], from); }
+}
+async function rentStep(chatId: number, s: any, text: string, from: any): Promise<boolean> {
+  if (s.step === 'fin_rent_amt') {
+    if (!rentCanPay()) return false;
+    const a = Number(String(text).replace(/[^\d.,]/g, '').replace(',', '.'));
+    if (!(a > 0)) { await send(chatId, 'Summani son bilan yozing, masalan <b>2000</b>'); return true; }
+    await rentAskMethod(chatId, a); return true;
+  }
+  if (s.step === 'fin_rent_date') {
+    const d = parsePast(text);
+    if (!d) { await send(chatId, 'Bugungi yoki o‘tgan sanani yozing, masalan <b>08.12</b>'); return true; }
+    await rentSave(chatId, s.data, d, from); return true;
+  }
+  if (s.step === 'fin_rent_cfg') {
+    if (role() !== 'top') return false;
+    const m = String(text).trim().toUpperCase().match(/^([\d\s]+)\s*(USD|\$|UZS|SO.?M)?\s+(\d{1,2})$/);
+    const amount = m ? Number(m[1].replace(/\s/g, '')) : 0, day = m ? Number(m[3]) : 0;
+    if (!m || !(amount > 0) || day < 1 || day > 28) { await send(chatId, 'Masalan: <code>2000 USD 10</code> (sana 1–28)'); return true; }
+    const currency = m[2] && !/USD|\$/.test(m[2]) ? 'UZS' : m[2] ? 'USD' : (await rentCfg()).currency;
+    await admin.from('crm_settings').upsert({ key: 'finRent', value: { amount, currency, dueDay: day } });
+    await setSession(chatId, null); await send(chatId, '✅ Arenda sozlamasi saqlandi.', { reply_markup: menu() });
+    await rentView(chatId); return true;
+  }
+  return false;
+}
+// Eslatma: muddatdan 5 kun oldin har kuni, muddat o'tsa — kechikish (to'liq to'languncha)
+async function rentRemind() {
+  const st = await rentStatus();
+  if (st.left <= 0 || st.daysLeft > 5) return { skipped: st.left <= 0 ? 'paid' : 'early' };
+  const c = st.cfg;
+  const txt = st.daysLeft > 0 ? `🏠 <b>Arenda eslatmasi</b>: ${c.dueDay}-sanagacha <b>${st.daysLeft} kun</b> qoldi.\nTo‘lanishi kerak: <b>${rentMoney(st.left, c.currency)}</b>`
+    : st.daysLeft === 0 ? `⏰ <b>Arenda: bugun oxirgi kun!</b>\nTo‘lanishi kerak: <b>${rentMoney(st.left, c.currency)}</b>`
+    : `🔴 <b>Arenda kechikdi: ${-st.daysLeft} kun</b>\nTo‘lanmagan: <b>${rentMoney(st.left, c.currency)}</b>`;
+  const R = await finRecipients();
+  const ids = [...new Set([...R.tops, ...R.fin])];
+  for (const id of ids) await send(id, txt, { reply_markup: { inline_keyboard: [[ib('🏠 Arenda', 'rent:v')]] } }).catch(() => {});
+  return { sent: ids.length, daysLeft: st.daysLeft };
 }
 
 // ---------------- Router ----------------
@@ -4133,6 +4286,7 @@ async function fpCallback(chatId: number, data: string, s: any, from: any) {
   return promiseStart(chatId, st);
 }
 async function finStep(chatId: number, s: any, text: string, from: any): Promise<boolean> {
+  if (/^fin_rent_/.test(String(s.step || ''))) return rentStep(chatId, s, text, from);
   switch (s.step) {
     case 'fp_amt': { const a = parseAmount(text); if (!a || a < 1000) { await send(chatId, 'Summani yozing (masalan 450000) yoki tugmani bosing.'); return true; } await promiseAskDate(chatId, { ...s.data, amount: a }); return true; }
     case 'fp_date': { const d = parseDue(text); if (!d || d < ymdNow()) { await send(chatId, 'Kelgusi sanani yozing, masalan <b>20.12</b>'); return true; } await promiseSave(chatId, s.data, d, from); return true; }
@@ -4790,7 +4944,7 @@ async function myStats(chatId: number, which: 'm' | 'pm' = 'm') {
 const ACCESS: Record<string, Role[]> = {
   // matn tugmalari
   [B_IN]: ['top'], [B_OUT]: ['top'], [B_STATS]: ['top', 'senior'], [B_EXP]: ['top', 'senior'], [B_INK]: ['top', 'senior'], [B_INKD]: ['top', 'senior'], [B_SCHED]: ['top', 'senior', 'service', 'teacher', 'media'], [B_PHONES]: ['top', 'senior', 'service', 'teacher', 'media'], [B_BOOK]: ['teacher', 'top'], [B_BOOKS]: ['top'], [B_PUB]: ['top'], [B_STOCK]: ['top', 'senior'], [B_MEDIA]: ['top', 'senior', 'media'], [B_REPORTS]: ['top', 'senior'], [B_AI]: ['top', 'senior', 'service', 'teacher', 'media'], [B_TEACH]: ['top', 'senior'], [B_TASKS]: ['top', 'senior'], [B_ADMIN]: ['top'], [B_BELL]: ['top', 'senior'], [B_PRICE]: ['top', 'senior'], [B_NEW]: ['top', 'senior', 'service'], [B_MGR]: ['top', 'senior'],
-  [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
+  [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_RENT]: ['top', 'senior', 'finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
   [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher'], [B_PDF]: ['teacher']
 };
 function cbAllowed(data: string, r: Role) {
@@ -4800,8 +4954,8 @@ function cbAllowed(data: string, r: Role) {
   const svc = ['ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys'];
   const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x'];
   if (p === 'brq') return r === 'blocked';
-  if (['go', 'home', 'acc', 'acl', 'acu'].includes(p)) return ['top', 'senior', 'service', 'teacher', 'media', 'finance'].includes(r);
-  if (r === 'finance') return ['fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'x'].includes(p);
+  if (['go', 'home', 'sec', 'acc', 'acl', 'acu'].includes(p)) return ['top', 'senior', 'service', 'teacher', 'media', 'finance'].includes(r);
+  if (r === 'finance') return ['fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'rent', 'x'].includes(p);
   if (r === 'media') return ['ai', 'ph', 'sch'].includes(p);
   if (r === 'top') return true;
   if (r === 'senior') return !['al', 'olq', 'epr', 'bf', 'pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);
@@ -4810,12 +4964,24 @@ function cbAllowed(data: string, r: Role) {
   return false;
 }
 
+async function sectionOpen(chatId: number, key: string) {
+  const r = role();
+  const items = sectionItems(key, r);
+  if (!items.length) return void send(chatId, '⛔ Bu bo‘lim sizning rolingiz uchun yopiq.', { reply_markup: menu() });
+  // Pastki menyu shu bo'lim tugmalariga almashadi (🏠 Bosh menyu — 5 ta bo'limga qaytish)
+  await send(chatId, `${SECTIONS[key].title}
+
+Kerakli tugmani tanlang 👇`, { reply_markup: persist([...pairs(items.map(k => GO[k])), [B_HOME]], SECTIONS[key].label) });
+}
+
 async function startMsg(chatId: number, m: any) {
   const r = role();
   const name = esc(m.from?.first_name || '');
   const dir = !!me()?.director;
   const body = dir
     ? `📑 <b>Hisobotlar</b> — kunlik, haftalik, oylik (avtomatik shu chatga keladi)\n📈 <b>Statistika</b> · 🧾 <b>Xarajatlar</b> · 💵 <b>Naqd inkassa</b>\n📅 <b>Davomat</b> · ⚠️ <b>Xavf ostida</b>\n👩‍🏫 <b>O‘qituvchilar</b> · 🆕 <b>Yangi talabalar</b>\n📦 <b>Kitoblar ombori</b> · 🗓 <b>Dars jadvali</b> · 🤖 <b>AI yordamchi</b>`
+    : SECTION_ROLES.includes(r)
+    ? Object.entries(SECTIONS).filter(([k]) => sectionItems(k, r).length).map(([, v]) => v.title).join('\n')
     : r === 'top'
     ? `💰 <b>Kirim / Chiqim</b> — Edutizim kassasi\n🆕 <b>Yangi talabalar</b> · 🎧 <b>Menejerlar</b> konversiyasi\n📅 <b>Davomat</b> — kelmaganlar va menejer izohlari\n⚠️ <b>Xavf ostida</b> — notcoming bo‘lay deganlar\n📈 <b>Statistika</b> · 🧾 <b>Xarajatlar</b> · 💵 <b>Naqd inkassa</b>\n🔴 <b>Qarzdorlar</b> · 🔍 <b>O‘quvchi</b>\n👩‍🏫 <b>O‘qituvchilar</b> — hisobot, konversiya, Excel\n📋 <b>Vazifalar</b> — ustozlarga topshiriq\n⚙️ <b>Boshqaruv</b> — rollar, hisobot, sinxron`
     : r === 'senior'
@@ -4877,6 +5043,8 @@ async function onMessage(m: any) {
   if (cmd === '/akkaunt' && ['top', 'senior', 'service', 'teacher'].includes(r) && me()?.phone) return accountView(chatId);
   if (cmd === '/start' || cmd === '/menu') { await Promise.all([setSession(chatId, null), syncCommands(chatId, me()?.director ? 'director' : r)]); return startMsg(chatId, m); }
   if (text === B_CANCEL || cmd === '/cancel') { await setSession(chatId, null); return void send(chatId, '❌ Bekor qilindi.', { reply_markup: menu() }); }
+  if (text === B_HOME) { await setSession(chatId, null); return void send(chatId, '🏠 Bosh menyu', { reply_markup: menu() }); }
+  if (SEC_BY_LABEL[text] && SECTION_ROLES.includes(r)) { await setSession(chatId, null); return sectionOpen(chatId, SEC_BY_LABEL[text]); }
   if (ACCESS[text] && !ACCESS[text].includes(r)) return void send(chatId, '⛔ Bu bo‘lim sizning rolingiz uchun yopiq.', { reply_markup: menu() });
   const isTop = r === 'top', isMgr = r === 'top' || r === 'senior', isStaff = isMgr || r === 'service';
   const stKey = STICKER_OF[text] || STICKER_OF[cmd];
@@ -4918,6 +5086,7 @@ async function onMessage(m: any) {
   if (isStaff && (text === B_RISK || cmd === '/xavf')) return riskView(chatId);
   const isFin = r === 'finance';
   if (isFin && (text === B_FBR || cmd === '/filial')) return finBranchPick(chatId);
+  if ((isMgr || isFin) && (text === B_RENT || cmd === '/arenda')) { await setSession(chatId, null); return rentView(chatId); }
   if (text === B_FCALL || cmd === '/qongiroqlar') return finCallsView(chatId);
   if (text === B_FPROM || cmd === '/vadalar') return promisesView(chatId);
   if ((isMgr || isFin || me()?.director) && (text === B_FDAY || cmd === '/moliya')) return finDailyView(chatId);
@@ -5147,6 +5316,7 @@ async function onCallback(q: any) {
     await setSession(chatId, null);
     return onMessage({ chat: { id: chatId, type: 'private' }, from: q.from, text: GO[data.slice(3)] });
   }
+  if (data.startsWith('sec:') && SECTIONS[data.slice(4)]) return sectionOpen(chatId, data.slice(4));
   if (data === 'home') return startMsg(chatId, { from: q.from });
   // Qo'ng'iroqchalar va narx
   if (data === 'bls') return bellsView(chatId);
@@ -5247,6 +5417,7 @@ async function onCallback(q: any) {
     return void send(chatId, `✅ Filial: <b>${esc(nm)}</b>\nEndi 📞 qo‘ng‘iroqlar, 🤝 va’dalar, 📊 nazorat va 💼 KPI shu filial bo‘yicha.`, { reply_markup: menu() });
   }
   if (data.startsWith('fin:')) return finCallback(chatId, data, s, q.from);
+  if (data.startsWith('rent:')) return rentCallback(chatId, data, s, q.from);
   if (data.startsWith('fp:')) return fpCallback(chatId, data, s, q.from);
   if (data.startsWith('fc:')) return finCallMark(chatId, data, s, q.from);
   if (data.startsWith('fbr:')) { if (role() !== 'top') return; const [, tg0, bid] = data.split(':'); await admin.from('crm_edu_bot_users').update({ branch_id: bid === 'all' ? null : bid }).eq('tg_id', Number(tg0)); return void send(chatId, '✅ Moliyachi filiali saqlandi.'); }
