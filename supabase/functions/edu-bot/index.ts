@@ -26,6 +26,7 @@ const B_FCALL = '📞 Bugungi qo‘ng‘iroqlar';
 const B_FPROM = '🤝 To‘lov va’dalari';
 const B_FDAY = '📊 Moliya nazorati';
 const B_FKPI = '💼 Moliyachi KPI';
+const B_FBR = '🏫 Filial';
 const B_EXAM = '🎓 Imtihon boti';
 const B_FIND = '🔍 O‘quvchi';
 const B_DEBT = '🔴 Qarzdorlar';
@@ -69,18 +70,18 @@ const MENU_SENIOR = persist([[B_FCALL, B_FDAY], [B_FPROM], [B_ATT, B_RISK], [B_N
 const MENU_SERVICE = persist([[B_FCALL, B_FPROM], [B_ATT, B_RISK], [B_NEW, B_MY], [B_FIND, B_DEBT], [B_LEAD, B_ORDER], [B_LREQ, B_CALL], [B_SCHED, B_AI], [B_PHONES]]);
 const MENU_TEACHER = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 const MENU_DIRECTOR = persist([[B_REPORTS, B_FDAY], [B_STATS, B_EXP], [B_INK, B_INKD], [B_ATT], [B_TEACH, B_NEW], [B_RISK, B_STOCK], [B_SCHED, B_AI], [B_PHONES]]);
-const MENU_FINANCE = persist([[B_FCALL, B_FPROM], [B_FDAY, B_FKPI], [B_DEBT, B_FIND], [B_PHONES]]);
+const MENU_FINANCE = persist([[B_FCALL, B_FPROM], [B_FDAY, B_FKPI], [B_DEBT, B_FIND], [B_FBR, B_PHONES]]);
 const MENU_MEDIA = persist([[B_MEDIA, B_AI], [B_SCHED, B_PHONES]]);
 const MENU_TEACHER_BOOK = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 // Bosh sahifadagi bosib tanlanadigan (inline) bo'limlar — rolga qarab
-const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI };
+const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR };
 const GO_ROWS: Record<string, string[][]> = {
   top: [['kirim', 'chiqim'], ['fcall', 'fday'], ['fprom', 'fkpi'], ['inkassa', 'inkchek'], ['xarajat'], ['bell', 'narx'], ['yangi', 'mgr'], ['davomat', 'xavf'], ['stat', 'jadval'], ['kitob', 'kitoblar'], ['nashriyot', 'ombor'], ['montaj', 'ai'], ['hisobot', 'raqam'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon'], ['admin']],
   senior: [['davomat', 'xavf'], ['yangi', 'mgr'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['jadval'], ['ombor', 'montaj'], ['ai', 'hisobot'], ['raqam'], ['bell', 'narx'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon']],
   service: [['davomat', 'xavf'], ['yangi', 'natijam'], ['qidir', 'qarz'], ['lid', 'buyurtma'], ['lidsorov', 'call'], ['jadval', 'ai'], ['raqam']],
   teacher: [['natijam', 'myvazifa'], ['myqarz', 'pdf'], ['jadval', 'raqam'], ['ai']],
   media: [['montaj', 'ai'], ['jadval', 'raqam']],
-  finance: [['fcall', 'fprom'], ['fday', 'fkpi'], ['qarz', 'qidir'], ['raqam']],
+  finance: [['fcall', 'fprom'], ['fday', 'fkpi'], ['qarz', 'qidir'], ['ffil', 'raqam']],
   director: [['hisobot'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['davomat'], ['ustoz', 'yangi'], ['xavf', 'ombor'], ['jadval', 'ai'], ['raqam']],
   teacherBook: [['natijam', 'myvazifa'], ['myqarz', 'kitob'], ['pdf'], ['jadval', 'raqam'], ['ai']]
 };
@@ -3135,6 +3136,16 @@ function roleByPosition(pos: string, emp: any): Role | null {
   if (MGR_POS.test(pos)) return 'service';
   return null;
 }
+// 🏫 Moliyachi kirganda (va istalgan payt) filial tanlaydi — barcha moliya bo'limlari shu filial bo'yicha
+async function finBranchPick(chatId: number | string, intro = '') {
+  const brs = await finBranches();
+  const { data: u } = await admin.from('crm_edu_bot_users').select('branch_id').eq('tg_id', Number(chatId)).maybeSingle();
+  const cur = u?.branch_id || '';
+  const extra = ((await getSetting<string[]>('finExtraBranches', ['Qarshi Imperial'])) || []).filter(n => !brs.some(b => brShort(b.name).toLowerCase() === brShort(n).toLowerCase()));
+  await send(chatId, `${intro ? intro + '\n\n' : ''}🏫 <b>Qaysi filial moliyasi bilan ishlaysiz?</b>\nQo‘ng‘iroqlar, va’dalar, nazorat va KPI shu filial bo‘yicha ko‘rsatiladi. Keyin “${B_FBR}” tugmasi bilan almashtirasiz.${extra.length ? `\n<i>Hali ulanmagan: ${extra.map(esc).join(', ')} — Edutizim’da bot akkauntiga (yoki shu filial moliyachisi o‘z logini bilan kirsa) avtomatik qo‘shiladi.</i>` : ''}`, {
+    reply_markup: { inline_keyboard: [...brs.map(b => [ib(`${cur === b.id ? '✅ ' : '🏫 '}${brShort(b.name)}`, `fbs:${b.id}`)]), [ib(`${!cur ? '✅ ' : ''}Barcha filiallar`, 'fbs:all')]] }
+  });
+}
 async function finLoginStart(chatId: number) {
   await setSession(chatId, 'flg_phone', {});
   await send(chatId, '🔑 <b>Edutizim login bilan kirish</b>\nO‘qituvchi, moliyachi va menejerlar — Edutizim’dagi lavozimingizga qarab bo‘lim avtomatik ochiladi.\n\nEdutizim’ga kiradigan <b>telefon raqamingizni</b> yozing:', { reply_markup: CANCEL_KB });
@@ -3174,6 +3185,7 @@ async function finLoginStep(chatId: number, s: any, m: any, text: string) {
     await sticker(chatId, 'bajarildi');
     const hint: Record<string, string> = { finance: '📞 Bugungi qo‘ng‘iroqlar · 🤝 Va’dalar · 📊 Moliya nazorati · 💼 KPI', teacher: '📊 Mening natijam · 🔴 Qarzdor o‘quvchilarim · 📚 Kitob buyurtma · 🗓 Dars jadvali', service: '📅 Davomat · ⚠️ Xavf ostida · ➕ Lid · 📞 Bugungi qo‘ng‘iroqlar' };
     await send(chatId, `✅ Xush kelibsiz, <b>${esc(name)}</b>!\nSiz <b>${ROLE_NAME[newRole]}</b> sifatida kirdingiz · filial: <b>${esc(brTxt)}</b>\n🔒 Parol xabaringiz o‘chirildi. Bot orqali yozgan izohlaringiz Edutizim’da sizning nomingizdan tushadi.\n\n${hint[newRole] || ''} — pastdagi menyuda. To‘liq menyu: /start`, { reply_markup: menuFor(newRole) });
+    if (newRole === 'finance') await finBranchPick(chatId);
     await notifyTops(`🔑 <b>${ROLE_NAME[newRole]} botga o‘zi kirdi</b> (Edutizim login bilan)\n👤 ${esc(name)}${from.username ? ' · @' + esc(from.username) : ''} · ${esc(s.data.phone)}\n🗂 Lavozim: ${esc(pos || '—')} · filial: ${esc(brTxt)}`, { reply_markup: { inline_keyboard: [[ib('🎭 Rolni o‘zgartirish', `ur:${from.id}`), ib('⛔ Bloklash', `ua:${from.id}:blocked`)]] } }).catch(() => {});
     return;
   }
@@ -3219,6 +3231,7 @@ async function register(chatId: number, m: any) {
     await syncCommands(m.from.id, role0);
     await sticker(chatId, 'welcome');
     await send(chatId, `🎉 Xush kelibsiz, <b>${esc(name)}</b>! Siz <b>${ROLE_NAME[role0]}</b> sifatida ulandingiz.\n\nPastdagi tugmalardan foydalaning 👇`, { reply_markup: menuFor(role0) });
+    if (role0 === 'finance') await finBranchPick(chatId);
     await notifyTops(`✅ Oldindan qo‘shilgan xodim botga kirdi: <b>${esc(name)}</b> · +998${digits} — ${ROLE_NAME[role0]}`, { reply_markup: { inline_keyboard: [[ib('✏️ Rolni o‘zgartirish', `ur:${m.from.id}`)]] } });
     return;
   }
@@ -3380,6 +3393,7 @@ async function autoJoin(chatId: number, from: any, role0: Role, name: string, ph
   await syncCommands(from.id, role0);
   await sticker(chatId, 'welcome');
   await send(chatId, `🎉 Xush kelibsiz, <b>${esc(name)}</b>! Siz <b>${ROLE_NAME[role0]}</b> sifatida ulandingiz.\n\nPastdagi tugmalardan foydalaning 👇 · to‘liq menyu: /start`, { reply_markup: menuFor(role0) });
+  if (role0 === 'finance') await finBranchPick(chatId);
   await notifyTops(`✅ <b>${esc(name)}</b> botga kirdi — ${ROLE_NAME[role0]} (${why})${phone ? ' · ' + esc(phone) : ''}${from.username ? ' · @' + esc(from.username) : ''}`, { reply_markup: { inline_keyboard: [[ib('✏️ Rolni o‘zgartirish', `ur:${from.id}`), ib('⛔ Bloklash', `ua:${from.id}:blocked`)]] } }).catch(() => {});
 }
 async function preApproveCallback(chatId: number, data: string) {
@@ -3718,7 +3732,19 @@ async function finStudents(branch?: string | null) {
   }
   return out;
 }
-async function myFinBranch(): Promise<string | null> { return role() === 'finance' ? (me()?.branch_id || null) : null; }
+// Moliyachining filiali: tanlangan branch_id; bo'lmasa oldindan berilgan filial nomi (eduPreBranch) — filial ulanganda o'zi bog'lanadi,
+// ulanmagan bo'lsa "pending:<nom>" (boshqa filial raqamlari ko'rsatilmaydi)
+async function myFinBranch(): Promise<string | null> {
+  if (role() !== 'finance') return null;
+  const u = me();
+  if (u?.branch_id) return u.branch_id;
+  const hint = ((await getSetting<Record<string, string>>('eduPreBranch', {})) || {})[String(u?.phone || '').replace(/\D/g, '').slice(-9)];
+  if (!hint) return null;
+  const b = (await finBranches()).find(x => brShort(x.name).toLowerCase() === brShort(hint).toLowerCase());
+  if (b) { await admin.from('crm_edu_bot_users').update({ branch_id: b.id }).eq('tg_id', u.tg_id); return b.id; }
+  return `pending:${hint}`;
+}
+const pendingNote = (b?: string | null) => b && b.startsWith('pending:') ? `\n⚠️ <b>${esc(b.slice(8))}</b> hali Edutizim’dan ulanmagan — ma’lumot yo‘q. Ulash: shu filial Edutizim logini bilan “🔑 Edutizim login bilan kirish” (/kirish), yoki Edutizim’da bot akkauntiga filialni biriktiring.` : '';
 async function finKpiCfg(branch?: string | null): Promise<FinKpi> {
   const v = (await getSetting<any>('finKpi', {})) || {};
   return { ...FIN_KPI_DEF, ...(v.perClosed ? v : {}), ...((branch && v[branch]) || {}) };
@@ -3788,7 +3814,7 @@ async function finCallsView(chatId: number, branch?: string | null) {
   const rows: any[] = todo.slice(0, 15).map((x, i) => [ib(`${i + 1}. 🤝 Va’da`, `fc:${i}:p`), ib('📵', `fc:${i}:n`), ib('✅ To‘ladi', `fc:${i}:y`), ib('❌', `fc:${i}:r`)]);
   rows.push([ib('🔄 Yangilash', `fin:calls:${b || 'all'}`)]);
   const d25 = FIN_DEADLINE - localDay();
-  await sendLong(chatId, `📞 <b>Bugungi qo‘ng‘iroqlar</b>${b ? ` · ${esc(brShort((await finBranches()).find(x => x.id === b)?.name || ''))}` : ''}\n✅ Qilindi: <b>${done}</b> / ${items.length}${d25 >= 0 ? ` · ⏰ ${FIN_DEADLINE}-sanagacha <b>${d25}</b> kun` : ''}\n<i>Tartib: va’da muddati kelgan → balansi yangi tugagan → qarzdorlar (kattasidan) → 25-sanagacha to‘lashi kerak bo‘lganlar.</i>\n<i>Tugmalar: 🤝 va’da oldim · 📵 ko‘tarmadi · ✅ to‘ladi/to‘laydi bugun · ❌ rad etdi</i>\n\n${lines.join('\n') || '✅ Bugun qo‘ng‘iroq qilinadigan o‘quvchi qolmadi'}`, { reply_markup: { inline_keyboard: rows } });
+  await sendLong(chatId, `📞 <b>Bugungi qo‘ng‘iroqlar</b>${b ? ` · ${esc(b.startsWith('pending:') ? b.slice(8) : brShort((await finBranches()).find(x => x.id === b)?.name || ''))}` : ''}${pendingNote(b)}\n✅ Qilindi: <b>${done}</b> / ${items.length}${d25 >= 0 ? ` · ⏰ ${FIN_DEADLINE}-sanagacha <b>${d25}</b> kun` : ''}\n<i>Tartib: va’da muddati kelgan → balansi yangi tugagan → qarzdorlar (kattasidan) → 25-sanagacha to‘lashi kerak bo‘lganlar.</i>\n<i>Tugmalar: 🤝 va’da oldim · 📵 ko‘tarmadi · ✅ to‘ladi/to‘laydi bugun · ❌ rad etdi</i>\n\n${lines.join('\n') || '✅ Bugun qo‘ng‘iroq qilinadigan o‘quvchi qolmadi'}`, { reply_markup: { inline_keyboard: rows } });
 }
 async function finCallMark(chatId: number, data: string, s: any, from: any) {
   const [, iS, r] = data.split(':');
@@ -3930,7 +3956,8 @@ async function finDailyText() {
 async function finDailyView(chatId: number) {
   await typing(chatId);
   const r = await finDailyText();
-  await send(chatId, r.text, { reply_markup: { inline_keyboard: [...(await kassaAppRow()), [ib('🖼 Filiallar jadvali (rasm)', 'fin:tbl')], [ib('📞 Bugungi qo‘ng‘iroqlar', 'fin:calls:all'), ib('🤝 Va’dalar', 'fin:prom')], ...(role() === 'top' ? [[ib('💼 Moliyachi KPI', 'fin:kpi:all'), ib('⚙️ Sozlamalar', 'fin:set')]] : [])] } });
+  const mb = await myFinBranch();
+  await send(chatId, r.text + pendingNote(mb), { reply_markup: { inline_keyboard: [...(await kassaAppRow()), [ib('🖼 Filiallar jadvali (rasm)', 'fin:tbl')], [ib('📞 Bugungi qo‘ng‘iroqlar', 'fin:calls:all'), ib('🤝 Va’dalar', 'fin:prom')], ...(role() === 'top' ? [[ib('💼 Moliyachi KPI', 'fin:kpi:all'), ib('⚙️ Sozlamalar', 'fin:set')]] : [])] } });
 }
 // 🖼 Filiallar jadvali — rasm (qarzdorlar foizi, muzlatilganlar)
 const xmlEsc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -4006,7 +4033,7 @@ async function finKpiView(chatId: number, branch?: string | null) {
   const rows: any[] = [];
   if (brs.length > 1) rows.push([ib(`${!b ? '• ' : ''}Hammasi`, 'fin:kpi:all'), ...brs.map(x => ib(`${b === x.id ? '• ' : ''}${brShort(x.name)}`, `fin:kpi:${x.id}`))]);
   if (top) rows.push([ib('✏️ Avans', `fin:adv:${b || 'all'}`), ib('⚙️ Formula', 'fin:cfgk')]);
-  await send(chatId, `💼 <b>Moliyachi KPI · ${mk}</b>${b ? ` · ${esc(brShort(brs.find(x => x.id === b)?.name || ''))}` : ''}\n\n👥 Aktiv: <b>${k.active}</b> · 🔴 qarzdor: <b>${k.debtors}</b>\n✅ Qarzi yopilgan: <b>${k.closed}</b> (${k.rate.toFixed(1)}%)\n\n${k.closed} × ${sum(cfg.perClosed)} = <b>${sum(k.bClosed)}</b> bonus\n+ ${sum(cfg.fixed)} fiksa\n${k.b90 ? `+ ${sum(cfg.bonus)} bonus (${cfg.bonusPct}%+ yopilgani uchun) ✅` : `+ 0 (${cfg.bonusPct}% ga yetmadi — yana <b>${k.need}</b> ta qarz yopilsa +${sum(cfg.bonus)})`}\n= <b>${sum(k.gross)}</b> oylik\n− ${sum(k.advance)} avans\n<b>Yakuniy: ${sum(k.final)}</b>\n\n<i>Raqamlar Edutizim’dan real vaqtda; oyning oxirgi kuni 23:00 da muzlatiladi.</i>${(hist || []).length ? `\n\n<b>O‘tgan oylar:</b>\n${(hist || []).map((h: any) => `• ${esc(h.month)}: ${h.closed}/${h.active} (${Number(h.rate).toFixed(1)}%) → yakuniy ${sum(h.final)}`).join('\n')}` : ''}`, { reply_markup: { inline_keyboard: rows } });
+  await send(chatId, `💼 <b>Moliyachi KPI · ${mk}</b>${b ? ` · ${esc(b.startsWith('pending:') ? b.slice(8) : brShort(brs.find(x => x.id === b)?.name || ''))}` : ''}${pendingNote(b)}\n\n👥 Aktiv: <b>${k.active}</b> · 🔴 qarzdor: <b>${k.debtors}</b>\n✅ Qarzi yopilgan: <b>${k.closed}</b> (${k.rate.toFixed(1)}%)\n\n${k.closed} × ${sum(cfg.perClosed)} = <b>${sum(k.bClosed)}</b> bonus\n+ ${sum(cfg.fixed)} fiksa\n${k.b90 ? `+ ${sum(cfg.bonus)} bonus (${cfg.bonusPct}%+ yopilgani uchun) ✅` : `+ 0 (${cfg.bonusPct}% ga yetmadi — yana <b>${k.need}</b> ta qarz yopilsa +${sum(cfg.bonus)})`}\n= <b>${sum(k.gross)}</b> oylik\n− ${sum(k.advance)} avans\n<b>Yakuniy: ${sum(k.final)}</b>\n\n<i>Raqamlar Edutizim’dan real vaqtda; oyning oxirgi kuni 23:00 da muzlatiladi.</i>${(hist || []).length ? `\n\n<b>O‘tgan oylar:</b>\n${(hist || []).map((h: any) => `• ${esc(h.month)}: ${h.closed}/${h.active} (${Number(h.rate).toFixed(1)}%) → yakuniy ${sum(h.final)}`).join('\n')}` : ''}`, { reply_markup: { inline_keyboard: rows } });
 }
 async function finMonthClose(force = false) {
   const n = new Date(Date.now() + TZ);
@@ -4754,7 +4781,7 @@ async function myStats(chatId: number, which: 'm' | 'pm' = 'm') {
 const ACCESS: Record<string, Role[]> = {
   // matn tugmalari
   [B_IN]: ['top'], [B_OUT]: ['top'], [B_STATS]: ['top', 'senior'], [B_EXP]: ['top', 'senior'], [B_INK]: ['top', 'senior'], [B_INKD]: ['top', 'senior'], [B_SCHED]: ['top', 'senior', 'service', 'teacher', 'media'], [B_PHONES]: ['top', 'senior', 'service', 'teacher', 'media', 'finance'], [B_BOOK]: ['teacher', 'top'], [B_BOOKS]: ['top'], [B_PUB]: ['top'], [B_STOCK]: ['top', 'senior'], [B_MEDIA]: ['top', 'senior', 'media'], [B_REPORTS]: ['top', 'senior'], [B_AI]: ['top', 'senior', 'service', 'teacher', 'media'], [B_TEACH]: ['top', 'senior'], [B_TASKS]: ['top', 'senior'], [B_ADMIN]: ['top'], [B_BELL]: ['top', 'senior'], [B_PRICE]: ['top', 'senior'], [B_NEW]: ['top', 'senior', 'service'], [B_MGR]: ['top', 'senior'],
-  [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
+  [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
   [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher'], [B_PDF]: ['teacher']
 };
 function cbAllowed(data: string, r: Role) {
@@ -4765,7 +4792,7 @@ function cbAllowed(data: string, r: Role) {
   const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x'];
   if (p === 'brq') return r === 'blocked';
   if (['go', 'home', 'acc', 'acl', 'acu'].includes(p)) return ['top', 'senior', 'service', 'teacher', 'media', 'finance'].includes(r);
-  if (r === 'finance') return ['fin', 'fp', 'fc', 'dbt', 'ch', 'fn', 'fnw', 'ph', 'x'].includes(p);
+  if (r === 'finance') return ['fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'ph', 'x'].includes(p);
   if (r === 'media') return ['ai', 'ph', 'sch'].includes(p);
   if (r === 'top') return true;
   if (r === 'senior') return !['al', 'olq', 'epr', 'bf', 'pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);
@@ -4881,6 +4908,7 @@ async function onMessage(m: any) {
   if (isStaff && (text === B_ATT || cmd === '/davomat')) return attendanceView(chatId, 'today');
   if (isStaff && (text === B_RISK || cmd === '/xavf')) return riskView(chatId);
   const isFin = r === 'finance';
+  if (isFin && (text === B_FBR || cmd === '/filial')) return finBranchPick(chatId);
   if (text === B_FCALL || cmd === '/qongiroqlar') return finCallsView(chatId);
   if (text === B_FPROM || cmd === '/vadalar') return promisesView(chatId);
   if ((isMgr || isFin || me()?.director) && (text === B_FDAY || cmd === '/moliya')) return finDailyView(chatId);
@@ -5141,7 +5169,7 @@ async function onCallback(q: any) {
   }
   if (data === 'smok') return smsSend(chatId, q.from);
   // Rollar
-  if (data.startsWith('ua:')) { const [, id, r] = data.split(':'); if (!['top', 'senior', 'director', 'service', 'teacher', 'media', 'finance', 'blocked'].includes(r)) return; await setRole(chatId, Number(id), r as Role, q.from); if (r === 'finance') { const brs = await finBranches(); if (brs.length > 1) await send(chatId, '💼 Moliyachi qaysi filial moliyasini ko‘radi?', { reply_markup: { inline_keyboard: [...brs.map(b => [ib(`🏫 ${brShort(b.name)}`, `fbr:${id}:${b.id}`)]), [ib('Hammasi', `fbr:${id}:all`)]] } }); } return; }
+  if (data.startsWith('ua:')) { const [, id, r] = data.split(':'); if (!['top', 'senior', 'director', 'service', 'teacher', 'media', 'finance', 'blocked'].includes(r)) return; await setRole(chatId, Number(id), r as Role, q.from); if (r === 'finance') await finBranchPick(Number(id)).catch(() => {}); return; }
   if (data.startsWith('ur:')) {
     const id = data.slice(3);
     return void send(chatId, 'Yangi rol:', { reply_markup: { inline_keyboard: [[ib('👑 Top', `ua:${id}:top`), ib('🧭 Katta', `ua:${id}:senior`), ib('🎧 Servis', `ua:${id}:service`), ib('👩‍🏫 O‘qituvchi', `ua:${id}:teacher`)], [ib('👔 Rahbar', `ua:${id}:director`), ib('🎬 Media', `ua:${id}:media`), ib('⛔ Bloklash', `ua:${id}:blocked`)], [ib('💼 Moliyachi', `ua:${id}:finance`)], [ib('✏️ Ism / raqamni tahrirlash', `ue:${id}`)]] } });
@@ -5201,6 +5229,14 @@ async function onCallback(q: any) {
   if (data.startsWith('ex:')) return expenses(chatId, data.slice(3) as Period);
   if (data.startsWith('inkd:')) return inkdCallback(chatId, data, s, q.from);
   if (data === 'flg:start') return finLoginStart(chatId);
+  if (data.startsWith('fbs:')) {
+    const bid = data.slice(4);
+    const brs = await finBranches();
+    if (bid !== 'all' && !brs.some(b => b.id === bid)) return void send(chatId, 'Filial topilmadi.');
+    await admin.from('crm_edu_bot_users').update({ branch_id: bid === 'all' ? null : bid }).eq('tg_id', chatId);
+    const nm = bid === 'all' ? 'Barcha filiallar' : brShort(brs.find(b => b.id === bid)?.name || '');
+    return void send(chatId, `✅ Filial: <b>${esc(nm)}</b>\nEndi 📞 qo‘ng‘iroqlar, 🤝 va’dalar, 📊 nazorat va 💼 KPI shu filial bo‘yicha.`, { reply_markup: menu() });
+  }
   if (data.startsWith('fin:')) return finCallback(chatId, data, s, q.from);
   if (data.startsWith('fp:')) return fpCallback(chatId, data, s, q.from);
   if (data.startsWith('fc:')) return finCallMark(chatId, data, s, q.from);
