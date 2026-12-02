@@ -83,13 +83,16 @@ Deno.serve(async req => {
           admin.from('crm_mock_registrations').select(REG_COLS).eq('chat_id', chatId).order('created_at', { ascending: false }).limit(20)
         ]);
         const all = tests.data || [];
-        const [proctor, teacherRow] = await Promise.all([getProctor(), admin.from('crm_exam_teachers').select('status').eq('tg_id', chatId).maybeSingle()]);
+        const [proctor, teacherRow, staffRow] = await Promise.all([getProctor(), admin.from('crm_exam_teachers').select('status').eq('tg_id', chatId).maybeSingle(),
+          admin.from('crm_edu_bot_users').select('role,employee_id').eq('tg_id', chatId).maybeSingle()]);
+        // Markaz botida tasdiqlangan ustoz ham (birinchi ochilishda imtihon botida avtomatik ulanadi)
+        const staffTeacher = !teacherRow.data && !!staffRow.data?.employee_id && !['pending', 'blocked', 'finance', 'media'].includes(staffRow.data.role);
         return json({
           ok: true,
           user: { id: user.id, first_name: user.first_name, username: user.username },
           sessions,
           tests: all.filter(t => !t.variant && t.kind !== 'school'),
-          teacher: teacherRow.data?.status === 'active',
+          teacher: teacherRow.data?.status === 'active' || staffTeacher,
           proctor: proctor ? { id: proctor.id, name: proctor.full_name, role: proctor.role, school: proctor.school_id } : null,
           mockTests: all.filter(t => t.variant).map(t => ({ code: t.code, variant: t.variant, session: t.session, num_questions: t.num_questions, num_options: t.num_options })),
           keys: keys.data || [],

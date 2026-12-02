@@ -1344,10 +1344,11 @@ async function miniAppUrl() {
 }
 
 async function sendHome(chatId: number, firstName = '', userId?: number) {
-  const [, app, pr] = await Promise.all([
+  const [, app, pr, te] = await Promise.all([
     send(chatId, `👋 Assalomu alaykum${firstName ? ', <b>' + esc(firstName) + '</b>' : ''}!`, { reply_markup: MENU }),
     miniAppUrl(),
-    userId ? getProctor(userId) : Promise.resolve(null)
+    userId ? getProctor(userId) : Promise.resolve(null),
+    userId ? getTeacher(userId) : Promise.resolve(null)
   ]);
   const rows: any[] = [
     [ib('📋 Kids Mock arizalarim', 'go:mine'), ib('📸 Natijani tekshirish', 'go:check')],
@@ -1358,6 +1359,7 @@ async function sendHome(chatId: number, firstName = '', userId?: number) {
   // Nazoratchi/ustozlar uchun: Excel ro'yxatni CRM'ga yuklash (ota-onalarga ko'rinmaydi)
   if (pr?.role === 'maktab') rows.unshift([ib('🏫 Maktab profili', 'sp:home')]);
   else if (pr) rows.push([ib('📥 Excel yuklash (CRM’ga ro‘yxat)', 'xl:start')], [ib('📸 Tadbir rasmlari', 'se:new'), ib('📝 O‘zlashtirish ballari', 'sm:new')]);
+  if (te?.status === 'active') rows.unshift([ib('👩‍🏫 Kids Mock: o‘quvchilarim', 'tm:h')]);
   if (app) rows.push([{ text: '📱 Ilovani ochish', web_app: { url: app } }]);
   const caption = '<b>Registan LC</b> — you belong here! 🧡\n\n' +
     '🧒 <b>Kids Mock</b> — ro‘yxatni Kids ustozi qiladi, arizangizni ko‘rish\n' +
@@ -1440,7 +1442,14 @@ async function eduLinks(teacher: string | null, student: string | null): Promise
 async function getTeacher(tg?: number): Promise<Teacher | null> {
   if (!tg) return null;
   const { data } = await admin.from('crm_exam_teachers').select('*').eq('tg_id', tg).maybeSingle();
-  return data as Teacher | null;
+  if (data) return data as Teacher;
+  // Markaz botida (Registan · Markaz) tasdiqlangan ustoz — imtihon botida ham avtomatik ustoz
+  const { data: u } = await admin.from('crm_edu_bot_users').select('tg_id,role,full_name,phone,employee_id').eq('tg_id', tg).maybeSingle();
+  if (!u?.employee_id || ['pending', 'blocked', 'finance', 'media'].includes(u.role)) return null;
+  const t: Teacher = { tg_id: tg, chat_id: tg, edu_teacher_id: u.employee_id, full_name: u.full_name || '', phone: u.phone || '', status: 'active', session: null };
+  const { error } = await admin.from('crm_exam_teachers').upsert({ ...t, updated_at: new Date().toISOString() });
+  if (error) console.error('auto teacher', error.message);
+  return t;
 }
 async function mockSessions() { return await cachedSetting<string[]>('mockSessions', ['2026-11 (Noyabr Mock)']); }
 async function teacherSession(t: Teacher) {
