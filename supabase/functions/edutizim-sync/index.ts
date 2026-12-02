@@ -725,10 +725,12 @@ Deno.serve(async req => {
       if (role !== 'cron') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
       const digits = String(body.phone || '').replace(/\D/g, '').slice(-9);
       if (digits.length !== 9 || !body.password) return json({ ok: false, error: 'Telefon va parol kerak' });
-      try { await login(base, site, '+998' + digits, String(body.password)); }
+      let la: any;
+      try { la = await login(base, site, '+998' + digits, String(body.password)); }
       catch (e) { return json({ ok: false, error: String((e as Error).message || e) }); }
-      await admin.from('crm_edu_accounts').upsert({ phone_digits: digits, phone: '+998' + digits, password: String(body.password), tg_id: body.tgId || null, full_name: body.name || null, ok: true, checked_at: new Date().toISOString(), updated_at: new Date().toISOString() });
-      return json({ ok: true });
+      const accBranches = (la.branches || []).map((b: any) => ({ id: String(b._id), name: b.name }));
+      await admin.from('crm_edu_accounts').upsert({ phone_digits: digits, phone: '+998' + digits, password: String(body.password), tg_id: body.tgId || null, full_name: body.name || null, ok: true, branches: accBranches, checked_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+      return json({ ok: true, branches: accBranches });
     }
     if (body.action === 'unlinkAccount') {
       if (role !== 'cron') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
@@ -891,6 +893,28 @@ Deno.serve(async req => {
       }));
       groups.forEach(g => gRows.push({ id: String(g._id), name: g.name || '', data: { ...g, _branch: br }, synced_at: now }));
     }
+    // Asosiy akkaunt ko'rmaydigan filiallar — shu filialga biriktirilgan shaxsiy akkaunt (masalan moliyachi) orqali
+    const extra: { token: string; br: { id: string; name: string } }[] = [];
+    if (!body.branchId) {
+      const seen = new Set(targets.map(b => b.id));
+      const { data: accs } = await admin.from('crm_edu_accounts').select('phone,password,branches').eq('ok', true).not('branches', 'is', null);
+      for (const a of accs || []) {
+        const want = ((a.branches || []) as any[]).filter((b: any) => b?.id && !seen.has(String(b.id)));
+        if (!want.length) continue;
+        try {
+          const la = await login(base, site, a.phone, a.password);
+          for (const b of (la.branches || []).map((x: any) => ({ id: String(x._id), name: x.name })).filter((x: any) => want.some((w: any) => String(w.id) === x.id) && !seen.has(x.id))) {
+            seen.add(b.id);
+            const headers = { ...baseHeaders(site), Authorization: `Bearer ${la.token}`, branch: b.id };
+            const students = await fetchAll(base, '/student-list/students-pagin', headers);
+            const groups = await fetchAll(base, '/group-pagin', headers).catch(() => []);
+            students.forEach(st => sRows.push({ id: String(st._id ?? st.uuid), full_name: nameOf(st), phone: phoneOf(st), groups: groupsOf(st), data: { ...st, _branch: b }, synced_at: now }));
+            groups.forEach(g => gRows.push({ id: String(g._id), name: g.name || '', data: { ...g, _branch: b }, synced_at: now }));
+            extra.push({ token: la.token, br: b });
+          }
+        } catch (e) { console.error('extra branch sync', String((e as Error).message || e)); }
+      }
+    }
     for (let i = 0; i < sRows.length; i += 500) {
       const { error } = await admin.from('crm_edu_students').upsert(sRows.slice(i, i + 500));
       if (error) throw error;
@@ -901,9 +925,14 @@ Deno.serve(async req => {
     }
     let payPlan: number | string = 0;
     // Har bir filial uchun (ikkinchi filial biriktirilsa — u ham)
-    try { let n = 0; const stamp = new Date().toISOString(); for (let i = 0; i < targets.length; i++) n += Number(await savePayPlan(base, { ...baseHeaders(site), Authorization: `Bearer ${auth.token}`, branch: targets[i].id }, stamp, i === targets.length - 1)) || 0; payPlan = n; } catch (e) { payPlan = String((e as Error).message || e).slice(0, 120); }
-    const stats = { students: sRows.length, groups: gRows.length, payPlan, branches: targets.map(b => b.name), ms: Date.now() - started, by: role };
-    await admin.from('crm_sync_log').insert({ source: 'edutizim', ok: true, message: `${sRows.length} o‘quvchi, ${gRows.length} guruh (${targets.map(b => b.name).join(', ')})`, stats });
+    try {
+      const jobs = [...targets.map(b => ({ token: auth.token, br: b })), ...extra];
+      let n = 0; const stamp = new Date().toISOString();
+      for (let i = 0; i < jobs.length; i++) n += Number(await savePayPlan(base, { ...baseHeaders(site), Authorization: `Bearer ${jobs[i].token}`, branch: jobs[i].br.id }, stamp, i === jobs.length - 1)) || 0;
+      payPlan = n;
+    } catch (e) { payPlan = String((e as Error).message || e).slice(0, 120); }
+    const stats = { students: sRows.length, groups: gRows.length, payPlan, branches: [...targets.map(b => b.name), ...extra.map(x => x.br.name)], ms: Date.now() - started, by: role };
+    await admin.from('crm_sync_log').insert({ source: 'edutizim', ok: true, message: `${sRows.length} o‘quvchi, ${gRows.length} guruh (${stats.branches.join(', ')})`, stats });
     return json({ ok: true, ...stats });
   } catch (e) {
     const message = String((e as Error).message || e);

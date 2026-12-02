@@ -3118,11 +3118,69 @@ async function employeesList() {
   return empCache.list;
 }
 
+// 💼 Moliyachi botga o'zi kiradi: Edutizim raqami + paroli → bot Edutizim'ga kirib tekshiradi →
+// lavozimi moliya/buxgalter/kassir bo'lsa (yoki top ruxsat bergan raqam) — darhol 💼 Moliyachi; aks holda topga so'rov.
+const FIN_POS = /moliya|buxgalter|bugalter|бухгалт|kassir|кассир|hisobchi|finans|финанс|accountant|cashier/i;
+const TEACH_POS = /o.?qituvchi|ustoz|teacher|преподав|учител|mentor|murabbiy/i;
+const MGR_POS = /menejer|manager|менеджер|administrator|администратор|operator|оператор|sotuv|registrator|resepshn|reception/i;
+// Edutizim lavozimi → bot roli (top/katta menejer/rahbar avtomatik berilmaydi — top tasdiqlaydi)
+function roleByPosition(pos: string, emp: any): Role | null {
+  if (FIN_POS.test(pos)) return 'finance';
+  if (TEACH_POS.test(pos) || (Number(emp?.activeGroups) > 0 && !MGR_POS.test(pos))) return 'teacher';
+  if (MGR_POS.test(pos)) return 'service';
+  return null;
+}
+async function finLoginStart(chatId: number) {
+  await setSession(chatId, 'flg_phone', {});
+  await send(chatId, '🔑 <b>Edutizim login bilan kirish</b>\nO‘qituvchi, moliyachi va menejerlar — Edutizim’dagi lavozimingizga qarab bo‘lim avtomatik ochiladi.\n\nEdutizim’ga kiradigan <b>telefon raqamingizni</b> yozing:', { reply_markup: CANCEL_KB });
+}
+async function finLoginStep(chatId: number, s: any, m: any, text: string) {
+  if (text === B_CANCEL || text === '/cancel') { await setSession(chatId, null); return void send(chatId, '❌ Bekor qilindi.', { reply_markup: { remove_keyboard: true } }); }
+  if (s.step === 'flg_phone') {
+    const ph = normPhone(text);
+    if (!ph) return void send(chatId, 'Raqamni to‘g‘ri yozing: +998 90 123 45 67');
+    await setSession(chatId, 'flg_pass', { phone: ph });
+    return void send(chatId, '🔒 Edutizim parolingizni yozing (xabar darhol o‘chiriladi):', { reply_markup: CANCEL_KB });
+  }
+  // flg_pass
+  if (m.message_id) await tg(await token(), 'deleteMessage', { chat_id: chatId, message_id: m.message_id }).catch(() => {});
+  if (text.length < 4) return void send(chatId, 'Parolni to‘liq yozing.');
+  await setSession(chatId, null);
+  await typing(chatId);
+  const from = m.from || {};
+  const name0 = [from.first_name, from.last_name].filter(Boolean).join(' ') || from.username || 'Moliyachi';
+  const r = await edu('linkAccount', { phone: s.data.phone, password: text, tgId: chatId, name: name0 });
+  if (!r.ok) return void send(chatId, `⚠️ Kirib bo‘lmadi: ${esc(r.error)}\nQaytadan: /moliyachi`, { reply_markup: { remove_keyboard: true } });
+  const digits = s.data.phone.slice(-9);
+  const emp = (await employeesList()).find((e: any) => e.digits === digits);
+  const pos = [emp?.role, ...(emp?.roles || [])].filter(Boolean).join(', ');
+  const allow = ((await getSetting<string[]>('finLoginPhones', [])) || []).map(x => String(x).replace(/\D/g, '').slice(-9));
+  const brs: { id: string; name: string }[] = r.branches || [];
+  const name = emp?.name || name0;
+  const { data: ex } = await admin.from('crm_edu_bot_users').select('role').eq('tg_id', from.id).maybeSingle();
+  if (ex && !['none', 'pending', 'blocked', 'finance'].includes(ex.role)) return void send(chatId, `✅ Edutizim akkauntingiz ulandi. Siz botda allaqachon ${ROLE_NAME[ex.role] || ex.role} sifatida ro‘yxatdasiz.`);
+  if (ex?.role === 'blocked') return void send(chatId, '⛔ Botdan foydalanishga ruxsat yo‘q.');
+  const newRole: Role | null = allow.includes(digits) ? 'finance' : roleByPosition(pos, emp);
+  const branch_id = brs.length === 1 ? brs[0].id : null;
+  await admin.from('crm_edu_bot_users').upsert({ tg_id: from.id, role: newRole || 'pending', full_name: name, phone: s.data.phone, employee_id: emp?.id || null, tg_username: from.username || null, branch_id, updated_at: new Date().toISOString() });
+  const brTxt = brs.map(b => brShort(b.name)).join(', ') || '—';
+  if (newRole) {
+    await syncCommands(from.id, newRole);
+    await sticker(chatId, 'bajarildi');
+    const hint: Record<string, string> = { finance: '📞 Bugungi qo‘ng‘iroqlar · 🤝 Va’dalar · 📊 Moliya nazorati · 💼 KPI', teacher: '📊 Mening natijam · 🔴 Qarzdor o‘quvchilarim · 📚 Kitob buyurtma · 🗓 Dars jadvali', service: '📅 Davomat · ⚠️ Xavf ostida · ➕ Lid · 📞 Bugungi qo‘ng‘iroqlar' };
+    await send(chatId, `✅ Xush kelibsiz, <b>${esc(name)}</b>!\nSiz <b>${ROLE_NAME[newRole]}</b> sifatida kirdingiz · filial: <b>${esc(brTxt)}</b>\n🔒 Parol xabaringiz o‘chirildi. Bot orqali yozgan izohlaringiz Edutizim’da sizning nomingizdan tushadi.\n\n${hint[newRole] || ''} — pastdagi menyuda. To‘liq menyu: /start`, { reply_markup: menuFor(newRole) });
+    await notifyTops(`🔑 <b>${ROLE_NAME[newRole]} botga o‘zi kirdi</b> (Edutizim login bilan)\n👤 ${esc(name)}${from.username ? ' · @' + esc(from.username) : ''} · ${esc(s.data.phone)}\n🗂 Lavozim: ${esc(pos || '—')} · filial: ${esc(brTxt)}`, { reply_markup: { inline_keyboard: [[ib('🎭 Rolni o‘zgartirish', `ur:${from.id}`), ib('⛔ Bloklash', `ua:${from.id}:blocked`)]] } }).catch(() => {});
+    return;
+  }
+  await send(chatId, `🔐 Edutizim akkauntingiz tasdiqlandi (${esc(name)}), lekin lavozimingiz bo‘yicha rolni avtomatik aniqlab bo‘lmadi${pos ? ` (${esc(pos)})` : ''}.\n📨 Top menejerga so‘rov yuborildi — tasdiqlasa, shu yerga xabar keladi.`, { reply_markup: { remove_keyboard: true } });
+  await notifyTops(`🆕 <b>Botga kirish so‘rovi</b> (Edutizim login tasdiqlandi)\n👤 ${esc(name)}${from.username ? ' · @' + esc(from.username) : ''} · ${esc(s.data.phone)}\n🗂 Lavozim: ${esc(pos || 'topilmadi')} · filial: ${esc(brTxt)}\n\nRolini tanlang:`, { reply_markup: { inline_keyboard: [[ib('👩‍🏫 O‘qituvchi', `ua:${from.id}:teacher`), ib('💼 Moliyachi', `ua:${from.id}:finance`), ib('🎧 Servis', `ua:${from.id}:service`)], [ib('🧭 Katta', `ua:${from.id}:senior`), ib('👑 Top', `ua:${from.id}:top`), ib('⛔ Rad etish', `ua:${from.id}:blocked`)]] } }).catch(() => {});
+}
 async function askContact(chatId: number, first = '') {
   await sticker(chatId, 'welcome');
   await send(chatId, `👋 Assalomu alaykum${first ? ', <b>' + esc(first) + '</b>' : ''}!\n\n🏛 <b>Registan · Markaz</b> — xodimlar boti.\nKirish uchun <b>telefon raqamingizni</b> yuboring:\n• pastdagi <b>📱 Raqamni yuborish</b> tugmasini bosing (ko‘rinmasa — yozish joyi yonidagi ⌨️ belgisini bosing), yoki\n• raqamni yozing: <b>+998 90 123 45 67</b>\n\nTop menejer tasdiqlagach bot ochiladi.`, {
     reply_markup: { keyboard: [[{ text: '📱 Raqamni yuborish', request_contact: true }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: '+998 90 123 45 67' }
   });
+  await send(chatId, '⚡ Tezroq: Edutizim raqami va parolingiz bilan kiring — o‘qituvchi, moliyachi va menejerlarga bo‘lim <b>darhol</b> ochiladi (tasdiq kutilmaydi):', { reply_markup: { inline_keyboard: [[ib('🔑 Edutizim login bilan kirish', 'flg:start')]] } });
 }
 
 async function directorJoin(chatId: number, from: any, phone: string, emp: any = null) {
@@ -3562,7 +3620,9 @@ async function finStudents(branch?: string | null) {
     const { data } = await admin.from('crm_edu_students').select('id,full_name,phone,groups,data').range(from, from + 999);
     (data || []).forEach((r: any) => {
       const gl = (r.data?.groupsList || []) as any[];
+      // Aktiv — guruhda haqiqatan "active" holatda (tugatgan/chiqib ketganlar sanalmaydi; Edutizim'dagi aktiv soniga mos)
       const st = { ...toStudent(r), branch: String(r.data?._branch?.id || ''), branchName: String(r.data?._branch?.name || ''), frozen: gl.some(g => g?.state === 'frozen') && !gl.some(g => g?.state === 'active') };
+      if (gl.length) st.active = gl.some(g => g?.state === 'active');
       if (!branch || st.branch === branch) out.push(st);
     });
     if (!data || data.length < 1000) break;
@@ -4610,6 +4670,7 @@ const ACCESS: Record<string, Role[]> = {
 };
 function cbAllowed(data: string, r: Role) {
   const p = data.split(':')[0];
+  if (p === 'flg') return r !== 'blocked';
   const top = ['kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ex', 'exc', 'st', 'ua', 'ur', 'urs', 'adm', 'trp', 'txl', 'tnew', 'tt', 'tp', 'td', 'tc'];
   const svc = ['ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys'];
   const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x'];
@@ -4670,6 +4731,11 @@ async function onMessage(m: any) {
     // Oldindan ruxsat berilgan rahbar — raqam yubormasdan, faqat Start bosganda ulanadi
     const dirNames = ((await getSetting<string[]>('directorUsernames', [])) || []).map(x => String(x).toLowerCase().replace(/^@/, ''));
     if (dirNames.includes(String(m.from.username).toLowerCase())) return directorJoin(chatId, m.from, '');
+  }
+  if (['none', 'pending'].includes(r) || cmd === '/moliyachi' || cmd === '/kirish') {
+    if ((cmd === '/moliyachi' || cmd === '/kirish') && !['top', 'senior', 'service', 'teacher', 'media', 'finance'].includes(r)) return finLoginStart(chatId);
+    const s0 = await getSession(chatId);
+    if (/^flg_/.test(String(s0.step || ''))) return finLoginStep(chatId, s0, m, text);
   }
   if (r === 'none') return m.contact || normPhone(text) ? register(chatId, m) : askContact(chatId, m.from?.first_name);
   if (r === 'pending') return void send(chatId, '⏳ So‘rovingiz top menejer tomonidan ko‘rib chiqilmoqda.', { reply_markup: { remove_keyboard: true } });
@@ -5040,6 +5106,7 @@ async function onCallback(q: any) {
   if (data === 'st:sync') { await sync(chatId); return stats(chatId); }
   if (data.startsWith('ex:')) return expenses(chatId, data.slice(3) as Period);
   if (data.startsWith('inkd:')) return inkdCallback(chatId, data, s, q.from);
+  if (data === 'flg:start') return finLoginStart(chatId);
   if (data.startsWith('fin:')) return finCallback(chatId, data, s, q.from);
   if (data.startsWith('fp:')) return fpCallback(chatId, data, s, q.from);
   if (data.startsWith('fc:')) return finCallMark(chatId, data, s, q.from);
