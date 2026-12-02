@@ -4623,32 +4623,40 @@ async function rentRemind() {
 // =========================================================
 // 🏆 Challenge: filiallar o'rtasida sof aktiv o'quvchi o'sishi (Edutizim teacherReport, har filial)
 // =========================================================
-type ChalCfg = { start: string; end: string; target: number; prize: number; managers: number; winner?: { branch: string; date: string } | null };
-const CHAL_DEF: ChalCfg = { start: '2026-11-18', end: '2026-12-18', target: 75, prize: 750000, managers: 4, winner: null };
-async function chalCfg(): Promise<ChalCfg> { return { ...CHAL_DEF, ...((await getSetting<Partial<ChalCfg>>('salesChallenge', {})) || {}) }; }
+type ChalCfg = { start: string; end: string; target: number; prize: number; managers: number; base?: Record<string, number>; winner?: { branch: string; date: string } | null };
+// Boshlang'ich aktiv (18-noyabr): rahbar xabaridagi raqamlardan (Imperial 413 −3, Globus 322 −9); top menejer o'zgartiradi
+const CHAL_DEF: ChalCfg = { start: '2026-11-18', end: '2026-12-18', target: 75, prize: 750000, managers: 4, base: { imperial: 410, globus: 313, koson: 126 }, winner: null };
+async function chalCfg(): Promise<ChalCfg> { const v = ((await getSetting<Partial<ChalCfg>>('salesChallenge', {})) || {}); return { ...CHAL_DEF, ...v, base: { ...CHAL_DEF.base, ...(v.base || {}) } }; }
 const localMidnight = (ymd0: string) => Date.parse(ymd0 + 'T00:00:00Z') - TZ;
+const chalKey = (name: string) => brShort(name).toLowerCase().replace(/^qarshi\s+/, '').trim();
+// Sinxronlangan Edutizim nusxasidan (har soat): aktiv — guruhda "active"; yangi — newDate; arxiv — archiveDate
 async function chalData(force = false) {
   const cfg = await chalCfg();
   const cached = (await getSetting<any>('salesChallengeCache', null)) || null;
   if (!force && cached?.at && Date.now() - cached.at < 30 * 60_000 && cached.start === cfg.start) return { cfg, ...cached };
+  const start = localMidnight(cfg.start);
   const now = Math.min(Date.now(), localMidnight(cfg.end) + DAY - 1);
   const weekFrom = now - 7 * DAY;
   const brs = (await finBranches()).sort((a, b) => a.name.localeCompare(b.name));
-  const rows: any[] = [];
-  for (const b of brs) {
-    const [r1, r2] = await Promise.all([
-      edu('teacherReport', { fromDate: new Date(localMidnight(cfg.start)).toISOString(), toDate: new Date(now).toISOString(), branchId: b.id }),
-      edu('teacherReport', { fromDate: new Date(weekFrom).toISOString(), toDate: new Date(now).toISOString(), branchId: b.id })
-    ]);
-    if (!r1?.ok) { rows.push({ id: b.id, name: brShort(b.name), error: r1?.error || 'Edutizim javob bermadi' }); continue; }
-    const news = (r1.newStudents || []) as any[];
-    const leftNewWeek = news.filter(x => x.state !== 'active' && x.leftAt && Date.parse(x.leftAt) >= weekFrom);
-    const leftNewOld = leftNewWeek.filter(x => Date.parse(x.date) < weekFrom).length; // hafta boshida aktiv bo'lganlar (r2.leftActive ichida)
-    rows.push({
-      id: b.id, name: brShort(b.name), active: r1.center?.now ?? 0, start: r1.center?.start ?? 0, delta: r1.center?.delta ?? 0,
-      newStudents: news.length, leftNew: leftNewWeek.length, leftActive: Math.max(0, (r2?.center?.leftActive ?? 0) - leftNewOld)
-    });
+  const acc = new Map<string, { active: number; newStudents: number; leftNew: number; leftActive: number }>();
+  brs.forEach(b => acc.set(b.id, { active: 0, newStudents: 0, leftNew: 0, leftActive: 0 }));
+  const t = (v: any) => { const x = v ? Date.parse(String(v)) : NaN; return Number.isFinite(x) ? x : NaN; };
+  for (let from = 0; from < 40000; from += 1000) {
+    const { data } = await admin.from('crm_edu_students').select('br:data->_branch->>id,gl:data->groupsList,nd:data->>newDate,ad:data->>archiveDate').range(from, from + 999);
+    for (const r of (data || []) as any[]) {
+      const br = r.br ?? r.data?._branch?.id, gl = r.gl ?? r.data?.groupsList;
+      const a = acc.get(String(br || '')); if (!a) continue;
+      if (Array.isArray(gl) && gl.some((g: any) => g?.state === 'active')) a.active++;
+      const nd = t(r.nd ?? r.data?.newDate), ad = t(r.ad ?? r.data?.archiveDate);
+      if (nd >= start && nd <= now) a.newStudents++;
+      if (ad >= weekFrom && ad <= now) { if (nd >= start) a.leftNew++; else a.leftActive++; }
+    }
+    if (!data || data.length < 1000) break;
   }
+  const rows = brs.map(b => {
+    const a = acc.get(b.id)!; const base = cfg.base?.[chalKey(b.name)];
+    return { id: b.id, name: brShort(b.name), key: chalKey(b.name), active: a.active, start: base ?? a.active, delta: base == null ? 0 : a.active - base, noBase: base == null, newStudents: a.newStudents, leftNew: a.leftNew, leftActive: a.leftActive };
+  });
   const v = { at: Date.now(), start: cfg.start, weekFrom, weekTo: now, rows };
   await admin.from('crm_settings').upsert({ key: 'salesChallengeCache', value: v });
   return { cfg, ...v };
@@ -4663,14 +4671,14 @@ function chalText(d: any) {
     `🏫 <b>${esc(r.name)}</b> — <b>${r.active}</b> ta aktiv (<b>${r.delta >= 0 ? '+' : ''}${r.delta}</b>)\n${chalBar(r.delta, c.target)} ${Math.max(0, r.delta)}/${c.target}\n🆕 Yangi talaba — <b>${r.newStudents}</b> ta\n🗄 Arxiv bir hafta ichida (${dmy(d.weekFrom)}–${dmy(d.weekTo)}):\n   • <b>${r.leftNew}</b> ta yangi talabadan ketgan\n   • <b>${r.leftActive}</b> ta aktiv talabadan ketgan`).join('\n\n');
   return `🏆 <b>Challenge: sof +${c.target} aktiv</b>\n🗓 ${dmyY(c.start)} – ${dmyY(c.end)} · ${daysLeft > 0 ? `<b>${daysLeft} kun</b> qoldi` : daysLeft === 0 ? '<b>bugun oxirgi kun!</b>' : 'yakunlandi'}\n\n${blocks}\n\n` +
     (c.winner ? `🥇 <b>G‘olib: ${esc(c.winner.branch)}</b> (${dmyY(c.winner.date)})\n` : lead ? `🥇 Hozir oldinda: <b>${esc(lead.name)}</b> (${lead.delta >= 0 ? '+' : ''}${lead.delta}) · maqsadgacha <b>${Math.max(0, c.target - lead.delta)}</b> ta\n` : '') +
-    `\n🎁 Kim birinchi bo‘lib sof +${c.target} ta aktiv qo‘shtirsa — jamoaning ${c.managers} ta menejeriga ${sum(c.prize)}dan pul mukofoti va <b>ENG YAXSHI FILIAL</b> nominatsiyasi (yangi yil tadbirida).\n<i>Aktiv soni boshlanish (${dmy(localMidnight(c.start))}) bilan hozirgi farq — Edutizim’dan; ${new Date(d.at + TZ).toISOString().slice(11, 16)} holatiga.</i>`;
+    `\n🎁 Kim birinchi bo‘lib sof +${c.target} ta aktiv qo‘shtirsa — jamoaning ${c.managers} ta menejeriga ${sum(c.prize)}dan pul mukofoti va <b>ENG YAXSHI FILIAL</b> nominatsiyasi (yangi yil tadbirida).\n<i>Aktiv — guruhda o‘qiyotganlar (Edutizim, har soat); farq boshlanishdagi (${dmy(localMidnight(c.start))}) son bilan; ${new Date(d.at + TZ).toISOString().slice(11, 16)} holatiga.</i>`;
 }
 async function chalView(chatId: number, force = false) {
   await typing(chatId);
   const d = await chalData(force);
   await chalWinnerCheck(d);
   const kb: any[] = [[ib('🔄 Yangilash', 'chl:r')]];
-  if (role() === 'top') kb.push([ib('⚙️ Sozlash', 'chl:cfg')]);
+  if (role() === 'top') kb.push([ib('⚙️ Sozlash', 'chl:cfg'), ib('📌 Boshlang‘ich aktiv', 'chl:base')]);
   await send(chatId, chalText(d), { reply_markup: { inline_keyboard: kb } });
 }
 // Birinchi bo'lib maqsadga yetgan filial — g'olib (bir marta, sana bilan)
@@ -4704,6 +4712,12 @@ async function chalDaily() {
 async function chalCallback(chatId: number, data: string) {
   const p = data.split(':');
   if (p[1] === 'r') return chalView(chatId, true);
+  if (p[1] === 'base') {
+    if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer.');
+    const c = await chalCfg();
+    await setSession(chatId, 'chl_base', {});
+    return void send(chatId, `📌 Challenge boshlanishidagi (${dmyY(c.start)}) aktiv o‘quvchilar soni — har filial alohida qatorda:\n<code>${Object.entries(c.base || {}).map(([k, v]) => `${k} ${v}`).join('\n')}</code>`, { reply_markup: CANCEL_KB });
+  }
   if (p[1] === 'cfg') {
     if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer.');
     const c = await chalCfg();
@@ -4711,8 +4725,17 @@ async function chalCallback(chatId: number, data: string) {
     return void send(chatId, `⚙️ Challenge: <b>boshlanish, tugash, maqsad, mukofot</b> yozing:\nHozir: <code>${dmyY(c.start).slice(0, 5)} ${dmyY(c.end).slice(0, 5)} ${c.target} ${c.prize}</code>\nMasalan: <code>18.11 18.12 75 750000</code>`, { reply_markup: CANCEL_KB });
   }
 }
-async function chalStep(chatId: number, text: string): Promise<boolean> {
+async function chalStep(chatId: number, text: string, step = 'chl_cfg'): Promise<boolean> {
   if (role() !== 'top') return false;
+  if (step === 'chl_base') {
+    const base: Record<string, number> = {};
+    for (const l of String(text).split(/\n+/)) { const m = l.trim().match(/^(.+?)\s*[:\-]?\s*(\d+)$/); if (m) base[chalKey(m[1])] = Number(m[2]); }
+    if (!Object.keys(base).length) { await send(chatId, 'Masalan:\n<code>imperial 410\nglobus 313</code>'); return true; }
+    const cur = (await getSetting<any>('salesChallenge', {})) || {};
+    await admin.from('crm_settings').upsert({ key: 'salesChallenge', value: { ...cur, base: { ...(cur.base || {}), ...base } } });
+    await setSession(chatId, null); await send(chatId, '✅ Boshlang‘ich aktiv saqlandi.', { reply_markup: menu() });
+    await chalView(chatId, true); return true;
+  }
   const m = String(text).trim().match(/^(\d{1,2})[./](\d{1,2})\s+(\d{1,2})[./](\d{1,2})\s+(\d+)\s+(\d[\d\s]*)$/);
   if (!m) { await send(chatId, 'Masalan: <code>18.11 18.12 75 750000</code>'); return true; }
   const y = new Date(Date.now() + TZ).getUTCFullYear();
@@ -5600,7 +5623,7 @@ async function onMessage(m: any) {
 
   const s = await getSession(chatId);
   if (/^(fp_|fin_)/.test(String(s.step || '')) && await finStep(chatId, s, text, m.from)) return;
-  if (s.step === 'chl_cfg' && await chalStep(chatId, text)) return;
+  if ((s.step === 'chl_cfg' || s.step === 'chl_base') && await chalStep(chatId, text, s.step)) return;
   if (isTop && await catalogStep(chatId, s, text, m.from)) return;
   if (isTop && (await eprStep(chatId, s, text) || await bfStep(chatId, s, text) || await allowedStep(chatId, s, text))) return;
   if (isTop && s.step === 'olq_dt') {
