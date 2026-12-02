@@ -88,6 +88,8 @@ export async function notifyStaff(text: string, roles = ['admin', 'moderator'], 
   if (adminChat) chats.add(adminChat);
   const { data } = await admin.from('ka_staff').select('tg_user_id').in('role', roles).not('tg_user_id', 'is', null);
   (data || []).forEach(s => chats.add(String(s.tg_user_id)));
+  const { data: bots } = await admin.from('ka_bot_admins').select('chat_id,tg_user_id');
+  (bots || []).forEach(b => chats.add(String(b.chat_id || b.tg_user_id)));
   for (const c of chats) await send(c, text, extra).catch(() => {});
 }
 

@@ -108,6 +108,9 @@ Deno.serve(async req => {
         const wh = await tg('setWebhook', { url, secret_token: await webhookSecret(token), allowed_updates: ['message', 'callback_query'], drop_pending_updates: true });
         const commands = [
           { command: 'start', description: 'Bosh menyu' },
+          { command: 'audio', description: '🎧 Audio kitoblar' },
+          { command: 'pdf', description: '📄 PDF kitoblar' },
+          { command: 'kurs', description: '🎓 Tayyorlov kurslariga ro‘yxat' },
           { command: 'kitoblar', description: 'Kitoblar: PDF, audio, qo‘llanma' },
           { command: 'testlar', description: 'Kitob testlari' },
           { command: 'guruhlar', description: 'Guruhlarim va uchrashuvlar' },

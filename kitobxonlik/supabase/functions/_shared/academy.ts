@@ -131,13 +131,13 @@ export async function sendBookFile(chatId: number, book: any, kind: 'pdf' | 'aud
   const field = kind === 'audio' ? 'audio' : 'document';
   const caption = `${kind === 'audio' ? '🎧' : kind === 'guide' ? '📘' : '📄'} <b>${esc(book.title)}</b>${book.author ? ` — ${esc(book.author)}` : ''}${kind === 'guide' ? '\nQo‘llanma' : ''}`;
   if (book[idCol]) {
-    const r = await tg(method, { chat_id: chatId, [field]: book[idCol], caption, parse_mode: 'HTML', protect_content: true });
+    const r = await tg(method, { chat_id: chatId, [field]: book[idCol], caption, parse_mode: 'HTML' });
     if (r.ok) return true;
   }
   if (book[pathCol]) {
     const { data: signed } = await admin.storage.from('ka-books').createSignedUrl(book[pathCol], 600);
     if (signed?.signedUrl) {
-      const r = await tg(method, { chat_id: chatId, [field]: signed.signedUrl, caption, parse_mode: 'HTML', protect_content: true });
+      const r = await tg(method, { chat_id: chatId, [field]: signed.signedUrl, caption, parse_mode: 'HTML' });
       if (r.ok) {
         const msg = r.result;
         const fid = kind === 'audio' ? (msg.audio?.file_id || msg.document?.file_id) : msg.document?.file_id;

@@ -106,6 +106,7 @@ async function loadSettings() {
 const NAV = [
   { id: 'dashboard', icon: '📊', label: 'Dashboard', roles: ['admin', 'moderator', 'kassir'] },
   { id: 'members', icon: '👤', label: 'A’zolar', roles: ['admin', 'moderator', 'kassir'] },
+  { id: 'courses', icon: '🎓', label: 'Kurs arizalari', roles: ['admin', 'moderator', 'kassir'] },
   { id: 'books', icon: '📚', label: 'Kitoblar', roles: ['admin', 'moderator'] },
   { id: 'tests', icon: '📝', label: 'Kitob testlari', roles: ['admin', 'moderator'] },
   { id: 'reviews', icon: '🎙', label: 'Audio taqrizlar', roles: ['admin', 'moderator'], badge: 'reviews_new' },
@@ -151,6 +152,7 @@ function subscribe() {
   sb.channel('ka-live')
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ka_reviews' }, () => { if (is('admin', 'moderator')) { toast('Yangi audio taqriz keldi 🎙'); refreshBadges(); if (S.view === 'reviews') render(); } })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ka_payments' }, p => { if (is('admin', 'kassir') && p.new.status === 'Kutilmoqda') { toast('Yangi to‘lov cheki 💳'); refreshBadges(); if (S.view === 'kassa') render(); } })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ka_course_regs' }, p => { toast(`Yangi kurs arizasi: ${p.new.full_name}`); if (S.view === 'courses') render(); })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ka_members' }, p => { toast(`Yangi a’zo: ${p.new.full_name}`); if (S.view === 'members' || S.view === 'dashboard') render(); })
     .subscribe();
 }
@@ -281,6 +283,37 @@ window.addPayment = async id => {
 window.toggleBlock = async (id, status) => { const { error } = await sb.from('ka_members').update({ status }).eq('id', id); if (chk(error, 'Saqlandi')) { closeModal(); render(); } };
 window.deleteMember = async id => { if (!confirm('A’zo va uning barcha natijalari o‘chiriladi. Davom etasizmi?')) return; const { error } = await sb.from('ka_members').delete().eq('id', id); if (chk(error, 'O‘chirildi')) { closeModal(); render(); } };
 window.resendCert = async id => { toast('Yuborilmoqda…'); const r = await fn('resend_cert', { id }); r.ok ? toast('Sertifikat botga yuborildi') : toast(r.error, false); };
+
+// =========================================================
+// 🎓 Laylo Pardayeva kitobxonlik tayyorlov kurslari — arizalar
+// =========================================================
+const COURSE_ST = ['Yangi', 'Bog‘lanildi', 'Qabul qilindi', 'Bekor'];
+F.crs = 'all';
+VIEWS.courses = async () => {
+  let q = sb.from('ka_course_regs').select('*').order('id', { ascending: false }).limit(2000);
+  if (F.crs !== 'all') q = q.eq('status', F.crs);
+  const { data: rows } = await q;
+  S.cache.courseRegs = rows || [];
+  const badge = st => ({ 'Yangi': 'bg-amber-100 text-amber-800', 'Bog‘lanildi': 'bg-sky-100 text-sky-700', 'Qabul qilindi': 'bg-emerald-100 text-emerald-700', 'Bekor': 'bg-slate-100 text-slate-500' }[st] || '');
+  $('view').innerHTML = page('Kurs arizalari', 'Laylo Pardayeva kitobxonlik tayyorlov kurslari — botdagi “🎓 Tayyorlov kurslari” orqali (20–30 yosh)', `
+    <select class="inp w-44" onchange="setFilter('crs', this.value)"><option value="all">Hammasi</option>${COURSE_ST.map(x => `<option ${x === F.crs ? 'selected' : ''}>${x}</option>`).join('')}</select>
+    <button class="btn btn-soft" onclick="exportCourses()">📥 Excel</button>`) + `
+    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>№</th><th>F.I.Sh.</th><th>Tug‘ilgan yil</th><th>Telefon</th><th>Shahar/tuman</th><th>Format</th><th>Vaqt</th><th>Holat</th><th>Sana</th></tr></thead><tbody>
+    ${S.cache.courseRegs.map(r => `<tr>
+      <td class="font-mono text-slate-400">${r.id}</td><td class="font-bold">${esc(r.full_name)}</td><td>${r.birth_year || ''}</td>
+      <td class="font-mono text-xs">${esc(r.phone || '')}</td><td>${esc(r.city || '')}</td><td>${esc(r.format || '')}</td><td>${esc(r.time_slot || '')}</td>
+      <td><select class="inp py-1 ${badge(r.status)}" onchange="setCourseStatus(${r.id}, this.value)">${COURSE_ST.map(x => `<option ${x === r.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
+      <td class="text-xs text-slate-500">${fmt(r.created_at)}</td></tr>`).join('') || '<tr><td colspan="9" class="text-center text-slate-400 py-8">Hali ariza yo‘q</td></tr>'}
+    </tbody></table></div>`;
+};
+window.setCourseStatus = async (id, status) => { const { error } = await sb.from('ka_course_regs').update({ status }).eq('id', id); if (chk(error, 'Holat yangilandi')) render(); };
+window.exportCourses = async () => {
+  await loadXlsx();
+  const rows = (S.cache.courseRegs || []).map(r => ({ '№': r.id, 'F.I.Sh.': r.full_name, 'Tug‘ilgan yil': r.birth_year, Telefon: r.phone, 'Shahar/tuman': r.city, Format: r.format, Vaqt: r.time_slot, Holat: r.status, Sana: fmt(r.created_at) }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Kurs arizalari');
+  XLSX.writeFile(wb, 'Kurs_arizalari.xlsx');
+};
 
 // =========================================================
 // 📚 Kitoblar
