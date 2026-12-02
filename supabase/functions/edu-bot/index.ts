@@ -4085,6 +4085,65 @@ async function finMonthClose(force = false) {
   return { closed: out.length };
 }
 
+// ---------------- 🔔 Moliyachiga har 4 soatda: o'z raqamlari bilan vijdonga tegadigan savollar ----------------
+type NudgeCfg = { enabled: boolean; hours: number[] };
+const NUDGE_DEF: NudgeCfg = { enabled: true, hours: [9, 13, 17] };
+async function nudgeCfg(): Promise<NudgeCfg> { return { ...NUDGE_DEF, ...((await getSetting<Partial<NudgeCfg>>('finNudge', {})) || {}) }; }
+type NudgeData = { called: number; left: number; total: number; prom: number; debtors: number; debtSum: number; d25: number; need: number; bonus: number; perClosed: number; b90: boolean; rate: number; name: string; pct: number };
+// Har bir savol faqat mos raqam bo'lsa beriladi (masalan va'da bo'lmasa — va'da haqida so'ralmaydi)
+const NUDGE_Q: ((d: NudgeData) => string | null)[] = [
+  d => d.left > 0 ? `Bugun <b>${d.called}</b> ta oilaga qo‘ng‘iroq qildingiz, ro‘yxatda esa yana <b>${d.left}</b> ta kutib turibdi. Ular to‘lovni o‘zi eslab qoladi deb o‘ylaysizmi?` : null,
+  d => d.debtors > 0 ? `<b>${d.debtors}</b> ta o‘quvchi qarzda o‘qiyapti, ustozlar esa ularga ham to‘liq dars beryapti. Ustozlar mehnatining haqi kimning qo‘ng‘irog‘iga bog‘liq?` : null,
+  d => d.d25 >= 0 && d.debtors > 0 ? `${FIN_DEADLINE}-sanagacha <b>${d.d25} kun</b> qoldi. Shu tezlikda davom etsangiz, ${FIN_DEADLINE}-sanada rahbarga qanday natija bilan kirasiz?` : null,
+  d => !d.b90 && d.need > 0 ? `${d.pct}% ga yetish uchun yana <b>${d.need}</b> ta qarz yopilishi kerak — bu sizga <b>+${sum(d.bonus + d.need * d.perClosed)}</b>. Bu pulni bugun ishlab olasizmi yoki ertaga qoldirasizmi?` : null,
+  d => d.prom > 0 ? `Bugun muddati kelgan <b>${d.prom}</b> ta to‘lov va’dasi bor. Va’da bergan ota-onaga siz eslatmasangiz, u va’dani kim eslaydi?` : null,
+  () => 'Oxirgi 4 soatda nechta qarz yopildi? Javob «hech biri» bo‘lsa — keyingi 4 soatda nimani boshqacha qilasiz?',
+  () => 'Markaz ijarasi ham, ustozlar oyligi ham o‘z vaqtida to‘lanadi. O‘quvchilar to‘lovi ham o‘z vaqtida yig‘ilyaptimi — bunga kim javobgar?',
+  d => d.debtSum > 0 ? `Hozir ota-onalarda markazning <b>${sum(d.debtSum)}</b> puli turibdi. Bu pul o‘zi kassaga kelmaydi — bugun uning qanchasini qaytarasiz?` : null,
+  () => 'Bugun kechqurun ishingizdan faxrlanib uyga keta olasizmi? Hozir yana 10 ta qo‘ng‘iroq qilsangiz, javob «ha» bo‘ladi.',
+  d => d.rate > 0 ? `Qarzi yopilganlar hozir <b>${d.rate.toFixed(1)}%</b>. Ertaga bu raqam bugungidan yaxshi bo‘lishi uchun hozir nima qilyapsiz?` : null
+];
+async function finNudgeData(u: any): Promise<NudgeData> {
+  const b = u.branch_id && !String(u.branch_id).startsWith('pending:') ? u.branch_id : null;
+  const [{ items }, snap, cfg, { data: calls }] = await Promise.all([
+    finCallList(b), finSnapshot(b), finKpiCfg(b),
+    admin.from('crm_fin_calls').select('student_id').eq('day', ymdNow()).eq('by_tg', u.tg_id)
+  ]);
+  const k = kpiOf(snap.active, snap.debtors, cfg, 0);
+  const debtSum = Number((snap as any).debtSum) || 0;
+  return {
+    called: new Set((calls || []).map((c: any) => c.student_id)).size, left: items.length, total: items.length + (calls || []).length,
+    prom: items.filter((x: any) => x.pri === 1).length, debtors: k.debtors, debtSum, d25: FIN_DEADLINE - localDay(),
+    need: k.need, bonus: cfg.bonus, perClosed: cfg.perClosed, b90: !!k.b90, rate: k.rate, name: String(u.full_name || '').split(' ')[0], pct: cfg.bonusPct
+  };
+}
+function nudgeText(d: NudgeData, seed: number) {
+  const qs = NUDGE_Q.map(f => f(d)).filter(Boolean) as string[];
+  const pick = [qs[seed % qs.length], qs[(seed + 3) % qs.length]].filter((x, i, a) => x && a.indexOf(x) === i);
+  return `🔔 <b>${esc(d.name || 'Moliyachi')}, bir daqiqa o‘ylab ko‘ring</b>\n\n${pick.map(q => '❓ ' + q).join('\n\n')}\n\n` +
+    `📞 Bugun: <b>${d.called}</b> qo‘ng‘iroq · ro‘yxatda qoldi: <b>${d.left}</b>\n🔴 Qarzdorlar: <b>${d.debtors}</b>${d.debtSum ? ` · ${sum(d.debtSum)}` : ''} · ✅ ${d.rate.toFixed(1)}%`;
+}
+async function finNudge(force = false) {
+  const cfg = await nudgeCfg();
+  if (!cfg.enabled && !force) return { skipped: 'off' };
+  const now = new Date(Date.now() + TZ), h = localHour();
+  if (!force && now.getUTCDay() === 0) return { skipped: 'sunday' };
+  const slot = [...cfg.hours].sort((a, b) => b - a).find(x => h >= x && h < x + 4);
+  if (slot == null && !force) return { skipped: 'hours' };
+  const key = `${ymdNow()}:${slot}`;
+  if (!force) { if ((await getSetting<string>('finNudgeLast', '')) === key) return { skipped: 'done' }; await admin.from('crm_settings').upsert({ key: 'finNudgeLast', value: key }); }
+  const { data: users } = await admin.from('crm_edu_bot_users').select('tg_id,full_name,branch_id').eq('role', 'finance');
+  let sent = 0;
+  const seed = localDay() * 3 + (cfg.hours.indexOf(slot ?? cfg.hours[0]) + 1);
+  for (const u of users || []) {
+    const d = await finNudgeData(u).catch(e => { console.error('nudge', e); return null; });
+    if (!d) continue;
+    const r = await send(u.tg_id, nudgeText(d, seed + Number(u.tg_id) % 7), { reply_markup: { inline_keyboard: [[ib('📞 Ro‘yxatni ochish', 'fin:calls:my')], [ib('🤝 Va’dalar', 'fin:prom'), ib('💼 KPI', 'fin:kpi')]] } }).catch(() => null);
+    if (r !== null) sent++;
+  }
+  return { sent, slot };
+}
+
 // ---------------- ⏰ finTick: bot-jobs har tickda chaqiradi ----------------
 async function finRecipients() {
   const { data } = await admin.from('crm_edu_bot_users').select('tg_id,role,director').in('role', ['finance', 'top']);
@@ -4119,6 +4178,7 @@ async function finTick(force: string | boolean = false) {
     await finTableSend(ids);
     res.daily = ids.length;
   }
+  res.nudge = await finNudge(force === 'nudge').catch(e => ({ error: String(e) }));
   if (await due('finRentDay', h >= 9)) res.rent = await rentRemind().catch(e => ({ error: String(e) }));
   res.month = await finMonthClose(force === 'month').catch(e => ({ error: String(e) }));
   return res;
@@ -4257,8 +4317,9 @@ async function rentRemind() {
 async function finSettings(chatId: number) {
   const z = (await getSetting<any>('finZeroSms', { enabled: true })) || { enabled: true };
   const k = await finKpiCfg(null);
-  await send(chatId, `⚙️ <b>Moliya sozlamalari</b>\n\n📩 0 balansda avto-SMS (ota-onaga): <b>${z.enabled === false ? '❌ o‘chiq' : '✅ yoqilgan'}</b>\n<code>${esc(z.text || ZERO_SMS_DEF)}</code>\n\n💼 KPI: yopilgan × ${sum(k.perClosed)} + ${sum(k.fixed)} fiksa + ${k.bonusPct}%+ bo‘lsa ${sum(k.bonus)}\n⏰ To‘lov muddati: oyning ${FIN_DEADLINE}-sanasi`, {
-    reply_markup: { inline_keyboard: [[ib(z.enabled === false ? '✅ Avto-SMS yoqish' : '❌ Avto-SMS o‘chirish', 'fin:zt')], [ib('✏️ SMS matni', 'fin:zx'), ib('⚙️ KPI formula', 'fin:cfgk')], [ib('🖼 Jadvalni hozir yuborish', 'fin:tbl')]] }
+  const nd = await nudgeCfg();
+  await send(chatId, `⚙️ <b>Moliya sozlamalari</b>\n\n📩 0 balansda avto-SMS (ota-onaga): <b>${z.enabled === false ? '❌ o‘chiq' : '✅ yoqilgan'}</b>\n<code>${esc(z.text || ZERO_SMS_DEF)}</code>\n\n🔔 Moliyachiga savollar (har 4 soatda, ${nd.hours.map(x => x + ':00').join(', ')}, yakshanbadan tashqari): <b>${nd.enabled ? '✅ yoqilgan' : '❌ o‘chiq'}</b>\n\n💼 KPI: yopilgan × ${sum(k.perClosed)} + ${sum(k.fixed)} fiksa + ${k.bonusPct}%+ bo‘lsa ${sum(k.bonus)}\n⏰ To‘lov muddati: oyning ${FIN_DEADLINE}-sanasi`, {
+    reply_markup: { inline_keyboard: [[ib(z.enabled === false ? '✅ Avto-SMS yoqish' : '❌ Avto-SMS o‘chirish', 'fin:zt')], [ib('✏️ SMS matni', 'fin:zx'), ib('⚙️ KPI formula', 'fin:cfgk')], [ib(nd.enabled ? '🔕 Savollarni o‘chirish' : '🔔 Savollarni yoqish', 'fin:nt'), ib('👁 Namuna', 'fin:nx')], [ib('🖼 Jadvalni hozir yuborish', 'fin:tbl')]] }
   });
 }
 async function finCallback(chatId: number, data: string, s: any, from: any) {
@@ -4272,6 +4333,8 @@ async function finCallback(chatId: number, data: string, s: any, from: any) {
   if (p[1] === 'kpi') { if (!top && r !== 'finance') return void send(chatId, '⛔ Faqat top menejer va moliyachi.'); return finKpiView(chatId, r === 'finance' ? undefined : brArg(p[2])); }
   if (!top) return void send(chatId, '⛔ Faqat top menejer.');
   if (p[1] === 'set') return finSettings(chatId);
+  if (p[1] === 'nt') { const n = await nudgeCfg(); await admin.from('crm_settings').upsert({ key: 'finNudge', value: { ...n, enabled: !n.enabled } }); return finSettings(chatId); }
+  if (p[1] === 'nx') { await typing(chatId); const { data: u } = await admin.from('crm_edu_bot_users').select('tg_id,full_name,branch_id').eq('role', 'finance').limit(1).maybeSingle(); const d = await finNudgeData(u || { tg_id: chatId, full_name: 'Moliyachi', branch_id: null }); return void send(chatId, '👁 <b>Namuna</b> (moliyachiga shunday boradi):\n\n' + nudgeText(d, localDay())); }
   if (p[1] === 'zt') { const z = (await getSetting<any>('finZeroSms', { enabled: true })) || {}; await admin.from('crm_settings').upsert({ key: 'finZeroSms', value: { ...z, enabled: z.enabled === false } }); return finSettings(chatId); }
   if (p[1] === 'zx') { await setSession(chatId, 'fin_zx', {}); return void send(chatId, '✏️ Yangi SMS matnini yozing. <b>{ism}</b> — o‘quvchi ismi.', { reply_markup: CANCEL_KB }); }
   if (p[1] === 'adv') { await setSession(chatId, 'fin_adv', { b: p[2] }); return void send(chatId, `✏️ ${monthKeyOf()} uchun avans summasini yozing (masalan <b>2000000</b>; 0 — avans yo‘q):`, { reply_markup: CANCEL_KB }); }
