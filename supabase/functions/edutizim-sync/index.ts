@@ -934,7 +934,7 @@ Deno.serve(async req => {
         full_name: nameOf(s),
         phone: phoneOf(s),
         groups: groupsOf(s),
-        data: { ...s, _branch: br, ...(states ? { _state: states.get(String(s._id ?? s.uuid)) || 'other' } : {}) },
+        data: { ...s, _branch: br, ...(states ? { _state: states.get(String(s._id ?? s.uuid)) || 'other', _states: { [br.id]: states.get(String(s._id ?? s.uuid)) || 'other' } } : {}) },
         synced_at: now
       }));
       groups.forEach(g => gRows.push({ id: String(g._id), name: g.name || '', data: { ...g, _branch: br }, synced_at: now }));
@@ -955,13 +955,24 @@ Deno.serve(async req => {
             const students = await fetchAll(base, '/student-list/students-pagin', headers);
             const groups = await fetchAll(base, '/group-pagin', headers).catch(() => []);
             const states = await studentStates(base, headers, students);
-            students.forEach(st => sRows.push({ id: String(st._id ?? st.uuid), full_name: nameOf(st), phone: phoneOf(st), groups: groupsOf(st), data: { ...st, _branch: b, ...(states ? { _state: states.get(String(st._id ?? st.uuid)) || 'other' } : {}) }, synced_at: now }));
+            students.forEach(st => sRows.push({ id: String(st._id ?? st.uuid), full_name: nameOf(st), phone: phoneOf(st), groups: groupsOf(st), data: { ...st, _branch: b, ...(states ? { _state: states.get(String(st._id ?? st.uuid)) || 'other', _states: { [b.id]: states.get(String(st._id ?? st.uuid)) || 'other' } } : {}) }, synced_at: now }));
             groups.forEach(g => gRows.push({ id: String(g._id), name: g.name || '', data: { ...g, _branch: b }, synced_at: now }));
             extra.push({ token: la.token, br: b });
           }
         } catch (e) { console.error('extra branch sync', String((e as Error).message || e)); }
       }
     }
+    // Ikkala filialda bor o'quvchi — bitta yozuv, holati har filial uchun alohida (_states); asosiy filial — aktiv bo'lgani
+    { const byId = new Map<string, any>();
+      for (const r of sRows) {
+        const ex = byId.get(r.id);
+        if (!ex) { byId.set(r.id, r); continue; }
+        const states = { ...(ex.data._states || {}), ...(r.data._states || {}) };
+        const keep = r.data._state === 'active' && ex.data._state !== 'active' ? r : ex;
+        const anyState = Object.values(states).includes('active') ? 'active' : Object.values(states).includes('new') ? 'new' : keep.data._state;
+        byId.set(r.id, { ...keep, data: { ...keep.data, _states: states, _state: anyState } });
+      }
+      sRows.length = 0; sRows.push(...byId.values()); }
     for (let i = 0; i < sRows.length; i += 500) {
       const { error } = await admin.from('crm_edu_students').upsert(sRows.slice(i, i + 500));
       if (error) throw error;

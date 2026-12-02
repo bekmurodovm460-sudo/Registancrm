@@ -3932,6 +3932,9 @@ async function finStudents(branch?: string | null) {
       if (Array.isArray(r.data?.groupsList)) st.active = gl.some(g => g?.state === 'active');
       // Edutizim holati ("Aktiv" filtri) bo'lsa — aynan Edutizimdagi son bilan bir xil
       if (r.data?._state) st.active = r.data._state === 'active';
+      // Ikkala filialda o'qiydigan o'quvchi: filial bo'yicha holat
+      const sts = r.data?._states as Record<string, string> | undefined;
+      if (branch && sts && sts[branch]) { st.branch = branch; st.active = sts[branch] === 'active'; out.push(st); return; }
       if (!branch || st.branch === branch) out.push(st);
     });
     if (!data || data.length < 1000) break;
@@ -4647,8 +4650,14 @@ async function chalData(force = false) {
   brs.forEach(b => acc.set(b.id, { active: 0, newStudents: 0, leftNew: 0, leftActive: 0 }));
   const t = (v: any) => { const x = v ? Date.parse(String(v)) : NaN; return Number.isFinite(x) ? x : NaN; };
   for (let from = 0; from < 40000; from += 1000) {
-    const { data } = await admin.from('crm_edu_students').select('br:data->_branch->>id,gl:data->groupsList,nd:data->>newDate,ad:data->>archiveDate,st:data->>_state,ps:data->>prevState').range(from, from + 999);
+    const { data } = await admin.from('crm_edu_students').select('br:data->_branch->>id,gl:data->groupsList,nd:data->>newDate,ad:data->>archiveDate,st:data->>_state,ps:data->>prevState,sts:data->_states').range(from, from + 999);
     for (const r of (data || []) as any[]) {
+      const sts = (r.sts ?? r.data?._states) as Record<string, string> | undefined;
+      if (sts && Object.keys(sts).length > 1) {
+        // Bir nechta filialda: har filialga o'z holati bilan
+        for (const [bid, sx] of Object.entries(sts)) { const a2 = acc.get(bid); if (!a2) continue; if (sx === 'active') a2.active++; if (sx === 'new') a2.newStudents++; }
+        continue;
+      }
       const br = r.br ?? r.data?._branch?.id, gl = r.gl ?? r.data?.groupsList;
       const a = acc.get(String(br || '')); if (!a) continue;
       const st = r.st ?? r.data?._state, ps = r.ps ?? r.data?.prevState;
