@@ -4964,10 +4964,15 @@ function cbAllowed(data: string, r: Role) {
   return false;
 }
 
-async function sectionOpen(chatId: number, key: string) {
+async function sectionOpen(chatId: number, key: string, inline = false) {
   const r = role();
   const items = sectionItems(key, r);
   if (!items.length) return void send(chatId, '⛔ Bu bo‘lim sizning rolingiz uchun yopiq.', { reply_markup: menu() });
+  // Banner ostidagi tugmadan: bo'lim tugmalari xabarning o'zida (pastki klaviatura yopiq bo'lsa ham ko'rinadi)
+  if (inline) {
+    const others = Object.entries(SECTIONS).filter(([k]) => k !== key && sectionItems(k, r).length).map(([k, v]) => ib(v.label, `sec:${k}`));
+    return void send(chatId, `${SECTIONS[key].title}\n\nKerakli tugmani tanlang 👇`, { reply_markup: { inline_keyboard: [...pairs(items.map(k => ib(GO[k], `go:${k}`))), ...pairs(others)] } });
+  }
   // Pastki menyu shu bo'lim tugmalariga almashadi (🏠 Bosh menyu — 5 ta bo'limga qaytish)
   await send(chatId, `${SECTIONS[key].title}
 
@@ -5316,7 +5321,7 @@ async function onCallback(q: any) {
     await setSession(chatId, null);
     return onMessage({ chat: { id: chatId, type: 'private' }, from: q.from, text: GO[data.slice(3)] });
   }
-  if (data.startsWith('sec:') && SECTIONS[data.slice(4)]) return sectionOpen(chatId, data.slice(4));
+  if (data.startsWith('sec:') && SECTIONS[data.slice(4)]) return sectionOpen(chatId, data.slice(4), true);
   if (data === 'home') return startMsg(chatId, { from: q.from });
   // Qo'ng'iroqchalar va narx
   if (data === 'bls') return bellsView(chatId);
