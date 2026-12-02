@@ -71,7 +71,7 @@ $('a-btn').onclick = async () => {
   $('a-msg').textContent = '';
   if (!email || password.length < 6) { $('a-msg').textContent = 'Email va kamida 6 belgili parol kiriting'; return; }
   const r = signUp
-    ? await sb.auth.signUp({ email, password, options: { data: { app: 'ka', full_name: $('a-name').value.trim() || email.split('@')[0] }, emailRedirectTo: location.origin + location.pathname } })
+    ? await sb.auth.signUp({ email, password, options: { data: { app: 'ka', full_name: $('a-name').value.trim() || email.split('@')[0] }, emailRedirectTo: window.Capacitor?.isNativePlatform?.() ? undefined : location.origin + location.pathname } })
     : await sb.auth.signInWithPassword({ email, password });
   if (r.error) { $('a-msg').textContent = r.error.message; return; }
   if (signUp && !r.data.session) { $('a-msg').style.color = '#059669'; $('a-msg').textContent = 'Emailingizga tasdiqlash xati yuborildi.'; return; }
@@ -773,7 +773,8 @@ async function meetFn(action, body = {}) {
   return data;
 }
 // Oyna bosish paytida darhol ochiladi (aks holda brauzer popup'ni bloklaydi), manzil keyin beriladi
-const preOpen = () => { try { return window.open('', 'ka-meet'); } catch (e) { return null; } };
+const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+const preOpen = () => { if (NATIVE) return null; try { return window.open('', 'ka-meet'); } catch (e) { return null; } };
 function openRoom(join, w) {
   if (join.fallback) { // JaaS hali ulanmagan: bepul Jitsi yangi oynada
     if (w) w.location.href = join.url; else location.href = join.url;

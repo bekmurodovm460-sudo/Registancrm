@@ -115,7 +115,7 @@
   <script type="module" src="app.js"></script>
   <script>
     // PWA: o'rnatish va oflayn qobiq
-    if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    if ('serviceWorker' in navigator && !window.Capacitor) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
     let deferredInstall = null;
     addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; document.getElementById('install-btn').classList.remove('hidden'); });
     window.installApp = async () => { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; document.getElementById('install-btn').classList.add('hidden'); };

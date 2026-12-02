@@ -1,0 +1,17 @@
+{
+  "name": "kitobxonlik-akademiya-android",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Laylo Pardayeva Kitobxonlik Akademiyasi — Android ilova (Capacitor)",
+  "scripts": {
+    "web": "rm -rf www && mkdir -p www && cp -r ../../web/kitobxonlik/. www/",
+    "sync": "npm run web && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "6.2.0",
+    "@capacitor/core": "6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "6.2.0"
+  }
+}
