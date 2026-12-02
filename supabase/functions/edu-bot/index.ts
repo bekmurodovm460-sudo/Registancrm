@@ -4111,7 +4111,7 @@ async function smsByBranch(list: any[], textOf: (s: any) => string, by: string) 
 }
 // 1 dars narxi: o'quvchining aktiv guruhlari bo'yicha eng katta dars narxi (pay_plan)
 const lessonPrice = (groups: any[]) => Math.max(0, ...((groups || []).map((g: any) => Number(g.price) || 0)));
-async function zeroBalanceSms() {
+async function zeroBalanceSms(force = false) {
   const cfg = (await getSetting<any>('finZeroSms', { enabled: true })) || { enabled: true };
   const low = (await getSetting<any>('finLowSms', { enabled: true })) || { enabled: true };
   const st = (await finStudents()).filter(s => s.active);
@@ -4127,6 +4127,7 @@ async function zeroBalanceSms() {
     const lp = lessonPrice(plans.get(s.id) || []);
     const row: any = { student_id: s.id, balance: s.balance, updated_at: now, zero_at: p?.zero_at || null, zero_sms_at: p?.zero_sms_at || null, low_sms_at: p?.low_sms_at || null, debtor_sms_at: p?.debtor_sms_at || null };
     if (p && p.balance > 0 && s.balance <= 0) { row.zero_at = now; if (!p.zero_sms_at) queue.push(s); }
+    else if (p && s.balance <= 0 && p.zero_at && !p.zero_sms_at && Date.now() - Date.parse(p.zero_at) < 24 * 3600_000) queue.push(s); // tunda kechiktirilgan
     if (s.balance > 0) { row.zero_sms_at = null; }
     // 1 darslik pul qoldi: balans 1 dars narxigacha tushdi (bir marta; balans ko'tarilsa qayta yoqiladi)
     if (lp > 0 && s.balance > 0 && s.balance <= lp && p && !p.low_sms_at) lowQ.push(s);
@@ -4135,14 +4136,16 @@ async function zeroBalanceSms() {
     if (!p || p.balance !== s.balance || row.zero_at !== p.zero_at || row.zero_sms_at !== p.zero_sms_at || row.low_sms_at !== p.low_sms_at || row.debtor_sms_at !== p.debtor_sms_at) ups.push(row);
   }
   let sent = 0, failed = 0, lowSent = 0;
-  if (!first && cfg.enabled !== false && queue.length) {
+  // Tungi tanaffus: SMS faqat 9:00–20:00 da (navbat keyingi tekshiruvda yuboriladi)
+  const hh = localHour(), quiet = !force && (hh < 9 || hh >= 20);
+  if (!first && !quiet && cfg.enabled !== false && queue.length) {
     const list = queue.slice(0, 150);
     const r = await smsByBranch(list, x => fillSms(cfg.text || ZERO_SMS_DEF, x), 'Bot (0 balans)');
     sent = r.sent; failed = r.failed;
     ups.forEach(u => { if (r.okIds.has(u.student_id)) u.zero_sms_at = now; });
     if (sent || failed) await notifyTops(`📩 <b>Balansi tugagan o‘quvchilarga avto-SMS</b>: ${sent} ta${failed ? ` · ⚠️ xato ${failed}` : ''}\n${list.slice(0, 10).map(x => esc(x.name)).join(', ')}${list.length > 10 ? '…' : ''}`).catch(() => {});
   }
-  if (!first && low.enabled !== false && lowQ.length) {
+  if (!first && !quiet && low.enabled !== false && lowQ.length) {
     const list = lowQ.slice(0, 150);
     const r = await smsByBranch(list, x => fillSms(low.text || LOW_SMS_DEF, x), 'Bot (1 darslik qoldi)');
     lowSent = r.sent; failed += r.failed;
@@ -4396,7 +4399,7 @@ async function finTick(force: string | boolean = false) {
   const lastZ = Number(await getSetting<number>('finZeroAt', 0)) || 0;
   if (force === true || force === 'zero' || Date.now() - lastZ > 30 * 60_000) {
     await admin.from('crm_settings').upsert({ key: 'finZeroAt', value: Date.now() });
-    res.zero = await zeroBalanceSms().catch(e => ({ error: String(e) }));
+    res.zero = await zeroBalanceSms(force === 'zero').catch(e => ({ error: String(e) }));
     res.promises = await promisesCheck().catch(e => ({ error: String(e) }));
   }
   const R = await finRecipients();
