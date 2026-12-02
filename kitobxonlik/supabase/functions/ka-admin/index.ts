@@ -4,7 +4,7 @@
 //  meeting_notify · broadcast · resend_cert · cron
 // =========================================================
 import {
-  admin, ACADEMY, callerStaff, cors, DEFAULT_MEMBERSHIP, esc, fmtDate, getSecret, getSetting, json, jitsiUrl,
+  admin, ACADEMY, callerStaff, cors, DEFAULT_MEMBERSHIP, esc, fmtDate, getSecret, getSetting, json, meetButton,
   Membership, money, send, sleep, SUPABASE_URL, tg, webhookSecret
 } from '../_shared/common.ts';
 import { gradeReview, publishContest, sendCertificate } from '../_shared/academy.ts';
@@ -29,13 +29,12 @@ async function groupChats(groupId: number) {
 async function announceMeeting(meetingId: number, reminder: boolean) {
   const { data: mt } = await admin.from('ka_meetings').select('*, group:ka_groups(name)').eq('id', meetingId).maybeSingle();
   if (!mt) return 0;
-  const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
-  const members = await groupChats(mt.group_id);
+  const members = mt.group_id ? await groupChats(mt.group_id) : [];
   let n = 0;
   for (const m of members) {
     const r = await send(m.chat_id,
       `${reminder ? '⏰ <b>Uchrashuv 30 daqiqadan so‘ng!</b>' : '📅 <b>Yangi uchrashuv</b>'}\n\n👥 ${esc((mt.group as any)?.name)}\n🎥 <b>${esc(mt.title)}</b>\n🕒 ${fmtDate(mt.starts_at)} · ${mt.duration_min} daq.${mt.notes ? `\n\n${esc(mt.notes)}` : ''}`,
-      { reply_markup: { inline_keyboard: [[{ text: '🎥 Uchrashuvga kirish', url: jitsiUrl(jitsi.domain, mt.room, m.full_name) }]] } });
+      { reply_markup: { inline_keyboard: [[await meetButton('🎥 Darsga kirish', mt.id, mt.room, m.full_name)]] } });
     if (r.ok) n++;
     await sleep(40);
   }

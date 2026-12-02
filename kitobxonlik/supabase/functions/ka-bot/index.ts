@@ -7,7 +7,7 @@
 //  Xodimlar: /ulash KOD — botni CRM hisobiga bog'lash, /yukla — kitob faylini biriktirish
 // =========================================================
 import {
-  admin, ACADEMY, botToken, DEFAULT_MEMBERSHIP, DEFAULT_RULES, esc, fmtDate, getSecret, getSetting, isPaid, jitsiUrl,
+  admin, ACADEMY, botToken, DEFAULT_MEMBERSHIP, DEFAULT_RULES, esc, fmtDate, getSecret, getSetting, isPaid, meetButton,
   Membership, money, notifyStaff, Rules, send, tg, webhookSecret
 } from '../_shared/common.ts';
 import { sendBookFile, sendCertificate } from '../_shared/academy.ts';
@@ -377,7 +377,6 @@ async function miniAppUrl(groupId?: number) {
 async function showGroups(chatId: number, member: any) {
   const { data: gm } = await admin.from('ka_group_members').select('group:ka_groups(id,name,description,active,book:ka_books(title))').eq('member_id', member.id);
   const groups = (gm || []).map(x => x.group as any).filter(g => g?.active);
-  const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
   const app = await miniAppUrl();
   if (!groups.length) {
     return void send(chatId, '👥 Siz hali hech qaysi guruhda emassiz.\n\nOchiq guruhlardan birini tanlang yoki ustozingiz bergan <b>kod</b> bilan qo‘shiling.', {
@@ -389,7 +388,7 @@ async function showGroups(chatId: number, member: any) {
   for (const g of groups) {
     const ms = (meets || []).filter(x => x.group_id === g.id && new Date(x.starts_at).getTime() + x.duration_min * 60000 > Date.now()).slice(0, 3);
     const rows: any[] = [];
-    ms.forEach(x => rows.push([{ text: `🎥 ${fmtDate(x.starts_at)} — ${x.title}`.slice(0, 60), url: jitsiUrl(jitsi.domain, x.room, member.full_name) }]));
+    for (const x of ms) rows.push([await meetButton(`🎥 ${fmtDate(x.starts_at)} — ${x.title}`.slice(0, 60), x.id, x.room, member.full_name)]);
     const url = await miniAppUrl(g.id);
     if (url) rows.push([{ text: '💬 Guruh chati', web_app: { url } }]);
     await send(chatId, `👥 <b>${esc(g.name)}</b>${g.book?.title ? `\n📖 Hozir o‘qilmoqda: «${esc(g.book.title)}»` : ''}${g.description ? `\n${esc(g.description)}` : ''}\n\n` +

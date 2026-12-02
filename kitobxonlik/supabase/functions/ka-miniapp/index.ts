@@ -2,7 +2,7 @@
 // Mini App backend: guruh chati, uchrashuvlar (Jitsi), profil
 // Har bir so'rov Telegram initData HMAC imzosi bilan tekshiriladi (bot tokeni).
 // =========================================================
-import { admin, botToken, cors, DEFAULT_MEMBERSHIP, getSetting, isPaid, json, jitsiUrl, Membership } from '../_shared/common.ts';
+import { admin, botToken, cors, DEFAULT_MEMBERSHIP, getSecret, getSetting, isPaid, json, jitsiUrl, Membership } from '../_shared/common.ts';
 
 const enc = new TextEncoder();
 async function hmac(key: Uint8Array, msg: string) {
@@ -56,8 +56,9 @@ Deno.serve(async req => {
       const { data: gm } = await admin.from('ka_group_members').select('group:ka_groups(id,name,description,active,premium,book:ka_books(title,author))').eq('member_id', member.id);
       const groups = (gm || []).map(x => x.group as any).filter(g => g?.active);
       const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
+      const jaas = await getSecret('jaas_app_id');
       const { data: meets } = groups.length
-        ? await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room').in('group_id', groups.map(g => g.id))
+        ? await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status').in('group_id', groups.map(g => g.id))
           .gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30)
         : { data: [] };
       const { data: comps } = await admin.from('ka_completions').select('kind,points').eq('member_id', member.id);
@@ -71,7 +72,7 @@ Deno.serve(async req => {
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
         openGroups: (openGroups || []).filter(g => !joined.has(g.id)),
         meetings: (meets || []).filter(x => new Date(x.starts_at).getTime() + x.duration_min * 60000 > Date.now())
-          .map(x => ({ ...x, url: jitsiUrl(jitsi.domain, x.room, member.full_name), room: undefined }))
+          .map(x => ({ ...x, url: jaas ? `meet.html?m=${x.id}` : jitsiUrl(jitsi.domain, x.room, member.full_name), inApp: !!jaas, room: undefined }))
       });
     }
     case 'messages': {

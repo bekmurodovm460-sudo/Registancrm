@@ -124,14 +124,16 @@
   function meetingCard(m) {
     const g = state.groups.find(x => x.id === m.group_id);
     const start = new Date(m.starts_at).getTime();
-    const live = Date.now() >= start - 10 * 60000;
+    const live = m.status === 'live' || Date.now() >= start - 15 * 60000;
     return `<div class="card">
       <div class="row"><div class="grow">
         <div class="title">🎥 ${esc(m.title)}</div>
         <div class="muted">${esc(g?.name || '')} · ${fmt(m.starts_at)} · ${m.duration_min} daq.</div>
         ${m.notes ? `<div class="muted" style="margin-top:4px">${esc(m.notes)}</div>` : ''}
       </div></div>
-      <div style="margin-top:10px"><button class="btn" onclick="openMeet('${esc(m.url)}')">${live ? '🟢 Kirish' : '🔗 Havola'}</button></div>
+      <div style="margin-top:10px">${m.inApp
+        ? (live ? `<button class="btn" onclick="location.href='${esc(m.url)}'">${m.status === 'live' ? '🔴 Dars ketmoqda — kirish' : '🎥 Darsga kirish'}</button>` : `<span class="muted">⏳ Kirish dars boshlanishidan 15 daqiqa oldin ochiladi</span>`)
+        : `<button class="btn" onclick="openMeet('${esc(m.url)}')">${live ? '🟢 Kirish' : '🔗 Havola'}</button>`}</div>
     </div>`;
   }
 

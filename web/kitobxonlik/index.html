@@ -3,7 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kitobxonlik Akademiyasi CRM</title>
+  <title>Kitobxonlik Akademiyasi</title>
+  <meta name="theme-color" content="#111827">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Akademiya">
   <meta name="description" content="Laylo Pardayeva Kitobxonlik Akademiyasi — boshqaruv paneli">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet">
@@ -17,7 +23,16 @@
   <script src="config.js"></script>
   <style>
     body { background: #f6f2e9; }
-    .nav-item.active { background: #1f2a37; color: #fff; }
+    .nav-item { color: #c3cad5; }
+    .nav-item:hover { background: rgba(255,255,255,.06); color: #fff; }
+    .nav-item.active { background: #b8892d; color: #fff; }
+    .btn.hidden { display: none; }
+    @media (min-width: 1024px) { .btn.lg\:hidden { display: none; } }
+    .nav-sep { font-size: 10px; letter-spacing: .14em; color: #6b7686; font-weight: 800; padding: 14px 12px 4px; }
+    .tile { border-radius: 1.25rem; padding: 1.25rem; color: #fff; text-align: left; transition: transform .12s, box-shadow .12s; }
+    .tile:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0,0,0,.12); }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #e5484d; display: inline-block; animation: pulse 1.4s infinite; }
+    @keyframes pulse { 50% { opacity: .35; } }
     .inp { width: 100%; padding: .55rem .75rem; border-radius: .75rem; border: 1px solid #d9d2c3; background: #fff; font-size: .85rem; }
     .inp:focus { outline: 2px solid #e2bf6a; border-color: transparent; }
     .btn { display: inline-flex; align-items: center; gap: .35rem; padding: .5rem .9rem; border-radius: .75rem; font-weight: 700; font-size: .8rem; background: #1f2a37; color: #fff; }
@@ -59,22 +74,26 @@
 
   <!-- Ilova -->
   <div id="app" class="hidden min-h-screen lg:flex">
-    <aside class="lg:w-64 lg:min-h-screen bg-cream border-r border-[#ebe3d2] lg:sticky lg:top-0 lg:h-screen flex flex-col">
+    <aside class="lg:w-64 lg:min-h-screen bg-[#111827] text-white lg:sticky lg:top-0 lg:h-screen flex flex-col">
       <div class="p-5 flex items-center justify-between lg:block">
-        <div>
-          <div class="text-[10px] tracking-[0.18em] font-extrabold text-gold-500">LAYLO PARDAYEVA</div>
-          <div class="font-serif text-xl font-black leading-tight">Kitobxonlik<br class="hidden lg:block"> Akademiyasi</div>
+        <div class="flex items-center gap-3">
+          <img src="icon-192.png" alt="" class="w-10 h-10 rounded-xl">
+          <div>
+            <div class="text-[10px] tracking-[0.18em] font-extrabold text-gold-300">LAYLO PARDAYEVA</div>
+            <div class="font-serif text-lg font-black leading-tight">Kitobxonlik Akademiyasi</div>
+          </div>
         </div>
-        <button class="lg:hidden btn btn-soft btn-sm" onclick="document.getElementById('nav').classList.toggle('hidden')">☰ Menyu</button>
+        <button class="lg:hidden btn btn-gold btn-sm" onclick="document.getElementById('nav').classList.toggle('hidden')">☰</button>
       </div>
-      <nav id="nav" class="hidden lg:block px-3 space-y-1 flex-1 overflow-y-auto"></nav>
-      <div class="p-4 border-t border-[#ebe3d2] text-xs">
+      <nav id="nav" class="hidden lg:block px-3 space-y-1 flex-1 overflow-y-auto pb-4"></nav>
+      <div class="p-4 border-t border-white/10 text-xs">
+        <button id="install-btn" class="hidden w-full mb-3 btn btn-gold justify-center" onclick="installApp()">⬇️ Ilovani o‘rnatish</button>
         <div class="font-bold" id="me-name"></div>
-        <div class="text-slate-500" id="me-role"></div>
-        <button class="text-rose-600 font-bold mt-2" onclick="logout()">Chiqish</button>
+        <div class="text-slate-400" id="me-role"></div>
+        <button class="text-rose-400 font-bold mt-2" onclick="logout()">Chiqish</button>
       </div>
     </aside>
-    <main class="flex-1 p-4 lg:p-8 min-w-0">
+    <main class="flex-1 p-4 lg:p-8 min-w-0 overflow-x-hidden">
       <div id="view"></div>
     </main>
   </div>
@@ -94,5 +113,12 @@
   <div id="toast" class="fixed bottom-5 right-5 z-50 opacity-0 translate-y-4 pointer-events-none bg-ink text-white text-sm font-semibold px-4 py-3 rounded-xl shadow-lg"></div>
 
   <script type="module" src="app.js"></script>
+  <script>
+    // PWA: o'rnatish va oflayn qobiq
+    if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    let deferredInstall = null;
+    addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; document.getElementById('install-btn').classList.remove('hidden'); });
+    window.installApp = async () => { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; document.getElementById('install-btn').classList.add('hidden'); };
+  </script>
 </body>
 </html>

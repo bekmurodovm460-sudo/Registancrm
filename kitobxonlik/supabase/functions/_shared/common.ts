@@ -122,3 +122,15 @@ export function isPaid(member: { paid_until?: string | null }, ms: Membership) {
 }
 
 export function sleep(ms: number) { return new Promise(r => setTimeout(r, ms)); }
+
+/** "Darsga kirish" tugmasi: JaaS ulangan va Mini App manzili bor bo'lsa — ilova ichida (web_app),
+ *  aks holda oddiy Jitsi havolasi (zaxira). */
+export async function meetButton(text: string, meetingId: number, room: string, name?: string) {
+  const [appId, miniApp] = await Promise.all([getSecret('jaas_app_id'), getSetting<string>('miniAppUrl', '')]);
+  if (appId && miniApp) {
+    const url = miniApp.replace(/miniapp\.html.*$/, 'meet.html') + `?m=${meetingId}`;
+    return { text, web_app: { url } };
+  }
+  const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
+  return { text, url: jitsiUrl(jitsi.domain, room, name) };
+}
