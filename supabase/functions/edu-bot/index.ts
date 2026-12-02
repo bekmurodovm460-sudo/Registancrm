@@ -2053,7 +2053,7 @@ async function inkassa(chatId: number, p0: string = 'cur') {
   let text: string;
   try { text = await inkassaReport(edu, p); } catch (e) { return void send(chatId, `⚠️ Kassa tarixini olib bo‘lmadi: ${esc((e as Error).message)}`, { reply_markup: menu() }); }
   const b = (x: InkP) => ib((x === p ? '• ' : '') + P_INK[x], `ink:${x}`);
-  await send(chatId, text, { reply_markup: { inline_keyboard: [[b('cur'), b('prev')], [b('month'), b('pmonth')], [b('w8')], [ib('🏦 Bankka topshirdim', 'inkd:new'), ib('🧾 Cheklar', 'inkd:all')]] } });
+  await send(chatId, text, { reply_markup: { inline_keyboard: [[b('cur'), b('prev')], [b('month'), b('pmonth')], [b('w8')], [ib('🏦 Bankka topshirdim', 'inkd:new'), ib('🧾 Cheklar', 'inkd:all')], ...(await kassaAppRow())] } });
 }
 
 // =========================================================
@@ -2978,6 +2978,11 @@ async function sync(chatId: number) {
 // ---------------------------------------------------------
 // 💰 Kassa: kirim / chiqim
 // ---------------------------------------------------------
+// 📱 Kassa Mini App'da (davomat ilovasining “💰 Kassa” bo'limi)
+async function kassaAppRow(): Promise<any[][]> {
+  const url = await getSetting<string>('eduAttendanceAppUrl', '');
+  return url ? [[{ text: '📱 Kassani Mini App’da ochish', web_app: { url: `${url.split('#')[0]}#kassa` } }]] : [];
+}
 async function kassaStart(chatId: number, kind: 'in' | 'out', student: any = null) {
   if (role() !== 'top') return void send(chatId, '⛔ Kassa amallari faqat top menejer uchun.', { reply_markup: menu() });
   await typing(chatId);
@@ -3091,7 +3096,7 @@ async function syncCommands(chatId: number | string, r: Role) {
   await tg(await token(), 'setMyCommands', { commands: CMDS[r] || CMDS.none, scope: { type: 'chat', chat_id: Number(chatId) } }).catch(() => {});
   // Pastki chapdagi Mini App tugmasi: xodimlarga — 📊 Davomat, qolganlarga — buyruqlar
   const media = r === 'media';
-  const url = media ? await getSetting<string>('eduMontajAppUrl', '') : ['top', 'senior', 'service', 'teacher'].includes(r) ? await getSetting<string>('eduAttendanceAppUrl', '') : '';
+  const url = media ? await getSetting<string>('eduMontajAppUrl', '') : ['top', 'senior', 'service', 'teacher', 'finance'].includes(r) ? await getSetting<string>('eduAttendanceAppUrl', '') : '';
   await tg(await token(), 'setChatMenuButton', { chat_id: Number(chatId), menu_button: url ? { type: 'web_app', text: media ? '🎬 Montaj' : '📊 Davomat', web_app: { url } } : { type: 'commands' } }).catch(() => {});
 }
 
@@ -3925,7 +3930,7 @@ async function finDailyText() {
 async function finDailyView(chatId: number) {
   await typing(chatId);
   const r = await finDailyText();
-  await send(chatId, r.text, { reply_markup: { inline_keyboard: [[ib('🖼 Filiallar jadvali (rasm)', 'fin:tbl')], [ib('📞 Bugungi qo‘ng‘iroqlar', 'fin:calls:all'), ib('🤝 Va’dalar', 'fin:prom')], ...(role() === 'top' ? [[ib('💼 Moliyachi KPI', 'fin:kpi:all'), ib('⚙️ Sozlamalar', 'fin:set')]] : [])] } });
+  await send(chatId, r.text, { reply_markup: { inline_keyboard: [...(await kassaAppRow()), [ib('🖼 Filiallar jadvali (rasm)', 'fin:tbl')], [ib('📞 Bugungi qo‘ng‘iroqlar', 'fin:calls:all'), ib('🤝 Va’dalar', 'fin:prom')], ...(role() === 'top' ? [[ib('💼 Moliyachi KPI', 'fin:kpi:all'), ib('⚙️ Sozlamalar', 'fin:set')]] : [])] } });
 }
 // 🖼 Filiallar jadvali — rasm (qarzdorlar foizi, muzlatilganlar)
 const xmlEsc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
