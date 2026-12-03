@@ -695,7 +695,7 @@ async function adminPanel(chatId: number) {
     reply_markup: { inline_keyboard: [
       [{ text: '➕ 🎧 Audio kitob', callback_data: 'ap:audio' }, { text: '➕ 📄 PDF kitob', callback_data: 'ap:pdf' }],
       [{ text: `${mark(docs.nizom)} 📜 Tanlov nizomi`, callback_data: 'ap:nizom' }, { text: `${mark(docs.list)} 📋 Kitoblar ro‘yxati`, callback_data: 'ap:list' }],
-      [{ text: '📱 Ilovaga kirish (parolsiz)', callback_data: 'ap:login' }],
+      [{ text: '📱 Ilovaga kirish (parolsiz)', callback_data: 'ap:login' }, { text: '📲 Android ilova (APK)', callback_data: 'ap:apk' }],
       [{ text: '📚 Kitoblarni boshqarish', callback_data: 'ap:books' }],
       [{ text: '🎓 Kurs arizalari', callback_data: 'ap:regs' }, { text: '📊 Statistika', callback_data: 'ap:stats' }]
     ] }
@@ -716,6 +716,7 @@ async function adminPanelAction(chatId: number, a: string) {
     return void send(chatId, `${DOC_TITLE[a]}\n\n${cur?.fileId || cur?.text ? `Hozirgisi: ${cur.fileName ? esc(cur.fileName) : cur.text ? 'matn' : 'fayl'} (${cur.updatedAt ? fmtDate(cur.updatedAt) : ''}). Yangisi uni almashtiradi.\n\n` : ''}Faylni yuboring (PDF, Word, rasm) <b>yoki</b> matnini shu yerga yozing:`, { reply_markup: CANCEL_KB });
   }
   if (a === 'login') return loginCode(chatId, chatId);
+  if (a === 'apk') return sendAppApk(chatId);
   if (a === 'books') return adminBooks(chatId);
   if (a === 'regs') return adminCourseRegs(chatId);
   if (a === 'stats') return adminStats(chatId);
@@ -738,6 +739,38 @@ async function adminSaveDoc(chatId: number, s: Session, m: any) {
     reply_markup: { inline_keyboard: [[{ text: '📢 Hammaga e’lon qilish', callback_data: `ad:${doc}` }], [{ text: '🛠 Admin panel', callback_data: 'ap:panel' }]] }
   });
   await send(chatId, 'Menyu 👇', { reply_markup: await menu() });
+}
+
+// ---------------- 📲 Android ilovani bot orqali yuborish ----------------
+// Eng so'nggi GitHub Release'dagi APK bir marta Telegram'ga yuklanadi, keyin file_id bilan tez yuboriladi.
+// Foydalanuvchi xabarni istalgan odamga forward qilishi mumkin.
+const APK_REPO = 'bekmurodovm460-sudo/Registancrm';
+async function sendAppApk(chatId: number) {
+  await tg('sendChatAction', { chat_id: chatId, action: 'upload_document' });
+  const caption = `📲 <b>Kitobxonlik Akademiyasi</b> — Android ilova\n\nO‘rnatish: faylni bosing → “O‘rnatish”. Telefon so‘rasa, “Noma’lum manbalardan o‘rnatish”ga ruxsat bering.\nEski versiya o‘rnatilmasa — avval uni o‘chirib, keyin o‘rnating.\n\n↪️ Bu xabarni boshqalarga ham yuborishingiz (Forward) mumkin.`;
+  let tag = '', url = '';
+  try {
+    const rel = await fetch(`https://api.github.com/repos/${APK_REPO}/releases/latest`, { headers: { 'User-Agent': 'kitobxonlik-bot', Accept: 'application/vnd.github+json' } }).then(r => r.json());
+    tag = rel.tag_name || '';
+    url = (rel.assets || []).find((a: any) => /\.apk$/i.test(a.name))?.browser_download_url || '';
+  } catch (e) { console.error('apk release', e); }
+  const cached = await getSetting<{ tag?: string; fileId?: string }>('apkFile', {});
+  if (cached.fileId && (!tag || cached.tag === tag)) {
+    const r = await tg('sendDocument', { chat_id: chatId, document: cached.fileId, caption, parse_mode: 'HTML' });
+    if (r.ok) return;
+  }
+  if (!url) return void send(chatId, '⚠️ Ilova fayli hozir topilmadi. Keyinroq urinib ko‘ring.');
+  const bin = await fetch(url, { headers: { 'User-Agent': 'kitobxonlik-bot' } });
+  if (!bin.ok) return void send(chatId, '⚠️ Ilova faylini yuklab bo‘lmadi. Keyinroq urinib ko‘ring.');
+  const fd = new FormData();
+  fd.append('chat_id', String(chatId));
+  fd.append('caption', caption);
+  fd.append('parse_mode', 'HTML');
+  fd.append('document', new Blob([await bin.arrayBuffer()], { type: 'application/vnd.android.package-archive' }), 'Kitobxonlik-Akademiyasi.apk');
+  const r = await tg('sendDocument', fd);
+  if (!r.ok) return void send(chatId, '⚠️ Faylni yuborib bo‘lmadi: ' + esc(r.description || ''));
+  const fileId = r.result?.document?.file_id;
+  if (fileId) await admin.from('ka_settings').upsert({ key: 'apkFile', value: { tag, fileId } });
 }
 
 // ---------------- 📱 Ilovaga parolsiz kirish ----------------
@@ -901,7 +934,7 @@ async function adminDeleteBook(chatId: number, id: number) {
 const HELP = `ℹ️ <b>${ACADEMY}</b>\n\n` +
   '<b>Qanday ishlaydi?</b>\n1️⃣ 📚 Kitoblar — kitobni tanlang (PDF, audio, qo‘llanma)\n2️⃣ 📝 O‘qib bo‘lgach testni topshiring\n3️⃣ 🎙 2 daqiqagacha audio taqriz yuboring\n4️⃣ 🎓 Ustoz baholagach sertifikat olasiz\n\n' +
   '👥 Guruhlar — chat va onlayn uchrashuvlar (Jitsi)\n🏆 Tanlovlar — yakuniy yopiq testlar, g‘oliblarga diplom\n\n' +
-  '🎧 /audio — audio kitoblar · 📄 /pdf — PDF kitoblar · 🎓 /kurs — tayyorlov kurslari\n\n' +
+  '🎧 /audio — audio kitoblar · 📄 /pdf — PDF kitoblar · 🎓 /kurs — tayyorlov kurslari\n📲 /ilova — Android ilovani yuklab olish\n\n' +
   '<b>Buyruqlar:</b>\n/kitoblar · /testlar · /guruhlar · /tanlovlar · /natijalar · /reyting · /azolik · /cancel';
 
 async function onMessage(m: any) {
@@ -920,6 +953,7 @@ async function onMessage(m: any) {
   if (cmd === '/yukla') return startUpload(chatId, staff);
   if (cmd === '/admin') return adminLogin(chatId, m, arg);
   if (cmd === '/kirish') return loginCode(chatId, m.from.id);
+  if (cmd === '/ilova' || cmd === '/apk') return sendAppApk(chatId);
   const isAdm = await isAdmin(m.from.id, staff);
   if (isAdm) {
     if (raw === B_ADMIN || cmd === '/panel') return adminPanel(chatId);
