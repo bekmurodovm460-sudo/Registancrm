@@ -8,10 +8,10 @@
     "sync": "npm run web && npx cap sync android"
   },
   "dependencies": {
-    "@capacitor/android": "6.2.0",
-    "@capacitor/core": "6.2.0"
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11"
   },
   "devDependencies": {
-    "@capacitor/cli": "6.2.0"
+    "@capacitor/cli": "^7.6.11"
   }
 }

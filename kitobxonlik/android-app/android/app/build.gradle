@@ -7,8 +7,9 @@ android {
         applicationId "uz.lpka.akademiya"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // Har bir GitHub Actions yig'ilishi yangi versiya raqamini oladi
+        versionCode (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger() + 100
+        versionName "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +17,22 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Imzo kaliti faqat GitHub Secrets'dan keladi (repoda saqlanmaydi):
+    // ANDROID_KEYSTORE_B64 → workflow faylga yozadi va KA_KEYSTORE_* muhit o'zgaruvchilarini beradi.
+    def ksPath = System.getenv("KA_KEYSTORE_PATH")
+    signingConfigs {
+        if (ksPath) {
+            release {
+                storeFile file(ksPath)
+                storePassword System.getenv("KA_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KA_KEY_ALIAS") ?: "akademiya"
+                keyPassword System.getenv("KA_KEY_PASSWORD") ?: System.getenv("KA_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (ksPath) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
