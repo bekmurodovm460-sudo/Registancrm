@@ -4354,7 +4354,7 @@ async function zeroBalanceSms(force = false) {
   for (let i = 0; i < ups.length; i += 500) await admin.from('crm_fin_balance_state').upsert(ups.slice(i, i + 500));
   return { checked: st.length, crossed: queue.length, sent, failed, low: lowQ.length, lowSent, init: first };
 }
-// Qarzdorlarga kun ora (har o'quvchiga ~2 kunda bir marta), yakshanbadan tashqari, 10:00 dan
+// Qarzdorlarga har 5 kunda bir marta (finDebtSms.everyDays), yakshanbadan tashqari, 10:00 dan
 async function debtorSms(force = false) {
   const cfg = (await getSetting<any>('finDebtSms', { enabled: true })) || { enabled: true };
   if (cfg.enabled === false && !force) return { skipped: 'off' };
@@ -4362,14 +4362,15 @@ async function debtorSms(force = false) {
   const ids = st.map(s => s.id);
   const prev = new Map<string, any>();
   for (let i = 0; i < ids.length; i += 500) { const { data } = await admin.from('crm_fin_balance_state').select('student_id,debtor_sms_at').in('student_id', ids.slice(i, i + 500)); (data || []).forEach((r: any) => prev.set(r.student_id, r)); }
-  const cutoff = Date.now() - 44 * 3600_000;
+  const every = Math.max(1, Number(cfg.everyDays) || 5);
+  const cutoff = Date.now() - (every * 24 - 4) * 3600_000;
   const due = st.filter(s => { const t = prev.get(s.id)?.debtor_sms_at; return !t || new Date(t).getTime() < cutoff; }).sort((a, b) => a.balance - b.balance).slice(0, 300);
   if (!due.length) return { sent: 0, due: 0 };
   const r = await smsByBranch(due, x => fillSms(cfg.text || DEBT_SMS_DEF, x), 'Bot (qarzdorlar)');
   const now = new Date().toISOString();
   const rows = due.filter(x => r.okIds.has(x.id)).map(x => ({ student_id: x.id, balance: x.balance, debtor_sms_at: now, updated_at: now }));
   for (let i = 0; i < rows.length; i += 500) await admin.from('crm_fin_balance_state').upsert(rows.slice(i, i + 500));
-  await notifyTops(`📩 <b>Qarzdorlarga SMS</b> (kun ora): ${r.sent} ta${r.failed ? ` · ⚠️ xato ${r.failed}` : ''}`).catch(() => {});
+  await notifyTops(`📩 <b>Qarzdorlarga SMS</b> (har ${every} kunda): ${r.sent} ta${r.failed ? ` · ⚠️ xato ${r.failed}` : ''}`).catch(() => {});
   return { sent: r.sent, failed: r.failed, due: due.length };
 }
 
@@ -5640,7 +5641,7 @@ async function finSettings(chatId: number) {
   const k = await finKpiCfg(null);
   const nd = await nudgeCfg();
   const lw = (await getSetting<any>('finLowSms', { enabled: true })) || {}, ds = (await getSetting<any>('finDebtSms', { enabled: true })) || {};
-  await send(chatId, `⚙️ <b>Moliya sozlamalari</b>\n\n📩 0 balansda avto-SMS (ota-onaga): <b>${z.enabled === false ? '❌ o‘chiq' : '✅ yoqilgan'}</b>\n<code>${esc(z.text || ZERO_SMS_DEF)}</code>\n\n📩 1 darslik pul qolganda SMS: <b>${lw.enabled === false ? '❌ o‘chiq' : '✅ yoqilgan'}</b>\n<code>${esc(lw.text || LOW_SMS_DEF)}</code>\n\n📩 Qarzdorlarga SMS (kun ora, 10:00, yakshanbasiz): <b>${ds.enabled === false ? '❌ o‘chiq' : '✅ yoqilgan'}</b>\n<code>${esc(ds.text || DEBT_SMS_DEF)}</code>\n\n🔔 Moliyachiga savollar (har 4 soatda, ${nd.hours.map(x => x + ':00').join(', ')}, yakshanbadan tashqari): <b>${nd.enabled ? '✅ yoqilgan' : '❌ o‘chiq'}</b>\n\n💼 KPI: yopilgan × ${sum(k.perClosed)} + ${sum(k.fixed)} fiksa + ${k.bonusPct}%+ bo‘lsa ${sum(k.bonus)}\n⏰ To‘lov muddati: oyning ${FIN_DEADLINE}-sanasi`, {
+  await send(chatId, `⚙️ <b>Moliya sozlamalari</b>\n\n📩 0 balansda avto-SMS (ota-onaga): <b>${z.enabled === false ? '❌ o‘chiq' : '✅ yoqilgan'}</b>\n<code>${esc(z.text || ZERO_SMS_DEF)}</code>\n\n📩 1 darslik pul qolganda SMS: <b>${lw.enabled === false ? '❌ o‘chiq' : '✅ yoqilgan'}</b>\n<code>${esc(lw.text || LOW_SMS_DEF)}</code>\n\n📩 Qarzdorlarga SMS (har ${Math.max(1, Number(ds.everyDays) || 5)} kunda, 10:00, yakshanbasiz): <b>${ds.enabled === false ? '❌ o‘chiq' : '✅ yoqilgan'}</b>\n<code>${esc(ds.text || DEBT_SMS_DEF)}</code>\n\n🔔 Moliyachiga savollar (har 4 soatda, ${nd.hours.map(x => x + ':00').join(', ')}, yakshanbadan tashqari): <b>${nd.enabled ? '✅ yoqilgan' : '❌ o‘chiq'}</b>\n\n💼 KPI: yopilgan × ${sum(k.perClosed)} + ${sum(k.fixed)} fiksa + ${k.bonusPct}%+ bo‘lsa ${sum(k.bonus)}\n⏰ To‘lov muddati: oyning ${FIN_DEADLINE}-sanasi`, {
     reply_markup: { inline_keyboard: [[ib(z.enabled === false ? '✅ Avto-SMS yoqish' : '❌ Avto-SMS o‘chirish', 'fin:zt')], [ib('✏️ SMS matni', 'fin:zx'), ib('⚙️ KPI formula', 'fin:cfgk')], [ib(lw.enabled === false ? '✅ 1-darslik SMS yoqish' : '❌ 1-darslik SMS o‘chirish', 'fin:st:finLowSms'), ib('✏️ Matn', 'fin:sx:finLowSms')], [ib(ds.enabled === false ? '✅ Qarzdor SMS yoqish' : '❌ Qarzdor SMS o‘chirish', 'fin:st:finDebtSms'), ib('✏️ Matn', 'fin:sx:finDebtSms')], [ib(nd.enabled ? '🔕 Savollarni o‘chirish' : '🔔 Savollarni yoqish', 'fin:nt'), ib('👁 Namuna', 'fin:nx')], [ib('🖼 Jadvalni hozir yuborish', 'fin:tbl')]] }
   });
 }
