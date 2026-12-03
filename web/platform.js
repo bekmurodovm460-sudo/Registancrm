@@ -247,6 +247,73 @@ window.crmPushToEdu = async (id, force = false) => {
   renderCurrentTab();
 };
 
+// ---------------------------------------------------------
+// 🎓 Maktab o'quvchisi Registan'da (Edutizim) o'qiydimi — telefon yoki familiya+ism bo'yicha
+// ---------------------------------------------------------
+let eduLinksLoading = null;
+window.crmLoadEduLinks = (force = false) => {
+  if (!canWrite()) return Promise.resolve({});
+  if (crm().eduLinks && !force) return Promise.resolve(crm().eduLinks);
+  if (eduLinksLoading) return eduLinksLoading;
+  eduLinksLoading = (async () => {
+    const map = {};
+    const { data, error } = await sb().rpc('crm_school_edu_links');
+    if (error) console.warn('edu links', error.message);
+    (data || []).forEach(r => {
+      const prev = map[r.crm_id];
+      if (!prev || (r.edu_state === 'active' && prev.edu_state !== 'active')) map[r.crm_id] = r;
+    });
+    crm().eduLinks = map;
+    if (!crm().eduPushed) await loadEduPushes();
+    eduLinksLoading = null;
+    return map;
+  })();
+  return eduLinksLoading;
+};
+const EDU_STATE_UZ = { active: '🎓 Registan’da o‘qiydi', new: '🆕 Edutizim’da yangi', other: '🗄 Avval o‘qigan', archive: '🗄 Arxivda', archived: '🗄 Arxivda' };
+window.crmEduLinkBadge = (id, small = true) => {
+  const l = crm()?.eduLinks?.[id];
+  if (!l) return '';
+  const active = l.edu_state === 'active';
+  const label = EDU_STATE_UZ[l.edu_state] || ('Edutizim: ' + (l.edu_state || '—'));
+  const tip = `${l.edu_name || ''} · ${l.groups || 'guruhsiz'}${l.balance != null ? ' · balans ' + Number(l.balance).toLocaleString('ru-RU') : ''} · ${l.match === 'phone' ? 'telefon bo‘yicha' : 'ism bo‘yicha'}`;
+  return `<span title="${esc(tip)}" class="inline-block ${small ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1 text-xs'} rounded-lg font-black ${active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">${label}${l.match === 'name' ? ' ≈' : ''}</span>`;
+};
+
+// ---------------------------------------------------------
+// 🚫 "Kelmaydi" degan maktab o'quvchilarini Edutizimga lid qilib yuborish (faqat tugma + tasdiq bilan)
+// ---------------------------------------------------------
+const anyPhone = s => s.phone || s.studentPhone || s.fatherPhone || s.motherPhone || '';
+window.crmKelmaydiCandidates = () => {
+  const pushed = crm()?.eduPushed || {};
+  const links = crm()?.eduLinks || {};
+  return (state.students || []).filter(s => s.callStatus === 'Kelmaydi' && anyPhone(s) && !pushed[s.id] && !links[s.id]);
+};
+window.crmPushKelmaydi = async () => {
+  if (!canWrite()) return;
+  await window.crmLoadEduLinks();
+  const list = window.crmKelmaydiCandidates();
+  const all = (state.students || []).filter(s => s.callStatus === 'Kelmaydi').length;
+  if (!list.length) return showToast(all ? `"Kelmaydi" ${all} ta — hammasi yuborilgan / Edutizim’da bor / raqamsiz` : '"Kelmaydi" holatidagi o‘quvchi yo‘q', 'ℹ️');
+  if (!confirm(`"Kelmaydi" degan ${list.length} ta maktab o‘quvchisi Edutizimga YANGI LID sifatida yuborilsinmi?\n\n(Avval yuborilganlar, Edutizim’da borlar va raqamsizlar o‘tkazib yuboriladi.)`)) return;
+  let ok = 0, skip = 0, fail = 0;
+  const errs = [];
+  for (let i = 0; i < list.length; i += 20) {
+    const chunk = list.slice(i, i + 20);
+    showToast(`Edutizimga yuborilmoqda… ${i}/${list.length}`, '⏳');
+    const r = await invoke('edutizim-sync', { action: 'pushLead', students: chunk.map(s => ({ crmId: s.id, fullName: s.fullName, phone: anyPhone(s), schoolId: crm().schoolId })) });
+    if (!r.ok) { fail += chunk.length; errs.push(r.error || 'xato'); break; }
+    (r.results || []).forEach((res, k) => {
+      const s = chunk[k];
+      if (res.skipped) skip++;
+      else if (res.ok) { ok++; crm().eduPushed = crm().eduPushed || {}; crm().eduPushed[s.id] = { ok: true, created_at: new Date().toISOString(), message: res.message }; }
+      else { fail++; if (errs.length < 3) errs.push(`${s.fullName}: ${res.message}`); }
+    });
+  }
+  alert(`Edutizim lidlari:\n✅ Yaratildi: ${ok}\n⏭ O‘tkazildi (bor/yuborilgan): ${skip}\n⚠️ Xato: ${fail}${errs.length ? '\n\n' + errs.join('\n') : ''}`);
+  renderCurrentTab();
+};
+
 // =========================================================
 // 🗂️ SINF VA O'QUVCHI BOSHQARUVI (maktab → sinf → o'quvchi, sinf rahbari)
 // =========================================================
@@ -1060,6 +1127,8 @@ async function renderEdutizimTab() {
           <h3 class="text-sm font-black text-slate-900 mb-1">➡️ CRM → Edutizim (lid)</h3>
           <p class="text-[11px] text-slate-500 mb-2">O‘quvchi o‘qishga kelsa, sinf jadvalidagi <b>➡️ Edu</b> tugmasi uni Edutizimga yangi lid qilib qo‘shadi. Telefoni Edutizimda bor bo‘lsa, ogohlantiradi.</p>
           <div id="edu-lead-meta" class="space-y-2 text-xs"><button onclick="crmLoadEduMeta()" class="${btn('slate-700')}">⚙️ Lid bosqichi va kursni sozlash</button></div>
+          <div class="mt-2 text-xs"><button onclick="crmPushKelmaydi()" class="${btn('indigo-600')}">🚫➡️ "Kelmaydi" deganlarni lid qilib yuborish</button>
+            <div class="text-[10px] text-slate-500 mt-1">Call CRM’da holati <b>Kelmaydi</b> bo‘lgan, raqami bor, Edutizim’da yo‘q va avval yuborilmagan maktab o‘quvchilari. Yuborishdan oldin soni so‘raladi.</div></div>
           <div class="mt-3 text-[11px] font-black text-slate-700">Oxirgi yuborishlar</div>
           <div class="space-y-1 text-[11px] mt-1">
             ${eduPushLog.map(l => `<div class="flex justify-between gap-2"><span class="${l.ok ? 'text-emerald-700' : 'text-rose-600'} font-bold">${l.ok ? '✓' : '✗'} ${esc(l.full_name)} — ${esc(l.message)}</span><span class="text-slate-400 whitespace-nowrap">${fmtDate(l.created_at)}</span></div>`).join('') || '<div class="text-slate-400">Hali yuborilmagan.</div>'}

@@ -202,7 +202,7 @@ function wireSearch() {
 // ---------------------------------------------------------
 // 3) 👁 O'quvchi kartochkasi
 // ---------------------------------------------------------
-const CALL_STATUSES = ['Yangi', 'Bog‘lanildi', 'Sinov darsiga yozildi', 'Raqamsiz'];
+const CALL_STATUSES = ['Yangi', 'Bog‘lanildi', 'Sinov darsiga yozildi', 'Kelmaydi', 'Raqamsiz'];
 window.crmOpenStudent = id => {
   const st = (state.students || []).find(s => s.id === id);
   if (!st) return showToast('O‘quvchi topilmadi', '⚠️');
@@ -211,6 +211,8 @@ window.crmOpenStudent = id => {
   const subs = (crm()?.submissions || []).filter(x => x.student_id === id);
   const pays = (state.payments || []).filter(p => p.studentName === st.fullName && p.className === st.className);
   const edu = crm()?.eduPushed?.[id];
+  if (!crm()?.eduLinks && window.crmLoadEduLinks) window.crmLoadEduLinks().then(m => { if (m?.[id] && document.getElementById('crm-student-modal')) window.crmOpenStudent(id); });
+  const link = crm()?.eduLinks?.[id];
   const tel = p => p ? `<a href="tel:${esc(String(p).replace(/[^\d+]/g, ''))}" class="font-black text-sky-700 underline">${esc(p)}</a>` : '<span class="text-slate-400">—</span>';
   const top3 = pr.rank <= 3;
   document.getElementById('crm-student-modal')?.remove();
@@ -240,7 +242,8 @@ window.crmOpenStudent = id => {
             </select></label>
           <div class="p-3 rounded-2xl ${edu ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'} border">
             <div class="text-[10px] font-black uppercase text-slate-500">🔗 Edutizim</div>
-            <div class="mt-1 font-black ${edu ? 'text-emerald-700' : 'text-slate-500'}">${edu ? '✅ Lid sifatida yuborilgan' : 'Yuborilmagan'}</div>
+            <div class="mt-1 font-black ${edu ? 'text-emerald-700' : 'text-slate-500'}">${edu ? '✅ Lid sifatida yuborilgan' : link ? '' : 'Yuborilmagan'}</div>
+            ${link ? `<div class="mt-1">${window.crmEduLinkBadge(id, false)}</div><div class="text-[11px] text-slate-600 font-semibold mt-1">${esc(link.edu_name || '')} · ${esc(link.groups || 'guruhsiz')}${link.balance != null ? ' · balans ' + esc(Number(link.balance).toLocaleString('ru-RU')) : ''}<br><span class="text-slate-400">${link.match === 'phone' ? 'telefon bo‘yicha topildi' : 'familiya+ism bo‘yicha topildi (tekshiring)'}</span></div>` : ''}
           </div>
         </div>
         <label class="block"><span class="text-[10px] font-black uppercase text-slate-500">📝 Izoh</span>
@@ -265,7 +268,7 @@ window.crmOpenStudent = id => {
 
         <div class="flex flex-wrap gap-2 pt-1">
           ${canWrite() ? `<button onclick="document.getElementById('crm-student-modal').remove();crmEditStudent(${st.id})" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-black">✏️ Tahrirlash</button>` : ''}
-          ${canWrite() && !edu ? `<button onclick="crmPushToEdu(${st.id})" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black">➡️ Edutizimga yuborish</button>` : ''}
+          ${canWrite() && !edu && !link ? `<button onclick="crmPushToEdu(${st.id})" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black">➡️ Edutizimga yuborish</button>` : ''}
           ${top3 ? `<button onclick="document.getElementById('crm-student-modal').remove();openStudentCardPreview(${st.id})" class="px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-black">🏅 Yutuqli karta</button>` : ''}
           ${top3 && canWrite() ? `<button onclick="document.getElementById('crm-student-modal').remove();applyWinnerDiscountToKassa(${st.id})" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black">💳 Kassaga</button>` : ''}
         </div>
