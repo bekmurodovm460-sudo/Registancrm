@@ -11,7 +11,7 @@ import { admin, getSecret, getSetting, ownerAdminChat, tg, webhookSecret } from 
 import { readSheet, rgbaToGray, gradeAnswers } from '../_shared/omr.js';
 import { cardPng, money, PRIZES, promoCode } from '../_shared/card.ts';
 import * as XLSX from 'npm:xlsx@0.18.5';
-import { analyze, computeScore, nameKey, classKey, regIdOf, FIELDS } from '../_shared/evalbee.js';
+import { analyze, computeScore, nameKey, classKey, regIdOf, FIELDS, matchKey, matchStudent } from '../_shared/evalbee.js';
 import { parseRoster, crmSchool, groupRoster } from '../_shared/roster.ts';
 
 // Asosiy bo'limlar
@@ -1250,50 +1250,118 @@ async function ebSchoolPicked(chatId: number, school: string) {
   await send(chatId, '🗂 Faylda sinf ustuni yo‘q. Barcha o‘quvchilar qaysi sinfga yozilsin?', { reply_markup: { inline_keyboard: rows } });
 }
 
+// 🏫 Maktab natijalari: 1) sinf ro'yxati bilan solishtirish (xulosa) → 2) tasdiqlansa CRM'ga yozish → 3) Excel hisobot
+const EB_KIND: Record<string, string> = { exact: '✅ topildi', fuzzy: '🔤 o‘xshash', other: '🏫 boshqa sinfda', new: '🆕 yangi' };
+async function ebSchoolRoster(school: string) {
+  const out: any[] = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const { data } = await admin.from('crm_students').select('id,class_name,data').eq('school_id', school).range(from, from + 999);
+    out.push(...(data || []));
+    if ((data || []).length < 1000) break;
+  }
+  return out.map((r: any) => ({ id: r.id, cls: String(r.class_name || r.data?.className || ''), name: String(r.data?.fullName || ''), phone: String(r.data?.phone || ''), sphone: String(r.data?.studentPhone || ''), key: matchKey(r.data?.fullName || ''), score: r.data?.score ?? null }));
+}
 async function ebImportSchool(chatId: number, school: string, forcedClass: string | null) {
   const s = await getSession(chatId);
   if (s.step !== 'eb_target') return;
-  await setSession(chatId, 'eb_busy', {});
   await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'typing' });
   const records = (s.data.records || []) as any[];
-  const [{ data: classes }, { data: tests }, { data: sc }] = await Promise.all([
+  const [{ data: classes }, { data: tests }, { data: sc }, students] = await Promise.all([
     admin.from('crm_classes').select('name').eq('school_id', school),
     admin.from('crm_tests').select('code,title,q1_count,w1,w2,grades').eq('active', true).eq('kind', 'school').order('created_at', { ascending: false }),
-    admin.from('crm_schools').select('data').eq('id', school).maybeSingle()
+    admin.from('crm_schools').select('data').eq('id', school).maybeSingle(),
+    ebSchoolRoster(school)
   ]);
   const schoolName = (sc?.data as any)?.name || school;
   const byKey = new Map((classes || []).map(c => [classKey(c.name as string), c.name as string]));
-  const testFor = (cls: string) => {
-    const g = Number(String(cls).match(/\d+/)?.[0] || 0);
-    return (tests || []).find(t => (t.grades || []).includes(g));
-  };
-  let updated = 0, created = 0;
-  const skipped: string[] = [];
-  const subs: any[] = [];
-  const work = records.map(rec => async () => {
+  const testFor = (cls: string) => { const g = Number(String(cls).match(/\d+/)?.[0] || 0); return (tests || []).find(t => (t.grades || []).includes(g)); };
+  const used = new Set<number>();
+  const items: any[] = [], skipped: string[] = [];
+  for (const rec of records) {
     const cls = forcedClass || byKey.get(classKey(rec.cls));
-    if (!cls) { skipped.push(`${rec.name} (sinf: ${rec.cls || '—'})`); return; }
+    if (!cls) { skipped.push(`${rec.name} (sinf: ${rec.cls || '—'})`); continue; }
     const t = testFor(cls);
     const sc2 = computeScore(rec, Number(t?.w1) || 1, Number(t?.w2) || 1);
-    if (!sc2) { skipped.push(`${rec.name} (ball yo‘q)`); return; }
-    const { data: r, error } = await admin.rpc('crm_bot_record_result', {
-      p_school: school, p_class: cls, p_name: rec.name, p_q1: sc2.q1, p_q2: sc2.q2, p_score: sc2.score, p_test: t?.code || 'EVALBEE',
-      p_student_phone: null, p_parent_phone: rec.phone ? normPhone(rec.phone) : null
-    });
-    if (error) { skipped.push(`${rec.name} (xato)`); return; }
-    const row = (r as any[])?.[0];
-    row?.matched ? updated++ : created++;
-    subs.push({ test_code: t?.code || 'EVALBEE', source: 'evalbee-bot', chat_id: chatId, student_name: rec.name, correct: rec.correct ?? (sc2.q1 + sc2.q2), q1_correct: sc2.q1, q2_correct: sc2.q2, score: sc2.score, school_id: school, class_name: cls, student_id: row?.student_id || null, proctor_id: s.data.proctorId, details: { file: s.data.file, row: rec.row } });
+    if (!sc2) { skipped.push(`${rec.name} (ball yo‘q)`); continue; }
+    const m = matchStudent(rec.name, cls, students, used);
+    if (m.st) used.add(m.st.id);
+    items.push({ name: rec.name, row: rec.row, cls, q1: sc2.q1, q2: sc2.q2, score: sc2.score, correct: rec.correct ?? null, test: t?.code || 'EVALBEE', filePhone: rec.phone ? normPhone(rec.phone) : null,
+      kind: m.kind, sid: m.st?.id ?? null, crmName: m.st?.name || '', crmCls: m.st?.cls || '', phone: m.st?.phone || '', sphone: m.st?.sphone || '' });
+  }
+  const touched = new Set(items.map(x => x.cls));
+  const noResult = students.filter(x => touched.has(x.cls) && !used.has(x.id)).length;
+  await setSession(chatId, 'eb_target', { ...s.data, school, schoolName, items, skipped, noResult });
+  const cnt = (k: string) => items.filter(x => x.kind === k).length;
+  const found = items.filter(x => x.sid);
+  const perCls = [...touched].sort((a, b) => a.localeCompare(b, 'uz', { numeric: true })).map(c => { const xs = items.filter(x => x.cls === c); return `• <b>${esc(c)}</b>: ${xs.length} natija · ✅ ${xs.filter(x => x.sid).length} · 🆕 ${xs.filter(x => !x.sid).length}`; });
+  const fuzzy = items.filter(x => x.kind === 'fuzzy' || x.kind === 'other').slice(0, 12).map(x => `• ${esc(x.name)} → <b>${esc(x.crmName)}</b>${x.kind === 'other' ? ` (${esc(x.crmCls)})` : ''}`);
+  await send(chatId,
+    `🔎 <b>Solishtirish · ${esc(schoolName)}</b>\n📄 ${esc(s.data.file || '')} · ${items.length + skipped.length} qator\n\n` +
+    `✅ Sinfda topildi: <b>${cnt('exact')}</b>\n🔤 O‘xshash ism bilan topildi: <b>${cnt('fuzzy')}</b>\n🏫 Boshqa sinfda topildi: <b>${cnt('other')}</b>\n🆕 CRM’da yo‘q — yangi qo‘shiladi: <b>${cnt('new')}</b>\n` +
+    `📞 Topilganlardan raqami bor: <b>${found.filter(x => x.phone || x.sphone).length}</b> / ${found.length}\n👻 Sinfda bor, natijasi yo‘q: <b>${noResult}</b>${skipped.length ? `\n⚠️ O‘tkazib yuboriladi: <b>${skipped.length}</b>` : ''}\n\n` +
+    `${perCls.join('\n')}${fuzzy.length ? `\n\n<b>O‘xshash / boshqa sinf (tekshiring):</b>\n${fuzzy.join('\n')}` : ''}${skipped.length ? `\n\n<b>O‘tkazib yuboriladi:</b>\n${skipped.slice(0, 10).map(x => '• ' + esc(x)).join('\n')}` : ''}\n\nCRM’ga yozaymi?`,
+    { reply_markup: { inline_keyboard: [[ib('✅ Tasdiqlash va CRM’ga yozish', 'ebk:ok')], [ib('📄 Solishtirish jadvali (Excel)', 'ebk:xl'), ib('❌ Bekor qilish', 'eb:cancel')]] } });
+}
+function ebReportXlsx(items: any[], schoolName: string) {
+  const rows = [...items].sort((a, b) => Number(!!(b.phone || b.sphone)) - Number(!!(a.phone || a.sphone)) || b.score - a.score).map((x, i) => ({
+    '№': i + 1, 'F.I.Sh. (fayl)': x.name, 'CRM’dagi ism': x.crmName || '', 'Sinf': x.cls, '1-fan': x.q1, '2-fan': x.q2, 'Ball': x.score,
+    'Holat': (EB_KIND[x.kind] || x.kind).replace(/^\S+\s/, '') + (x.kind === 'other' ? ` (${x.crmCls})` : ''), 'Ota-ona raqami (CRM)': x.phone || (x.kind === 'new' ? x.filePhone || '' : ''), 'O‘quvchi raqami': x.sphone || ''
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws['!cols'] = [{ wch: 4 }, { wch: 28 }, { wch: 28 }, { wch: 7 }, { wch: 6 }, { wch: 6 }, { wch: 7 }, { wch: 18 }, { wch: 18 }, { wch: 16 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, String(schoolName).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Natijalar');
+  return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }));
+}
+async function ebSendXlsx(chatId: number, items: any[], schoolName: string, caption: string) {
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  form.append('document', new Blob([ebReportXlsx(items, schoolName)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Natijalar_${String(schoolName).replace(/[^\p{L}\d]+/gu, '_').slice(0, 30)}.xlsx`);
+  form.append('caption', caption);
+  form.append('parse_mode', 'HTML');
+  const r = await tg(await token(), 'sendDocument', form);
+  if (!r?.ok) await send(chatId, '⚠️ Excel faylni yuborib bo‘lmadi.');
+}
+async function ebWriteSchool(chatId: number) {
+  const s = await getSession(chatId);
+  if (s.step !== 'eb_target' || !Array.isArray(s.data.items)) return void send(chatId, 'Faylni qaytadan yuboring.', { reply_markup: MENU });
+  await setSession(chatId, 'eb_busy', {});
+  await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'typing' });
+  const { items, school, schoolName } = s.data as any;
+  const now = new Date().toISOString();
+  let updated = 0, created = 0, phoneAdded = 0;
+  const errs: string[] = [];
+  // Bor o'quvchilar: natija yoziladi; CRM'dagi raqam saqlanadi, bo'sh bo'lsa fayldagisi qo'shiladi
+  const ids = items.filter((x: any) => x.sid).map((x: any) => x.sid);
+  const cur = new Map<number, any>();
+  for (let i = 0; i < ids.length; i += 200) { const { data } = await admin.from('crm_students').select('id,data').in('id', ids.slice(i, i + 200)); (data || []).forEach((r: any) => cur.set(Number(r.id), r.data || {})); }
+  const work = items.map((x: any) => async () => {
+    if (x.sid) {
+      const d = cur.get(Number(x.sid));
+      if (!d) { errs.push(x.name); return; }
+      const patch: any = { ...d, q1: x.q1, q2: x.q2, score: x.score, lastExam: { test: x.test, score: x.score, at: now } };
+      if (!d.phone && x.filePhone) { patch.phone = x.filePhone; if (!d.callStatus || d.callStatus === 'Raqamsiz') patch.callStatus = 'Yangi'; x.phone = x.filePhone; phoneAdded++; }
+      const { error } = await admin.from('crm_students').update({ data: patch, updated_at: now }).eq('id', x.sid);
+      if (error) { errs.push(x.name); return; }
+      updated++;
+    } else {
+      const { data: r, error } = await admin.rpc('crm_bot_record_result', { p_school: school, p_class: x.cls, p_name: x.name, p_q1: x.q1, p_q2: x.q2, p_score: x.score, p_test: x.test, p_student_phone: null, p_parent_phone: x.filePhone });
+      if (error) { errs.push(x.name); return; }
+      const row = (r as any[])?.[0];
+      x.sid = row?.student_id || null; x.crmName = row?.full_name || x.name;
+      row?.matched ? updated++ : created++;
+    }
   });
-  for (let i = 0; i < work.length; i += 8) await Promise.all(work.slice(i, i + 8).map(f => f()));
+  for (let i = 0; i < work.length; i += 8) await Promise.all(work.slice(i, i + 8).map((f: any) => f()));
+  const subs = items.map((x: any) => ({ test_code: x.test, source: 'evalbee-bot', chat_id: chatId, student_name: x.name, correct: x.correct ?? (x.q1 + x.q2), q1_correct: x.q1, q2_correct: x.q2, score: x.score, school_id: school, class_name: x.cls, student_id: x.sid || null, proctor_id: s.data.proctorId, details: { file: s.data.file, row: x.row, match: x.kind } }));
   if (subs.length) await admin.from('crm_omr_submissions').insert(subs);
   await setSession(chatId, null);
+  const withPhone = items.filter((x: any) => x.phone || x.sphone).length;
   await send(chatId,
-    `✅ <b>EvalBee importi tugadi</b> · ${esc(schoolName)}\n\n` +
-    `🔄 Yangilandi: <b>${updated}</b>\n🆕 Sinfga yangi qo‘shildi: <b>${created}</b>\n⚠️ O‘tkazib yuborildi: <b>${skipped.length}</b>` +
-    (skipped.length ? `\n\n${skipped.slice(0, 15).map(x => '• ' + esc(x)).join('\n')}${skipped.length > 15 ? '\n…' : ''}` : ''),
-    { reply_markup: MENU });
-  await notifyAdmin(`📥 EvalBee (bot): ${esc(s.data.proctorName || '')} · ${esc(schoolName)} · ${updated} yangilandi, ${created} yangi, ${skipped.length} o‘tkazildi`);
+    `✅ <b>Natijalar CRM’ga yozildi</b> · ${esc(schoolName)}\n\n🔄 Bor o‘quvchilarga natija: <b>${updated}</b>${phoneAdded ? ` (📞 ${phoneAdded} tasiga fayldagi raqam qo‘shildi)` : ''}\n🆕 Sinfga yangi qo‘shildi: <b>${created}</b>\n📞 Raqami bor: <b>${withPhone}</b> / ${items.length}` +
+    `${(s.data.skipped || []).length ? `\n⚠️ O‘tkazib yuborildi: <b>${s.data.skipped.length}</b>` : ''}${errs.length ? `\n❗ Xato: ${errs.length} (${esc(errs.slice(0, 5).join(', '))})` : ''}\n\n📄 Natija va raqamlar jadvali quyida 👇`, { reply_markup: MENU });
+  await ebSendXlsx(chatId, items, schoolName, `📄 <b>${esc(schoolName)}</b> — natijalar va CRM’dagi raqamlar (raqamlilar yuqorida, ball bo‘yicha)`);
+  await notifyAdmin(`📥 Maktab natijalari (bot): ${esc(s.data.proctorName || '')} · ${esc(schoolName)} · ${updated} yangilandi, ${created} yangi, ${(s.data.skipped || []).length} o‘tkazildi`);
 }
 
 async function ebImportMock(chatId: number) {
@@ -2199,7 +2267,7 @@ async function routeCallback(q: any) {
     return void send(chatId, s.step === 'ro_busy' ? '⏳ Joylanmoqda…' : 'Faylni qaytadan yuboring.', { reply_markup: MENU });
   }
   // EvalBee
-  if (data.startsWith('eb:') || data.startsWith('ebs:') || data.startsWith('ebc:')) {
+  if (data.startsWith('eb:') || data.startsWith('ebs:') || data.startsWith('ebc:') || data.startsWith('ebk:')) {
     if (data === 'eb:cancel') { await setSession(chatId, null); return void send(chatId, '❌ Import bekor qilindi.', { reply_markup: MENU }); }
     if (s.step !== 'eb_target') return void send(chatId, s.step === 'eb_busy' ? '⏳ Import davom etmoqda…' : 'Faylni qaytadan yuboring.', { reply_markup: MENU });
     if (!(await getProctor(q.from?.id))) return void send(chatId, '⛔ Ruxsat yo‘q.', { reply_markup: MENU });
@@ -2207,6 +2275,8 @@ async function routeCallback(q: any) {
     if (data === 'eb:mock') return ebImportMock(chatId);
     if (data.startsWith('ebs:')) return ebSchoolPicked(chatId, data.slice(4));
     if (data.startsWith('ebc:') && s.data.school) return ebImportSchool(chatId, s.data.school, data.slice(4));
+    if (data === 'ebk:ok') return ebWriteSchool(chatId);
+    if (data === 'ebk:xl' && Array.isArray(s.data.items)) return ebSendXlsx(chatId, s.data.items, s.data.schoolName || '', '📄 Solishtirish jadvali (hali CRM’ga yozilmagan)');
   }
   // Nazoratchilar
   if (data.startsWith('ps:') || data.startsWith('pg:') || data.startsWith('pl:') || data.startsWith('pn:')) {

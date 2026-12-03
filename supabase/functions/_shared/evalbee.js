@@ -121,3 +121,52 @@ export function analyze(rows) {
   const ok = map.name !== undefined && (map.score !== undefined || map.q1 !== undefined || map.correct !== undefined);
   return { headerRow, headers, map, records, ok };
 }
+
+// ---------------- Ismlarni sinf ro'yxati bilan solishtirish (maktab natijalari) ----------------
+const UZ_CYR = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'j', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'x', ц: 's', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'i', ь: '', э: 'e', ю: 'yu', я: 'ya', ў: 'o', қ: 'q', ғ: 'g', ҳ: 'h' };
+/** Solishtirish kaliti: kichik harf, kirill → lotin, apostroflarsiz, so'zlar alifbo tartibida */
+export function matchKey(s) {
+  const t = [...String(s ?? '').toLowerCase().replace(/[ʻʼ‘’'`´]/g, '')].map(c => UZ_CYR[c] ?? c).join('')
+    .replace(/kh/g, 'x').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.split(' ').filter(Boolean).sort().join(' ');
+}
+/** Levenshtein masofasi */
+export function lev(a, b) {
+  if (a === b) return 0;
+  const m = a.length, n = b.length;
+  if (!m || !n) return m || n;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+// O'xshashlik: 0 — aynan, 1 — biri ikkinchisining qismi (masalan otasining ismi bilan), 2+ — harf farqi; 99 — mos emas
+function closeness(k, sk) {
+  if (k === sk) return 0;
+  const a = k.split(' '), b = sk.split(' ');
+  if (Math.min(a.length, b.length) >= 2 && (a.every(w => b.includes(w)) || b.every(w => a.includes(w)))) return 1;
+  const d = lev(k, sk), lim = k.length >= 12 ? 2 : 1;
+  return d <= lim ? 1 + d : 99;
+}
+/**
+ * Natija qatorini sinf o'quvchilari bilan moslash.
+ * students: [{ id, cls, key, ... }] (key = matchKey(ism)); used: allaqachon moslangan id'lar (bir o'quvchi ikki marta olinmaydi)
+ * kind: exact (sinfda aynan) | fuzzy (sinfda o'xshash) | other (boshqa sinfda yagona aynan) | new
+ */
+export function matchStudent(name, cls, students, used = new Set()) {
+  const k = matchKey(name);
+  if (!k) return { st: null, kind: 'new' };
+  const free = students.filter(s => !used.has(s.id));
+  const inCls = cls ? free.filter(s => s.cls === cls) : [];
+  const exact = inCls.find(s => s.key === k);
+  if (exact) return { st: exact, kind: 'exact' };
+  let best = null, bd = 99, tie = false;
+  for (const s of inCls) { const d = closeness(k, s.key); if (d < bd) { best = s; bd = d; tie = false; } else if (d === bd && d < 99) tie = true; }
+  if (best && bd < 99 && !tie) return { st: best, kind: 'fuzzy' };
+  const others = free.filter(s => s.cls !== cls && s.key === k);
+  if (others.length === 1) return { st: others[0], kind: 'other' };
+  return { st: null, kind: 'new' };
+}
