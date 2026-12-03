@@ -104,3 +104,9 @@ supabase/
 - A’zolar Telegram’dagi “🎥 Darsga kirish” tugmasi bilan Mini App ichida kiradi (`meet.html?m=<id>`), 15 daqiqa oldin ochiladi.
 - PWA: `manifest.webmanifest`, `sw.js` — “⬇️ Ilovani o‘rnatish”.
 - Funksiyalar GitHub’dagi aniq commit’dan import qilinib joylangan (`import 'https://raw.githubusercontent.com/…/<sha>/…'`).
+
+### Bepul Jitsi rejimi (standart)
+8x8 kalitlari kiritilmagan bo‘lsa, “Boshlash / Darsga kirish” avval `meet.html` orqali kirishni davomatga yozadi (kim, qachon), so‘ng darsni **meet.jit.si**’da ochadi (telefonda Jitsi Meet ilovasi yoki brauzer). Darsda o‘tirilgan vaqt bu rejimda o‘lchanmaydi. meet.jit.si xonani ochishda ustozdan Google/GitHub orqali kirishni so‘rashi mumkin.
+
+### Parolsiz kirish
+Bot: `/kirish` (yoki Admin panel → 📱 Ilovaga kirish) → 8 belgili kod (5 daqiqa, bir martalik) → ilovada “📲 Telegram kodi bilan kirish”. Bot admini uchun ilova hisobi avtomatik ochiladi.

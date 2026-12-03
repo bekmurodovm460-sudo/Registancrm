@@ -96,6 +96,7 @@
     }
     const m = J.meeting;
     document.title = `${m.title} — Dars`;
+    if (J.fallback) return openFree(J);
     $('m-title').textContent = m.title;
     $('m-sub').textContent = [m.group, J.moderator ? 'Siz — ustoz' : 'Qatnashuvchi'].filter(Boolean).join(' · ');
     $('role-pill').textContent = J.moderator ? '🎓 MODERATOR' : '👤 QATNASHUVCHI';
@@ -134,6 +135,26 @@
     });
     api.addListener('videoConferenceLeft', () => { ping('leave'); clearInterval(beat); done(); });
     api.addListener('readyToClose', done);
+  }
+
+  // Bepul Jitsi (meet.jit.si): kirish davomatga yoziladi, dars alohida oynada/ilovada ochiladi
+  async function openFree(J) {
+    const m = J.meeting;
+    $('m-title').textContent = m.title;
+    $('m-sub').textContent = J.moderator ? 'Siz — ustoz' : 'Qatnashuvchi';
+    $('role-pill').textContent = J.moderator ? '🎓 USTOZ' : '👤 QATNASHUVCHI';
+    setInterval(tick, 1000);
+    await ping('join');
+    ended = true; // bu sahifada video yo'q — chiqishni Jitsi'ning o'zi boshqaradi
+    const open = () => { if (tgApp?.openLink && tgApp.initData) tgApp.openLink(J.url); else location.href = J.url; };
+    overlay(`<div style="font-size:46px">🎥</div>
+      <div style="font-weight:800;font-size:18px">${String(m.title).replace(/[<>&]/g, '')}</div>
+      <div class="muted">✅ Kirishingiz davomatga yozildi. Dars Jitsi Meet’da ochiladi.</div>
+      ${J.moderator ? '<div class="muted" style="max-width:420px">Ustoz: Jitsi xonani ochishda Google yoki GitHub orqali kirishni so‘rashi mumkin — bu bir martalik.</div>' : '<div class="muted" style="max-width:420px">Telefonda “Jitsi Meet” ilovasi bo‘lsa, dars o‘sha ilovada ochiladi; bo‘lmasa brauzerda.</div>'}
+      <button class="btn gold" style="font-size:16px;padding:14px 22px" onclick="openJitsi()">▶ Darsga kirish</button>
+      <button class="btn" onclick="leave()">Orqaga</button>`);
+    window.openJitsi = open;
+    setTimeout(open, 600);
   }
 
   function done() {

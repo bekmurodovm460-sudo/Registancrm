@@ -72,7 +72,7 @@ Deno.serve(async req => {
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
         openGroups: (openGroups || []).filter(g => !joined.has(g.id)),
         meetings: (meets || []).filter(x => new Date(x.starts_at).getTime() + x.duration_min * 60000 > Date.now())
-          .map(x => ({ ...x, url: jaas ? `meet.html?m=${x.id}` : jitsiUrl(jitsi.domain, x.room, member.full_name), inApp: !!jaas, room: undefined }))
+          .map(x => ({ ...x, url: `meet.html?m=${x.id}`, inApp: true, jaas: !!jaas, room: undefined }))
       });
     }
     case 'messages': {

@@ -215,11 +215,16 @@ Deno.serve(async req => {
 
     const cfg = await jaasConfig();
     // JaaS kalitlari kiritilmaguncha — bepul meet.jit.si yangi oynada (davomat avtomatik yozilmaydi)
-    const fallback = async (mt: any, name: string) => {
+    // Bepul Jitsi (meet.jit.si): ilovaga joylab bo'lmaydi (5 daqiqa cheklovi) — alohida ochiladi,
+    // lekin kirish davomatga yoziladi (davomat tokeni bilan)
+    const fallback = async (mt: any, name: string, att: Omit<Att, 'e'>, moderator: boolean) => {
       const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
-      return json({ ok: true, fallback: true, url: jitsiUrl(jitsi.domain, mt.room, name), meeting: { id: mt.id, title: mt.title, status: mt.status } });
+      return json({
+        ok: true, fallback: true, moderator, url: jitsiUrl(jitsi.domain, mt.room, name),
+        attend: await attendToken({ ...att, e: Math.floor(Date.now() / 1000) + 12 * 3600 }),
+        meeting: { id: mt.id, title: mt.title, status: mt.status, starts_at: mt.starts_at, duration_min: mt.duration_min }
+      });
     };
-    if (!cfg && !(staff && ['admin', 'moderator'].includes(staff.role))) return json({ ok: false, error: 'Video-dars hali sozlanmagan. Ustozingiz yuborgan havoladan foydalaning.' });
 
     // ---- Xodim (CRM / PWA)
     if (staff && ['admin', 'moderator'].includes(staff.role)) {
@@ -231,7 +236,7 @@ Deno.serve(async req => {
         }).select('*').single();
         if (error) return json({ ok: false, error: error.message });
         const live = await startMeeting(mt, staff.id);
-        if (!cfg) return fallback(live, staff.full_name || 'Ustoz');
+        if (!cfg) return fallback(live, staff.full_name || 'Ustoz', { m: live.id, st: staff.id, n: staff.full_name || 'Ustoz' }, true);
         return tokenResponse(cfg, live, { id: staff.id, name: staff.full_name || 'Ustoz', moderator: true }, { m: live.id, st: staff.id, n: staff.full_name || 'Ustoz' });
       }
       if (action === 'token' || action === 'end') {
@@ -244,11 +249,11 @@ Deno.serve(async req => {
           return json({ ok: true });
         }
         const live = await startMeeting(mt, staff.id);
-        if (!cfg) return fallback(live, staff.full_name || 'Ustoz');
+        if (!cfg) return fallback(live, staff.full_name || 'Ustoz', { m: live.id, st: staff.id, n: staff.full_name || 'Ustoz' }, true);
         return tokenResponse(cfg, live, { id: staff.id, name: staff.full_name || 'Ustoz', moderator: true }, { m: live.id, st: staff.id, n: staff.full_name || 'Ustoz' });
       }
     }
-    if (!cfg) return json({ ok: false, error: 'Video-dars hali sozlanmagan' });
+
 
     // ---- A'zo (Telegram Mini App)
     if (action === 'token' && body.initData) {
@@ -263,6 +268,7 @@ Deno.serve(async req => {
       if (!joinWindowOk(mt)) {
         return json({ ok: false, error: mt.status === 'ended' ? 'Dars yakunlangan' : `Dars ${fmtDate(mt.starts_at)} da boshlanadi — 15 daqiqa oldin kirish ochiladi` });
       }
+      if (!cfg) return fallback(mt, member.full_name, { m: mt.id, mb: member.id, n: member.full_name }, false);
       return tokenResponse(cfg, mt, { id: `m${member.id}`, name: member.full_name, moderator: false }, { m: mt.id, mb: member.id, n: member.full_name });
     }
 

@@ -802,11 +802,6 @@ async function meetFn(action, body = {}) {
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 const preOpen = () => { if (NATIVE) return null; try { return window.open('', 'ka-meet'); } catch (e) { return null; } };
 function openRoom(join, w) {
-  if (join.fallback) { // JaaS hali ulanmagan: bepul Jitsi yangi oynada
-    if (w) w.location.href = join.url; else location.href = join.url;
-    toast('Dars bepul Jitsi’da ochildi. Ilova ichidagi video va avtomatik davomat uchun ⚙️ Sozlamalar → 🎥 Video’ni ulang.');
-    return;
-  }
   try { localStorage.setItem('ka-meet-join', JSON.stringify(join)); } catch (e) { /* */ }
   if (w) w.location.href = 'meet.html'; else location.href = 'meet.html';
 }
@@ -990,7 +985,7 @@ window.attendance = async id => {
     <p class="text-sm text-slate-500 mb-3">${esc(m.title)} · ${esc(m.group?.name || 'Guruhsiz')} · ${fmt(m.starts_at)}</p>
     ${total ? `<div class="flex gap-2 mb-3 text-sm"><span class="badge bg-emerald-100 text-emerald-700">Keldi: ${came.size}/${total}</span><span class="badge bg-rose-100 text-rose-700">Kelmadi: ${absent.length}</span><span class="badge bg-gold-100 text-gold-700">${total ? Math.round(came.size / total * 100) : 0}%</span></div>` : ''}
     <table class="tbl"><thead><tr><th>Ism</th><th>Kirdi</th><th>Darsda</th><th>Kirishlar</th><th>Holat</th></tr></thead><tbody>
-    ${(rows || []).map(r => `<tr><td class="font-bold">${r.staff_id ? '🎓 ' : ''}${esc(r.name)}</td><td class="text-xs">${hm(new Date(r.joined_at))}</td><td>${mins(r.seconds)}</td><td>${r.joins}</td><td>${r.left_at ? '<span class="text-slate-400">chiqdi</span>' : '<span class="text-emerald-600 font-bold">● darsda</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="text-slate-400 text-center py-4">Hali hech kim kirmagan</td></tr>'}
+    ${(rows || []).map(r => `<tr><td class="font-bold">${r.staff_id ? '🎓 ' : ''}${esc(r.name)}</td><td class="text-xs">${hm(new Date(r.joined_at))}</td><td>${r.seconds ? mins(r.seconds) : '<span class="text-slate-400">—</span>'}</td><td>${r.joins}</td><td>${r.left_at ? '<span class="text-slate-400">chiqdi</span>' : '<span class="text-emerald-600 font-bold">● darsda</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="text-slate-400 text-center py-4">Hali hech kim kirmagan</td></tr>'}
     ${absent.map(a => `<tr class="bg-rose-50/50"><td class="font-bold text-rose-700">${esc(a.full_name)}</td><td colspan="3" class="text-xs text-slate-500">${esc(a.phone || '')}</td><td class="text-rose-600 font-bold">kelmadi</td></tr>`).join('')}
     </tbody></table>
     <div class="mt-3"><button class="btn btn-soft" onclick="exportAttendance()">📥 Excel</button></div>`);
@@ -1190,7 +1185,8 @@ VIEWS.settings = async () => {
         <button class="btn btn-gold" onclick="saveRules()">💾 Saqlash</button>
       </div>
       <div class="card space-y-3 xl:col-span-2" id="jaas-card">
-        <h3 class="font-black">🎥 Video-darslar — 8x8 Jitsi as a Service (JaaS)</h3>
+        <h3 class="font-black">🎥 Video-darslar — 8x8 JaaS <span class="badge bg-slate-100 text-slate-600 align-middle">ixtiyoriy</span></h3>
+        <p class="text-xs text-slate-600">Hozir darslar <b>bepul Jitsi Meet</b>’da ochiladi: kim va qachon kirgani davomatga yoziladi. 8x8 ulansa, video ilova ichida ochiladi, darsda o‘tirilgan vaqt, kutish xonasi va yozib olish qo‘shiladi.</p>
         <div class="text-sm" id="jaas-status">⏳ tekshirilmoqda…</div>
         <ol class="text-xs text-slate-600 list-decimal pl-5 space-y-1">
           <li><a class="text-sky-600" href="https://jaas.8x8.vc" target="_blank" rel="noopener">jaas.8x8.vc</a> da bepul hisob oching (Dev / Free tarif).</li>
