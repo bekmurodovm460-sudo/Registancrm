@@ -741,6 +741,22 @@ async function adminSaveDoc(chatId: number, s: Session, m: any) {
   await send(chatId, 'Menyu 👇', { reply_markup: await menu() });
 }
 
+// ---------------- Oldindan belgilangan adminlar (username bo'yicha) ----------------
+// ka_settings.pendingAdmins = ["laylopardayeva", ...] — shu odam botga birinchi yozganda admin bo'ladi.
+let pendingCache: { at: number; list: string[] } = { at: 0, list: [] };
+async function promotePendingAdmin(chatId: number, from: any) {
+  const uname = String(from?.username || '').toLowerCase();
+  if (!uname) return;
+  if (Date.now() - pendingCache.at > 60_000) pendingCache = { at: Date.now(), list: (await getSetting<string[]>('pendingAdmins', [])).map(x => String(x).toLowerCase().replace(/^@/, '')) };
+  if (!pendingCache.list.includes(uname)) return;
+  await admin.from('ka_bot_admins').upsert({ tg_user_id: from.id, chat_id: chatId, full_name: [from.first_name, from.last_name].filter(Boolean).join(' '), username: from.username });
+  const rest = pendingCache.list.filter(x => x !== uname);
+  await admin.from('ka_settings').upsert({ key: 'pendingAdmins', value: rest });
+  pendingCache = { at: Date.now(), list: rest };
+  await send(chatId, '✅ <b>Siz bot adminisiz!</b>\n\nMenyudagi <b>🛠 Admin panel</b> orqali kitoblar, tanlov nizomi, kurs arizalari va statistikani boshqarasiz.\n📱 Ilovaga kirish kodi: /kirish', { reply_markup: await menu(true) });
+  await notifyStaff(`🛡 Yangi admin faollashdi: <b>${esc([from.first_name, from.last_name].filter(Boolean).join(' '))}</b> (@${esc(from.username)})`, ['admin']);
+}
+
 // ---------------- 📲 Android ilovani bot orqali yuborish ----------------
 // Eng so'nggi GitHub Release'dagi APK bir marta Telegram'ga yuklanadi, keyin file_id bilan tez yuboriladi.
 // Foydalanuvchi xabarni istalgan odamga forward qilishi mumkin.
@@ -949,6 +965,7 @@ async function onMessage(m: any) {
 
   if (cmd === '/id') return void send(chatId, `Chat ID: <code>${chatId}</code>`);
   if (cmd === '/ulash') return linkStaff(chatId, m, arg);
+  await promotePendingAdmin(chatId, m.from);
   const staff = await getStaff(m.from.id);
   if (cmd === '/yukla') return startUpload(chatId, staff);
   if (cmd === '/admin') return adminLogin(chatId, m, arg);
@@ -989,6 +1006,8 @@ async function onMessage(m: any) {
 
   // Ro'yxatdan o'tish
   if (!member) {
+    // Admin a'zo bo'lmasa ham (yosh chegarasidan qat'i nazar) admin panel bilan ishlaydi
+    if (isAdm && (cmd === '/start' || raw === B_ADMIN) && !String(s.step || '').startsWith('reg_')) return adminPanel(chatId);
     if (cmd === '/start') {
       const code = arg.startsWith('g_') ? arg.slice(2) : '';
       return startRegistration(chatId, code ? { pendingGroup: code } : {});
