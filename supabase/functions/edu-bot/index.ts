@@ -4907,7 +4907,25 @@ async function cardsSend(chatIds: (string | number)[], branchId: string) {
     if (!data || data.length < 1000) break;
   }
   if (!rows.length) return { sent: 0, rows: 0 };
-  rows.sort((a, b) => String(a.groups || 'zzz').localeCompare(String(b.groups || 'zzz')) || String(a.name).localeCompare(String(b.name)));
+  // Toq (Du·Ch·Ju) / juft (Se·Pa·Sh) kunlar → dars soati → guruh → ism; bir nechta guruhli o'quvchi — birinchi guruhi bo'yicha
+  const { data: gds } = await admin.from('crm_edu_groups').select('name,days:data->courseDay->days,sh:data->courseShift');
+  const norm = (x: string) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const gm = new Map(((gds || []) as any[]).map(g => [norm(g.name), g]));
+  for (const r of rows) {
+    const names = String(r.groups || '').split(',').map((x: string) => x.trim()).filter(Boolean);
+    const g: any = names.map(n => gm.get(norm(n))).find(Boolean);
+    const days: number[] = (g?.days || []).map(Number);
+    const toq = days.includes(2) || days.includes(4) || days.includes(6), juft = days.includes(3) || days.includes(5) || days.includes(7);
+    const t = String(g?.sh?.startHour || (names[0] || '').match(/(\d{1,2})[:.](\d{2})/)?.[0] || '').replace('.', ':');
+    const hh = t ? t.padStart(5, '0') : '99:99';
+    const end = String(g?.sh?.endHour || '');
+    r._ord = toq && !juft ? 0 : juft && !toq ? 1 : 2;
+    r.section = r._ord === 0 ? 'Toq kunlar · Dushanba · Chorshanba · Juma' : r._ord === 1 ? 'Juft kunlar · Seshanba · Payshanba · Shanba' : 'Boshqa kunlar';
+    r._t = hh;
+    r.gkey = names[0] || '—';
+    r.badge = `${r._ord === 0 ? 'Toq' : r._ord === 1 ? 'Juft' : ''} ${t ? `${t}${end ? '–' + end : ''}` : ''}`.trim();
+  }
+  rows.sort((a, b) => a._ord - b._ord || a._t.localeCompare(b._t) || String(a.gkey).localeCompare(String(b.gkey)) || String(a.name).localeCompare(String(b.name)));
   const at = rows.reduce((m, r) => r.at > m ? r.at : m, rows[0].at);
   const d = new Date(new Date(at).getTime() + TZ);
   const month = OY_UZ[d.getUTCMonth()];

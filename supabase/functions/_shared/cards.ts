@@ -6,7 +6,7 @@ import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import { fonts } from './schedule.ts';
 
-export type CardRow = { name: string; groups: string | null; lessons: number; left_amount: number; balance: number; must_pay: number };
+export type CardRow = { name: string; groups: string | null; lessons: number; left_amount: number; balance: number; must_pay: number; section?: string; badge?: string; gkey?: string };
 const hex = (h: string) => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
 const C = { orange: hex('#F2642A'), ink: hex('#2a1f19'), muted: hex('#8a7d74'), red: hex('#c62828'), green: hex('#2e7d32'), line: hex('#e6ddd5'), white: rgb(1, 1, 1) };
 export const som = (n: number) => `${Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} so'm`;
@@ -33,17 +33,27 @@ export async function cardsPdf(rows: CardRow[], opts: { branch: string; month: s
   const f = await fonts();
   const R = await doc.embedFont(f.r, { subset: true }), B = await doc.embedFont(f.b, { subset: true });
   doc.setTitle(`Registan LC — ${opts.month} to'lovi · ${opts.branch}`); doc.setAuthor('Registan · Markaz bot');
-  const PW = 595.28, PH = 841.89, M = 20, GAP = 6, COLS = 2, ROWS = 8, PER = COLS * ROWS;
-  const cw = (PW - 2 * M - GAP) / COLS, ch = (PH - 2 * M - GAP * (ROWS - 1)) / ROWS, p = 8;
-  let page!: PDFPage;
-  rows.forEach((s, i) => {
-    if (i % PER === 0) page = doc.addPage([PW, PH]);
-    const k = i % PER, col = k % COLS, row = Math.floor(k / COLS);
-    const x = M + col * (cw + GAP), y = PH - M - (row + 1) * ch - row * GAP;
+  const PW = 595.28, PH = 841.89, M = 20, GAP = 6, COLS = 2, ROWS = 8, HEAD = 20;
+  const cw = (PW - 2 * M - GAP) / COLS, ch = (PH - 2 * M - HEAD - GAP * (ROWS - 1)) / ROWS, p = 8;
+  let page!: PDFPage, slot = 0, sec = '\u0000', grp = '\u0000', pageNo = 0;
+  const newPage = (title: string, cont: boolean) => {
+    page = doc.addPage([PW, PH]); slot = 0; pageNo++;
+    page.drawText(clean(`${title}${cont ? ' (davomi)' : ''}`), { x: M, y: PH - M - 13, size: 12, font: B, color: C.ink });
+    right(page, R, `${opts.branch} · ${opts.month} to'lovi · ${pageNo}-bet`, 7.5, PW - M, PH - M - 12, C.muted);
+    page.drawLine({ start: { x: M, y: PH - M - HEAD + 3 }, end: { x: PW - M, y: PH - M - HEAD + 3 }, thickness: 1, color: C.orange });
+  };
+  for (const s of rows) {
+    const section = s.section || 'O‘quvchilar';
+    if (section !== sec) { newPage(section, false); sec = section; grp = s.gkey || ''; }
+    else if ((s.gkey || '') !== grp) { grp = s.gkey || ''; if (slot % COLS) slot++; }   // har guruh yangi qatordan
+    if (slot >= COLS * ROWS) newPage(section, true);
+    const col = slot % COLS, row = Math.floor(slot / COLS);
+    slot++;
+    const x = M + col * (cw + GAP), y = PH - M - HEAD - (row + 1) * ch - row * GAP;
     dash(page, x, y, cw, ch);
     page.drawRectangle({ x, y: y + ch - 13, width: cw, height: 13, color: C.orange });
     page.drawText(clean(`REGISTAN LC · ${opts.month.toUpperCase()} TO'LOVI`), { x: x + p, y: y + ch - 9.3, size: 7.2, font: B, color: C.white });
-    right(page, R, opts.branch, 6.5, x + cw - p, y + ch - 9.3, C.white);
+    right(page, B, s.badge || opts.branch, 6.8, x + cw - p, y + ch - 9.3, C.white);
     const nm = fit(B, s.name, 10.5, cw - 2 * p);
     page.drawText(nm.t, { x: x + p, y: y + ch - 25, size: nm.size, font: B, color: C.ink });
     const gr = fit(R, s.groups || '—', 7, cw - 2 * p);
@@ -57,8 +67,8 @@ export async function cardsPdf(rows: CardRow[], opts: { branch: string; month: s
     const due = Number(s.must_pay) || 0;
     page.drawText("TO'LASH KERAK", { x: x + p, y: yy - 8, size: 8, font: B, color: C.ink });
     right(page, B, due > 0 ? som(due) : "To'langan", 12, x + cw - p, yy - 9, due > 0 ? C.red : C.green);
-    page.drawText(clean(`Muddat: ${opts.deadline} · ${opts.stamp} holatiga (Edutizim)`), { x: x + p, y: y + 4.5, size: 6.2, font: R, color: C.muted });
-  });
+    page.drawText(clean(`Muddat: ${opts.deadline} · ${opts.stamp} holatiga (Edutizim) · ${opts.branch}`), { x: x + p, y: y + 4.5, size: 6.2, font: R, color: C.muted });
+  }
   if (!rows.length) doc.addPage([PW, PH]);
   return new Uint8Array(await doc.save());
 }
