@@ -116,14 +116,14 @@ const pairs = <T,>(a: T[]) => a.reduce((acc: T[][], x, i) => (i % 2 ? acc[acc.le
 const homeKb = (r: string, withAcc = false) => SECTION_ROLES.includes(r)
   ? { inline_keyboard: [[{ text: '🏆 Challenge', callback_data: 'go:chal' }], ...pairs(Object.entries(SECTIONS).filter(([k]) => sectionItems(k, r).length).map(([k, v]) => ib(v.label, `sec:${k}`))), ...(withAcc ? [[{ text: '🔑 Edutizim akkauntim', callback_data: 'acc' }]] : [])] }
   : { inline_keyboard: [...(GO_ROWS[r] || []).map(row => row.map(k => ({ text: GO[k], callback_data: `go:${k}` }))), ...(withAcc ? [[{ text: '🔑 Edutizim akkauntim', callback_data: 'acc' }]] : [])] };
-type Role = 'top' | 'senior' | 'director' | 'service' | 'teacher' | 'media' | 'finance' | 'pending' | 'blocked' | 'none';
+type Role = 'top' | 'senior' | 'director' | 'service' | 'teacher' | 'media' | 'finance' | 'call' | 'pending' | 'blocked' | 'none';
 type Ctx = { role: Role; user: any; menu: any; from: any; book?: boolean };
 const als = new AsyncLocalStorage<Ctx>();
 const menu = () => als.getStore()?.menu ?? MENU;
 const role = (): Role => als.getStore()?.role ?? 'none';
 const me = () => als.getStore()?.user;
-const menuFor = (r: Role) => (r === 'director' ? MENU_DIRECTOR : r === 'top' ? MENU : r === 'senior' ? MENU_SENIOR : r === 'service' ? MENU_SERVICE : r === 'teacher' ? MENU_TEACHER : r === 'media' ? MENU_MEDIA : r === 'finance' ? MENU_FINANCE : { remove_keyboard: true });
-const ROLE_NAME: Record<string, string> = { top: '👑 Top menejer', senior: '🧭 Katta menejer', service: '🎧 Servis menejer', teacher: '👩‍🏫 O‘qituvchi', media: '🎬 Media', finance: '💼 Moliyachi', director: '👔 Rahbar', pending: '⏳ Kutilmoqda', blocked: '⛔ Bloklangan' };
+const menuFor = (r: Role) => (r === 'director' ? MENU_DIRECTOR : r === 'top' ? MENU : r === 'senior' ? MENU_SENIOR : r === 'service' ? MENU_SERVICE : r === 'teacher' ? MENU_TEACHER : r === 'media' ? MENU_MEDIA : r === 'finance' ? MENU_FINANCE : r === 'call' ? MENU_CALL : { remove_keyboard: true });
+const ROLE_NAME: Record<string, string> = { top: '👑 Top menejer', senior: '🧭 Katta menejer', service: '🎧 Servis menejer', teacher: '👩‍🏫 O‘qituvchi', media: '🎬 Media', finance: '💼 Moliyachi', call: '📞 Call center', director: '👔 Rahbar', pending: '⏳ Kutilmoqda', blocked: '⛔ Bloklangan' };
 const CANCEL_KB = kb([[B_CANCEL]]);
 const SKIP_KB = kb([[B_SKIP], [B_CANCEL]]);
 const BANNER = 'https://raw.githubusercontent.com/bekmurodovm460-sudo/Registancrm/refs/heads/claude/html-site-web-platform-pltyl0/brand/edu-bot-tavsif-1280x720.png';
@@ -2895,15 +2895,19 @@ const MENU_CALL = persist([[B_CL_NEW], [B_CL_MY, B_CL_EFF]]);
 const CALL_DEFAULT = ['Registan_Karshi_Manager'];
 const CALL_ST: Record<string, string> = { pending: '⏳ Kelishi kutilmoqda', writing: '⏳ Yozilmoqda', added: '✅ Edutizimga qo‘shildi', rejected: '❌ Rad etildi', failed: '⚠️ Yozilmadi' };
 // Operator: username bo'yicha ("Registan_Karshi_Manager") yoki Telegram ID bo'yicha ({ id, name } — username'siz xodim)
-type COp = { key: string; label: string; username?: string; id?: number };
+type COp = { key: string; label: string; username?: string; id?: number; byRole?: boolean };
 async function callOps(): Promise<COp[]> {
   const v = await getSetting<any[]>('callOperators', CALL_DEFAULT);
-  return (Array.isArray(v) ? v : CALL_DEFAULT).map((x: any) => typeof x === 'string'
+  const list = (Array.isArray(v) ? v : CALL_DEFAULT).map((x: any) => typeof x === 'string'
     ? { key: supKey(x), label: '@' + String(x).replace(/^@/, '').trim(), username: String(x).replace(/^@/, '').trim() }
     : x?.id ? { key: 'id' + Number(x.id), label: String(x.name || x.id), id: Number(x.id) } : null).filter(Boolean) as COp[];
+  // "📞 Call center" roli berilgan xodimlar ham operator
+  const { data: ru } = await admin.from('crm_edu_bot_users').select('tg_id,full_name').eq('role', 'call');
+  (ru || []).filter((u: any) => !list.some(o => o.id === Number(u.tg_id))).forEach((u: any) => list.push({ key: 'id' + Number(u.tg_id), label: String(u.full_name || u.tg_id), id: Number(u.tg_id), byRole: true }));
+  return list;
 }
 async function saveOps(list: COp[]) {
-  await admin.from('crm_settings').upsert({ key: 'callOperators', value: list.map(o => o.username || { id: o.id, name: o.label }) });
+  await admin.from('crm_settings').upsert({ key: 'callOperators', value: list.filter(o => !o.byRole).map(o => o.username || { id: o.id, name: o.label }) });
 }
 async function isCaller(from: any): Promise<COp | null> {
   if (!from?.id) return null;
@@ -3123,6 +3127,7 @@ async function callDecide(chatId: number, data: string, s: any, from: any) {
     if (!o) return callOpsView(chatId);
     if (act === 'opd') return void send(chatId, `🗑 <b>${esc(o.label)}</b> call operatorlikdan olinsinmi? (Yuborganlari tarixi saqlanadi.)`, { reply_markup: { inline_keyboard: [[ib('✅ Ha', `cq:opdy:${id}`), ib('❌ Yo‘q', 'cq:ops:0')]] } });
     await saveOps(L.filter((_, i) => i !== id));
+    if (o.byRole && o.id) { await admin.from('crm_edu_bot_users').update({ role: 'blocked', updated_at: new Date().toISOString() }).eq('tg_id', o.id).eq('role', 'call'); await syncCommands(o.id, 'none'); }
     const ch = { ...((await getSetting<Record<string, number>>('callOperatorChats', {})) || {}) }; const tgId = o.id || ch[o.key]; delete ch[o.key];
     await admin.from('crm_settings').upsert({ key: 'callOperatorChats', value: ch });
     if (tgId) await send(tgId, '📞 Call operator profilingiz yopildi.', { reply_markup: { remove_keyboard: true } }).catch(() => {});
@@ -3131,12 +3136,7 @@ async function callDecide(chatId: number, data: string, s: any, from: any) {
   }
   if (act === 'u') {
     if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer.');
-    const { data: u } = await admin.from('crm_edu_bot_users').select('tg_id,full_name,tg_username').eq('tg_id', id).maybeSingle();
-    if (!u) return void send(chatId, 'Foydalanuvchi topilmadi.');
-    const r = await addCallOp(chatId, u.tg_username ? '@' + u.tg_username : '');
-    if (!u.tg_username) { const L = await callOps(); if (!L.some(o => o.id === id)) { await saveOps([...L, { key: 'id' + id, label: u.full_name || String(id), id }]); await send(id, '📞 Siz <b>call operator</b> sifatida qo‘shildingiz. /start bosing — call profili ochiladi.').catch(() => {}); } return void send(chatId, `✅ <b>${esc(u.full_name || String(id))}</b> call operator qilib qo‘shildi. Unga xabar yuborildi.`); }
-    if (u.tg_username) await send(id, '📞 Siz <b>call operator</b> sifatida qo‘shildingiz. /start bosing — call profili ochiladi.').catch(() => {});
-    return void send(chatId, r);
+    return setRole(chatId, id, 'call', from);
   }
   const { data: o } = await admin.from('crm_edu_call_requests').select('*').eq('id', id).maybeSingle();
   if (!o) return void send(chatId, 'So‘rov topilmadi.');
@@ -3519,7 +3519,7 @@ async function register(chatId: number, m: any) {
   await admin.from('crm_edu_bot_users').upsert({ tg_id: m.from.id, role: 'pending', full_name: name, phone: '+998' + digits, employee_id: emp?.id || null, tg_username: m.from.username || null, updated_at: new Date().toISOString() });
   await send(chatId, `✅ So‘rovingiz yuborildi.\n👤 ${esc(name)} · +998${digits}${emp ? '\n🗂 Edutizim’da topildi' : ''}\n\nTop menejer rolingizni tasdiqlashi bilan xabar beramiz.`, { reply_markup: { remove_keyboard: true } });
   await notifyTops(`🆕 <b>Botga kirish so‘rovi</b>\n👤 ${esc(name)}${m.from.username ? ' · @' + esc(m.from.username) : ''}\n📱 +998${digits}${verified ? ' ✅ (Telegram tasdiqlagan)' : ' ⚠️ (qo‘lda yozilgan — Telegram tasdiqlamagan)'}\n🗂 Edutizim: ${emp ? 'xodim topildi ✅' : 'topilmadi ⚠️'}${pre[digits] ? `\n📝 Oldindan qo‘shilgan rol: ${ROLE_NAME[pre[digits]] || pre[digits]}` : ''}\n\nRolini tanlang:`, {
-    reply_markup: { inline_keyboard: [[ib('👑 Top', `ua:${m.from.id}:top`), ib('🧭 Katta', `ua:${m.from.id}:senior`), ib('🎧 Servis', `ua:${m.from.id}:service`), ib('👩‍🏫 O‘qituvchi', `ua:${m.from.id}:teacher`)], [ib('👔 Rahbar', `ua:${m.from.id}:director`), ib('🎬 Media', `ua:${m.from.id}:media`), ib('⛔ Rad etish', `ua:${m.from.id}:blocked`)], [ib('💼 Moliyachi', `ua:${m.from.id}:finance`), ib('📞 Call operator', `cq:u:${m.from.id}`)]] }
+    reply_markup: { inline_keyboard: [[ib('👑 Top', `ua:${m.from.id}:top`), ib('🧭 Katta', `ua:${m.from.id}:senior`), ib('🎧 Servis', `ua:${m.from.id}:service`), ib('👩‍🏫 O‘qituvchi', `ua:${m.from.id}:teacher`)], [ib('👔 Rahbar', `ua:${m.from.id}:director`), ib('🎬 Media', `ua:${m.from.id}:media`), ib('⛔ Rad etish', `ua:${m.from.id}:blocked`)], [ib('💼 Moliyachi', `ua:${m.from.id}:finance`), ib('📞 Call center', `ua:${m.from.id}:call`)]] }
   });
 }
 
@@ -6842,10 +6842,10 @@ async function onCallback(q: any) {
   }
   if (data === 'smok') return smsSend(chatId, q.from);
   // Rollar
-  if (data.startsWith('ua:')) { const [, id, r] = data.split(':'); if (!['top', 'senior', 'director', 'service', 'teacher', 'media', 'finance', 'blocked'].includes(r)) return; await setRole(chatId, Number(id), r as Role, q.from); if (r === 'finance') await finBranchPick(Number(id)).catch(() => {}); return; }
+  if (data.startsWith('ua:')) { const [, id, r] = data.split(':'); if (!['top', 'senior', 'director', 'service', 'teacher', 'media', 'finance', 'call', 'blocked'].includes(r)) return; await setRole(chatId, Number(id), r as Role, q.from); if (r === 'finance') await finBranchPick(Number(id)).catch(() => {}); return; }
   if (data.startsWith('ur:')) {
     const id = data.slice(3);
-    return void send(chatId, 'Yangi rol:', { reply_markup: { inline_keyboard: [[ib('👑 Top', `ua:${id}:top`), ib('🧭 Katta', `ua:${id}:senior`), ib('🎧 Servis', `ua:${id}:service`), ib('👩‍🏫 O‘qituvchi', `ua:${id}:teacher`)], [ib('👔 Rahbar', `ua:${id}:director`), ib('🎬 Media', `ua:${id}:media`), ib('⛔ Bloklash', `ua:${id}:blocked`)], [ib('💼 Moliyachi', `ua:${id}:finance`)], [ib('✏️ Ism / raqamni tahrirlash', `ue:${id}`)]] } });
+    return void send(chatId, 'Yangi rol:', { reply_markup: { inline_keyboard: [[ib('👑 Top', `ua:${id}:top`), ib('🧭 Katta', `ua:${id}:senior`), ib('🎧 Servis', `ua:${id}:service`), ib('👩‍🏫 O‘qituvchi', `ua:${id}:teacher`)], [ib('👔 Rahbar', `ua:${id}:director`), ib('🎬 Media', `ua:${id}:media`), ib('⛔ Bloklash', `ua:${id}:blocked`)], [ib('💼 Moliyachi', `ua:${id}:finance`), ib('📞 Call center', `ua:${id}:call`)], [ib('✏️ Ism / raqamni tahrirlash', `ue:${id}`)]] } });
   }
   if (data === 'adm:users') return usersPanel(chatId);
   if (data === 'adm:home') return adminPanel(chatId);
@@ -7031,7 +7031,7 @@ async function handle(update: any) {
   const from = update.message?.from || update.callback_query?.from;
   const { role: r, user } = await resolveUser(from);
   const staffR = ['top', 'senior', 'service', 'teacher', 'media', 'director', 'finance'].includes(r);
-  const callOp = staffR ? null : await isCaller(from);
+  const callOp = r === 'call' ? { key: 'id' + Number(from.id), label: String(user?.full_name || from.first_name || from.id), id: Number(from.id) } as COp : staffR ? null : await isCaller(from);
   if (callOp) return als.run({ role: 'none', user: null, menu: MENU_CALL, from, book: false } as any, () => callUpdate(update, callOp).catch(e => console.error('call', e)));
   const supName = staffR ? null : await isSupplier(from);
   if (supName) {
