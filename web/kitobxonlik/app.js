@@ -351,7 +351,23 @@ VIEWS.courses = async () => {
   $('view').innerHTML = page('Kurs arizalari', 'Laylo Pardayeva kitobxonlik tayyorlov kurslari — botdagi “🎓 Tayyorlov kurslari” orqali (20–30 yosh)', `
     <select class="inp w-44" onchange="setFilter('crs', this.value)"><option value="all">Hammasi</option>${COURSE_ST.map(x => `<option ${x === F.crs ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <button class="btn btn-soft" onclick="exportCourses()">📥 Excel</button>`) + `
-    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>№</th><th>F.I.Sh.</th><th>Tug‘ilgan yil</th><th>Telefon</th><th>Shahar/tuman</th><th>Format</th><th>Vaqt</th><th>Holat</th><th>Sana</th></tr></thead><tbody>
+    <div class="sm:hidden space-y-3">${S.cache.courseRegs.map(r => `
+      <div class="card py-4">
+        <div class="flex items-start gap-3">
+          <div class="w-11 h-11 rounded-2xl g-violet text-white grid place-items-center font-black flex-none">${esc((r.full_name || '?').trim()[0] || '?')}</div>
+          <div class="flex-1 min-w-0">
+            <div class="font-black truncate">${esc(r.full_name)}</div>
+            <div class="text-xs text-slate-500">${r.birth_year || ''}${r.city ? ' · ' + esc(r.city) : ''}</div>
+            <div class="flex flex-wrap gap-1 mt-2"><span class="badge bg-violet-100 text-violet-700">${esc(r.format || '')}</span><span class="badge bg-amber-100 text-amber-800">🕒 ${esc(r.time_slot || '')}</span></div>
+          </div>
+          <span class="text-[10px] text-slate-400 whitespace-nowrap">${dayMon(new Date(r.created_at))}</span>
+        </div>
+        <div class="flex items-center gap-2 mt-3">
+          ${r.phone ? `<a href="tel:${esc(r.phone)}" class="btn btn-green btn-sm">📞 ${esc(r.phone)}</a>` : ''}
+          <select class="inp py-1.5 flex-1 ${badge(r.status)}" onchange="setCourseStatus(${r.id}, this.value)">${COURSE_ST.map(x => `<option ${x === r.status ? 'selected' : ''}>${x}</option>`).join('')}</select>
+        </div>
+      </div>`).join('') || '<div class="card text-center text-slate-400 py-8">Hali ariza yo‘q</div>'}</div>
+    <div class="card overflow-x-auto hidden sm:block"><table class="tbl"><thead><tr><th>№</th><th>F.I.Sh.</th><th>Tug‘ilgan yil</th><th>Telefon</th><th>Shahar/tuman</th><th>Format</th><th>Vaqt</th><th>Holat</th><th>Sana</th></tr></thead><tbody>
     ${S.cache.courseRegs.map(r => `<tr>
       <td class="font-mono text-slate-400">${r.id}</td><td class="font-bold">${esc(r.full_name)}</td><td>${r.birth_year || ''}</td>
       <td class="font-mono text-xs">${esc(r.phone || '')}</td><td>${esc(r.city || '')}</td><td>${esc(r.format || '')}</td><td>${esc(r.time_slot || '')}</td>
