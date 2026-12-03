@@ -1547,11 +1547,15 @@ async function linkTeacher(chatId: number, m: any) {
 // (CRM'da ko'rinmaydi) — hammasi belgilangach "Yangi" bo'lib CRM'ga tushadi.
 const KM_PENDING = 'Daraja kutilmoqda';
 const KM_GRADES = [2, 3, 4, 5, 6, 7];
-const isKidsLink = (l: Link) => /kids/i.test(String(l.group_name || ''));
+// Kids: guruh nomida "Kids" yoki ustoz Markaz botida "Kids ustoz" deb belgilangan (barcha guruhlari)
+let KIDS_T: Set<string> = new Set();
+async function loadKidsTeachers() { KIDS_T = new Set(Object.keys((await getSetting<Record<string, string>>('kidsTeachers', {})) || {})); }
+const isKidsLink = (l: Link) => /kids/i.test(String(l.group_name || '')) || KIDS_T.has(String(l.teacher_id || ''));
 const kmComplete = (r: any) => !!(r?.subject1 && r?.level_by && r?.subject2 && r?.level2_by);
 const regLabel = (r: any) => `${r.subject1 ? `${SUBJ_ICON[r.subject1] || ''} ${r.subject1}: ${r.level_by ? `${lvIcon(r.level)} ${r.level}` : '⬜'}` : '1-fan: ⬜'} · ${r.subject2 ? `${SUBJ_ICON[r.subject2] || ''} ${r.subject2}: ${r.level2_by ? `${lvIcon(r.level2)} ${r.level2}` : '⬜'}` : '2-fan: ⬜'}`;
 
 async function teacherStudents(t: Teacher, session: string) {
+  await loadKidsTeachers();
   const links = (await eduLinks(t.edu_teacher_id, null)).filter(isKidsLink);
   const ids = [...new Set(links.map(l => l.student_id))];
   const regs: any[] = [];
@@ -1596,6 +1600,7 @@ type KmResult = { ok: boolean; error?: string; needGrade?: boolean; reg?: any; s
 
 // Ustoz o'z fanidan darajani belgilaydi; ariza yo'q bo'lsa (faqat Kids guruhidagi o'quvchi) sinf bilan yaratiladi
 async function kmSet(t: Teacher, sid: string, code: string, L: string, g?: number): Promise<KmResult> {
+  await loadKidsTeachers();
   const subject = SUBJ_BY_CODE[code];
   const level = L === 'Q' ? 'Qiyin' : 'Oson';
   if (!subject) return { ok: false, error: 'Fan noto‘g‘ri' };
@@ -1728,6 +1733,7 @@ async function teacherList(chatId: number, t: Teacher, mode: string, page: numbe
 }
 
 async function teacherPick(chatId: number, t: Teacher, sid: string, code: string, msgId?: number, g?: number) {
+  await loadKidsTeachers();
   if (g && !KM_GRADES.includes(g)) g = undefined;
   const subject = SUBJ_BY_CODE[code];
   const links = await eduLinks(null, sid);

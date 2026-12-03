@@ -3899,7 +3899,7 @@ async function examHub(chatId: number) {
   ]);
   const top = role() === 'top';
   const nReq = Object.keys(reqs).length;
-  const rows: any[] = [[ib('🏫 Maktablar va natijalar', 'xh:sch'), ib('👩‍🏫 Imtihon ustozlari', 'xh:tch')]];
+  const rows: any[] = [[ib('🏫 Maktablar va natijalar', 'xh:sch'), ib('👩‍🏫 Imtihon ustozlari', 'xh:tch')], [ib('🧒 Kids ustozlar', 'xh:kids')]];
   if (top) rows.push([ib(`🎓 Ruxsatlar${nReq ? ` (🆕 ${nReq})` : ''}`, 'epr:list'), ib(`🏆 Maktab so‘rovlari${olqPend ? ` (🆕 ${olqPend})` : ''}`, 'olq:list')], [ib(`🔔 Bildirishnomalar shu botga: ${alerts === false ? '❌ o‘chiq' : '✅ yoqilgan'}`, 'xh:ntf')]);
   if (u) rows.push([{ text: `🔗 @${u} ni ochish`, url: `https://t.me/${u}` }]);
   await send(chatId, `🎓 <b>Imtihon boti</b>${u ? ` · @${esc(u)}` : ''} — Markaz botiga ulangan\n\n🧒 Kids Mock arizalari: <b>${regAll}</b> (shu oy ${regMonth})\n📝 Maktab testi varaqlari (7 kun): <b>${omr7}</b>\n🏫 Maktablar: <b>${(schools.data || []).length}</b>\n👩‍🏫 Imtihon ustozlari: <b>${tAct}</b>${tPend ? ` · ⏳ tasdiq kutmoqda ${tPend}` : ''}\n👮 Nazoratchi / ustoz / maktab vakillari: <b>${prAct}</b>${nReq ? `\n🆕 Ruxsat so‘rovlari: <b>${nReq}</b>` : ''}${olqPend ? `\n🏆 Olimpiada so‘rovlari: <b>${olqPend}</b>` : ''}\n\n🔔 Imtihon boti xabarlari (natija, Kids Mock, Excel, ustozlar) ${alerts === false ? 'imtihon botidagi admin chatga boradi' : '<b>shu botga</b> keladi'}.`, { reply_markup: { inline_keyboard: rows } });
@@ -3944,6 +3944,22 @@ async function examTeacherSet(chatId: number, tgId: number, active: boolean) {
   await examSend(Number(t.chat_id || t.tg_id), active ? `✅ <b>${esc(t.full_name)}</b>, siz imtihon botida ustoz sifatida tasdiqlandingiz! /start bosing.` : '🚫 Imtihon botidagi ustoz ruxsatingiz yopildi.');
   await send(chatId, `${active ? '✅ Tasdiqlandi' : '🚫 Bloklandi'}: ${esc(t.full_name)} (imtihon boti)`);
 }
+// 🧒 Kids ustozlar: guruh nomida "Kids" bo'lmasa ham barcha guruhlari Kids Mock'ga ochiladi (imtihon boti)
+async function kidsTeachersView(chatId: number) {
+  const cur = (await getSetting<Record<string, string>>('kidsTeachers', {})) || {};
+  const { data } = await admin.rpc('crm_edu_links', { p_teacher: null, p_student: null });
+  const m = new Map<string, { name: string; subj: Set<string>; n: Set<string>; kidsGr: boolean }>();
+  for (const l of (data as any[]) || []) {
+    if (!l.subject || !l.teacher_id) continue;
+    const x = m.get(l.teacher_id) || m.set(l.teacher_id, { name: l.teacher_name, subj: new Set(), n: new Set(), kidsGr: false }).get(l.teacher_id)!;
+    x.subj.add(l.subject); x.n.add(l.student_id); if (/kids/i.test(String(l.group_name || ''))) x.kidsGr = true;
+  }
+  const list = [...m.entries()].sort((a, b) => Number(!!cur[b[0]]) - Number(!!cur[a[0]]) || a[1].name.localeCompare(b[1].name)).slice(0, 40);
+  const top = role() === 'top';
+  await send(chatId, `🧒 <b>Kids ustozlar</b> (imtihon boti)\nKids Mock’ga o‘quvchini faqat Kids ustozi ro‘yxatga oladi. Guruh nomida “Kids” bo‘lsa — avtomatik; bo‘lmasa shu yerda belgilang (ustozning <b>barcha</b> guruhlari Kids hisoblanadi).\n\n${list.map(([id, x]) => `${cur[id] ? '✅' : x.kidsGr ? '🧒' : '⬜'} ${esc(x.name)} · ${[...x.subj].join(', ')} · ${x.n.size} o‘q.`).join('\n') || '—'}\n\n✅ belgilangan · 🧒 guruh nomida Kids · ⬜ yo‘q`, {
+    reply_markup: { inline_keyboard: [...(top ? list.filter(([, x]) => !x.kidsGr).map(([id, x]) => [ib(`${cur[id] ? '✅' : '⬜'} ${x.name}`.slice(0, 60), `xk:${id}`)]) : []), [ib('⬅️ Imtihon boti', 'xh:home')]] }
+  });
+}
 async function examHubCallback(chatId: number, data: string) {
   const p = data.split(':');
   if (p[0] === 'xt') {
@@ -3954,6 +3970,20 @@ async function examHubCallback(chatId: number, data: string) {
   if (data === 'xh:sch') return examSchools(chatId);
   if (p[1] === 's') return examSchool(chatId, p.slice(2).join(':'));
   if (data === 'xh:tch') return examTeachers(chatId);
+  if (data === 'xh:kids') return kidsTeachersView(chatId);
+  if (p[0] === 'xk') {
+    if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer.');
+    const tid = p[1];
+    const cur = (await getSetting<Record<string, string>>('kidsTeachers', {})) || {};
+    const { data: lk } = await admin.rpc('crm_edu_links', { p_teacher: tid, p_student: null });
+    const name = String((lk as any[])?.[0]?.teacher_name || cur[tid] || tid);
+    const on = !cur[tid];
+    if (on) cur[tid] = name; else delete cur[tid];
+    await admin.from('crm_settings').upsert({ key: 'kidsTeachers', value: cur });
+    const { data: et } = await admin.from('crm_exam_teachers').select('tg_id').eq('edu_teacher_id', tid).eq('status', 'active');
+    for (const t of et || []) await examSend(t.tg_id, on ? '🧒 Siz <b>Kids ustozi</b> sifatida belgilandingiz — barcha guruhlaringiz Kids Mock’ga ochildi.\n👩‍🏫 “Ustozlar” bo‘limida o‘quvchilaringizni ro‘yxatga oling (sinf → daraja).' : 'ℹ️ Kids ustozi belgisi olib tashlandi.').catch(() => {});
+    return kidsTeachersView(chatId);
+  }
   if (data === 'xh:ntf') {
     if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer.');
     const cur = await getSetting<boolean>('examAlertsToEdu', true);
@@ -5609,7 +5639,7 @@ function cbAllowed(data: string, r: Role) {
   if (r === 'finance') return ['fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'rent', 'x'].includes(p);
   if (r === 'media') return ['ai', 'ph', 'sch'].includes(p);
   if (r === 'top') return true;
-  if (r === 'senior') return !['al', 'olq', 'epr', 'bf', 'pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);
+  if (r === 'senior') return !['xk', 'al', 'olq', 'epr', 'bf', 'pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);
   if (r === 'service') return svc.includes(p);
   if (r === 'teacher') return tch.includes(p);
   return false;
@@ -6033,7 +6063,7 @@ async function onCallback(q: any) {
   if (data.startsWith('epr:')) return eprCallback(chatId, data, s);
   if (data.startsWith('bf:')) return bfCallback(chatId, data, s);
   if (data.startsWith('olq:')) return olqCallback(chatId, data);
-  if (data.startsWith('xh:') || data.startsWith('xt:')) return examHubCallback(chatId, data);
+  if (data.startsWith('xh:') || data.startsWith('xt:') || data.startsWith('xk:')) return examHubCallback(chatId, data);
   if (data === 'ub:list') return blockedPanel(chatId);
   if (data === 'vch:r') return voucherView(chatId, true);
   if (/^ue:[np]:\d+$/.test(data)) { const [, f, id] = data.split(':'); await setSession(chatId, 'ue_edit', { tgId: Number(id), field: f }); return void send(chatId, f === 'p' ? '📱 Yangi raqamni yozing (+998 90 123 45 67):' : '👤 Yangi ism-familiyani yozing:', { reply_markup: CANCEL_KB }); }
