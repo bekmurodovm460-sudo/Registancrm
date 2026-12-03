@@ -1054,7 +1054,7 @@ async function prChooseSchool(chatId: number, p: any) {
   const list = (schools || []).map(x => ({ id: x.id as string, name: ((x.data as any)?.name || x.id) as string }));
   if (!list.length) return void send(chatId, 'Maktablar topilmadi.', { reply_markup: MENU });
   await setSession(chatId, 'pr_school', { proctorId: p.id, proctorName: p.full_name, schoolFilter: p.school_id || null });
-  await send(chatId, '📥 <b>Excel yuklash</b> — o‘quvchilar ro‘yxatini CRM’ga maktab va sinf bo‘yicha joylash.', { reply_markup: { inline_keyboard: [[ib('📥 Excel yuklash', 'xl:start')]] } });
+  await send(chatId, '📥 <b>Excel yuklash</b> — o‘quvchilar ro‘yxatini CRM’ga maktab va sinf bo‘yicha joylash.', { reply_markup: { inline_keyboard: [[ib('📥 Excel yuklash', 'xl:start'), ib('↩️ Importni bekor qilish', 'bu:list')]] } });
   if (list.length === 1) return prChooseGrade(chatId, list[0].id);
   await send(chatId, '🏫 Maktabni tanlang:\n\n<i>📥 EvalBee natija faylini yoki 📋 o‘quvchilar ro‘yxatini (Excel) shu chatga yuborishingiz mumkin — CRM’ga maktab va sinf bo‘yicha joylanadi.</i>', { reply_markup: { inline_keyboard: list.map(x => [{ text: `🏫 ${x.name}`, callback_data: `ps:${x.id}` }]) } });
 }
@@ -1169,7 +1169,7 @@ async function excelSection(chatId: number, userId: number) {
   await send(chatId, '📥 <b>Excel yuklash</b>\n\nO‘quvchilar ro‘yxatini <b>Excel (.xlsx)</b> yoki <b>CSV</b> fayl qilib shu chatga yuboring — CRM’ga maktab va sinf bo‘yicha joylayman.\n\n' +
     '📄 Ustunlar (sarlavha bilan):\n• <b>F.I.Sh.</b> (yoki “Ism familiya”) — shart\n• <b>Sinf</b> — 5-A, 5a, 5 «А» ko‘rinishida\n• <b>Maktab</b> — ixtiyoriy (bo‘lmasa so‘rayman)\n• <b>Telefon</b> — ixtiyoriy\n\n' +
     '💡 Sinf ustuni bo‘lmasa: har sinfni alohida varaqqa (“5-A” nomi bilan) yoki “5-A sinf” sarlavhasi ostiga yozing.\n\nYozishdan oldin xulosani ko‘rsataman, siz tasdiqlaysiz.', {
-    reply_markup: { inline_keyboard: [[ib('❌ Bekor qilish', 'ro:x')]] }
+    reply_markup: { inline_keyboard: [[ib('↩️ Oldingi importni bekor qilish', 'bu:list')], [ib('❌ Bekor qilish', 'ro:x')]] }
   });
 }
 
@@ -1207,6 +1207,57 @@ async function rosterPreview(chatId: number) {
     reply_markup: { inline_keyboard: [[ib('✅ CRM’ga joylash', 'ro:ok'), ib('❌ Bekor qilish', 'ro:x')]] }
   });
 }
+// ↩️ Excel importlari jurnali va bekor qilish
+async function logImport(o: { kind: 'roster' | 'results'; chatId: number; tgId?: number | null; by?: string | null; file?: string | null; school?: string | null; summary: string; undo: any }) {
+  const { data, error } = await admin.from('crm_bot_imports').insert({ kind: o.kind, chat_id: o.chatId, tg_id: o.tgId || o.chatId, by_name: o.by || null, file: o.file || null, school_id: o.school || null, summary: o.summary, undo: o.undo }).select('id').single();
+  if (error) console.error('logImport', error.message);
+  return (data as any)?.id || null;
+}
+const fmtImpAt = (t: string) => !Date.parse(t) ? '' : new Date(Date.parse(t) + 5 * 3600_000).toISOString().slice(5, 16).replace('T', ' ').replace(/^(\d\d)-(\d\d)/, '$2.$1');
+async function undoList(chatId: number) {
+  const { data } = await admin.from('crm_bot_imports').select('id,kind,by_name,file,summary,created_at').is('undone_at', null).order('created_at', { ascending: false }).limit(10);
+  if (!data?.length) return void send(chatId, '↩️ Bekor qilinadigan Excel importi yo‘q.', { reply_markup: MENU });
+  await send(chatId, '↩️ <b>Oxirgi Excel importlari</b> — qaysi birini bekor qilamiz?\n\n' + data.map((r: any) =>
+    `• <b>${fmtImpAt(r.created_at)}</b> · ${r.kind === 'roster' ? '📋 ro‘yxat' : '🏫 natijalar'} · ${esc(r.by_name || '')}\n   ${esc(r.file || '')} — ${esc(r.summary || '')}`).join('\n'), {
+    reply_markup: { inline_keyboard: data.map((r: any) => [ib(`↩️ ${fmtImpAt(r.created_at)} · ${String(r.file || r.kind).slice(0, 28)}`, `bu:ask:${r.id}`)]) }
+  });
+}
+async function undoAsk(chatId: number, id: number) {
+  const { data: r } = await admin.from('crm_bot_imports').select('*').eq('id', id).maybeSingle();
+  if (!r) return void send(chatId, 'Import topilmadi.', { reply_markup: MENU });
+  if (r.undone_at) return void send(chatId, `Bu import allaqachon bekor qilingan (${fmtImpAt(r.undone_at)}${r.undone_by ? ', ' + esc(r.undone_by) : ''}).`, { reply_markup: MENU });
+  const u = r.undo || {};
+  const lines = [
+    (u.created || []).length ? `🗑 ${u.created.length} ta yangi qo‘shilgan o‘quvchi o‘chiriladi` : '',
+    (u.before || []).length ? `🔄 ${u.before.length} ta o‘quvchining bali avvalgi holatiga qaytariladi` : '',
+    (u.phones || []).length ? `📞 ${u.phones.length} ta qo‘shilgan telefon bo‘shatiladi` : '',
+    (u.subs || []).length ? `📝 ${u.subs.length} ta natija yozuvi o‘chiriladi` : '',
+    (u.classes || []).length ? `🗂 yangi yaratilgan ${u.classes.length} ta sinf (bo‘sh qolsa) o‘chiriladi` : '',
+    (u.schools || []).length ? `🏫 yangi yaratilgan ${u.schools.length} ta maktab (bo‘sh qolsa) o‘chiriladi` : ''
+  ].filter(Boolean);
+  await send(chatId, `↩️ <b>Importni bekor qilish</b>\n${r.kind === 'roster' ? '📋 Excel ro‘yxat' : '🏫 Maktab natijalari'} · ${fmtImpAt(r.created_at)} · ${esc(r.by_name || '')}\n📄 ${esc(r.file || '')}\n\n${lines.join('\n') || 'O‘zgarish yo‘q.'}\n\nℹ️ Import’dan keyin CRM’da tahrir qilingan o‘quvchilar o‘chirilmaydi.\n\nRostdan bekor qilinsinmi?`, {
+    reply_markup: { inline_keyboard: [[ib('✅ Ha, bekor qilish', `bu:do:${id}`), ib('❌ Yo‘q', 'bu:no')]] }
+  });
+}
+async function undoDo(chatId: number, id: number, pr: any) {
+  await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'typing' });
+  const { data, error } = await admin.rpc('crm_bot_undo_import', { p_id: id, p_by: pr?.full_name || null });
+  const r: any = data || {};
+  if (error || !r.ok) return void send(chatId, r.error === 'already' ? 'Bu import allaqachon bekor qilingan.' : `⚠️ Bekor qilib bo‘lmadi: ${esc(error?.message || r.error || 'xato')}`, { reply_markup: MENU });
+  const txt = `↩️ <b>Import bekor qilindi</b>\n\n` + [
+    r.deleted ? `🗑 O‘chirildi: <b>${r.deleted}</b> o‘quvchi` : '',
+    r.kept ? `✋ Qoldirildi (keyin tahrir qilingan): <b>${r.kept}</b>${(r.keptNames || []).length ? ` — ${esc(r.keptNames.join(', '))}` : ''}` : '',
+    r.restored ? `🔄 Bali qaytarildi: <b>${r.restored}</b>` : '',
+    r.skipped ? `⏭ Keyin yangi natija yozilgani uchun tegilmadi: ${r.skipped}` : '',
+    r.phonesCleared ? `📞 Telefon bo‘shatildi: ${r.phonesCleared}` : '',
+    r.subs ? `📝 Natija yozuvi o‘chirildi: ${r.subs}` : '',
+    r.classes ? `🗂 Bo‘sh sinf o‘chirildi: ${r.classes}` : '',
+    r.schools ? `🏫 Bo‘sh maktab o‘chirildi: ${r.schools}` : ''
+  ].filter(Boolean).join('\n');
+  await send(chatId, txt, { reply_markup: MENU });
+  await notifyAdmin(`↩️ Excel import bekor qilindi (bot): ${esc(pr?.full_name || '')} · #${id} · ${r.deleted || 0} o‘chirildi, ${r.restored || 0} bali qaytarildi, ${r.kept || 0} qoldirildi`);
+}
+
 async function rosterImport(chatId: number) {
   const s = await getSession(chatId);
   if (s.step !== 'ro_confirm') return void send(chatId, 'Faylni qaytadan yuboring.', { reply_markup: MENU });
@@ -1214,14 +1265,23 @@ async function rosterImport(chatId: number) {
   await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'typing' });
   const rows = (s.data.rows || []).filter((r: any) => r.school && r.cls);
   const tot = { created: 0, existed: 0, phones: 0, newClasses: 0, newSchools: 0 };
+  const undo: any = { created: [], phones: [], classes: [], schools: [] };
+  let failMsg = '';
   for (let i = 0; i < rows.length; i += 400) {
     const { data, error } = await admin.rpc('crm_bot_import_roster', { p_rows: rows.slice(i, i + 400), p_by: s.data.by || null });
-    if (error) { await setSession(chatId, null); return void send(chatId, `⚠️ Xatolik: ${esc(error.message)}\n${i ? `${i} ta o‘quvchi joylandi.` : ''}`, { reply_markup: MENU }); }
+    if (error) { failMsg = `⚠️ Xatolik: ${esc(error.message)}\n${i ? `${i} ta o‘quvchi joylandi.` : ''}`; break; }
     for (const k of Object.keys(tot) as (keyof typeof tot)[]) tot[k] += Number((data as any)?.[k]) || 0;
+    const d: any = data || {};
+    undo.created.push(...(d.createdIds || [])); undo.phones.push(...(d.phoneIds || [])); undo.classes.push(...(d.classes || [])); undo.schools.push(...(d.schools || []));
   }
   await setSession(chatId, null);
+  const summary = `${tot.created} yangi o‘quvchi, ${tot.phones} telefon${tot.newClasses ? `, ${tot.newClasses} sinf` : ''}${tot.newSchools ? `, ${tot.newSchools} maktab` : ''}`;
+  const impId = (undo.created.length || undo.phones.length || undo.classes.length || undo.schools.length)
+    ? await logImport({ kind: 'roster', chatId, tgId: s.data.tgId, by: s.data.by, file: s.data.file, school: rows[0]?.school || null, summary, undo }) : null;
+  const undoKb = impId ? { inline_keyboard: [[ib('↩️ Bu importni bekor qilish', `bu:ask:${impId}`)]] } : MENU;
+  if (failMsg) return void send(chatId, failMsg, { reply_markup: undoKb });
   const groups = groupRoster(rows.map((r: any) => ({ cls: r.cls, school: r.school, schoolName: r.schoolName })));
-  await send(chatId, `✅ <b>Ro‘yxat CRM’ga joylandi</b>\n\n➕ Yangi o‘quvchi: <b>${tot.created}</b>\n♻️ Avvaldan bor edi: <b>${tot.existed}</b>${tot.phones ? ` (${tot.phones} tasiga telefon qo‘shildi)` : ''}${tot.newClasses ? `\n🆕 Yangi sinf: ${tot.newClasses}` : ''}${tot.newSchools ? `\n🏫 Yangi maktab: ${tot.newSchools}` : ''}\n\n${groups.map(g => `🏫 ${esc(g.school)}: ${g.classes.map(c => `${esc(c.cls)} (${c.n})`).join(', ')}`).join('\n')}`.slice(0, 4000), { reply_markup: MENU });
+  await send(chatId, `✅ <b>Ro‘yxat CRM’ga joylandi</b>\n\n➕ Yangi o‘quvchi: <b>${tot.created}</b>\n♻️ Avvaldan bor edi: <b>${tot.existed}</b>${tot.phones ? ` (${tot.phones} tasiga telefon qo‘shildi)` : ''}${tot.newClasses ? `\n🆕 Yangi sinf: ${tot.newClasses}` : ''}${tot.newSchools ? `\n🏫 Yangi maktab: ${tot.newSchools}` : ''}\n\n${groups.map(g => `🏫 ${esc(g.school)}: ${g.classes.map(c => `${esc(c.cls)} (${c.n})`).join(', ')}`).join('\n')}`.slice(0, 4000), { reply_markup: undoKb });
   await notifyAdmin(`📋 Excel ro‘yxat (bot): ${esc(s.data.by || '')} · ${esc(s.data.file || '')} — ${tot.created} yangi, ${tot.existed} bor edi`);
 }
 
@@ -1335,10 +1395,12 @@ async function ebWriteSchool(chatId: number) {
   const ids = items.filter((x: any) => x.sid).map((x: any) => x.sid);
   const cur = new Map<number, any>();
   for (let i = 0; i < ids.length; i += 200) { const { data } = await admin.from('crm_students').select('id,data').in('id', ids.slice(i, i + 200)); (data || []).forEach((r: any) => cur.set(Number(r.id), r.data || {})); }
+  const undo: any = { at: now, created: [], before: [], subs: [], rpcMatched: 0 };
   const work = items.map((x: any) => async () => {
     if (x.sid) {
       const d = cur.get(Number(x.sid));
       if (!d) { errs.push(x.name); return; }
+      undo.before.push({ id: Number(x.sid), q1: d.q1 ?? null, q2: d.q2 ?? null, score: d.score ?? null, lastExam: d.lastExam ?? null, phone: d.phone ?? null, callStatus: d.callStatus ?? null });
       const patch: any = { ...d, q1: x.q1, q2: x.q2, score: x.score, lastExam: { test: x.test, score: x.score, at: now } };
       if (!d.phone && x.filePhone) { patch.phone = x.filePhone; if (!d.callStatus || d.callStatus === 'Raqamsiz') patch.callStatus = 'Yangi'; x.phone = x.filePhone; phoneAdded++; }
       const { error } = await admin.from('crm_students').update({ data: patch, updated_at: now }).eq('id', x.sid);
@@ -1349,17 +1411,21 @@ async function ebWriteSchool(chatId: number) {
       if (error) { errs.push(x.name); return; }
       const row = (r as any[])?.[0];
       x.sid = row?.student_id || null; x.crmName = row?.full_name || x.name;
-      row?.matched ? updated++ : created++;
+      if (row?.matched) { updated++; undo.rpcMatched++; } else { created++; if (x.sid) undo.created.push(Number(x.sid)); }
     }
   });
   for (let i = 0; i < work.length; i += 8) await Promise.all(work.slice(i, i + 8).map((f: any) => f()));
   const subs = items.map((x: any) => ({ test_code: x.test, source: 'evalbee-bot', chat_id: chatId, student_name: x.name, correct: x.correct ?? (x.q1 + x.q2), q1_correct: x.q1, q2_correct: x.q2, score: x.score, school_id: school, class_name: x.cls, student_id: x.sid || null, proctor_id: s.data.proctorId, details: { file: s.data.file, row: x.row, match: x.kind } }));
-  if (subs.length) await admin.from('crm_omr_submissions').insert(subs);
+  if (subs.length) {
+    const { data: ins } = await admin.from('crm_omr_submissions').insert(subs).select('id');
+    undo.subs = (ins || []).map((r: any) => r.id);
+  }
   await setSession(chatId, null);
+  const impId = await logImport({ kind: 'results', chatId, tgId: s.data.tgId, by: s.data.proctorName, file: s.data.file, school, summary: `${schoolName}: ${updated} natija, ${created} yangi o‘quvchi`, undo });
   const withPhone = items.filter((x: any) => x.phone || x.sphone).length;
   await send(chatId,
     `✅ <b>Natijalar CRM’ga yozildi</b> · ${esc(schoolName)}\n\n🔄 Bor o‘quvchilarga natija: <b>${updated}</b>${phoneAdded ? ` (📞 ${phoneAdded} tasiga fayldagi raqam qo‘shildi)` : ''}\n🆕 Sinfga yangi qo‘shildi: <b>${created}</b>\n📞 Raqami bor: <b>${withPhone}</b> / ${items.length}` +
-    `${(s.data.skipped || []).length ? `\n⚠️ O‘tkazib yuborildi: <b>${s.data.skipped.length}</b>` : ''}${errs.length ? `\n❗ Xato: ${errs.length} (${esc(errs.slice(0, 5).join(', '))})` : ''}\n\n📄 Natija va raqamlar jadvali quyida 👇`, { reply_markup: MENU });
+    `${(s.data.skipped || []).length ? `\n⚠️ O‘tkazib yuborildi: <b>${s.data.skipped.length}</b>` : ''}${errs.length ? `\n❗ Xato: ${errs.length} (${esc(errs.slice(0, 5).join(', '))})` : ''}\n\n📄 Natija va raqamlar jadvali quyida 👇`, { reply_markup: impId ? { inline_keyboard: [[ib('↩️ Bu importni bekor qilish', `bu:ask:${impId}`)]] } : MENU });
   await ebSendXlsx(chatId, items, schoolName, `📄 <b>${esc(schoolName)}</b> — natijalar va CRM’dagi raqamlar (raqamlilar yuqorida, ball bo‘yicha)`);
   await notifyAdmin(`📥 Maktab natijalari (bot): ${esc(s.data.proctorName || '')} · ${esc(schoolName)} · ${updated} yangilandi, ${created} yangi, ${(s.data.skipped || []).length} o‘tkazildi`);
 }
@@ -1426,7 +1492,7 @@ async function sendHome(chatId: number, firstName = '', userId?: number) {
   ];
   // Nazoratchi/ustozlar uchun: Excel ro'yxatni CRM'ga yuklash (ota-onalarga ko'rinmaydi)
   if (pr?.role === 'maktab') rows.unshift([ib('🏫 Maktab profili', 'sp:home')]);
-  else if (pr) rows.push([ib('📥 Excel yuklash (CRM’ga ro‘yxat)', 'xl:start')], [ib('📸 Tadbir rasmlari', 'se:new'), ib('📝 O‘zlashtirish ballari', 'sm:new')]);
+  else if (pr) rows.push([ib('📥 Excel yuklash (CRM’ga ro‘yxat)', 'xl:start')], [ib('↩️ Excel importni bekor qilish', 'bu:list')], [ib('📸 Tadbir rasmlari', 'se:new'), ib('📝 O‘zlashtirish ballari', 'sm:new')]);
   if (te?.status === 'active') rows.unshift([ib('👩‍🏫 Kids Mock: o‘quvchilarim', 'tm:h')]);
   if (app) rows.push([{ text: '📱 Ilovani ochish', web_app: { url: app } }]);
   const caption = '<b>Registan LC</b> — you belong here! 🧡\n\n' +
@@ -2265,6 +2331,16 @@ async function routeCallback(q: any) {
     if (data === 'ro:schtext' && s.step === 'ro_school') { await setSession(chatId, 'ro_school_text', s.data); return void send(chatId, '🏫 Maktab raqamini yoki nomini yozing (masalan: <b>15</b> yoki <b>15-maktab</b>):'); }
     if (data === 'ro:ok') return rosterImport(chatId);
     return void send(chatId, s.step === 'ro_busy' ? '⏳ Joylanmoqda…' : 'Faylni qaytadan yuboring.', { reply_markup: MENU });
+  }
+  // ↩️ Excel importlarini bekor qilish
+  if (data.startsWith('bu:')) {
+    const pr = await getProctor(q.from?.id);
+    if (!pr) return void send(chatId, '⛔ Ruxsat yo‘q.', { reply_markup: MENU });
+    if (data === 'bu:list') return undoList(chatId);
+    if (data === 'bu:no') return void send(chatId, 'Bekor qilinmadi — import o‘z holicha qoldi.', { reply_markup: MENU });
+    if (data.startsWith('bu:ask:')) return undoAsk(chatId, Number(data.slice(7)));
+    if (data.startsWith('bu:do:')) return undoDo(chatId, Number(data.slice(6)), pr);
+    return;
   }
   // EvalBee
   if (data.startsWith('eb:') || data.startsWith('ebs:') || data.startsWith('ebc:') || data.startsWith('ebk:')) {
