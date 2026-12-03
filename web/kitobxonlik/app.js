@@ -77,6 +77,32 @@ $('a-btn').onclick = async () => {
   if (signUp && !r.data.session) { $('a-msg').style.color = '#059669'; $('a-msg').textContent = 'Emailingizga tasdiqlash xati yuborildi.'; return; }
   boot();
 };
+// 📲 Parolsiz kirish: botdagi bir martalik kod → sessiya
+async function codeLogin(code) {
+  $('a-msg').style.color = ''; $('a-msg').textContent = '';
+  const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.length < 8) { $('a-msg').textContent = 'Botdan kelgan 8 belgili kodni kiriting'; return; }
+  $('c-btn').disabled = true; $('c-btn').textContent = '⏳ Tekshirilmoqda…';
+  try {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/ka-admin`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY }, body: JSON.stringify({ action: 'code_login', code: clean }) });
+    const r = await res.json().catch(() => ({ ok: false, error: 'Tarmoq xatosi' }));
+    if (!r.ok) throw new Error(r.error || 'Kirib bo‘lmadi');
+    const { error } = await sb.auth.setSession({ access_token: r.access_token, refresh_token: r.refresh_token });
+    if (error) throw error;
+    if (location.hash.startsWith('#kod=')) history.replaceState(null, '', location.pathname + location.search);
+    boot();
+  } catch (e) { $('a-msg').textContent = e.message || String(e); }
+  finally { $('c-btn').disabled = false; $('c-btn').textContent = 'Kod bilan kirish'; }
+}
+$('c-btn').onclick = () => codeLogin($('c-code').value);
+$('c-code').addEventListener('keydown', e => { if (e.key === 'Enter') codeLogin($('c-code').value); });
+$('c-code').addEventListener('input', e => {
+  const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  e.target.value = v.length > 4 ? `${v.slice(0, 4)}-${v.slice(4)}` : v;
+});
+// Botdagi “🌐 Brauzerda ochish” havolasi: #kod=XXXXXXXX
+if (location.hash.startsWith('#kod=')) { const k = location.hash.slice(5); setTimeout(() => { $('c-code').value = k; codeLogin(k); }, 50); }
+
 window.logout = async () => { await sb.auth.signOut(); location.reload(); };
 
 async function boot() {
@@ -95,7 +121,7 @@ async function boot() {
   $('app').classList.remove('hidden');
   await loadSettings();
   buildNav();
-  const v = location.hash.slice(1);
+  const v = location.hash.startsWith('#kod=') ? '' : location.hash.slice(1);
   go(NAV.some(n => n.id === v && n.roles.includes(role())) ? v : 'home');
   if (new URLSearchParams(location.search).get('go') === 'new' && is('admin', 'moderator')) setTimeout(() => newLesson(), 400);
   subscribe();

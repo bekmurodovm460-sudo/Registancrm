@@ -8,7 +8,7 @@
 // =========================================================
 import {
   admin, ACADEMY, botToken, DEFAULT_MEMBERSHIP, DEFAULT_RULES, esc, fmtDate, getSecret, getSetting, isPaid, meetButton,
-  Membership, money, notifyStaff, Rules, send, tg, webhookSecret
+  Membership, money, notifyStaff, Rules, send, sha256Hex, tg, webhookSecret
 } from '../_shared/common.ts';
 import { sendBookFile, sendCertificate } from '../_shared/academy.ts';
 
@@ -695,6 +695,7 @@ async function adminPanel(chatId: number) {
     reply_markup: { inline_keyboard: [
       [{ text: '➕ 🎧 Audio kitob', callback_data: 'ap:audio' }, { text: '➕ 📄 PDF kitob', callback_data: 'ap:pdf' }],
       [{ text: `${mark(docs.nizom)} 📜 Tanlov nizomi`, callback_data: 'ap:nizom' }, { text: `${mark(docs.list)} 📋 Kitoblar ro‘yxati`, callback_data: 'ap:list' }],
+      [{ text: '📱 Ilovaga kirish (parolsiz)', callback_data: 'ap:login' }],
       [{ text: '📚 Kitoblarni boshqarish', callback_data: 'ap:books' }],
       [{ text: '🎓 Kurs arizalari', callback_data: 'ap:regs' }, { text: '📊 Statistika', callback_data: 'ap:stats' }]
     ] }
@@ -714,6 +715,7 @@ async function adminPanelAction(chatId: number, a: string) {
     const cur = docs[a as 'nizom' | 'list'];
     return void send(chatId, `${DOC_TITLE[a]}\n\n${cur?.fileId || cur?.text ? `Hozirgisi: ${cur.fileName ? esc(cur.fileName) : cur.text ? 'matn' : 'fayl'} (${cur.updatedAt ? fmtDate(cur.updatedAt) : ''}). Yangisi uni almashtiradi.\n\n` : ''}Faylni yuboring (PDF, Word, rasm) <b>yoki</b> matnini shu yerga yozing:`, { reply_markup: CANCEL_KB });
   }
+  if (a === 'login') return loginCode(chatId, chatId);
   if (a === 'books') return adminBooks(chatId);
   if (a === 'regs') return adminCourseRegs(chatId);
   if (a === 'stats') return adminStats(chatId);
@@ -736,6 +738,23 @@ async function adminSaveDoc(chatId: number, s: Session, m: any) {
     reply_markup: { inline_keyboard: [[{ text: '📢 Hammaga e’lon qilish', callback_data: `ad:${doc}` }], [{ text: '🛠 Admin panel', callback_data: 'ap:panel' }]] }
   });
   await send(chatId, 'Menyu 👇', { reply_markup: await menu() });
+}
+
+// ---------------- 📱 Ilovaga parolsiz kirish ----------------
+const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+async function loginCode(chatId: number, tgId: number) {
+  const staff = await getStaff(tgId);
+  const { data: ba } = await admin.from('ka_bot_admins').select('tg_user_id').eq('tg_user_id', tgId).maybeSingle();
+  if (!ba && (!staff || staff.role === 'pending')) return void send(chatId, '🔒 Ilovaga kirish faqat xodimlar uchun. Avval: /admin KOD');
+  const rnd = crypto.getRandomValues(new Uint8Array(8));
+  const code = [...rnd].map(b => CODE_ABC[b % CODE_ABC.length]).join('');
+  // Shu odamning eski ishlatilmagan kodlari bekor
+  await admin.from('ka_login_codes').delete().eq('tg_user_id', tgId).is('used_at', null);
+  await admin.from('ka_login_codes').insert({ code_hash: await sha256Hex(code), tg_user_id: tgId, expires_at: new Date(Date.now() + 5 * 60000).toISOString() });
+  const appUrl = await getSetting<string>('appUrl', '');
+  const pretty = `${code.slice(0, 4)}-${code.slice(4)}`;
+  await send(chatId, `📱 <b>Ilovaga kirish kodi</b>\n\n<code>${pretty}</code>\n\n⏳ 5 daqiqa amal qiladi, bir marta ishlatiladi.\nIlovada “📲 Telegram kodi bilan kirish” → kodni kiriting.\n\n⚠️ Kodni hech kimga bermang.`,
+    appUrl ? { reply_markup: { inline_keyboard: [[{ text: '🌐 Brauzerda ochish', url: `${appUrl}#kod=${code}` }]] } } : {});
 }
 
 /** A'zoga hujjatni yuborish (nizom / ro'yxat) */
@@ -900,6 +919,7 @@ async function onMessage(m: any) {
   const staff = await getStaff(m.from.id);
   if (cmd === '/yukla') return startUpload(chatId, staff);
   if (cmd === '/admin') return adminLogin(chatId, m, arg);
+  if (cmd === '/kirish') return loginCode(chatId, m.from.id);
   const isAdm = await isAdmin(m.from.id, staff);
   if (isAdm) {
     if (raw === B_ADMIN || cmd === '/panel') return adminPanel(chatId);

@@ -5,7 +5,7 @@
 // =========================================================
 import {
   admin, ACADEMY, callerStaff, cors, DEFAULT_MEMBERSHIP, esc, fmtDate, getSecret, getSetting, json, meetButton,
-  Membership, money, send, sleep, SUPABASE_URL, tg, webhookSecret
+  Membership, money, send, sha256Hex, sleep, SUPABASE_URL, tg, webhookSecret
 } from '../_shared/common.ts';
 import { gradeReview, publishContest, sendCertificate } from '../_shared/academy.ts';
 
@@ -78,6 +78,56 @@ async function runCron() {
   return out;
 }
 
+// ---------------------------------------------------------
+// Parolsiz kirish (Telegram kodi)
+// ---------------------------------------------------------
+async function codeLogin(raw: string) {
+  const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const since = new Date(Date.now() - 10 * 60000).toISOString();
+  const { count: fails } = await admin.from('ka_login_fails').select('id', { count: 'exact', head: true }).gte('created_at', since);
+  if ((fails || 0) > 30) return json({ ok: false, error: 'Juda ko‘p noto‘g‘ri urinish. 10 daqiqadan so‘ng qayta urinib ko‘ring.' }, 429);
+  const fail = async (msg: string) => { await admin.from('ka_login_fails').insert({}); return json({ ok: false, error: msg }, 401); };
+  if (code.length < 6) return fail('Kodni to‘liq kiriting');
+
+  const { data: row } = await admin.from('ka_login_codes').select('*').eq('code_hash', await sha256Hex(code)).maybeSingle();
+  if (!row || row.used_at || new Date(row.expires_at).getTime() < Date.now()) return fail('Kod noto‘g‘ri yoki eskirgan. Botdan yangisini oling.');
+  // Bir martalik: faqat birinchi so'rov ishlatadi
+  const { data: used } = await admin.from('ka_login_codes').update({ used_at: new Date().toISOString() }).eq('code_hash', row.code_hash).is('used_at', null).select('code_hash');
+  if (!used?.length) return fail('Kod allaqachon ishlatilgan');
+
+  const tgId = Number(row.tg_user_id);
+  let { data: st } = await admin.from('ka_staff').select('id,role,full_name').eq('tg_user_id', tgId).maybeSingle();
+  if (!st) {
+    // Bot admini (/admin KOD) — ilova hisobini avtomatik ochamiz
+    const { data: ba } = await admin.from('ka_bot_admins').select('*').eq('tg_user_id', tgId).maybeSingle();
+    if (!ba) return json({ ok: false, error: 'Siz ilova xodimi emassiz' }, 403);
+    const email = `tg${tgId}@kitobxonlik.app`;
+    let userId: string | null = null;
+    const { data: created, error: ce } = await admin.auth.admin.createUser({
+      email, email_confirm: true, user_metadata: { app: 'ka', full_name: ba.full_name || 'Admin', tg_user_id: tgId }
+    });
+    if (created?.user) userId = created.user.id;
+    else {
+      // Oldin yaratilgan bo'lsa — topamiz
+      const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+      userId = list?.users?.find(u => u.email === email)?.id || null;
+      if (!userId) throw ce || new Error('user');
+    }
+    await admin.from('ka_staff').upsert({ id: userId, email, full_name: ba.full_name || 'Admin', role: 'admin', tg_user_id: tgId });
+    st = { id: userId, role: 'admin', full_name: ba.full_name || 'Admin' };
+  }
+  if (st.role === 'pending') return json({ ok: false, error: 'Hisobingiz hali tasdiqlanmagan' }, 403);
+
+  const { data: u } = await admin.auth.admin.getUserById(st.id);
+  const email = u?.user?.email;
+  if (!email) return json({ ok: false, error: 'Hisob topilmadi' }, 404);
+  const { data: link, error: le } = await admin.auth.admin.generateLink({ type: 'magiclink', email });
+  if (le || !link?.properties?.hashed_token) throw le || new Error('link');
+  const { data: ses, error: ve } = await admin.auth.verifyOtp({ type: 'magiclink', token_hash: link.properties.hashed_token });
+  if (ve || !ses?.session) throw ve || new Error('session');
+  return json({ ok: true, access_token: ses.session.access_token, refresh_token: ses.session.refresh_token, name: st.full_name, role: st.role });
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ ok: false, error: 'POST kerak' }, 405);
@@ -89,6 +139,11 @@ Deno.serve(async req => {
     const secret = await getSecret('cron_secret');
     if (!secret || req.headers.get('x-cron-secret') !== secret) return json({ ok: false, error: 'forbidden' }, 403);
     try { return json({ ok: true, ...(await runCron()) }); } catch (e) { console.error(e); return json({ ok: false, error: String(e) }, 500); }
+  }
+
+  // Parolsiz kirish: botdagi bir martalik kod → Supabase sessiyasi
+  if (action === 'code_login') {
+    try { return await codeLogin(String(body.code || '')); } catch (e) { console.error('code_login', e); return json({ ok: false, error: 'Kirishda xatolik, qayta urinib ko‘ring' }, 500); }
   }
 
   const staff = await callerStaff(req);

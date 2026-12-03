@@ -61,14 +61,23 @@
         <h1 class="font-serif text-3xl font-black mt-1">Kitobxonlik Akademiyasi</h1>
         <p class="text-xs text-slate-500 mt-1">Boshqaruv paneli</p>
       </div>
-      <div class="space-y-3">
+      <div class="space-y-2 mb-4 p-4 rounded-2xl bg-gold-50 border border-gold-100">
+        <div class="font-black text-sm">📲 Telegram kodi bilan kirish</div>
+        <p class="text-[11px] text-slate-600">Parol shart emas: <b>@Kitobchaxonbot</b>’ga <code>/kirish</code> yozing (yoki 🛠 Admin panel → 📱 Ilovaga kirish) va kelgan kodni kiriting.</p>
+        <input id="c-code" class="inp text-center font-mono text-xl tracking-[0.3em] uppercase" maxlength="9" placeholder="XXXX-XXXX" autocomplete="one-time-code" autocapitalize="characters">
+        <button id="c-btn" class="btn btn-gold w-full justify-center py-2.5">Kod bilan kirish</button>
+      </div>
+      <details class="group">
+        <summary class="text-xs text-slate-500 font-bold cursor-pointer text-center list-none">yoki email va parol bilan ▾</summary>
+      <div class="space-y-3 mt-3">
         <label class="f" id="name-wrap" style="display:none">Ism-familiya<input id="a-name" class="inp"></label>
         <label class="f">Email<input id="a-email" type="email" class="inp" autocomplete="email"></label>
         <label class="f">Parol<input id="a-pass" type="password" class="inp" autocomplete="current-password"></label>
         <button id="a-btn" class="btn btn-gold w-full justify-center py-2.5">Kirish</button>
         <button id="a-toggle" class="text-xs text-gold-600 font-bold w-full">Yangi xodim — ro‘yxatdan o‘tish</button>
-        <div id="a-msg" class="text-xs text-center text-rose-600 font-semibold"></div>
       </div>
+      </details>
+        <div id="a-msg" class="text-xs text-center text-rose-600 font-semibold mt-3"></div>
     </div>
   </div>
 
