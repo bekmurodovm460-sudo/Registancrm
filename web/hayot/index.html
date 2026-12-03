@@ -50,6 +50,9 @@ nav button span{display:block;font-size:20px}nav button.on{color:var(--ac);font-
 .bars div{flex:1;text-align:center;font-size:11px;color:var(--mut)}
 .bars i{display:block;background:linear-gradient(0deg,var(--ac),var(--ac2));border-radius:6px 6px 0 0;min-height:3px;margin-bottom:4px}
 .tag{display:inline-block;background:var(--soft);color:var(--ac);border-radius:8px;padding:1px 8px;font-size:12px}
+#toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:#111c;backdrop-filter:blur(6px);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:.2s;z-index:9;max-width:90%;text-align:center}#toast.show{opacity:1}
+.time{font-size:46px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center;letter-spacing:1px}
+.note{border-top:1px solid var(--line);padding:10px 0}.note p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}.note audio{width:100%;height:36px;margin-top:4px}
 .quote{font-style:italic;opacity:.9;margin-top:10px;font-size:13px}
 </style>
 </head>
@@ -87,7 +90,7 @@ const GOAL_AREAS=['Ibodat','Sport','Kitob / ilm','Salomatlik','Karyera / ish','M
 const QUOTES=['Eng yaxshi amal — doimiy bo‘lsa-da, oz bo‘lgan amaldir.','Kichik qadamlar — katta o‘zgarishning boshlanishi.','Bugungi ishni ertaga qoldirma.','Ilm — qalb nuri.','Kuchli bo‘lish — tanani ham, ruhni ham tarbiyalash.','Vaqt — eng qimmat omonat. Uni beҳuda sarflama.'];
 
 /* ====== Holat ====== */
-const DEF=()=>({days:{},books:[],habits:[{id:uid(),name:'Ertalab mashq',icon:'🏃'},{id:uid(),name:'Qur’on tilovati',icon:'📖'},{id:uid(),name:'Kechqurun rejalashtirish',icon:'📝'}],goals:[],weights:[],cache:{},tasks:[],contacts:[],tx:[],
+const DEF=()=>({days:{},books:[],habits:[{id:uid(),name:'Ertalab mashq',icon:'🏃'},{id:uid(),name:'Qur’on tilovati',icon:'📖'},{id:uid(),name:'Kechqurun rejalashtirish',icon:'📝'}],goals:[],weights:[],cache:{},tasks:[],contacts:[],tx:[],tm:{},notes:[],session:{type:'Zal (kuch)',ex:[]},
   settings:{name:'',city:'Toshkent',waterGoal:8,pageGoal:20,workoutGoal:30,sportDays:4,taskGoal:3,learnGoal:30,budget:0}});
 let S;
 function load(){try{S=JSON.parse(localStorage.getItem(KEY))||DEF()}catch(e){S=DEF()}const d=DEF();for(const k in d)if(S[k]===undefined)S[k]=d[k];S.settings={...d.settings,...S.settings}}
@@ -109,7 +112,7 @@ function dayScores(ds){
   return{
     ibodat:prayCount(d)/5*.7+Math.min(1,extraCount(d)/2)*.3,
     sport:Math.min(1,minsOf(d)/s.workoutGoal),
-    kitob:Math.min(1,pagesOf(d)/s.pageGoal),
+    kitob:Math.min(1,Math.max(pagesOf(d)/s.pageGoal,(d.readMin||0)/30)),
     salomat:(Math.min(1,(d.water||0)/s.waterGoal)+(d.sleep?Math.max(0,1-Math.abs(8-d.sleep)/4):0))/2,
     odat:hs.length?hs.filter(h=>d.habits&&d.habits[h.id]).length/hs.length:0,
     ruh:(d.mood?.4:0)+(d.journal?.3:0)+(d.shukr?.3:0),
@@ -215,7 +218,7 @@ function tabSport(){
   const mx=Math.max(30,...wk.map(x=>minsOf(R(x))));
   const w=[...S.weights].sort((a,b)=>a.d<b.d?-1:1).slice(-10);
   const hist=days.filter(x=>(R(x).workouts||[]).length);
-  return `<div class="card"><h2>💪 Haftalik sport</h2>
+  return `${sessionCard()}<div class="card"><h2>💪 Haftalik sport</h2>
     <div class="row"><div class="stat"><b>${wa}/${S.settings.sportDays}</b>faol kun</div><div class="stat"><b>${wm}</b>daqiqa</div><div class="stat"><b>${streaks().sport}</b>kun ketma-ket</div></div>
     <div class="bars" style="margin-top:14px">${[...wk].reverse().map(x=>{const m=minsOf(R(x));return `<div><i style="height:${m/mx*90}px"></i>${WD[new Date(x+'T12:00').getDay()]}</div>`}).join('')}</div></div>
   <div class="card"><h2>Mashg‘ulot qo‘shish <small>${longDate(cur)}</small></h2>${workoutForm()}</div>
@@ -238,6 +241,7 @@ function tabBooks(){
     <div class="row"><div class="stat"><b>${streaks().kitob}</b>kun ketma-ket</div><div class="stat"><b>${sum(Object.values(S.days),pagesOf)}</b>jami bet</div><div class="stat"><b>${g('reading').length}</b>o‘qilmoqda</div></div></div>
   <div class="card"><h2>Kitob qo‘shish</h2><form data-f="book"><input name="title" placeholder="Kitob nomi" required style="margin-bottom:8px"><div class="grid2"><input name="author" placeholder="Muallif"><input name="total" type="number" min="1" placeholder="Jami bet"></div>
     <div class="row" style="margin-top:8px"><select name="status" style="flex:1"><option value="reading">Hozir o‘qiyman</option><option value="wish">O‘qish ro‘yxatiga</option></select><button class="btn">Qo‘shish</button></div></form></div>
+  ${pomoCard()}${notesCard()}
   ${sec('📖 O‘qilmoqda',g('reading'))}${sec('🔖 O‘qish ro‘yxati',g('wish'))}${sec('🏆 Tugatilgan',g('done'))}`;
 }
 
@@ -314,23 +318,116 @@ function tabStats(){
     <div><div class="mut">Vazifa (kuniga)</div><input type="number" min="1" data-i="set" data-k="taskGoal" value="${s.taskGoal}"></div><div><div class="mut">O‘rganish (daq/kun)</div><input type="number" min="1" data-i="set" data-k="learnGoal" value="${s.learnGoal}"></div></div>
     <div class="mut" style="margin-top:8px">Oylik byudjet (so‘m, 0 — o‘chirilgan)</div><input type="number" min="0" data-i="setb" value="${s.budget||''}" placeholder="0">
     <div class="row" style="margin-top:12px"><button class="btn ghost" data-a="export">⬇️ Zaxira nusxa</button><button class="btn ghost" data-a="import">⬆️ Tiklash</button><input type="file" id="file" accept=".json" hidden></div>
-    <div class="mut" style="margin-top:8px">Ma’lumotlar faqat shu qurilmada (brauzerda) saqlanadi. Muntazam zaxira nusxa oling.</div></div>`;
+    <div class="mut" style="margin-top:8px">Ma’lumotlar faqat shu qurilmada (brauzerda) saqlanadi. Muntazam zaxira nusxa oling. Audio yozuvlar zaxira nusxaga kirmaydi.</div></div>`;
 }
 
 const TABS=[['home','Bugun','🏠',tabHome],['sport','Sport','💪',tabSport],['books','Kitob','📚',tabBooks],['life','Hayot','🧩',tabLife],['goals','Maqsad','🎯',tabGoals],['stats','Hisobot','📊',tabStats]];
+let lastTab='home';
+function snap(){const o={};document.querySelectorAll('#app form[data-f] [name]').forEach(el=>{o[el.form.dataset.f+'.'+el.name]=el.value});return o}
+function restore(o){document.querySelectorAll('#app form[data-f] [name]').forEach(el=>{const v=o[el.form.dataset.f+'.'+el.name];if(v!==undefined&&v!=='')el.value=v})}
 function render(){
-  const y=window.scrollY;
+  const y=window.scrollY,sn=lastTab===tab?snap():{};lastTab=tab;
   const h=new Date().getHours(),g=h<5?'Xayrli tun':h<12?'Xayrli tong':h<18?'Xayrli kun':'Xayrli kech';
   $('#hi').textContent=g+(S.settings.name?', '+S.settings.name:'')+' 🌿';
   $('#sub').textContent='Ibodat · Sport · Kitob · Ish · Oila · Moliya — muvozanatli hayot';
   $('#datebar').innerHTML=tab==='home'?`<button data-a="prev">‹</button><b>${cur===today()?'Bugun · ':''}${longDate(cur)}</b>${cur!==today()?'<button data-a="now">Bugun</button>':''}<button data-a="next" ${cur>=today()?'disabled style="opacity:.3"':''}>›</button>`:'';
   $('#app').innerHTML=TABS.find(t=>t[0]===tab)[3]();
   $('#nav').innerHTML=TABS.map(t=>`<button class="${t[0]===tab?'on':''}" data-a="tab" data-k="${t[0]}"><span>${t[2]}</span>${t[1]}</button>`).join('');
+  restore(sn);hydrateAudio();
   window.scrollTo(0,y);
 }
 function $(s){return document.querySelector(s)}
 
 /* ====== Hodisalar ====== */
+/* ====== Taymerlar, pomidoro, audio ====== */
+const EXNAMES=['Otjimaniya','Prised','Turnik (tortilish)','Brusya','Press','Planka (soniya)','Yelka press','Jim yotib','Tortish (tyaga)','Biceps','Sakrash arqon','Yugurish (km)'];
+const T=()=>S.tm,nowMs=()=>Date.now();
+function fmtT(ms){ms=Math.max(0,Math.round(ms/1000));const h=Math.floor(ms/3600),m=Math.floor(ms%3600/60),sec=ms%60;return(h?h+':'+z(m):z(m))+':'+z(sec)}
+const swMs=()=>{const w=T().work||{};return(w.acc||0)+(w.run?nowMs()-w.start:0)};
+const pomo=()=>T().pomo||(T().pomo={mode:'focus',run:false,left:25*60000,end:0,focus:25,done:0,bookId:''});
+const pomoLeft=()=>{const p=pomo();return p.run?Math.max(0,p.end-nowMs()):p.left};
+function beep(){try{const c=new(window.AudioContext||window.webkitAudioContext)();[0,.25,.5].forEach(t=>{const o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.15;o.start(c.currentTime+t);o.stop(c.currentTime+t+.15)})}catch(e){}try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}}
+function toast(m){let t=$('#toast');if(!t){t=document.createElement('div');t.id='toast';document.body.appendChild(t)}t.textContent=m;t.className='show';clearTimeout(toast.h);toast.h=setTimeout(()=>t.className='',3800)}
+
+function sessionCard(){
+  const w=T().work||{},r=T().rest,ex=S.session.ex;
+  return `<div class="card"><h2>⏱ Mashg‘ulot sessiyasi <small>${w.run?'ketmoqda':'kutmoqda'}</small></h2>
+    <div class="time" id="swTime">${fmtT(swMs())}</div>
+    <div class="row" style="justify-content:center;margin:8px 0"><button class="btn" data-a="swtoggle">${w.run?'⏸ To‘xtatish':(swMs()>0?'▶ Davom etish':'▶ Boshlash')}</button><button class="btn ghost" data-a="swreset">↺ Nolga</button></div>
+    <select data-i="sessType">${SPORTS.map(x=>`<option ${x===S.session.type?'selected':''}>${x}</option>`).join('')}</select>
+    <datalist id="exlist">${EXNAMES.map(x=>`<option value="${x}">`).join('')}</datalist>
+    <form class="row" style="margin-top:10px" data-f="ex"><input name="name" list="exlist" placeholder="Mashq nomi" required style="flex:3;min-width:140px"><input name="sets" type="number" min="1" inputmode="numeric" placeholder="To‘plam" style="flex:1;min-width:70px"><input name="reps" type="number" min="1" inputmode="numeric" placeholder="Takror" style="flex:1;min-width:70px"><input name="kg" type="number" min="0" step="0.5" inputmode="decimal" placeholder="kg" style="flex:1;min-width:60px"><button class="btn">+</button></form>
+    ${ex.map((x,i)=>`<div class="item"><div class="t"><b>${esc(x.name)}</b><span class="mut">${x.sets||'?'} × ${x.reps||'?'}${x.kg?' · '+x.kg+' kg':''}</span></div><button class="btn red" data-a="exdel" data-k="${i}">✕</button></div>`).join('')}
+    <div class="mut" style="margin-top:10px">😮‍💨 Dam taymeri</div>
+    <div class="row" style="margin-top:4px">${[30,60,90,120].map(n=>`<button class="chip" data-a="rest" data-k="${n}">${n} s</button>`).join('')}</div>
+    ${r?`<div class="row" style="justify-content:center;margin-top:8px"><b style="font-size:26px" id="restTime">${fmtT(r.end-nowMs())}</b><button class="btn red" data-a="restoff">bekor</button></div>`:''}
+    <button class="btn" style="width:100%;margin-top:12px" data-a="swfinish">✅ Tugatish va saqlash</button>
+  </div>`;
+}
+function pomoCard(){
+  const p=pomo(),d=R(today());
+  return `<div class="card"><h2>🍅 Pomidoro <small>bugun ${d.pomos||0} ta · ${d.readMin||0} daq</small></h2>
+    <div class="mut" style="text-align:center">${p.mode==='focus'?'📖 Diqqat vaqti':'☕ Dam vaqti'}</div>
+    <div class="time" id="pomoTime">${fmtT(pomoLeft())}</div>
+    <div class="row" style="justify-content:center;margin:8px 0"><button class="btn" data-a="pomotoggle">${p.run?'⏸ Pauza':'▶ Boshlash'}</button><button class="btn ghost" data-a="pomoreset">↺ Qayta</button>${p.mode==='break'?'<button class="btn ghost" data-a="pomoskip">Damni o‘tkazish</button>':''}</div>
+    <div class="grid2"><select data-i="pomobook"><option value="">Kitob (ixtiyoriy)</option>${S.books.filter(b=>b.status==='reading').map(b=>`<option value="${b.id}" ${b.id===p.bookId?'selected':''}>${esc(b.title)}</option>`).join('')}</select>
+    <select data-i="pomofocus">${[15,25,40,50].map(n=>`<option value="${n}" ${n===p.focus?'selected':''}>${n} daqiqa diqqat</option>`).join('')}</select></div>
+    <div class="mut" style="margin-top:6px">Har 4-pomidordan keyin 15 daqiqa uzoq dam.</div></div>`;
+}
+const bookTitle=id=>(S.books.find(b=>b.id===id)||{}).title||'Umumiy';
+function notesCard(){
+  const list=[...S.notes].sort((a,b)=>b.ts-a.ts).slice(0,30),rec=REC.on;
+  return `<div class="card"><h2>🧠 Tushunganlarim <small>${S.notes.length} ta yozuv</small></h2>
+    <form data-f="note"><select name="book" style="margin-bottom:8px"><option value="">Umumiy</option>${S.books.filter(b=>b.status!=='wish').map(b=>`<option value="${b.id}" ${b.id===pomo().bookId?'selected':''}>${esc(b.title)}</option>`).join('')}</select>
+    <textarea name="text" placeholder="Nimani tushundim? Asosiy g‘oya, iqtibos, amalda qo‘llash…"></textarea>
+    <div class="row" style="margin-top:8px"><input name="page" type="number" min="1" inputmode="numeric" placeholder="Bet" style="flex:1;min-width:70px"><button class="btn" style="flex:2">💾 Saqlash</button><button type="button" class="btn ${rec?'':'ghost'}" style="flex:2;${rec?'background:var(--bad)':''}" data-a="rec">${rec?'⏹ <span id="recTime">0:00</span>':'🎙 Audio yozish'}</button></div></form>
+    ${list.map(n=>`<div class="note"><div class="mut"><span class="tag">${esc(bookTitle(n.bookId))}</span> ${esc(n.d)}${n.page?' · '+n.page+'-bet':''} <button class="btn red" data-a="ndel" data-k="${n.id}" style="float:right">✕</button></div>${n.text?`<p>${esc(n.text)}</p>`:''}${n.audio?`<audio controls preload="none" data-aid="${n.audio}"></audio>`:''}</div>`).join('')||'<div class="mut" style="margin-top:8px">Hali yozuv yo‘q. O‘qiganingizni o‘z so‘zingiz bilan yozing yoki ovozda ayting — shunda yaxshi eslab qolasiz.</div>'}
+  </div>`;
+}
+
+const REC={on:false};
+const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('hayot-audio',1);r.onupgradeneeded=()=>r.result.createObjectStore('a');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const idbPut=async(k,v)=>{const db=await idb();return new Promise((res,rej)=>{const t=db.transaction('a','readwrite');t.objectStore('a').put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error)})};
+const idbGet=async k=>{const db=await idb();return new Promise((res,rej)=>{const q=db.transaction('a').objectStore('a').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})};
+const idbDel=async k=>{try{const db=await idb();db.transaction('a','readwrite').objectStore('a').delete(k)}catch(e){}};
+async function hydrateAudio(){for(const a of document.querySelectorAll('audio[data-aid]')){if(a.src)continue;try{const b=await idbGet(a.dataset.aid);if(b)a.src=URL.createObjectURL(b)}catch(e){}}}
+async function toggleRec(){
+  if(REC.on){REC.mr.stop();return}
+  if(!navigator.mediaDevices||!window.MediaRecorder){toast('Bu qurilmada audio yozish qo‘llanmaydi');return}
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:true});
+    const mr=new MediaRecorder(st),ch=[];REC.mr=mr;REC.t=nowMs();REC.on=true;
+    mr.ondataavailable=e=>e.data.size&&ch.push(e.data);
+    mr.onstop=async()=>{
+      st.getTracks().forEach(t=>t.stop());REC.on=false;
+      const id=uid(),dur=Math.round((nowMs()-REC.t)/1000);
+      try{await idbPut(id,new Blob(ch,{type:mr.mimeType||'audio/webm'}))}catch(e){toast('Audio saqlanmadi');render();return}
+      const f=$('[data-f=note]'),fd=f?Object.fromEntries(new FormData(f)):{};
+      S.notes.push({id:uid(),ts:nowMs(),d:today(),bookId:fd.book||'',page:+fd.page||0,text:(fd.text||'').trim(),audio:id,dur});
+      if(f)f.reset();save();render();toast('🎙 Audio saqlandi');
+    };
+    mr.start();render();
+  }catch(e){REC.on=false;toast('Mikrofon ruxsati berilmadi')}
+}
+
+setInterval(()=>{
+  let el=$('#swTime');if(el)el.textContent=fmtT(swMs());
+  if(REC.on&&(el=$('#recTime')))el.textContent=fmtT(nowMs()-REC.t);
+  const r=T().rest;
+  if(r){const left=r.end-nowMs();if(left<=0){T().rest=null;save();beep();toast('😮‍💨 Dam tugadi — keyingi to‘plam!');if(tab==='sport')render()}else if(el=$('#restTime'))el.textContent=fmtT(left)}
+  const p=pomo();
+  if(p.run){const left=p.end-nowMs();if(left<=0)pomoDone();else if(el=$('#pomoTime'))el.textContent=fmtT(left)}
+},500);
+function pomoDone(){
+  const p=pomo();beep();
+  if(p.mode==='focus'){
+    p.done++;const d=D(today());d.pomos=(d.pomos||0)+1;d.readMin=(d.readMin||0)+p.focus;
+    p.mode='break';p.left=(p.done%4===0?15:5)*60000;p.end=nowMs()+p.left;p.run=true;
+    toast('🍅 Pomidor tugadi! Dam oling va tushunganingizni yozib qo‘ying.');
+  }else{p.mode='focus';p.left=p.focus*60000;p.run=false;p.end=0;toast('☕ Dam tugadi. Yana diqqat vaqti!')}
+  save();if(tab==='books'||tab==='home')render();
+}
+
 const toggle=(o,k)=>{o[k]=!o[k]};
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-a]');if(!el)return;
@@ -361,6 +458,21 @@ document.addEventListener('click',e=>{
     case 'call':{const c=S.contacts.find(v=>v.id===k),l=d().contacted??=[];const i=l.indexOf(k);if(i>=0){l.splice(i,1);c.last=c.prev||null}else{l.push(k);c.prev=c.last;c.last=cur}break}
     case 'cdel':if(confirm('O‘chirilsinmi?'))S.contacts=S.contacts.filter(v=>v.id!==k);else return;break;
     case 'txdel':S.tx=S.tx.filter(v=>v.id!==k);break;
+    case 'swtoggle':{const w=T().work||(T().work={acc:0,run:false,start:0});if(w.run){w.acc+=nowMs()-w.start;w.run=false}else{w.start=nowMs();w.run=true}break}
+    case 'swreset':T().work=null;break;
+    case 'rest':T().rest={end:nowMs()+ +k*1000};break;
+    case 'restoff':T().rest=null;break;
+    case 'exdel':S.session.ex.splice(+k,1);break;
+    case 'swfinish':{
+      const ex=S.session.ex,m=Math.max(1,Math.ceil(swMs()/60000));
+      if(!ex.length&&swMs()<30000){toast('Avval taymerni ishga tushiring yoki mashq qo‘shing');return}
+      (D(today()).workouts??=[]).push({type:S.session.type,min:m,note:ex.map(x=>`${x.name} ${x.sets||'?'}×${x.reps||'?'}${x.kg?' '+x.kg+'kg':''}`).join(', ')});
+      S.session.ex=[];T().work=null;T().rest=null;toast('💪 Mashg‘ulot saqlandi: '+m+' daqiqa');break}
+    case 'pomotoggle':{const p=pomo();if(p.run){p.left=Math.max(0,p.end-nowMs());p.run=false}else{p.end=nowMs()+p.left;p.run=true}break}
+    case 'pomoreset':{const p=pomo();p.mode='focus';p.run=false;p.left=p.focus*60000;break}
+    case 'pomoskip':{const p=pomo();p.mode='focus';p.run=false;p.left=p.focus*60000;break}
+    case 'rec':toggleRec();return;
+    case 'ndel':{const n=S.notes.find(v=>v.id===k);if(n&&n.audio)idbDel(n.audio);S.notes=S.notes.filter(v=>v.id!==k);break}
     case 'hdel':if(confirm('Odat o‘chirilsinmi?'))S.habits=S.habits.filter(h=>h.id!==k);else return;break;
     case 'export':{const u=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));const l=document.createElement('a');l.href=u;l.download='hayot-zaxira-'+today()+'.json';l.click();URL.revokeObjectURL(u);return}
     case 'import':$('#file').click();return;
@@ -377,6 +489,9 @@ document.addEventListener('change',e=>{
   else if(i==='weight'){S.weights=S.weights.filter(w=>w.d!==cur);if(+v>0)S.weights.push({d:cur,kg:+v})}
   else if(i==='shukr'||i==='journal')d()[i]=v.trim();
   else if(i==='gprog'){const g=S.goals.find(x=>x.id===el.dataset.k);g.progress=+v;g.done=+v>=100}
+  else if(i==='sessType')S.session.type=v;
+  else if(i==='pomobook')pomo().bookId=v;
+  else if(i==='pomofocus'){const p=pomo();p.focus=+v;if(!p.run&&p.mode==='focus')p.left=p.focus*60000}
   else if(i==='setb')S.settings.budget=Math.max(0,+v||0);
   else if(i==='set'){const k=el.dataset.k;S.settings[k]=['name','city'].includes(k)?v:Math.max(1,+v||1);if(k==='city')loadTimes()}
   save();render();
@@ -393,8 +508,10 @@ document.addEventListener('submit',e=>{
   if(f==='learn'){const m=+fd.min;if(!(m>0))return;(d.learn??=[]).push({topic:fd.topic,min:m})}
   if(f==='contact')S.contacts.push({id:uid(),name:fd.name.trim(),every:Math.max(1,+fd.every||7),last:null});
   if(f==='tx'){const a=+fd.amt;if(!(a>0))return;S.tx.push({id:uid(),d:cur,type:fd.type,amt:a,cat:fd.cat,note:fd.note.trim()})}
+  if(f==='ex')S.session.ex.push({name:fd.name.trim(),sets:+fd.sets||0,reps:+fd.reps||0,kg:+fd.kg||0});
+  if(f==='note'){const t=fd.text.trim();if(!t){toast('Avval yozing yoki 🎙 audio yozing');return}S.notes.push({id:uid(),ts:nowMs(),d:today(),bookId:fd.book||'',page:+fd.page||0,text:t})}
   if(f==='habit')S.habits.push({id:uid(),name:fd.name.trim(),icon:fd.icon||'⭐'});
-  save();render();
+  e.target.reset();save();render();
 });
 
 render();loadTimes();
