@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<title>Hayot — shaxsiy tizim</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<style>
+:root{--bg:#f3f6f5;--card:#fff;--ink:#14231f;--mut:#6b7c77;--line:#e1e9e6;--ac:#0f766e;--ac2:#14b8a6;--soft:#e6f4f1;--warn:#f59e0b;--bad:#dc2626;--r:16px}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1514;--card:#16211f;--ink:#e8f1ee;--mut:#8da29c;--line:#243531;--soft:#17302c}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:84px}
+header{background:linear-gradient(135deg,#0f766e,#115e59);color:#fff;padding:18px 16px 22px;padding-top:max(18px,env(safe-area-inset-top))}
+.wrap{max-width:720px;margin:0 auto}
+header h1{margin:0;font-size:20px}header p{margin:2px 0 0;opacity:.85;font-size:13px}
+.datebar{display:flex;align-items:center;gap:8px;margin-top:12px}
+.datebar button{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:10px;padding:6px 12px;font-size:16px;cursor:pointer}
+.datebar b{flex:1;text-align:center}
+main{max-width:720px;margin:-12px auto 0;padding:0 12px}
+.card{background:var(--card);border-radius:var(--r);padding:14px;margin:12px 0;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.card h2{margin:0 0 10px;font-size:16px;display:flex;align-items:center;gap:8px;justify-content:space-between}
+.card h2 small{font-weight:400;color:var(--mut);font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chip{flex:1;min-width:58px;border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:12px;padding:10px 4px;text-align:center;cursor:pointer;font-size:13px}
+.chip.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.chip small{display:block;opacity:.75;font-size:11px}
+.btn{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:9px 14px;font-size:14px;cursor:pointer}
+.btn.ghost{background:var(--soft);color:var(--ac)}.btn.red{background:transparent;color:var(--bad);padding:4px 8px}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:9px 10px;width:100%}
+textarea{min-height:70px;resize:vertical}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mut{color:var(--mut);font-size:13px}
+.bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--ac),var(--ac2));border-radius:6px}
+.ring{width:96px;height:96px;flex:none}
+.hero{display:flex;gap:14px;align-items:center}
+.big{font-size:30px;font-weight:700}
+.item{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.item:first-of-type{border-top:0}.item .t{flex:1;min-width:0}.item .t b{display:block;overflow-wrap:anywhere}
+.check{width:26px;height:26px;border-radius:8px;border:2px solid var(--line);background:transparent;color:#fff;cursor:pointer;flex:none;font-size:15px;line-height:1}
+.check.on{background:var(--ac);border-color:var(--ac)}
+.mood{font-size:26px;flex:1;background:transparent;border:0;cursor:pointer;opacity:.35;padding:4px}.mood.on{opacity:1;transform:scale(1.2)}
+.stat{flex:1;min-width:90px;background:var(--soft);border-radius:12px;padding:10px;text-align:center}
+.stat b{display:block;font-size:20px;color:var(--ac)}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;background:none;border:0;padding:9px 0 8px;color:var(--mut);font-size:10.5px;cursor:pointer}
+nav button span{display:block;font-size:20px}nav button.on{color:var(--ac);font-weight:600}
+.bars{display:flex;gap:6px;align-items:flex-end;height:110px}
+.bars div{flex:1;text-align:center;font-size:11px;color:var(--mut)}
+.bars i{display:block;background:linear-gradient(0deg,var(--ac),var(--ac2));border-radius:6px 6px 0 0;min-height:3px;margin-bottom:4px}
+.tag{display:inline-block;background:var(--soft);color:var(--ac);border-radius:8px;padding:1px 8px;font-size:12px}
+.quote{font-style:italic;opacity:.9;margin-top:10px;font-size:13px}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1 id="hi">Assalomu alaykum 🌿</h1>
+  <p id="sub"></p>
+  <div class="datebar" id="datebar"></div>
+</div></header>
+<main id="app"></main>
+<nav id="nav"></nav>
+
+<script>
+'use strict';
+/* ====== Yordamchilar ====== */
+const KEY='hayot.v1';
+const z=n=>String(n).padStart(2,'0');
+const fmt=d=>d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate());
+const today=()=>fmt(new Date());
+const addDays=(ds,n)=>{const d=new Date(ds+'T12:00:00');d.setDate(d.getDate()+n);return fmt(d)};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9);
+const MONTHS=['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'];
+const WD=['Yak','Du','Se','Chor','Pay','Ju','Sha'];
+const longDate=ds=>{const d=new Date(ds+'T12:00:00');return d.getDate()+' '+MONTHS[d.getMonth()]+', '+['yakshanba','dushanba','seshanba','chorshanba','payshanba','juma','shanba'][d.getDay()]};
+
+const PR=[['fajr','Bomdod','Fajr'],['dhuhr','Peshin','Dhuhr'],['asr','Asr','Asr'],['maghrib','Shom','Maghrib'],['isha','Xufton','Isha']];
+const EX=[['tahajjud','Tahajjud','🌙'],['duha','Duho','☀️'],['vitr','Vitr','🕋'],['zikr','Zikr / Avrod','📿'],['sadaqa','Sadaqa','🤲']];
+const SPORTS=['Yugurish','Yurish','Zal (kuch)','Suzish','Velosiped','Yoga / cho‘zilish','Futbol','Turnik / yotib turish','Boshqa'];
+const CITIES={'Toshkent':'Tashkent','Samarqand':'Samarkand','Buxoro':'Bukhara','Andijon':'Andijan','Namangan':'Namangan','Farg‘ona':'Fergana','Qarshi':'Karshi','Nukus':'Nukus','Urganch':'Urgench','Termiz':'Termez','Jizzax':'Jizzakh','Navoiy':'Navoiy'};
+const AREAS=[['ibodat','Ibodat','🕌'],['sport','Sport','💪'],['kitob','Kitob','📚'],['salomat','Salomatlik','💧'],['odat','Odatlar','✅'],['ruh','Ruhiyat','🧘'],['maqsad','Maqsad','🎯'],['ish','Ish','💼'],['til','O‘rganish','🎓'],['oila','Oila','👨‍👩‍👧'],['moliya','Moliya','💰']];
+const FIN_CATS=['Oziq-ovqat','Transport','Uy / kommunal','Kiyim','Sog‘liq','Ta’lim','Ko‘ngilochar','Sadaqa','Boshqa'];
+const LEARN=['Ingliz tili','Arab tili','Dasturlash','Kurs / dars','Podkast / video','Boshqa'];
+const GOAL_AREAS=['Ibodat','Sport','Kitob / ilm','Salomatlik','Karyera / ish','Moliya','Oila','Shaxsiy rivojlanish'];
+const QUOTES=['Eng yaxshi amal — doimiy bo‘lsa-da, oz bo‘lgan amaldir.','Kichik qadamlar — katta o‘zgarishning boshlanishi.','Bugungi ishni ertaga qoldirma.','Ilm — qalb nuri.','Kuchli bo‘lish — tanani ham, ruhni ham tarbiyalash.','Vaqt — eng qimmat omonat. Uni beҳuda sarflama.'];
+
+/* ====== Holat ====== */
+const DEF=()=>({days:{},books:[],habits:[{id:uid(),name:'Ertalab mashq',icon:'🏃'},{id:uid(),name:'Qur’on tilovati',icon:'📖'},{id:uid(),name:'Kechqurun rejalashtirish',icon:'📝'}],goals:[],weights:[],cache:{},tasks:[],contacts:[],tx:[],
+  settings:{name:'',city:'Toshkent',waterGoal:8,pageGoal:20,workoutGoal:30,sportDays:4,taskGoal:3,learnGoal:30,budget:0}});
+let S;
+function load(){try{S=JSON.parse(localStorage.getItem(KEY))||DEF()}catch(e){S=DEF()}const d=DEF();for(const k in d)if(S[k]===undefined)S[k]=d[k];S.settings={...d.settings,...S.settings}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Saqlashda xato: xotira to‘lgan bo‘lishi mumkin. Zaxira nusxa oling.')}}
+load();
+let cur=today(), tab='home';
+const D=ds=>S.days[ds]||(S.days[ds]={});
+const R=ds=>S.days[ds]||{};
+
+/* ====== Hisob-kitoblar ====== */
+const sum=(a,f)=>a.reduce((x,y)=>x+f(y),0);
+const pagesOf=d=>sum(d.reads||[],r=>r.pages);
+const minsOf=d=>sum(d.workouts||[],w=>w.min);
+const prayCount=d=>PR.filter(p=>d.prayers&&d.prayers[p[0]]).length;
+const extraCount=d=>EX.filter(e=>d.extra&&d.extra[e[0]]).length+((d.quran||0)>0?1:0);
+function dayScores(ds){
+  const d=R(ds),s=S.settings;
+  const hs=S.habits;
+  return{
+    ibodat:prayCount(d)/5*.7+Math.min(1,extraCount(d)/2)*.3,
+    sport:Math.min(1,minsOf(d)/s.workoutGoal),
+    kitob:Math.min(1,pagesOf(d)/s.pageGoal),
+    salomat:(Math.min(1,(d.water||0)/s.waterGoal)+(d.sleep?Math.max(0,1-Math.abs(8-d.sleep)/4):0))/2,
+    odat:hs.length?hs.filter(h=>d.habits&&d.habits[h.id]).length/hs.length:0,
+    ruh:(d.mood?.4:0)+(d.journal?.3:0)+(d.shukr?.3:0),
+    ish:Math.min(1,S.tasks.filter(t=>t.doneAt===ds).length/s.taskGoal),
+    til:Math.min(1,sum(d.learn||[],l=>l.min)/s.learnGoal),
+    oila:(d.familyTime?.6:0)+Math.min(1,(d.contacted||[]).length)*.4
+  };
+}
+const dayTotal=ds=>{const v=Object.values(dayScores(ds));return sum(v,x=>x)/v.length};
+const monthKey=ds=>ds.slice(0,7);
+const spentMonth=m=>sum(S.tx.filter(t=>t.type==='out'&&monthKey(t.d)===m),t=>t.amt);
+const incomeMonth=m=>sum(S.tx.filter(t=>t.type==='in'&&monthKey(t.d)===m),t=>t.amt);
+function finScore(){
+  const b=S.settings.budget,n=new Date();
+  if(b>0){const dim=new Date(n.getFullYear(),n.getMonth()+1,0).getDate(),pace=spentMonth(monthKey(today()))/(b*n.getDate()/dim);return pace<=1?1:Math.max(0,1-(pace-1))}
+  const days=[...Array(7)].map((_,i)=>addDays(today(),-i));return days.filter(d=>S.tx.some(t=>t.d===d)).length/7;
+}
+const money=n=>Math.round(n).toLocaleString('ru-RU').replace(/\u00a0/g,' ');
+function goalsAvg(){const g=S.goals;return g.length?sum(g,x=>x.done?1:x.progress/100)/g.length:0}
+function weekScores(end){
+  const days=[...Array(7)].map((_,i)=>addDays(end,-i));
+  const avg=k=>sum(days,d=>dayScores(d)[k])/7;
+  const active=days.filter(d=>minsOf(R(d))>0).length;
+  return{ibodat:avg('ibodat'),sport:Math.min(1,active/S.settings.sportDays),kitob:avg('kitob'),salomat:avg('salomat'),odat:avg('odat'),ruh:avg('ruh'),maqsad:goalsAvg(),ish:avg('ish'),til:avg('til'),oila:avg('oila'),moliya:finScore()};
+}
+function streak(pred){let d=today(),n=0;if(!pred(d))d=addDays(d,-1);while(pred(d)&&n<2000){n++;d=addDays(d,-1)}return n}
+const streaks=()=>({
+  namoz:streak(d=>prayCount(R(d))===5),
+  kitob:streak(d=>pagesOf(R(d))>0),
+  sport:streak(d=>minsOf(R(d))>0),
+  jurnal:streak(d=>!!R(d).journal||!!R(d).shukr)
+});
+
+/* ====== Namoz vaqtlari (internet bo‘lsa) ====== */
+async function loadTimes(){
+  const k=S.settings.city+'|'+cur; if(S.cache[k]||!navigator.onLine)return;
+  try{
+    const [y,m,dd]=cur.split('-');
+    const r=await fetch(`https://api.aladhan.com/v1/timingsByCity/${dd}-${m}-${y}?city=${encodeURIComponent(CITIES[S.settings.city]||'Tashkent')}&country=Uzbekistan&method=3&school=1`);
+    const j=await r.json(); const t=j.data.timings;
+    S.cache[k]=Object.fromEntries(PR.map(p=>[p[0],String(t[p[2]]).slice(0,5)]));
+    const keys=Object.keys(S.cache); if(keys.length>40)keys.slice(0,keys.length-40).forEach(x=>delete S.cache[x]);
+    save(); if(tab==='home')render();
+  }catch(e){}
+}
+
+/* ====== Ko‘rinish ====== */
+const ring=(p,label)=>{const c=2*Math.PI*40,o=c*(1-p);return `<svg class="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="none" stroke="var(--line)" stroke-width="10"/><circle cx="50" cy="50" r="40" fill="none" stroke="var(--ac)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${o}" transform="rotate(-90 50 50)"/><text x="50" y="56" text-anchor="middle" font-size="22" font-weight="700" fill="var(--ink)">${label}</text></svg>`};
+const pct=x=>Math.round(x*100);
+const barP=p=>`<div class="bar"><i style="width:${pct(Math.min(1,p))}%"></i></div>`;
+
+function tabHome(){
+  const d=R(cur),sc=dayScores(cur),tot=dayTotal(cur),times=S.cache[S.settings.city+'|'+cur];
+  const reading=S.books.filter(b=>b.status==='reading');
+  const pg=pagesOf(d);
+  return `
+  <div class="card hero">${ring(tot,pct(tot)+'%')}<div style="flex:1"><h2 style="margin:0">Kun natijasi</h2>
+    <div class="mut">Namoz ${prayCount(d)}/5 · Sport ${minsOf(d)} daq · Kitob ${pg} bet · Suv ${d.water||0}/${S.settings.waterGoal}</div>
+    <div class="quote">“${QUOTES[new Date(cur).getDate()%QUOTES.length]}”</div></div></div>
+
+  <div class="card"><h2>🕌 Namoz <small>${prayCount(d)}/5 ${times?'· '+esc(S.settings.city):''}</small></h2>
+    <div class="row">${PR.map(p=>`<button class="chip ${d.prayers&&d.prayers[p[0]]?'on':''}" data-a="pray" data-k="${p[0]}">${p[1]}<small>${times?times[p[0]]:'—'}</small></button>`).join('')}</div>
+    <div class="row" style="margin-top:10px">${EX.map(e=>`<button class="chip ${d.extra&&d.extra[e[0]]?'on':''}" data-a="extra" data-k="${e[0]}">${e[2]}<small>${e[1]}</small></button>`).join('')}</div>
+    <div class="grid2" style="margin-top:10px;align-items:center"><span class="mut">📖 Qur’on o‘qildi (sahifa)</span><input type="number" min="0" inputmode="numeric" value="${d.quran||''}" data-i="quran" placeholder="0"></div>
+  </div>
+
+  <div class="card"><h2>💧 Salomatlik <small>${pct(sc.salomat)}%</small></h2>
+    <div class="row" style="justify-content:space-between"><div><div class="big">${d.water||0}<span class="mut" style="font-size:15px"> / ${S.settings.waterGoal} stakan</span></div></div>
+    <div class="row"><button class="btn ghost" data-a="water" data-k="-1">−</button><button class="btn" data-a="water" data-k="1">+ 1 stakan</button></div></div>
+    ${barP((d.water||0)/S.settings.waterGoal)}
+    <div class="grid2" style="margin-top:10px"><div><div class="mut">😴 Uyqu (soat)</div><input type="number" step="0.5" min="0" max="24" inputmode="decimal" value="${d.sleep||''}" data-i="sleep" placeholder="8"></div>
+    <div><div class="mut">⚖️ Vazn (kg)</div><input type="number" step="0.1" min="0" inputmode="decimal" value="${(S.weights.find(w=>w.d===cur)||{}).kg||''}" data-i="weight" placeholder="—"></div></div>
+  </div>
+
+  <div class="card"><h2>✅ Odatlar <small>${S.habits.filter(h=>d.habits&&d.habits[h.id]).length}/${S.habits.length}</small></h2>
+    ${S.habits.length?S.habits.map(h=>`<div class="item"><button class="check ${d.habits&&d.habits[h.id]?'on':''}" data-a="habit" data-k="${h.id}">${d.habits&&d.habits[h.id]?'✓':''}</button><div class="t">${esc(h.icon)} ${esc(h.name)}</div></div>`).join(''):'<div class="mut">“Maqsad” bo‘limida odat qo‘shing.</div>'}
+  </div>
+
+  <div class="card"><h2>📚 Kitob o‘qish <small>${pg}/${S.settings.pageGoal} bet</small></h2>
+    ${barP(pg/S.settings.pageGoal)}
+    <form class="row" style="margin-top:10px" data-f="read"><select name="book" style="flex:2;min-width:140px"><option value="">Kitobsiz (umumiy)</option>${reading.map(b=>`<option value="${b.id}">${esc(b.title)}</option>`).join('')}</select>
+    <input name="pages" type="number" min="1" inputmode="numeric" placeholder="Bet" style="flex:1;min-width:70px" required><button class="btn">Qo‘shish</button></form>
+    ${(d.reads||[]).map((r,i)=>`<div class="item"><div class="t">${esc((S.books.find(b=>b.id===r.bookId)||{}).title||'Umumiy o‘qish')}<div class="mut">${r.pages} bet</div></div><button class="btn red" data-a="delread" data-k="${i}">✕</button></div>`).join('')}
+  </div>
+
+  <div class="card"><h2>💪 Sport <small>${minsOf(d)}/${S.settings.workoutGoal} daq</small></h2>
+    ${barP(minsOf(d)/S.settings.workoutGoal)}
+    ${workoutForm()}${(d.workouts||[]).map((w,i)=>`<div class="item"><div class="t"><b>${esc(w.type)}</b><span class="mut">${w.min} daqiqa${w.note?' · '+esc(w.note):''}</span></div><button class="btn red" data-a="delwork" data-k="${i}">✕</button></div>`).join('')}
+  </div>
+
+  <div class="card"><h2>🧘 Ruhiyat</h2>
+    <div class="row" style="justify-content:space-between">${['😞','😕','😐','🙂','😄'].map((e,i)=>`<button class="mood ${d.mood===i+1?'on':''}" data-a="mood" data-k="${i+1}">${e}</button>`).join('')}</div>
+    <div class="mut" style="margin-top:8px">🙏 Bugungi shukr (3 ta yaxshi narsa)</div><textarea data-i="shukr" placeholder="Nimaga shukr qilaman…">${esc(d.shukr||'')}</textarea>
+    <div class="mut" style="margin-top:8px">📝 Kundalik / fikrlar</div><textarea data-i="journal" placeholder="Bugun nima o‘rgandim? Ertaga nima qilaman?">${esc(d.journal||'')}</textarea>
+  </div>`;
+}
+const workoutForm=()=>`<form class="row" style="margin-top:10px" data-f="work"><select name="type" style="flex:2;min-width:130px">${SPORTS.map(s=>`<option>${s}</option>`).join('')}</select><input name="min" type="number" min="1" inputmode="numeric" placeholder="Daqiqa" style="flex:1;min-width:80px" required><input name="note" placeholder="Izoh (masofa, og‘irlik…)" style="flex:2;min-width:130px"><button class="btn">Qo‘shish</button></form>`;
+
+function tabSport(){
+  const days=[...Array(14)].map((_,i)=>addDays(today(),-i));
+  const wk=days.slice(0,7);
+  const wm=sum(wk,x=>minsOf(R(x))),wa=wk.filter(x=>minsOf(R(x))>0).length;
+  const mx=Math.max(30,...wk.map(x=>minsOf(R(x))));
+  const w=[...S.weights].sort((a,b)=>a.d<b.d?-1:1).slice(-10);
+  const hist=days.filter(x=>(R(x).workouts||[]).length);
+  return `<div class="card"><h2>💪 Haftalik sport</h2>
+    <div class="row"><div class="stat"><b>${wa}/${S.settings.sportDays}</b>faol kun</div><div class="stat"><b>${wm}</b>daqiqa</div><div class="stat"><b>${streaks().sport}</b>kun ketma-ket</div></div>
+    <div class="bars" style="margin-top:14px">${[...wk].reverse().map(x=>{const m=minsOf(R(x));return `<div><i style="height:${m/mx*90}px"></i>${WD[new Date(x+'T12:00').getDay()]}</div>`}).join('')}</div></div>
+  <div class="card"><h2>Mashg‘ulot qo‘shish <small>${longDate(cur)}</small></h2>${workoutForm()}</div>
+  <div class="card"><h2>Oxirgi mashg‘ulotlar</h2>${hist.length?hist.map(x=>R(x).workouts.map(a=>`<div class="item"><div class="t"><b>${esc(a.type)}</b><span class="mut">${x} · ${a.min} daq${a.note?' · '+esc(a.note):''}</span></div></div>`).join('')).join(''):'<div class="mut">Hali mashg‘ulot yo‘q. Bugundan boshlang!</div>'}</div>
+  <div class="card"><h2>⚖️ Vazn dinamikasi</h2>${w.length?`<div class="bars">${(()=>{const lo=Math.min(...w.map(a=>a.kg))-2,hi=Math.max(...w.map(a=>a.kg))+1;return w.map(a=>`<div><i style="height:${(a.kg-lo)/(hi-lo)*85+8}px"></i>${a.kg}</div>`).join('')})()}</div>`:'<div class="mut">“Bugun” sahifasida vazningizni kiriting.</div>'}</div>`;
+}
+
+function tabBooks(){
+  const g=st=>S.books.filter(b=>b.status===st);
+  const card=b=>{const p=b.total?b.read/b.total:0;return `<div class="item" style="align-items:flex-start"><div class="t"><b>${esc(b.title)}</b><span class="mut">${esc(b.author||'')}</span>
+    ${b.status!=='wish'?`<div style="margin:6px 0">${barP(p)}</div><div class="mut">${b.read}/${b.total||'?'} bet${b.total?' · '+pct(p)+'%':''}</div>`:''}
+    ${b.status==='done'?`<div>${[1,2,3,4,5].map(n=>`<span data-a="rate" data-k="${b.id}" data-v="${n}" style="cursor:pointer;opacity:${n<=(b.rating||0)?1:.25}">⭐</span>`).join('')}</div>`:''}
+    </div><div style="display:flex;flex-direction:column;gap:4px">
+    ${b.status==='wish'?`<button class="btn ghost" data-a="bstart" data-k="${b.id}">Boshlash</button>`:''}
+    ${b.status==='reading'?`<button class="btn ghost" data-a="bdone" data-k="${b.id}">Tugatdim ✓</button>`:''}
+    <button class="btn red" data-a="bdel" data-k="${b.id}">O‘chirish</button></div></div>`};
+  const sec=(t,l)=>`<div class="card"><h2>${t} <small>${l.length}</small></h2>${l.length?l.map(card).join(''):'<div class="mut">Bo‘sh</div>'}</div>`;
+  const yr=new Date().getFullYear(),doneY=S.books.filter(b=>b.status==='done'&&(b.finished||'').startsWith(yr));
+  return `<div class="card"><h2>📚 Kitobxonlik <small>${yr}-yil: ${doneY.length} ta tugatildi</small></h2>
+    <div class="row"><div class="stat"><b>${streaks().kitob}</b>kun ketma-ket</div><div class="stat"><b>${sum(Object.values(S.days),pagesOf)}</b>jami bet</div><div class="stat"><b>${g('reading').length}</b>o‘qilmoqda</div></div></div>
+  <div class="card"><h2>Kitob qo‘shish</h2><form data-f="book"><input name="title" placeholder="Kitob nomi" required style="margin-bottom:8px"><div class="grid2"><input name="author" placeholder="Muallif"><input name="total" type="number" min="1" placeholder="Jami bet"></div>
+    <div class="row" style="margin-top:8px"><select name="status" style="flex:1"><option value="reading">Hozir o‘qiyman</option><option value="wish">O‘qish ro‘yxatiga</option></select><button class="btn">Qo‘shish</button></div></form></div>
+  ${sec('📖 O‘qilmoqda',g('reading'))}${sec('🔖 O‘qish ro‘yxati',g('wish'))}${sec('🏆 Tugatilgan',g('done'))}`;
+}
+
+function tabGoals(){
+  const goals=[...S.goals].sort((a,b)=>a.done-b.done);
+  return `<div class="card"><h2>🎯 Maqsad qo‘shish</h2><form data-f="goal"><input name="title" placeholder="Masalan: Yil oxirigacha 24 ta kitob o‘qish" required style="margin-bottom:8px">
+    <div class="grid2"><select name="area">${GOAL_AREAS.map(a=>`<option>${a}</option>`).join('')}</select><input name="deadline" type="date"></div><button class="btn" style="margin-top:8px">Qo‘shish</button></form></div>
+  <div class="card"><h2>Maqsadlarim <small>${S.goals.filter(g=>g.done).length}/${S.goals.length} bajarildi</small></h2>
+  ${goals.length?goals.map(g=>`<div class="item" style="align-items:flex-start"><button class="check ${g.done?'on':''}" data-a="gdone" data-k="${g.id}">${g.done?'✓':''}</button><div class="t"><b style="${g.done?'text-decoration:line-through;opacity:.6':''}">${esc(g.title)}</b>
+    <span class="tag">${esc(g.area)}</span> ${g.deadline?`<span class="mut">⏰ ${esc(g.deadline)}</span>`:''}
+    <input type="range" min="0" max="100" step="5" value="${g.done?100:g.progress}" data-i="gprog" data-k="${g.id}" style="padding:0;margin-top:6px"><span class="mut">${g.done?100:g.progress}%</span></div><button class="btn red" data-a="gdel" data-k="${g.id}">✕</button></div>`).join(''):'<div class="mut">Hali maqsad yo‘q. Aniq va o‘lchanadigan maqsad qo‘ying.</div>'}</div>
+  <div class="card"><h2>✅ Kundalik odatlar</h2><form class="row" data-f="habit"><input name="icon" value="⭐" maxlength="2" style="width:60px;flex:none"><input name="name" placeholder="Yangi odat" required style="flex:1;min-width:120px"><button class="btn">Qo‘shish</button></form>
+  ${S.habits.map(h=>`<div class="item"><div class="t">${esc(h.icon)} ${esc(h.name)}</div><button class="btn red" data-a="hdel" data-k="${h.id}">✕</button></div>`).join('')}</div>`;
+}
+
+
+function tabLife(){
+  const d=R(cur),t=today(),s=S.settings,m=monthKey(cur);
+  const open=S.tasks.filter(x=>!x.done),doneToday=S.tasks.filter(x=>x.doneAt===cur);
+  const lm=sum(d.learn||[],l=>l.min);
+  const now=new Date(t+'T12:00:00');
+  const due=c=>{const days=c.last?Math.floor((now-new Date(c.last+'T12:00:00'))/864e5):999;return{days,over:days>=c.every}};
+  const sp=spentMonth(m),inc=incomeMonth(m),txs=[...S.tx].sort((a,b)=>a.d<b.d?1:-1).slice(0,15);
+  return `
+  <div class="card"><h2>💼 Ish va loyihalar <small>bugun ${doneToday.length}/${s.taskGoal} bajarildi</small></h2>
+    <form class="row" data-f="task"><input name="title" placeholder="Yangi vazifa" required style="flex:3;min-width:140px"><input name="project" placeholder="Loyiha" style="flex:1.2;min-width:90px"><input name="due" type="date" style="flex:1.2;min-width:120px"><button class="btn">+</button></form>
+    ${open.length?open.map(x=>`<div class="item"><button class="check" data-a="tdone" data-k="${x.id}"></button><div class="t"><b>${esc(x.title)}</b><span class="mut">${x.project?'<span class="tag">'+esc(x.project)+'</span> ':''}${x.due?'⏰ '+esc(x.due):''}${x.due&&x.due<t?' <b style="color:var(--bad)">muddati o‘tgan</b>':''}</span></div><button class="btn red" data-a="tdel" data-k="${x.id}">✕</button></div>`).join(''):'<div class="mut" style="margin-top:8px">Ochiq vazifa yo‘q 🎉</div>'}
+    ${doneToday.map(x=>`<div class="item"><button class="check on" data-a="tundo" data-k="${x.id}">✓</button><div class="t" style="text-decoration:line-through;opacity:.6">${esc(x.title)}</div></div>`).join('')}
+  </div>
+
+  <div class="card"><h2>🎓 O‘rganish <small>${lm}/${s.learnGoal} daq · ${longDate(cur)}</small></h2>${barP(lm/s.learnGoal)}
+    <form class="row" style="margin-top:10px" data-f="learn"><select name="topic" style="flex:2;min-width:130px">${LEARN.map(x=>`<option>${x}</option>`).join('')}</select><input name="min" type="number" min="1" inputmode="numeric" placeholder="Daqiqa" style="flex:1;min-width:80px" required><button class="btn">Qo‘shish</button></form>
+    ${(d.learn||[]).map((l,i)=>`<div class="item"><div class="t"><b>${esc(l.topic)}</b><span class="mut">${l.min} daqiqa</span></div><button class="btn red" data-a="dellearn" data-k="${i}">✕</button></div>`).join('')}
+  </div>
+
+  <div class="card"><h2>👨‍👩‍👧 Oila va aloqalar</h2>
+    <button class="chip ${d.familyTime?'on':''}" style="width:100%;margin-bottom:10px" data-a="famtime">🏡 Bugun oila bilan sifatli vaqt o‘tkazdim</button>
+    <form class="row" data-f="contact"><input name="name" placeholder="Kim bilan (ota, ona, do‘st…)" required style="flex:3;min-width:140px"><input name="every" type="number" min="1" value="7" title="Necha kunda bir" style="flex:1;min-width:70px"><button class="btn">+</button></form>
+    <div class="mut" style="margin:4px 0">Raqam — necha kunda bir bog‘lanish kerak</div>
+    ${S.contacts.map(c=>{const u=due(c);const did=(d.contacted||[]).includes(c.id);return `<div class="item"><button class="check ${did?'on':''}" data-a="call" data-k="${c.id}">${did?'✓':''}</button><div class="t"><b>${esc(c.name)}</b><span class="mut" style="${u.over&&!did?'color:var(--bad)':''}">${c.last?(u.days===0?'bugun bog‘landim':u.days+' kun oldin'):'hali bog‘lanmagan'} · har ${c.every} kunda</span></div><button class="btn red" data-a="cdel" data-k="${c.id}">✕</button></div>`}).join('')}
+  </div>
+
+  <div class="card"><h2>💰 Moliya <small>${MONTHS[+m.slice(5)-1]}</small></h2>
+    <div class="row"><div class="stat"><b>${money(inc)}</b>daromad</div><div class="stat"><b style="color:var(--bad)">${money(sp)}</b>xarajat</div><div class="stat"><b>${money(inc-sp)}</b>qoldiq</div></div>
+    ${s.budget>0?`<div style="margin-top:10px"><div class="mut">Oylik byudjet: ${money(sp)} / ${money(s.budget)} so‘m</div>${barP(sp/s.budget)}</div>`:'<div class="mut" style="margin-top:8px">“Hisobot → Sozlamalar”da oylik byudjetni belgilang.</div>'}
+    <form class="row" style="margin-top:12px" data-f="tx"><select name="type" style="flex:1;min-width:95px"><option value="out">Xarajat</option><option value="in">Daromad</option></select><input name="amt" type="number" min="1" inputmode="numeric" placeholder="Summa" required style="flex:1.4;min-width:100px"><select name="cat" style="flex:1.4;min-width:110px">${FIN_CATS.map(x=>`<option>${x}</option>`).join('')}</select><input name="note" placeholder="Izoh" style="flex:2;min-width:100px"><button class="btn">+</button></form>
+    ${txs.map(x=>`<div class="item"><div class="t"><b style="color:${x.type==='in'?'var(--ac)':'var(--bad)'}">${x.type==='in'?'+':'−'}${money(x.amt)}</b><span class="mut">${esc(x.cat)} · ${esc(x.d)}${x.note?' · '+esc(x.note):''}</span></div><button class="btn red" data-a="txdel" data-k="${x.id}">✕</button></div>`).join('')}
+  </div>`;
+}
+
+function radar(v){
+  const n=AREAS.length,cx=130,cy=130,r=82,pt=(i,f)=>{const a=-Math.PI/2+i*2*Math.PI/n;return[cx+Math.cos(a)*r*f,cy+Math.sin(a)*r*f]};
+  const poly=f=>AREAS.map((a,i)=>pt(i,f(a[0])).join(',')).join(' ');
+  return `<svg viewBox="0 0 260 260" style="width:100%;max-width:340px;display:block;margin:auto">
+  ${[.25,.5,.75,1].map(f=>`<polygon points="${poly(()=>f)}" fill="none" stroke="var(--line)"/>`).join('')}
+  ${AREAS.map((a,i)=>{const[x,y]=pt(i,1);return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="var(--line)"/>`}).join('')}
+  <polygon points="${poly(k=>Math.max(.03,v[k]))}" fill="rgba(20,184,166,.35)" stroke="var(--ac)" stroke-width="2"/>
+  ${AREAS.map((a,i)=>{const[x,y]=pt(i,1.2);return `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle" font-size="9.5" fill="var(--ink)">${a[2]} ${a[1]}</text>`}).join('')}</svg>`;
+}
+function tabStats(){
+  const v=weekScores(today()),st=streaks(),s=S.settings;
+  const last=[...Array(7)].map((_,i)=>addDays(today(),-6+i));
+  const lowest=AREAS.map(a=>a).sort((a,b)=>v[a[0]]-v[b[0]])[0];
+  return `<div class="card"><h2>🧭 Hayot g‘ildiragi <small>oxirgi 7 kun</small></h2>${radar(v)}
+    <div class="mut" style="text-align:center;margin-top:6px">E’tibor kerak: <b>${lowest[2]} ${lowest[1]}</b> (${pct(v[lowest[0]])}%)</div></div>
+  <div class="card"><h2>Sohalar bo‘yicha</h2>${AREAS.map(a=>`<div style="margin:8px 0"><div class="row" style="justify-content:space-between"><span>${a[2]} ${a[1]}</span><b>${pct(v[a[0]])}%</b></div>${barP(v[a[0]])}</div>`).join('')}</div>
+  <div class="card"><h2>Kunlik natija</h2><div class="bars">${last.map(d=>`<div><i style="height:${dayTotal(d)*90}px"></i>${WD[new Date(d+'T12:00').getDay()]}</div>`).join('')}</div></div>
+  <div class="card"><h2>🔥 Ketma-ketliklar</h2><div class="row"><div class="stat"><b>${st.namoz}</b>5 vaqt namoz</div><div class="stat"><b>${st.kitob}</b>kitob</div><div class="stat"><b>${st.sport}</b>sport</div><div class="stat"><b>${st.jurnal}</b>kundalik</div></div></div>
+  <div class="card"><h2>⚙️ Sozlamalar</h2>
+    <div class="mut">Ismingiz</div><input data-i="set" data-k="name" value="${esc(s.name)}" placeholder="Ism">
+    <div class="mut" style="margin-top:8px">Shahar (namoz vaqtlari uchun)</div><select data-i="set" data-k="city">${Object.keys(CITIES).map(c=>`<option ${c===s.city?'selected':''}>${c}</option>`).join('')}</select>
+    <div class="grid2" style="margin-top:8px"><div><div class="mut">Suv (stakan/kun)</div><input type="number" min="1" data-i="set" data-k="waterGoal" value="${s.waterGoal}"></div><div><div class="mut">Kitob (bet/kun)</div><input type="number" min="1" data-i="set" data-k="pageGoal" value="${s.pageGoal}"></div>
+    <div><div class="mut">Sport (daqiqa/kun)</div><input type="number" min="1" data-i="set" data-k="workoutGoal" value="${s.workoutGoal}"></div><div><div class="mut">Sport (kun/hafta)</div><input type="number" min="1" max="7" data-i="set" data-k="sportDays" value="${s.sportDays}"></div>
+    <div><div class="mut">Vazifa (kuniga)</div><input type="number" min="1" data-i="set" data-k="taskGoal" value="${s.taskGoal}"></div><div><div class="mut">O‘rganish (daq/kun)</div><input type="number" min="1" data-i="set" data-k="learnGoal" value="${s.learnGoal}"></div></div>
+    <div class="mut" style="margin-top:8px">Oylik byudjet (so‘m, 0 — o‘chirilgan)</div><input type="number" min="0" data-i="setb" value="${s.budget||''}" placeholder="0">
+    <div class="row" style="margin-top:12px"><button class="btn ghost" data-a="export">⬇️ Zaxira nusxa</button><button class="btn ghost" data-a="import">⬆️ Tiklash</button><input type="file" id="file" accept=".json" hidden></div>
+    <div class="mut" style="margin-top:8px">Ma’lumotlar faqat shu qurilmada (brauzerda) saqlanadi. Muntazam zaxira nusxa oling.</div></div>`;
+}
+
+const TABS=[['home','Bugun','🏠',tabHome],['sport','Sport','💪',tabSport],['books','Kitob','📚',tabBooks],['life','Hayot','🧩',tabLife],['goals','Maqsad','🎯',tabGoals],['stats','Hisobot','📊',tabStats]];
+function render(){
+  const y=window.scrollY;
+  const h=new Date().getHours(),g=h<5?'Xayrli tun':h<12?'Xayrli tong':h<18?'Xayrli kun':'Xayrli kech';
+  $('#hi').textContent=g+(S.settings.name?', '+S.settings.name:'')+' 🌿';
+  $('#sub').textContent='Ibodat · Sport · Kitob · Ish · Oila · Moliya — muvozanatli hayot';
+  $('#datebar').innerHTML=tab==='home'?`<button data-a="prev">‹</button><b>${cur===today()?'Bugun · ':''}${longDate(cur)}</b>${cur!==today()?'<button data-a="now">Bugun</button>':''}<button data-a="next" ${cur>=today()?'disabled style="opacity:.3"':''}>›</button>`:'';
+  $('#app').innerHTML=TABS.find(t=>t[0]===tab)[3]();
+  $('#nav').innerHTML=TABS.map(t=>`<button class="${t[0]===tab?'on':''}" data-a="tab" data-k="${t[0]}"><span>${t[2]}</span>${t[1]}</button>`).join('');
+  window.scrollTo(0,y);
+}
+function $(s){return document.querySelector(s)}
+
+/* ====== Hodisalar ====== */
+const toggle=(o,k)=>{o[k]=!o[k]};
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-a]');if(!el)return;
+  const a=el.dataset.a,k=el.dataset.k,d=()=>D(cur);
+  switch(a){
+    case 'tab':tab=k;window.scrollTo(0,0);break;
+    case 'prev':cur=addDays(cur,-1);loadTimes();break;
+    case 'next':if(cur<today())cur=addDays(cur,1);loadTimes();break;
+    case 'now':cur=today();loadTimes();break;
+    case 'pray':toggle(d().prayers??={},k);break;
+    case 'extra':toggle(d().extra??={},k);break;
+    case 'water':d().water=Math.max(0,(d().water||0)+ +k);break;
+    case 'mood':d().mood=d().mood===+k?0:+k;break;
+    case 'habit':toggle(d().habits??={},k);break;
+    case 'delread':{const r=d().reads.splice(+k,1)[0];const b=S.books.find(x=>x.id===r.bookId);if(b){b.read=Math.max(0,b.read-r.pages);if(b.status==='done'&&b.total&&b.read<b.total){b.status='reading';delete b.finished}}break}
+    case 'delwork':d().workouts.splice(+k,1);break;
+    case 'bstart':S.books.find(b=>b.id===k).status='reading';break;
+    case 'bdone':{const b=S.books.find(x=>x.id===k);b.status='done';b.finished=today();if(b.total)b.read=b.total;break}
+    case 'bdel':if(confirm('Kitob o‘chirilsinmi?'))S.books=S.books.filter(b=>b.id!==k);else return;break;
+    case 'rate':S.books.find(b=>b.id===k).rating=+el.dataset.v;break;
+    case 'gdone':{const g=S.goals.find(x=>x.id===k);g.done=!g.done;if(g.done)g.progress=100;break}
+    case 'gdel':if(confirm('Maqsad o‘chirilsinmi?'))S.goals=S.goals.filter(g=>g.id!==k);else return;break;
+    case 'tdone':{const x=S.tasks.find(v=>v.id===k);x.done=true;x.doneAt=today();break}
+    case 'tundo':{const x=S.tasks.find(v=>v.id===k);x.done=false;delete x.doneAt;break}
+    case 'tdel':S.tasks=S.tasks.filter(v=>v.id!==k);break;
+    case 'dellearn':d().learn.splice(+k,1);break;
+    case 'famtime':toggle(d(),'familyTime');break;
+    case 'call':{const c=S.contacts.find(v=>v.id===k),l=d().contacted??=[];const i=l.indexOf(k);if(i>=0){l.splice(i,1);c.last=c.prev||null}else{l.push(k);c.prev=c.last;c.last=cur}break}
+    case 'cdel':if(confirm('O‘chirilsinmi?'))S.contacts=S.contacts.filter(v=>v.id!==k);else return;break;
+    case 'txdel':S.tx=S.tx.filter(v=>v.id!==k);break;
+    case 'hdel':if(confirm('Odat o‘chirilsinmi?'))S.habits=S.habits.filter(h=>h.id!==k);else return;break;
+    case 'export':{const u=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));const l=document.createElement('a');l.href=u;l.download='hayot-zaxira-'+today()+'.json';l.click();URL.revokeObjectURL(u);return}
+    case 'import':$('#file').click();return;
+  }
+  save();render();
+});
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.id==='file'){const f=el.files[0];if(!f)return;f.text().then(t=>{try{const j=JSON.parse(t);if(!j.days||!j.settings)throw 0;if(!confirm('Joriy ma’lumotlar zaxiradagi bilan almashtirilsinmi?'))return;S=j;load2();save();render();loadTimes()}catch(_){alert('Fayl noto‘g‘ri.')}});return}
+  const i=el.dataset.i;if(!i)return;
+  const d=()=>D(cur),v=el.value;
+  if(i==='quran')d().quran=Math.max(0,+v||0);
+  else if(i==='sleep')d().sleep=Math.min(24,Math.max(0,+v||0));
+  else if(i==='weight'){S.weights=S.weights.filter(w=>w.d!==cur);if(+v>0)S.weights.push({d:cur,kg:+v})}
+  else if(i==='shukr'||i==='journal')d()[i]=v.trim();
+  else if(i==='gprog'){const g=S.goals.find(x=>x.id===el.dataset.k);g.progress=+v;g.done=+v>=100}
+  else if(i==='setb')S.settings.budget=Math.max(0,+v||0);
+  else if(i==='set'){const k=el.dataset.k;S.settings[k]=['name','city'].includes(k)?v:Math.max(1,+v||1);if(k==='city')loadTimes()}
+  save();render();
+});
+function load2(){const d=DEF();for(const k in d)if(S[k]===undefined)S[k]=d[k];S.settings={...d.settings,...S.settings}}
+document.addEventListener('submit',e=>{
+  const f=e.target.dataset.f;if(!f)return;e.preventDefault();
+  const fd=Object.fromEntries(new FormData(e.target)),d=D(cur);
+  if(f==='read'){const p=+fd.pages;if(!(p>0))return;(d.reads??=[]).push({bookId:fd.book||null,pages:p});const b=S.books.find(x=>x.id===fd.book);if(b){b.read+=p;if(b.total&&b.read>=b.total){b.status='done';b.finished=cur}}}
+  if(f==='work'){const m=+fd.min;if(!(m>0))return;(d.workouts??=[]).push({type:fd.type,min:m,note:fd.note.trim()})}
+  if(f==='book')S.books.push({id:uid(),title:fd.title.trim(),author:fd.author.trim(),total:+fd.total||0,read:0,status:fd.status,added:today()});
+  if(f==='goal')S.goals.push({id:uid(),title:fd.title.trim(),area:fd.area,deadline:fd.deadline,progress:0,done:false});
+  if(f==='task')S.tasks.push({id:uid(),title:fd.title.trim(),project:fd.project.trim(),due:fd.due,done:false});
+  if(f==='learn'){const m=+fd.min;if(!(m>0))return;(d.learn??=[]).push({topic:fd.topic,min:m})}
+  if(f==='contact')S.contacts.push({id:uid(),name:fd.name.trim(),every:Math.max(1,+fd.every||7),last:null});
+  if(f==='tx'){const a=+fd.amt;if(!(a>0))return;S.tx.push({id:uid(),d:cur,type:fd.type,amt:a,cat:fd.cat,note:fd.note.trim()})}
+  if(f==='habit')S.habits.push({id:uid(),name:fd.name.trim(),icon:fd.icon||'⭐'});
+  save();render();
+});
+
+render();loadTimes();
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>

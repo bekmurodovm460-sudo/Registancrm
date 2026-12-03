@@ -1,0 +1,11 @@
+{
+  "name": "Hayot — shaxsiy tizim",
+  "short_name": "Hayot",
+  "description": "Ibodat, sport, kitob, odat, maqsad va salomatlik — hayotingiz bir joyda",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f766e",
+  "theme_color": "#0f766e",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
