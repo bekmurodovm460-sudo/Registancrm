@@ -27,7 +27,7 @@ const dayMon = d => `${d.getDate()}-${OY[d.getMonth()]}`;
 function toast(msg, ok = true) {
   const t = $('toast');
   t.textContent = (ok ? '✅ ' : '⚠️ ') + msg;
-  t.style.background = ok ? '#1f2a37' : '#be123c';
+  t.style.background = ok ? 'linear-gradient(135deg,#4f46e5,#7c3aed)' : 'linear-gradient(135deg,#ff6b6b,#e11d48)';
   t.classList.remove('opacity-0', 'translate-y-4');
   clearTimeout(t._h);
   t._h = setTimeout(() => t.classList.add('opacity-0', 'translate-y-4'), 3200);
@@ -155,14 +155,27 @@ const NAV = [
   { id: 'profile', icon: '🔗', label: 'Profil va bot', roles: ['admin', 'moderator', 'kassir'] }
 ];
 let badges = {};
+// Telefon uchun pastki menyu (rolga qarab)
+const TABS = {
+  host: [['home', '🏠', 'Bosh'], ['lessons', '📅', 'Darslar'], ['courses', '🎓', 'Arizalar'], ['groups', '👥', 'Guruhlar']],
+  kassir: [['home', '🏠', 'Bosh'], ['courses', '🎓', 'Arizalar'], ['kassa', '💳', 'Kassa'], ['members', '👤', 'A’zolar']]
+};
 function buildNav() {
   $('nav').innerHTML = NAV.filter(n => n.roles.includes(role())).map(n => n.sep ? `<div class="nav-sep">${n.sep}</div>` : `
-    <button onclick="go('${n.id}')" id="nav-${n.id}" class="nav-item w-full text-left px-3 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
-      <span>${n.icon}</span><span class="flex-1">${n.label}</span>
-      ${n.badge && badges[n.badge] ? `<span class="badge bg-rose-500 text-white">${badges[n.badge]}</span>` : ''}
+    <button onclick="go('${n.id}')" id="nav-${n.id}" class="nav-item w-full text-left px-2.5 py-2 rounded-2xl text-sm font-semibold flex items-center gap-3">
+      <span class="nav-ico">${n.icon}</span><span class="flex-1">${n.label}</span>
+      ${n.badge && badges[n.badge] ? `<span class="badge bg-rose-500 text-white shadow">${badges[n.badge]}</span>` : ''}
     </button>`).join('');
   $(`nav-${S.view}`)?.classList.add('active');
+  const tabs = is('kassir') ? TABS.kassir : TABS.host;
+  $('tabbar').innerHTML = tabs.map(([id, i, l]) => `<button class="${S.view === id ? 'on' : ''}" onclick="go('${id}')"><span>${i}</span><span>${l}</span></button>`).join('') +
+    `<button onclick="toggleNav()"><span>☰</span><span>Menyu</span></button>`;
 }
+window.toggleNav = () => {
+  const open = $('nav').classList.toggle('hidden') === false;
+  $('side-foot').classList.toggle('hidden', !open);
+  if (open) scrollTo({ top: 0, behavior: 'smooth' });
+};
 async function refreshBadges() {
   const { data } = await sb.rpc('ka_dashboard');
   if (data) { badges = data; buildNav(); }
@@ -173,7 +186,8 @@ window.go = v => {
   location.hash = v;
   document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
   $(`nav-${v}`)?.classList.add('active');
-  if (window.innerWidth < 1024) $('nav').classList.add('hidden');
+  if (window.innerWidth < 1024) { $('nav').classList.add('hidden'); $('side-foot').classList.add('hidden'); scrollTo({ top: 0 }); }
+  document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('on', (b.getAttribute('onclick') || '').includes(`'${v}'`)));
   if (chatSub && v !== 'groups') { sb.removeChannel(chatSub); chatSub = null; }
   render();
 };
@@ -874,12 +888,12 @@ function lessonRow(m, compact = false) {
   const start = new Date(m.starts_at), end = start.getTime() + m.duration_min * 60000, now = Date.now();
   const live = m.status === 'live', ended = m.status === 'ended' || end < now - 3600000;
   const soon = !live && !ended && start.getTime() - now < 15 * 60000;
-  return `<div class="flex items-center gap-3 p-3 rounded-2xl ${live ? 'bg-rose-50 border border-rose-200' : 'bg-white border border-[#ebe3d2]'}">
+  return `<div class="flex items-center gap-3 p-3 rounded-2xl transition hover:shadow-md ${live ? 'bg-gradient-to-r from-rose-50 to-orange-50 border border-rose-200' : 'bg-white/90 border border-violet-100'}">
     <div class="w-16 text-center flex-none"><div class="text-lg font-black leading-none">${hm(start)}</div><div class="text-[10px] text-slate-500">${dayMon(start)}</div></div>
     <div class="flex-1 min-w-0"><div class="font-bold truncate">${live ? '<span class="live-dot mr-1"></span>' : ''}${esc(m.title)}</div>
       <div class="text-xs text-slate-500 truncate">${esc(m.group?.name || 'Guruhsiz')} · ${m.duration_min} daq.${m.lobby ? ' · 🚪' : ''}${m.record ? ' · ⏺' : ''}${ended ? ' · yakunlangan' : ''}</div></div>
     <div class="flex gap-1 flex-none">
-      ${!ended ? `<button class="btn btn-sm ${live || soon ? 'btn-red' : 'btn-green'}" onclick="startLesson(${m.id})">${live ? '● Qaytish' : '▶ Boshlash'}</button>` : ''}
+      ${!ended ? `<button class="btn btn-sm ${live || soon ? 'btn-red' : 'btn-green'}" onclick="startLesson(${m.id})" title="${live ? 'Qaytish' : 'Boshlash'}">${live ? '●' : '▶'}<span class="hidden sm:inline">${live ? ' Qaytish' : ' Boshlash'}</span></button>` : ''}
       <button class="btn btn-sm btn-soft" title="Davomat" onclick="attendance(${m.id})">📋</button>
       ${!compact && !ended && !live ? `<button class="btn btn-sm btn-soft" title="Tahrirlash" onclick="scheduleLesson(${m.id})">✏️</button>` : ''}
     </div></div>`;
@@ -904,31 +918,31 @@ VIEWS.home = async () => {
     <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
       <div class="xl:col-span-3 space-y-6">
         <div>
-          <div class="text-sm text-slate-500">${hello},</div>
+          <div class="text-sm font-bold text-orange-500">${hello} 👋</div>
           <h1 class="font-serif text-3xl font-black">${esc((S.me.full_name || '').split(' ')[0] || 'Ustoz')}</h1>
         </div>
         ${host ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <button class="tile bg-[#e5484d]" onclick="newLesson()"><div class="text-3xl">🎥</div><div class="font-black mt-6">Yangi dars</div><div class="text-xs opacity-80">darhol boshlash</div></button>
-          <button class="tile bg-[#1f6feb]" onclick="scheduleLesson()"><div class="text-3xl">📅</div><div class="font-black mt-6">Rejalashtirish</div><div class="text-xs opacity-80">guruhga dars</div></button>
-          <button class="tile bg-[#b8892d]" onclick="go('groups')"><div class="text-3xl">👥</div><div class="font-black mt-6">Guruhlar</div><div class="text-xs opacity-80">chat va a’zolar</div></button>
-          <button class="tile bg-[#1f2a37]" onclick="go('courses')"><div class="text-3xl">🎓</div><div class="font-black mt-6">Arizalar</div><div class="text-xs opacity-80">${(regs || []).length} ta yangi</div></button>
+          <button class="tile g-coral" onclick="newLesson()"><span class="t-ico">🎥</span><span class="t-txt"><div class="font-black text-lg leading-tight">Yangi dars</div><div class="text-xs opacity-85">darhol boshlash</div></span></button>
+          <button class="tile g-blue" onclick="scheduleLesson()"><span class="t-ico">📅</span><span class="t-txt"><div class="font-black text-lg leading-tight">Rejalashtirish</div><div class="text-xs opacity-85">guruhga dars</div></span></button>
+          <button class="tile g-gold" onclick="go('groups')"><span class="t-ico">👥</span><span class="t-txt"><div class="font-black text-lg leading-tight">Guruhlar</div><div class="text-xs opacity-85">chat va a’zolar</div></span></button>
+          <button class="tile g-violet" onclick="go('courses')"><span class="t-ico">🎓</span><span class="t-txt"><div class="font-black text-lg leading-tight">Arizalar</div><div class="text-xs opacity-85">${(regs || []).length} ta yangi</div></span></button>
         </div>` : `<div class="grid grid-cols-2 gap-3">
-          <button class="tile bg-[#1f2a37]" onclick="go('courses')"><div class="text-3xl">🎓</div><div class="font-black mt-6">Kurs arizalari</div></button>
-          <button class="tile bg-[#b8892d]" onclick="go('kassa')"><div class="text-3xl">💳</div><div class="font-black mt-6">Kassa</div></button>
+          <button class="tile g-violet" onclick="go('courses')"><span class="t-ico">🎓</span><span class="t-txt"><div class="font-black text-lg leading-tight">Kurs arizalari</div><div class="text-xs opacity-85">yangi arizalar</div></span></button>
+          <button class="tile g-mint" onclick="go('kassa')"><span class="t-ico">💳</span><span class="t-txt"><div class="font-black text-lg leading-tight">Kassa</div><div class="text-xs opacity-85">to‘lovlar</div></span></button>
         </div>`}
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          ${[['👤', 'A’zolar', d?.members ?? 0], ['🎓', 'Yangi arizalar', (regs || []).length], ['📚', 'Kitoblar', d?.books ?? 0], ['📅', 'Kelgusi darslar', d?.meetings_next ?? 0]].map(([i, l, v]) => `<div class="card py-4"><div class="text-xs font-bold text-slate-500">${i} ${l}</div><div class="text-2xl font-black">${v}</div></div>`).join('')}
+          ${[['👤', 'A’zolar', d?.members ?? 0, '#ffe4e6'], ['🎓', 'Yangi arizalar', (regs || []).length, '#ede9fe'], ['📚', 'Kitoblar', d?.books ?? 0, '#fef3c7'], ['📅', 'Kelgusi darslar', d?.meetings_next ?? 0, '#d1fae5']].map(([i, l, v, bg]) => `<div class="card py-4 stat"><span class="s-ico" style="background:${bg}">${i}</span><div><div class="text-2xl font-black leading-none">${v}</div><div class="text-[11px] font-bold text-slate-500 mt-1">${l}</div></div></div>`).join('')}
         </div>
-        ${(regs || []).length ? `<div class="card"><div class="flex items-center justify-between mb-2"><h3 class="font-black">🎓 Yangi kurs arizalari</h3><button class="text-xs font-bold text-gold-600" onclick="go('courses')">Hammasi →</button></div>
+        ${(regs || []).length ? `<div class="card"><div class="flex items-center justify-between mb-2"><h3 class="font-black">🎓 Yangi kurs arizalari</h3><button class="text-xs font-bold text-violet-600" onclick="go('courses')">Hammasi →</button></div>
           ${(regs || []).map(r => `<div class="flex flex-wrap items-center gap-x-2 text-sm py-1.5 border-b border-slate-100"><b class="flex-1 min-w-0 truncate">${esc(r.full_name)}</b><span class="text-xs text-slate-500">${esc(r.format || '')} · ${esc(r.time_slot || '')}</span><span class="text-xs text-slate-400">${dayMon(new Date(r.created_at))}</span></div>`).join('')}</div>` : ''}
       </div>
       <div class="xl:col-span-2 space-y-4">
-        <div class="rounded-3xl p-6 text-white" style="background:linear-gradient(135deg,#1f2a37,#0f141c)">
-          <div class="text-5xl font-black tracking-tight" id="home-clock"></div>
-          <div class="text-sm opacity-70 mt-1" id="home-date"></div>
+        <div class="tile g-night" style="min-height:140px">
+          <span class="t-txt"><div class="text-xs font-bold opacity-70">🕒 Hozir</div><div class="text-5xl font-black tracking-tight mt-1" id="home-clock"></div>
+          <div class="text-sm opacity-80 mt-1" id="home-date"></div></span>
         </div>
         ${host ? `<div class="card">
-          <div class="flex items-center justify-between mb-3"><h3 class="font-black">Bugungi darslar</h3><button class="text-xs font-bold text-gold-600" onclick="go('lessons')">Jadval →</button></div>
+          <div class="flex items-center justify-between mb-3"><h3 class="font-black">Bugungi darslar</h3><button class="text-xs font-bold text-violet-600" onclick="go('lessons')">Jadval →</button></div>
           <div class="space-y-2">${today.map(m => lessonRow(m, true)).join('') || '<div class="text-sm text-slate-400 py-4 text-center">Bugun dars yo‘q. “📅 Rejalashtirish” bilan qo‘shing.</div>'}</div>
           ${later.length ? `<h4 class="font-black text-sm mt-4 mb-2 text-slate-500">Keyingi kunlar</h4><div class="space-y-2">${later.map(m => lessonRow(m, true)).join('')}</div>` : ''}
         </div>` : ''}
@@ -955,9 +969,9 @@ VIEWS.lessons = async () => {
     <button class="btn btn-gold" onclick="scheduleLesson()">＋ Rejalashtirish</button><button class="btn btn-red" onclick="newLesson()">🎥 Yangi dars</button>`) + `
     <div class="grid grid-cols-1 md:grid-cols-7 gap-2">
       ${days.map((d, i) => { const isToday = d.toDateString() === new Date().toDateString(); const ms = (meets || []).filter(m => new Date(m.starts_at).toDateString() === d.toDateString()); return `
-        <div class="rounded-2xl ${isToday ? 'bg-gold-50 border-2 border-gold-500' : 'bg-white border border-[#ebe3d2]'} p-2 min-h-[120px] md:min-h-[360px]">
+        <div class="rounded-3xl ${isToday ? 'bg-gradient-to-b from-violet-50 to-orange-50 border-2 border-violet-400 shadow-lg' : 'bg-white/80 border border-white'} p-2 min-h-[120px] md:min-h-[360px] backdrop-blur">
           <div class="flex items-baseline gap-1 mb-2 px-1"><span class="text-xs font-black text-slate-500">${names[i]}</span><span class="text-lg font-black">${d.getDate()}</span></div>
-          <div class="space-y-1.5">${ms.map(m => `<button onclick="lessonCard(${m.id})" class="w-full text-left rounded-xl px-2 py-1.5 text-xs ${m.status === 'live' ? 'bg-rose-500 text-white' : m.status === 'ended' ? 'bg-slate-100 text-slate-500' : 'bg-[#1f2a37] text-white'}">
+          <div class="space-y-1.5">${ms.map(m => `<button onclick="lessonCard(${m.id})" class="w-full text-left rounded-2xl px-2.5 py-2 text-xs shadow-sm transition hover:-translate-y-0.5 ${m.status === 'live' ? 'g-coral text-white' : m.status === 'ended' ? 'bg-slate-100 text-slate-500' : 'g-violet text-white'}">
             <div class="font-black">${hm(new Date(m.starts_at))}${m.status === 'live' ? ' ●' : ''}</div><div class="truncate">${esc(m.title)}</div><div class="opacity-70 truncate">${esc(m.group?.name || '')}${cnt[m.id] ? ` · 👤${cnt[m.id]}` : ''}</div></button>`).join('')}</div>
         </div>`; }).join('')}
     </div>`;
