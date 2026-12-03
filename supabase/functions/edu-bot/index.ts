@@ -3463,7 +3463,7 @@ async function finLoginStep(chatId: number, s: any, m: any, text: string) {
     return;
   }
   await send(chatId, `🔐 Edutizim akkauntingiz tasdiqlandi (${esc(name)}), lekin lavozimingiz bo‘yicha rolni avtomatik aniqlab bo‘lmadi${pos ? ` (${esc(pos)})` : ''}.\n📨 Top menejerga so‘rov yuborildi — tasdiqlasa, shu yerga xabar keladi.`, { reply_markup: { remove_keyboard: true } });
-  await notifyTops(`🆕 <b>Botga kirish so‘rovi</b> (Edutizim login tasdiqlandi)\n👤 ${esc(name)}${from.username ? ' · @' + esc(from.username) : ''} · ${esc(s.data.phone)}\n🗂 Lavozim: ${esc(pos || 'topilmadi')} · filial: ${esc(brTxt)}\n\nRolini tanlang:`, { reply_markup: { inline_keyboard: [[ib('👩‍🏫 O‘qituvchi', `ua:${from.id}:teacher`), ib('💼 Moliyachi', `ua:${from.id}:finance`), ib('🎧 Servis', `ua:${from.id}:service`)], [ib('🧭 Katta', `ua:${from.id}:senior`), ib('👑 Top', `ua:${from.id}:top`), ib('⛔ Rad etish', `ua:${from.id}:blocked`)]] } }).catch(() => {});
+  await notifyTops(`🆕 <b>Botga kirish so‘rovi</b> (Edutizim login tasdiqlandi)\n👤 ${esc(name)}${from.username ? ' · @' + esc(from.username) : ''} · ${esc(s.data.phone)}\n🗂 Lavozim: ${esc(pos || 'topilmadi')} · filial: ${esc(brTxt)}\n\nRolini tanlang:`, { reply_markup: { inline_keyboard: [[ib('👩‍🏫 O‘qituvchi', `ua:${from.id}:teacher`), ib('💼 Moliyachi', `ua:${from.id}:finance`), ib('🎧 Servis', `ua:${from.id}:service`)], [ib('🧭 Katta', `ua:${from.id}:senior`), ib('👑 Top', `ua:${from.id}:top`), ib('📞 Call center', `ua:${from.id}:call`)], [ib('⛔ Rad etish', `ua:${from.id}:blocked`)]] } }).catch(() => {});
 }
 async function askContact(chatId: number, first = '') {
   await sticker(chatId, 'welcome');
@@ -3597,7 +3597,7 @@ async function blockedRequest(chatId: number, from: any) {
 // telefon yoki @username + rol → odam botga kirishi bilan tasdiqsiz o'z bo'limini oladi;
 // "Edutizim xodimlari avtomatik" — Telegram tasdiqlagan raqam Edutizim xodimiga mos kelsa, lavozimiga qarab rol.
 // =========================================================
-const AL_ROLES: [string, Role][] = [['top', 'top'], ['katta', 'senior'], ['rahbar', 'director'], ['servis', 'service'], ['menejer', 'service'], ['o‘qituvchi', 'teacher'], ['oqituvchi', 'teacher'], ['ustoz', 'teacher'], ['moliyachi', 'finance'], ['moliya', 'finance'], ['media', 'media']];
+const AL_ROLES: [string, Role][] = [['top', 'top'], ['katta', 'senior'], ['rahbar', 'director'], ['servis', 'service'], ['menejer', 'service'], ['o‘qituvchi', 'teacher'], ['oqituvchi', 'teacher'], ['ustoz', 'teacher'], ['moliyachi', 'finance'], ['moliya', 'finance'], ['media', 'media'], ['call', 'call'], ['operator', 'call']];
 const roleOfWord = (w: string): Role | null => { const t = w.toLowerCase().replace(/[ʻʼ'`]/g, '‘'); const f = AL_ROLES.find(([k]) => t.startsWith(k.replace(/[ʻʼ'`]/g, '‘'))); return f ? f[1] : null; };
 async function allowedUsers(): Promise<Record<string, string>> { return ((await getSetting<Record<string, string>>('eduAllowedUsernames', {})) || {}) as Record<string, string>; }
 async function autoApproveOn() { return (await getSetting<boolean>('eduAutoApproveStaff', true)) !== false; }
@@ -3620,7 +3620,7 @@ async function allowedCallback(chatId: number, data: string) {
   if (act === 'addu') { await setSession(chatId, 'al_user', {}); return void send(chatId, '➕ Telegram @username yozing (masalan <b>@ali_ustoz</b>):', { reply_markup: CANCEL_KB }); }
   if (act === 'bulk') { await setSession(chatId, 'al_bulk', {}); return void send(chatId, '📋 Har qatorda: <b>raqam yoki @username + rol</b>\nMasalan:\n<code>+998901234567 o‘qituvchi\n@ali_moliya moliyachi\n93 444 55 66 servis</code>\nRollar: o‘qituvchi, moliyachi, servis, media, katta, rahbar, top', { reply_markup: CANCEL_KB }); }
   if (act === 'rmu') { const u = await allowedUsers(); delete u[a]; await admin.from('crm_settings').upsert({ key: 'eduAllowedUsernames', value: u }); return allowedPanel(chatId); }
-  if (act === 'setu' && /^[a-z0-9_]{4,32}$/.test(a) && ['top', 'senior', 'director', 'service', 'teacher', 'media', 'finance'].includes(b)) {
+  if (act === 'setu' && /^[a-z0-9_]{4,32}$/.test(a) && ['top', 'senior', 'director', 'service', 'teacher', 'media', 'finance', 'call'].includes(b)) {
     const { data: ex } = await admin.from('crm_edu_bot_users').select('tg_id').ilike('tg_username', a).maybeSingle();
     await setSession(chatId, null);
     if (ex) return setRole(chatId, Number(ex.tg_id), b as Role, als.getStore()?.from);
@@ -3636,7 +3636,7 @@ async function allowedStep(chatId: number, s: any, text: string): Promise<boolea
     if (!/^[a-z0-9_]{4,32}$/.test(u)) { await send(chatId, 'Username yozing, masalan <b>@ali_ustoz</b>'); return true; }
     await send(chatId, `👤 @${esc(u)} — qaysi rol?`, { reply_markup: { inline_keyboard: [
       [ib('👩‍🏫 O‘qituvchi', `al:setu:${u}:teacher`), ib('💼 Moliyachi', `al:setu:${u}:finance`), ib('🎧 Servis', `al:setu:${u}:service`)],
-      [ib('🎬 Media', `al:setu:${u}:media`), ib('🧭 Katta', `al:setu:${u}:senior`), ib('👔 Rahbar', `al:setu:${u}:director`), ib('👑 Top', `al:setu:${u}:top`)]] } });
+      [ib('🎬 Media', `al:setu:${u}:media`), ib('🧭 Katta', `al:setu:${u}:senior`), ib('👔 Rahbar', `al:setu:${u}:director`), ib('👑 Top', `al:setu:${u}:top`)], [ib('📞 Call center', `al:setu:${u}:call`)]] } });
     return true;
   }
   if (s.step === 'al_bulk') {
@@ -3675,7 +3675,7 @@ async function preApproveCallback(chatId: number, data: string) {
   const pre = (await getSetting<Record<string, string>>('eduPreApproved', {})) || {};
   if (act === 'add') { await setSession(chatId, 'pa_phone', {}); return void send(chatId, '➕ Xodimning telefon raqamini yozing (masalan +998 90 123 45 67):', { reply_markup: CANCEL_KB }); }
   if (act === 'rm') { delete pre[d]; await admin.from('crm_settings').upsert({ key: 'eduPreApproved', value: pre }); return allowedPanel(chatId); }
-  if (act === 'set' && /^\d{9}$/.test(d) && ['top', 'senior', 'director', 'service', 'teacher', 'media', 'finance'].includes(r0)) {
+  if (act === 'set' && /^\d{9}$/.test(d) && ['top', 'senior', 'director', 'service', 'teacher', 'media', 'finance', 'call'].includes(r0)) {
     // Shu raqam botda allaqachon bo'lsa — darhol rol beramiz
     const { data: ex } = await admin.from('crm_edu_bot_users').select('tg_id').eq('phone', '+998' + d).maybeSingle();
     if (ex) { await setSession(chatId, null); return setRole(chatId, Number(ex.tg_id), r0 as Role, als.getStore()?.from); }
@@ -6704,7 +6704,7 @@ async function onMessage(m: any) {
       const d = ph.slice(-9);
       return void send(chatId, `📱 +998${d} — qaysi rol?`, { reply_markup: { inline_keyboard: [
         [ib('👑 Top', `pa:set:${d}:top`), ib('🧭 Katta', `pa:set:${d}:senior`), ib('👔 Rahbar', `pa:set:${d}:director`)],
-        [ib('🎧 Servis', `pa:set:${d}:service`), ib('👩‍🏫 O‘qituvchi', `pa:set:${d}:teacher`), ib('🎬 Media', `pa:set:${d}:media`)], [ib('💼 Moliyachi', `pa:set:${d}:finance`)]] } });
+        [ib('🎧 Servis', `pa:set:${d}:service`), ib('👩‍🏫 O‘qituvchi', `pa:set:${d}:teacher`), ib('🎬 Media', `pa:set:${d}:media`)], [ib('💼 Moliyachi', `pa:set:${d}:finance`), ib('📞 Call center', `pa:set:${d}:call`)]] } });
     }
     case 'om_qty':
       if (!isTop) break;
