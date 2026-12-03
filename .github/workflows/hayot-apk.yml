@@ -1,0 +1,53 @@
+# 📱 Hayot ilovasi (web/hayot) uchun Android APK yasaydi (Capacitor).
+# Natija: Actions → ishga tushirilgan run → Artifacts → hayot-apk (ichida hayot.apk).
+name: Hayot APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'web/hayot/**'
+      - '.github/workflows/hayot-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Capacitor loyihasini tayyorlash
+        run: |
+          mkdir -p /tmp/hayot-app/www && cd /tmp/hayot-app
+          cp "$GITHUB_WORKSPACE"/web/hayot/* www/
+          rm -f www/sw.js www/README.md
+          npm init -y >/dev/null
+          npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap init "Hayot" uz.hayot.app --web-dir=www
+          npx cap add android
+          npx cap sync android
+
+      - name: APK yig'ish
+        working-directory: /tmp/hayot-app/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: APK ni nomlash
+        run: cp /tmp/hayot-app/android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/hayot.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hayot-apk
+          path: ${{ runner.temp }}/hayot.apk
+          retention-days: 30
