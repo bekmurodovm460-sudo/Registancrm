@@ -1424,7 +1424,7 @@ async function sendHelp(chatId: number) {
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SUBJ_BY_CODE: Record<string, string> = { MAT: 'Matematika', RUS: 'Rus tili', ENG: 'Ingliz tili' };
 const SUBJ_ICON: Record<string, string> = { 'Matematika': '📐', 'Rus tili': '🇷🇺', 'Ingliz tili': '🇬🇧' };
-type Link = { student_id: string; student_name: string; phone: string; parent_phone: string | null; group_id: string; group_name: string; teacher_id: string; teacher_name: string; course: string; subject: string | null };
+type Link = { student_id: string; student_name: string; phone: string; parent_phone: string | null; group_id: string; group_name: string; teacher_id: string; teacher_name: string; course: string; subject: string | null; branch_id?: string };
 type Teacher = { tg_id: number; chat_id: number; edu_teacher_id: string; full_name: string; phone: string; status: string; session: string | null };
 
 async function edu(action: string, body: Record<string, unknown> = {}): Promise<any> {
@@ -1434,10 +1434,28 @@ async function edu(action: string, body: Record<string, unknown> = {}): Promise<
   });
   return await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
 }
-async function eduLinks(teacher: string | null, student: string | null): Promise<Link[]> {
+// Kids Mock bitta filialda (standart: Globus) — boshqa filial guruhlari ustozlarga ko'rinmaydi
+const KM_BRANCH_DEF = '668bda61c41ca0f9aa5e4b72';
+const grBranchCache = new Map<string, { at: number; br: string }>();
+async function groupBranches(ids: string[]) {
+  const need = [...new Set(ids)].filter(id => { const c = grBranchCache.get(id); return !c || Date.now() - c.at > 600_000; });
+  for (let i = 0; i < need.length; i += 200) {
+    const { data, error } = await admin.from('crm_edu_groups').select('id,br:data->_branch->>id').in('id', need.slice(i, i + 200));
+    if (error) { console.error('group branches', error.message); continue; }
+    (data || []).forEach((g: any) => grBranchCache.set(String(g.id), { at: Date.now(), br: String(g.br || '') }));
+  }
+  return (id: string) => grBranchCache.get(id)?.br || '';
+}
+async function eduLinks(teacher: string | null, student: string | null, allBranches = false): Promise<Link[]> {
   const { data, error } = await admin.rpc('crm_edu_links', { p_teacher: teacher, p_student: student });
   if (error) console.error('crm_edu_links', error.message);
-  return ((data as Link[]) || []).filter(l => l.subject);
+  const links = ((data as Link[]) || []).filter(l => l.subject);
+  const brOf = await groupBranches(links.map(l => l.group_id));
+  links.forEach(l => { l.branch_id = brOf(l.group_id); });
+  if (allBranches) return links;
+  const km = String((await getSetting<string>('kidsMockBranch', KM_BRANCH_DEF)) || KM_BRANCH_DEF);
+  // filiali noma'lum guruh (eski nusxa) — chiqarib tashlanmaydi
+  return links.filter(l => !l.branch_id || l.branch_id === km);
 }
 async function getTeacher(tg?: number): Promise<Teacher | null> {
   if (!tg) return null;
@@ -1521,7 +1539,7 @@ async function linkTeacher(chatId: number, m: any) {
   if (!r?.ok) { await setSession(chatId, null); return void send(chatId, '⚠️ Edutizim bilan bog‘lanib bo‘lmadi. Birozdan so‘ng qayta urinib ko‘ring.', { reply_markup: MENU }); }
   const emps = ((r.employees || []) as any[]).filter(e => e.digits === digits);
   let emp: any = null, links: Link[] = [];
-  for (const e of emps) { const l = await eduLinks(e.id, null); if (l.length || !emp) { emp = e; links = l; } if (l.length) break; }
+  for (const e of emps) { const l = await eduLinks(e.id, null, true); if (l.length || !emp) { emp = e; links = l; } if (l.length) break; }
   await setSession(chatId, null);
   if (!emp) {
     await notifyAdmin(`👩‍🏫 Imtihon botiga ustoz bo‘lib ulanmoqchi: ${esc(m.from?.first_name || '')} · +998${digits} — Edutizim xodimlarida topilmadi.`);
