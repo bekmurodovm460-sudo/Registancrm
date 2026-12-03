@@ -4612,8 +4612,8 @@ const dtIcon = (t: any) => t.status === 'done' ? '✅' : t.status === 'missed' ?
 const dtProg = (t: any) => t.kind === 'plan25' ? `${sum(t.progress)} / ${sum(t.target)}` : t.auto ? `${t.progress}/${t.target}` : '';
 const finBOf = (u: any) => u?.branch_id && !String(u.branch_id).startsWith('pending:') ? String(u.branch_id) : null;
 async function dtUsers(roles = DT_ROLES) {
-  const { data } = await admin.from('crm_edu_bot_users').select('tg_id,full_name,role,branch_id,employee_id,director').in('role', roles);
-  return (data || []).filter((u: any) => !u.director);
+  const { data } = await admin.from('crm_edu_bot_users').select('tg_id,full_name,role,branch_id,employee_id').in('role', roles);
+  return data || [];
 }
 async function dtToday(tg?: number | string, day = ymdNow()) {
   let q = admin.from('crm_daily_tasks').select('*').eq('day', day);
@@ -5115,7 +5115,7 @@ async function dtStep(chatId: number, s: Session, text: string, from: any): Prom
 
 // ---------------- ⏰ finTick: bot-jobs har tickda chaqiradi ----------------
 async function finRecipients() {
-  const { data } = await admin.from('crm_edu_bot_users').select('tg_id,role,director').in('role', ['finance', 'top']);
+  const { data } = await admin.from('crm_edu_bot_users').select('tg_id,role').in('role', ['finance', 'top']);
   const grp = await getSetting<number | null>('reportsChatId', null);
   return { fin: (data || []).filter((u: any) => u.role === 'finance').map((u: any) => String(u.tg_id)), tops: await topIds(), grp: grp ? String(grp) : '' };
 }
