@@ -11,6 +11,7 @@ import { approveProctor, examSend, olqLine, OLQ_ST, proctorRequests, PR_ROLE, re
 import { cycleOf, inkassaReport, inkTx, isMoveOut, P_INK, type InkP } from '../_shared/inkassa.ts';
 import { smsDirectors } from '../_shared/sms.ts';
 import { svgPng } from '../_shared/card.ts';
+import { cardsPdf } from '../_shared/cards.ts';
 import { admin, getSecret, getSetting, ownerAdminChat, SUPABASE_URL, tg, webhookSecret } from '../_shared/common.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as XLSX from 'npm:xlsx@0.18.5';
@@ -30,6 +31,7 @@ const B_FBR = '🏫 Filial';
 const B_RENT = '🏠 Arenda';
 const B_CHAL = '🏆 Challenge';
 const B_LVT = '📈 Darajalar jadvali';
+const B_CARDS = '📄 To‘lov kartochkalari';
 // Ixcham menyu: 5 ta katta bo'lim (top va katta menejer)
 const S_FIN = '💼 Moliya';
 const S_EDU = '🎓 O‘quv jarayoni';
@@ -81,24 +83,24 @@ const MENU_SENIOR = MENU_SECTIONS;
 const MENU_SERVICE = persist([[B_CHAL], [B_FCALL, B_FPROM], [B_ATT, B_RISK], [B_NEW, B_MY], [B_FIND, B_DEBT], [B_LEAD, B_ORDER], [B_LREQ, B_CALL], [B_SCHED, B_AI], [B_PHONES]]);
 const MENU_TEACHER = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 const MENU_DIRECTOR = persist([[B_REPORTS, B_FDAY], [B_STATS, B_EXP], [B_INK, B_INKD], [B_ATT], [B_TEACH, B_NEW], [B_RISK, B_STOCK], [B_SCHED, B_AI], [B_PHONES]]);
-const MENU_FINANCE = persist([[B_FCALL, B_FPROM], [B_FDAY, B_FKPI], [B_DEBT, B_FIND], [B_RENT, B_FBR]]);
+const MENU_FINANCE = persist([[B_FCALL, B_FPROM], [B_FDAY, B_FKPI], [B_DEBT, B_FIND], [B_CARDS], [B_RENT, B_FBR]]);
 const MENU_MEDIA = persist([[B_MEDIA, B_AI], [B_SCHED, B_PHONES]]);
 const MENU_TEACHER_BOOK = persist([[B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 // Bosh sahifadagi bosib tanlanadigan (inline) bo'limlar — rolga qarab
-const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT, chal: B_CHAL, daraja: B_LVT };
+const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT, chal: B_CHAL, daraja: B_LVT, kartochka: B_CARDS };
 const GO_ROWS: Record<string, string[][]> = {
   top: [['kirim', 'chiqim'], ['fcall', 'fday'], ['fprom', 'fkpi'], ['inkassa', 'inkchek'], ['xarajat'], ['bell', 'narx'], ['yangi', 'mgr'], ['davomat', 'xavf'], ['stat', 'jadval'], ['kitob', 'kitoblar'], ['nashriyot', 'ombor'], ['montaj', 'ai'], ['hisobot', 'raqam'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon'], ['admin']],
   senior: [['davomat', 'xavf'], ['yangi', 'mgr'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['jadval'], ['ombor', 'montaj'], ['ai', 'hisobot'], ['raqam'], ['bell', 'narx'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon']],
   service: [['chal'], ['davomat', 'xavf'], ['yangi', 'natijam'], ['qidir', 'qarz'], ['lid', 'buyurtma'], ['lidsorov', 'call'], ['jadval', 'ai'], ['raqam']],
   teacher: [['natijam', 'myvazifa'], ['myqarz', 'pdf'], ['jadval', 'raqam'], ['ai']],
   media: [['montaj', 'ai'], ['jadval', 'raqam']],
-  finance: [['fcall', 'fprom'], ['fday', 'fkpi'], ['qarz', 'qidir'], ['arenda', 'ffil']],
+  finance: [['fcall', 'fprom'], ['fday', 'fkpi'], ['qarz', 'qidir'], ['kartochka'], ['arenda', 'ffil']],
   director: [['hisobot'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['davomat'], ['ustoz', 'yangi'], ['xavf', 'ombor'], ['jadval', 'ai'], ['raqam']],
   teacherBook: [['natijam', 'myvazifa'], ['myqarz', 'kitob'], ['pdf'], ['jadval', 'raqam'], ['ai']]
 };
 // Katta bo'limlar: har biri ichidagi tugmalar (GO kalitlari); rolga ruxsat yo'qlari ko'rinmaydi
 const SECTIONS: Record<string, { label: string; title: string; items: string[] }> = {
-  fin: { label: S_FIN, title: '💼 <b>Moliya</b> — kassa, qarzdorlar, to‘lov va’dalari, inkassa, xarajatlar, arenda, KPI', items: ['kirim', 'chiqim', 'fcall', 'fday', 'fprom', 'fkpi', 'qarz', 'qidir', 'arenda', 'xarajat', 'inkassa', 'inkchek', 'narx'] },
+  fin: { label: S_FIN, title: '💼 <b>Moliya</b> — kassa, qarzdorlar, to‘lov va’dalari, inkassa, xarajatlar, arenda, KPI', items: ['kirim', 'chiqim', 'fcall', 'fday', 'fprom', 'fkpi', 'qarz', 'qidir', 'kartochka', 'arenda', 'xarajat', 'inkassa', 'inkchek', 'narx'] },
   edu: { label: S_EDU, title: '🎓 <b>O‘quv jarayoni</b> — davomat, xavf ostidagilar, o‘qituvchilar, vazifalar, jadval, imtihon boti', items: ['davomat', 'xavf', 'ustoz', 'vazifa', 'jadval', 'bell', 'imtihon'] },
   sale: { label: S_SALE, title: '🎧 <b>Sotuv va lidlar</b> — yangi talabalar, menejerlar, lidlar, buyurtmalar, call center, vaucherlar', items: ['chal', 'yangi', 'mgr', 'lid', 'buyurtma', 'lidsorov', 'call', 'vaucher'] },
   book: { label: S_BOOK, title: '📚 <b>Kitob va media</b> — kitob buyurtmalari, nashriyotlar, ombor, video montaj', items: ['kitob', 'kitoblar', 'daraja', 'nashriyot', 'ombor', 'montaj'] },
@@ -4528,6 +4530,7 @@ async function finTick(force: string | boolean = false) {
     await finTableSend(ids);
     res.daily = ids.length;
   }
+  res.cards = await cardsRefreshStep().catch(e => ({ error: String(e) }));
   if (await due('finChalDay', h >= 19)) res.chal = await chalDaily().catch(e => ({ error: String(e) }));
   res.nudge = await finNudge(force === 'nudge').catch(e => ({ error: String(e) }));
   if (await due('finDebtSmsDay', h >= 10 && new Date(Date.now() + TZ).getUTCDay() !== 0)) res.debtSms = await debtorSms(force === 'finDebtSmsDay').catch(e => ({ error: String(e) }));
@@ -4869,6 +4872,130 @@ async function chalStep(chatId: number, text: string, step = 'chl_cfg'): Promise
   await admin.from('crm_settings').upsert({ key: 'salesChallenge', value: { ...cur, start, end, target: Number(m[5]), prize: Number(m[6].replace(/\s/g, '')), winner: cur.start === start ? cur.winner || null : null } });
   await setSession(chatId, null); await send(chatId, '✅ Challenge sozlandi.', { reply_markup: menu() });
   await chalView(chatId, true); return true;
+}
+
+// ---------------- 📄 To'lov kartochkalari (PDF, filial bo'yicha) ----------------
+async function cardsSummary(branch?: string | null) {
+  const out = new Map<string, { id: string; name: string; n: number; sum: number; at: string }>();
+  for (let from = 0; from < 40000; from += 1000) {
+    let q = admin.from('crm_fin_cards').select('branch_id,branch_name,must_pay,at').range(from, from + 999);
+    if (branch) q = q.eq('branch_id', branch);
+    const { data } = await q;
+    for (const r of (data || []) as any[]) {
+      const x = out.get(r.branch_id) || out.set(r.branch_id, { id: r.branch_id, name: r.branch_name || r.branch_id, n: 0, sum: 0, at: r.at }).get(r.branch_id)!;
+      x.n++; x.sum += Number(r.must_pay) || 0; if (r.at > x.at) x.at = r.at;
+    }
+    if (!data || data.length < 1000) break;
+  }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+async function cardsView(chatId: number) {
+  const fb = role() === 'finance' ? await myFinBranch() : null;
+  if (fb && fb.startsWith('pending:')) return void send(chatId, `📄 <b>To‘lov kartochkalari</b>${pendingNote(fb)}`);
+  const list = await cardsSummary(fb);
+  const run = (await getSetting<any>('finCardsRun', null)) || null;
+  const lines = list.map(b => `🏫 <b>${esc(brShort(b.name))}</b>: ${b.n} o‘quvchi · jami <b>${sum(b.sum)}</b> · ${dmy(new Date(b.at).getTime())} holatiga`);
+  const kb: any[] = list.map(b => [ib(`📄 ${brShort(b.name)} — PDF (${b.n} ta)`, `fcd:b:${b.id}`)]);
+  if (role() === 'top') kb.push([ib(run?.active ? '⏳ Yangilanmoqda…' : '🔄 Edutizim’dan yangilash', run?.active ? 'fcd:s' : 'fcd:r')]);
+  await send(chatId, `📄 <b>To‘lov kartochkalari</b> — har o‘quvchiga ixcham kartochka (A4 da 16 ta, kesib tarqatish uchun): ism-familiya, guruh, oydagi qolgan darslar, balans va <b>to‘lash kerak</b> summasi.\n\n${lines.join('\n') || '<i>Hali surat yo‘q — “🔄 Edutizim’dan yangilash”.</i>'}${run?.active ? `\n\n⏳ Edutizim’dan yangilanmoqda: ${run.done || 0}/${run.total || '…'}` : ''}`, { reply_markup: { inline_keyboard: kb } });
+}
+async function cardsSend(chatIds: (string | number)[], branchId: string) {
+  const rows: any[] = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const { data } = await admin.from('crm_fin_cards').select('name,groups,lessons,left_amount,balance,must_pay,branch_name,at').eq('branch_id', branchId).range(from, from + 999);
+    rows.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  if (!rows.length) return { sent: 0, rows: 0 };
+  rows.sort((a, b) => String(a.groups || 'zzz').localeCompare(String(b.groups || 'zzz')) || String(a.name).localeCompare(String(b.name)));
+  const at = rows.reduce((m, r) => r.at > m ? r.at : m, rows[0].at);
+  const d = new Date(new Date(at).getTime() + TZ);
+  const month = OY_UZ[d.getUTCMonth()];
+  const branch = brShort(rows[0].branch_name || '').replace(/^Qarshi\s+/i, '');
+  const pdf = await cardsPdf(rows, { branch: `${branch} filiali`, month, stamp: dmy(new Date(at).getTime()), deadline: `${FIN_DEADLINE}-${month.toLowerCase()}gacha` });
+  const total = rows.reduce((a, r) => a + (Number(r.must_pay) || 0), 0);
+  const cap = `📄 <b>${month} to‘lovi kartochkalari · ${esc(branch)}</b>\n${rows.length} o‘quvchi · ${Math.ceil(rows.length / 16)} bet (har betda 16 ta)\nJami to‘lanishi kerak: <b>${sum(total)}</b> · muddat ${FIN_DEADLINE}-${month.toLowerCase()}\n<i>Edutizim, ${dmy(new Date(at).getTime())} holatiga · guruh bo‘yicha tartiblangan</i>`;
+  let sent = 0;
+  for (const id of chatIds) {
+    const form = new FormData();
+    form.append('chat_id', String(id));
+    form.append('document', new Blob([pdf as BlobPart], { type: 'application/pdf' }), `Tolov_kartochka_${branch}_${d.toISOString().slice(0, 10)}.pdf`);
+    form.append('caption', cap); form.append('parse_mode', 'HTML');
+    const r = await tg(await token(), 'sendDocument', form).catch(() => null);
+    if (r?.ok) sent++;
+  }
+  return { sent, rows: rows.length };
+}
+// 🔄 Yangilash: har finTick'da (≈10 daqiqa) Edutizim'dan 150 tagacha o'quvchi; tugagach so'ragan odamga xabar
+async function cardsTargets() {
+  const out: { id: string; bid: string; bname: string; name: string; groups: string }[] = [];
+  const brs = await finBranches();
+  for (let from = 0; from < 40000; from += 1000) {
+    const { data } = await admin.from('crm_edu_students').select('id,full_name,st:data->>_state,sts:data->_states,br:data->_branch->>id,gl:data->groupsList').range(from, from + 999);
+    for (const r of (data || []) as any[]) {
+      const sts = (r.sts ?? r.data?._states) || {}, br0 = r.br ?? r.data?._branch?.id, st0 = r.st ?? r.data?._state;
+      const gl = ((r.gl ?? r.data?.groupsList) || []).filter((g: any) => g?.state === 'active').map((g: any) => g.name).join(', ');
+      for (const b of brs) {
+        const st = sts[b.id] || (br0 === b.id ? st0 : null);
+        if (st === 'active' || st === 'new') out.push({ id: String(r.id), bid: b.id, bname: b.name, name: String(r.full_name || '').replace(/\s+/g, ' ').trim(), groups: gl });
+      }
+    }
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+async function cardsRefreshStep(force = false) {
+  const run = (await getSetting<any>('finCardsRun', null)) || null;
+  if (!run?.active && !force) return { skipped: 'idle' };
+  const targets = await cardsTargets();
+  const fresh = new Set<string>();
+  for (let from = 0; from < 40000; from += 1000) {
+    const { data } = await admin.from('crm_fin_cards').select('student_id,branch_id').gte('at', run.stamp).range(from, from + 999);
+    (data || []).forEach((r: any) => fresh.add(`${r.student_id}|${r.branch_id}`));
+    if (!data || data.length < 1000) break;
+  }
+  const todo = targets.filter(t => !fresh.has(`${t.id}|${t.bid}`));
+  const tooLong = Date.now() - Date.parse(run.stamp) > 3 * 3600_000;
+  let got = 0;
+  for (const bid of [...new Set(todo.map(t => t.bid))]) {
+    const list = todo.filter(t => t.bid === bid).slice(0, 75);
+    for (let i = 0; i < list.length; i += 25) {
+      const part = list.slice(i, i + 25);
+      const r = await edu('mustPayMany', { branchId: bid, ids: part.map(x => x.id) }).catch(() => null);
+      const must = r?.must || {};
+      const rows = part.filter(x => must[x.id]).map(x => ({ student_id: x.id, branch_id: bid, branch_name: x.bname, name: x.name, groups: x.groups, lessons: must[x.id].lessons, left_amount: must[x.id].left, balance: must[x.id].balance, must_pay: must[x.id].mustPay, at: new Date().toISOString() }));
+      if (rows.length) { await admin.from('crm_fin_cards').upsert(rows); got += rows.length; }
+    }
+  }
+  const left = todo.length - got;
+  if (left <= 0 || tooLong) {
+    // Endi aktiv bo'lmaganlar suratdan olib tashlanadi
+    if (left <= 0) await admin.from('crm_fin_cards').delete().lt('at', run.stamp);
+    await admin.from('crm_settings').upsert({ key: 'finCardsRun', value: { ...run, active: false, done: targets.length - left, total: targets.length, finished: new Date().toISOString() } });
+    if (run.by) await send(run.by, `✅ <b>To‘lov kartochkalari yangilandi</b>: ${targets.length - left}/${targets.length} o‘quvchi${left > 0 ? ` (⚠️ ${left} tasini Edutizim bermadi)` : ''}.`, { reply_markup: { inline_keyboard: [[ib('📄 Kartochkalar', 'fcd:v')]] } }).catch(() => {});
+    return { finished: true, got, left };
+  }
+  await admin.from('crm_settings').upsert({ key: 'finCardsRun', value: { ...run, done: targets.length - left, total: targets.length } });
+  return { got, left };
+}
+async function cardsCallback(chatId: number, data: string) {
+  const p = data.split(':');
+  if (p[1] === 'v' || p[1] === 's') return cardsView(chatId);
+  if (p[1] === 'b') {
+    const fb = role() === 'finance' ? await myFinBranch() : null;
+    if (fb && fb !== p[2]) return void send(chatId, '⛔ Faqat o‘z filialingiz kartochkalari.');
+    await typing(chatId);
+    const r = await cardsSend([chatId], p[2]);
+    if (!r.sent) return void send(chatId, r.rows ? '⚠️ PDF yuborilmadi, qayta urinib ko‘ring.' : 'Bu filial uchun surat yo‘q — avval “🔄 Edutizim’dan yangilash”.');
+    return;
+  }
+  if (p[1] === 'r') {
+    if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer.');
+    await admin.from('crm_settings').upsert({ key: 'finCardsRun', value: { active: true, stamp: new Date().toISOString(), by: chatId, done: 0, total: 0 } });
+    await send(chatId, '🔄 Edutizim’dan yangilash boshlandi. Edutizim bir vaqtda ko‘p so‘rovni qabul qilmagani uchun bosqichma-bosqich olinadi (taxminan 40–60 daqiqa). Tayyor bo‘lgach shu yerga xabar keladi; shu orada eski surat bilan PDF olish mumkin.');
+    const r = await cardsRefreshStep().catch(e => ({ error: String(e) }));
+    console.log('cards refresh', JSON.stringify(r));
+  }
 }
 
 // ---------------- Router ----------------
@@ -5625,7 +5752,7 @@ async function myStats(chatId: number, which: 'm' | 'pm' = 'm') {
 const ACCESS: Record<string, Role[]> = {
   // matn tugmalari
   [B_IN]: ['top'], [B_OUT]: ['top'], [B_STATS]: ['top', 'senior'], [B_EXP]: ['top', 'senior'], [B_INK]: ['top', 'senior'], [B_INKD]: ['top', 'senior'], [B_SCHED]: ['top', 'senior', 'service', 'teacher', 'media'], [B_PHONES]: ['top', 'senior', 'service', 'teacher', 'media'], [B_BOOK]: ['teacher', 'top'], [B_BOOKS]: ['top'], [B_PUB]: ['top'], [B_STOCK]: ['top', 'senior'], [B_MEDIA]: ['top', 'senior', 'media'], [B_REPORTS]: ['top', 'senior'], [B_AI]: ['top', 'senior', 'service', 'teacher', 'media'], [B_TEACH]: ['top', 'senior'], [B_TASKS]: ['top', 'senior'], [B_ADMIN]: ['top'], [B_BELL]: ['top', 'senior'], [B_PRICE]: ['top', 'senior'], [B_NEW]: ['top', 'senior', 'service'], [B_MGR]: ['top', 'senior'],
-  [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_RENT]: ['top', 'senior', 'finance'], [B_CHAL]: ['top', 'senior', 'service'], [B_LVT]: ['top', 'senior'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
+  [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_RENT]: ['top', 'senior', 'finance'], [B_CHAL]: ['top', 'senior', 'service'], [B_LVT]: ['top', 'senior'], [B_CARDS]: ['top', 'senior', 'finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
   [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher'], [B_PDF]: ['teacher']
 };
 function cbAllowed(data: string, r: Role) {
@@ -5636,7 +5763,7 @@ function cbAllowed(data: string, r: Role) {
   const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x'];
   if (p === 'brq') return r === 'blocked';
   if (['go', 'home', 'sec', 'acc', 'acl', 'acu'].includes(p)) return ['top', 'senior', 'service', 'teacher', 'media', 'finance'].includes(r);
-  if (r === 'finance') return ['fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'rent', 'x'].includes(p);
+  if (r === 'finance') return ['fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'rent', 'fcd', 'x'].includes(p);
   if (r === 'media') return ['ai', 'ph', 'sch'].includes(p);
   if (r === 'top') return true;
   if (r === 'senior') return !['xk', 'al', 'olq', 'epr', 'bf', 'pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);
@@ -5772,6 +5899,7 @@ async function onMessage(m: any) {
   if (isStaff && (text === B_RISK || cmd === '/xavf')) return riskView(chatId);
   const isFin = r === 'finance';
   if (isFin && (text === B_FBR || cmd === '/filial')) return finBranchPick(chatId);
+  if ((isMgr || r === 'finance') && (text === B_CARDS || cmd === '/kartochka')) { await setSession(chatId, null); return cardsView(chatId); }
   if (isMgr && (text === B_LVT || cmd === '/darajalar')) { await setSession(chatId, null); return lvlList(chatId); }
   if (isStaff && (text === B_CHAL || cmd === '/challenge')) { await setSession(chatId, null); return chalView(chatId); }
   if ((isMgr || isFin) && (text === B_RENT || cmd === '/arenda')) { await setSession(chatId, null); return rentView(chatId); }
@@ -6139,6 +6267,7 @@ async function onCallback(q: any) {
   if (data.startsWith('rent:')) return rentCallback(chatId, data, s, q.from);
   if (data.startsWith('chl:')) return chalCallback(chatId, data);
   if (data.startsWith('lvt:')) return lvlOpen(chatId, Number(data.slice(4)));
+  if (data.startsWith('fcd:')) return cardsCallback(chatId, data);
   if (data === 'bv:l') return bonusVouchersView(chatId);
   if (data.startsWith('bv:u:')) { if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer.'); await admin.from('crm_edu_bonus_vouchers').update({ status: 'used', used_at: new Date().toISOString(), used_by: me()?.full_name || q.from?.first_name || '' }).eq('id', Number(data.slice(5))); return bonusVouchersView(chatId); }
   if (data.startsWith('fp:')) return fpCallback(chatId, data, s, q.from);
@@ -6271,6 +6400,7 @@ Deno.serve(async req => {
     if (b.action === 'autoReport' && (b.kind === 'week' || b.kind === 'month')) return new Response(JSON.stringify({ ok: true, ...(await sendAutoReport(b.kind)) }), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'smsReport' && ['day', 'inkassa'].includes(b.kind)) return new Response(JSON.stringify({ ok: true, ...(await smsReport(b.kind)) }), { headers: { 'Content-Type': 'application/json' } });
     // 🎟 Vaucher hisobotini top menejerga (yoki ko'rsatilgan chatga) post qilish
+    if (b.action === 'cardsSend') return new Response(JSON.stringify({ ok: true, ...(await cardsSend(Array.isArray(b.chatIds) ? b.chatIds : [], String(b.branchId || ''))) }), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'finTick') return new Response(JSON.stringify({ ok: true, ...(await finTick(b.force ?? false)) }), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'bookDebts') return new Response(JSON.stringify({ ok: true, ...(await bookDebtRemind(!!b.force)) }), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'callTrack') return new Response(JSON.stringify({ ok: true, ...(await callTrack(!!b.force)) }), { headers: { 'Content-Type': 'application/json' } });
