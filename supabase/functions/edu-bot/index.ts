@@ -4118,10 +4118,79 @@ async function finCallsView(chatId: number, branch?: string | null) {
   await setSession(chatId, 'find', { found: todo.map(x => ({ id: x.id, name: x.name, phone: x.phone, balance: x.balance, groups: x.groups, active: true })) });
   const lines = todo.map((x, i) => `<b>${i + 1}. ${esc(x.name)}</b>${x.phone ? ` · <code>${esc(x.phone)}</code>` : ''}\n   ${x.why}${x.groups ? ` · 👥 ${esc(String(x.groups).slice(0, 30))}` : ''}`);
   const rows: any[] = todo.slice(0, 15).map((x, i) => [ib(`${i + 1}. 🤝 Va’da`, `fc:${i}:p`), ib('📵', `fc:${i}:n`), ib('✅ To‘ladi', `fc:${i}:y`), ib('❌', `fc:${i}:r`)]);
+  rows.unshift([ib('🤖 Navbat bilan qo‘ng‘iroq (AI yordamchi)', `fa:go2:${b || 'all'}`)]);
   rows.push([ib('🔄 Yangilash', `fin:calls:${b || 'all'}`)], ...(await brRow('calls', b)));
   const d25 = FIN_DEADLINE - localDay();
   await sendLong(chatId, `📞 <b>Bugungi qo‘ng‘iroqlar</b>${b ? ` · ${esc(b.startsWith('pending:') ? b.slice(8) : brShort((await finBranches()).find(x => x.id === b)?.name || ''))}` : ''}${pendingNote(b)}\n✅ Qilindi: <b>${done}</b> / ${items.length}${d25 >= 0 ? ` · ⏰ ${FIN_DEADLINE}-sanagacha <b>${d25}</b> kun` : ''}\n<i>Tartib: va’da muddati kelgan → balansi yangi tugagan → qarzdorlar (kattasidan) → 25-sanagacha to‘lashi kerak bo‘lganlar.</i>\n<i>Tugmalar: 🤝 va’da oldim · 📵 ko‘tarmadi · ✅ to‘ladi/to‘laydi bugun · ❌ rad etdi</i>\n\n${lines.join('\n') || '✅ Bugun qo‘ng‘iroq qilinadigan o‘quvchi qolmadi'}`, { reply_markup: { inline_keyboard: rows } });
 }
+// ---------------- 🤖 Qo'ng'iroq yordamchisi (yarim avtomat): navbat bilan bitta qarzdor, AI matni, bir bosishda natija ----------------
+async function callScript(st: any, info: { phones: string[]; notes: string[]; card: any }) {
+  const client = await aiClientGet();
+  const debt = Math.max(0, -(Number(st.balance) || 0));
+  const month = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'][new Date(Date.now() + TZ).getUTCMonth()];
+  const fallback = `Assalomu alaykum! Registan LC o‘quv markazidan, moliya bo‘limidan qo‘ng‘iroq qilyapmiz. ${st.name}ning ${debt ? `${sum(debt)} qarzi bor` : 'oylik to‘lov vaqti keldi'}${info.card?.must_pay ? `, ${month} oyi uchun jami ${sum(info.card.must_pay)} to‘lanishi kerak` : ''}. To‘lovni ${FIN_DEADLINE}-${month}gacha amalga oshira olasizmi? Qaysi kuni to‘lashingizni aytsangiz, belgilab qo‘yaman. Rahmat!`;
+  if (!client) return { text: fallback, ai: false };
+  try {
+    const r: any = await client.beta.messages.create({
+      model: AI_MODEL, max_tokens: 1024,
+      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      output_config: { effort: 'low' },
+      system: 'Sen Registan LC o‘quv markazi moliyachisiga ota-onaga qilinadigan to‘lov eslatmasi qo‘ng‘irog‘i uchun qisqa gaplashish matni yozasan. O‘zbek tilida (lotin), hurmatli va iliq ohangda, tahdidsiz. 4–6 qisqa gap: salomlashish va o‘zini tanishtirish, qarz/to‘lov summasi, muddat, aniq sana so‘rash, rahmat. Oxirida "💡" bilan bitta qisqa maslahat (izohlar va va’dalar tarixiga qarab). Faqat matnni yoz, sarlavha va tushuntirishsiz.',
+      messages: [{ role: 'user', content: JSON.stringify({ oquvchi: st.name, guruh: st.groups || '', balans: Number(st.balance) || 0, qarz: debt, oylik_tolash_kerak: info.card?.must_pay ?? null, qolgan_darslar: info.card?.lessons ?? null, muddat: `${FIN_DEADLINE}-${month}`, holat: st.why ? stripHtml(st.why) : '', oxirgi_izohlar: info.notes.slice(0, 3) }) }]
+    });
+    const text = r.stop_reason === 'refusal' ? '' : (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n').trim();
+    return text ? { text, ai: true } : { text: fallback, ai: false };
+  } catch (e) { console.error('call script', e); return { text: fallback, ai: false }; }
+}
+async function callAssistNext(chatId: number, branch?: string | null) {
+  await typing(chatId);
+  const s0 = await getSession(chatId);
+  const prev = s0.step === 'fa' ? s0.data : {};
+  const b = branch !== undefined ? branch : prev.b !== undefined ? prev.b : await viewBranch();
+  const skip = new Set<string>(prev.skip || []);
+  const { items, done } = await finCallList(b);
+  const todo = items.filter(x => !x.called && !skip.has(x.id));
+  const st = todo[0];
+  if (!st) { await setSession(chatId, null); return void send(chatId, `🎉 <b>Bugungi ro‘yxat tugadi!</b> Qilindi: ${done} / ${items.length}${skip.size ? ` · o‘tkazib yuborilgan: ${skip.size}` : ''}`, { reply_markup: { inline_keyboard: [[ib('📞 Ro‘yxatni ochish', `fin:calls:${b || 'all'}`)]] } }); }
+  const [{ data: row }, { data: card }, cm] = await Promise.all([
+    admin.from('crm_edu_students').select('phone,data').eq('id', st.id).maybeSingle(),
+    admin.from('crm_fin_cards').select('*').eq('student_id', st.id).limit(1).maybeSingle(),
+    edu('commentsFor', { studentIds: [st.id], limit: 3 }).catch(() => ({}))
+  ]);
+  const d: any = row?.data || {}, par = d.parent || {};
+  const phones = [...new Set([
+    par.motherPhoneNumber ? `👩 Onasi: ${fmtPhone(par.motherPhoneNumber)}` : '',
+    par.fatherPhoneNumber ? `👨 Otasi: ${fmtPhone(par.fatherPhoneNumber)}` : '',
+    (d.phoneNumber || row?.phone) ? `🧒 O‘quvchi: ${fmtPhone(d.phoneNumber || row?.phone)}` : ''
+  ].filter(Boolean))];
+  const notes = (((cm as any)?.comments || {})[st.id] || []).map((c: any) => noteLine(c, 120));
+  const sc = await callScript(st, { phones, notes: notes.map((n: string) => stripHtml(n)), card });
+  await setSession(chatId, 'fa', { b, skip: [...skip], st: { id: st.id, name: st.name, phone: st.phone, balance: st.balance, groups: st.groups } });
+  const left = todo.length;
+  await send(chatId,
+    `📞 <b>Qo‘ng‘iroq yordamchisi</b> · navbatda ${left} ta · qilindi ${done}\n\n👤 <b>${esc(st.name)}</b>${st.groups ? `\n👥 ${esc(String(st.groups).slice(0, 60))}` : ''}\n${st.why}${card?.must_pay ? `\n🧾 Oy uchun to‘lash kerak: <b>${sum(card.must_pay)}</b>` : ''}\n\n${phones.join('\n') || '⚠️ Telefon raqami yo‘q'}\n<i>(raqamni bossangiz qo‘ng‘iroq qilinadi)</i>` +
+    `${notes.length ? `\n\n💬 <b>Oxirgi izohlar:</b>\n${notes.join('\n')}` : ''}\n\n🗣 <b>${sc.ai ? 'AI tayyorlagan matn' : 'Gaplashish matni'}:</b>\n<blockquote>${esc(sc.text)}</blockquote>\n\nGaplashgach natijani bosing 👇`,
+    { reply_markup: { inline_keyboard: [
+      [ib('🤝 Va’da oldim', 'fa:p'), ib('✅ To‘laydi / to‘ladi', 'fa:y')],
+      [ib('📵 Ko‘tarmadi', 'fa:n'), ib('❌ Rad etdi', 'fa:r')],
+      [ib('⏭ Keyingi (o‘tkazib yuborish)', 'fa:s'), ib('⏹ To‘xtatish', 'fa:x')]] } });
+}
+async function callAssistCallback(chatId: number, data: string, s: any, from: any) {
+  const k = data.split(':')[1];
+  if (k === 'go') return callAssistNext(chatId);
+  if (k === 'go2') { const b = data.split(':')[2]; return callAssistNext(chatId, b === 'all' ? null : b); }
+  if (s.step !== 'fa' || !s.data?.st) return callAssistNext(chatId);
+  const st = s.data.st;
+  if (k === 'x') { await setSession(chatId, null); return void send(chatId, '⏹ Yordamchi to‘xtatildi.', { reply_markup: menu() }); }
+  if (k === 's') { await setSession(chatId, 'fa', { ...s.data, skip: [...(s.data.skip || []), st.id] }); return callAssistNext(chatId); }
+  if (k === 'p') { await setSession(chatId, 'fa', s.data); return promiseStart(chatId, { ...st, _fa: true }); }
+  const result = k === 'n' ? 'noanswer' : k === 'y' ? 'paid' : k === 'r' ? 'refused' : 'called';
+  await admin.from('crm_fin_calls').insert({ day: ymdNow(), student_id: st.id, name: st.name, result, by_tg: from?.id, by_name: me()?.full_name || from?.first_name || '' });
+  await edu('comment', { asTg: chatId, studentId: st.id, prefix: '[Bot] ', text: `Moliya qo‘ng‘irog‘i: ${result === 'refused' ? 'to‘lashdan bosh tortdi' : result === 'noanswer' ? 'telefonni ko‘tarmadi' : 'to‘lashini aytdi'}` }).catch(() => {});
+  await send(chatId, `${{ noanswer: '📵 ko‘tarmadi', paid: '✅ to‘laydi', refused: '❌ rad etdi', called: '✅' }[result]}: ${esc(st.name)}`);
+  return callAssistNext(chatId);
+}
+
 async function finCallMark(chatId: number, data: string, s: any, from: any) {
   const [, iS, r] = data.split(':');
   const st = s.step === 'find' ? s.data.found?.[Number(iS)] : null;
@@ -4155,6 +4224,7 @@ async function promiseSave(chatId: number, d: any, date: string, from: any) {
   await admin.from('crm_fin_calls').insert({ day: ymdNow(), student_id: d.st.id, name: d.st.name, result: 'promise', note: `${dmyY(date)}${d.amount ? ' · ' + d.amount : ''}`, by_tg: from?.id, by_name: by });
   await edu('comment', { asTg: chatId, studentId: d.st.id, prefix: '[Bot] ', text: `To‘lov va’dasi: ${dmyY(date)}${d.amount ? ', ' + sum(d.amount) : ''} (${by})` }).catch(() => {});
   await send(chatId, `✅ Va’da saqlandi: <b>${esc(d.st.name)}</b> · ${dmyY(date)}${d.amount ? ` · ${sum(d.amount)}` : ''}\nMuddati kelganda bot o‘zi tekshiradi: to‘lasa ✅, to‘lamasa ogohlantiradi.`, { reply_markup: menu() });
+  if (d.st?._fa) { const s2 = await getSession(chatId); if (!s2.step) await callAssistNext(chatId); }
 }
 async function promisesView(chatId: number) {
   const { data } = await admin.from('crm_fin_promises').select('*').in('status', ['open', 'broken']).gte('created_at', new Date(Date.now() - 31 * DAY).toISOString()).order('promised_date').limit(60);
@@ -5777,11 +5847,11 @@ function cbAllowed(data: string, r: Role) {
   const p = data.split(':')[0];
   if (p === 'flg') return r !== 'blocked';
   const top = ['kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ex', 'exc', 'st', 'ua', 'ur', 'urs', 'adm', 'trp', 'txl', 'tnew', 'tt', 'tp', 'td', 'tc'];
-  const svc = ['vb', 'chl', 'ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys'];
+  const svc = ['fa', 'vb', 'chl', 'ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys'];
   const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x'];
   if (p === 'brq') return r === 'blocked';
   if (['go', 'home', 'sec', 'acc', 'acl', 'acu'].includes(p)) return ['top', 'senior', 'service', 'teacher', 'media', 'finance'].includes(r);
-  if (r === 'finance') return ['fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'rent', 'fcd', 'x'].includes(p);
+  if (r === 'finance') return ['fa', 'fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'rent', 'fcd', 'x'].includes(p);
   if (r === 'media') return ['ai', 'ph', 'sch'].includes(p);
   if (r === 'top') return true;
   if (r === 'senior') return !['xk', 'al', 'olq', 'epr', 'bf', 'pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc'].includes(p);
@@ -6281,6 +6351,7 @@ async function onCallback(q: any) {
     const nm = bid === 'all' ? 'Barcha filiallar' : brShort(brs.find(b => b.id === bid)?.name || '');
     return void send(chatId, `✅ Filial: <b>${esc(nm)}</b>\nEndi 📞 qo‘ng‘iroqlar, 🤝 va’dalar, 📊 nazorat va 💼 KPI shu filial bo‘yicha.`, { reply_markup: menu() });
   }
+  if (data.startsWith('fa:')) return callAssistCallback(chatId, data, s, q.from);
   if (data.startsWith('fin:')) return finCallback(chatId, data, s, q.from);
   if (data.startsWith('rent:')) return rentCallback(chatId, data, s, q.from);
   if (data.startsWith('chl:')) return chalCallback(chatId, data);
