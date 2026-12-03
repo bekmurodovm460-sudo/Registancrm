@@ -21,6 +21,7 @@
     } } };
   </script>
   <script src="config.js"></script>
+  <script src="demo.js"></script>
   <style>
     :root {
       --ink: #1e1b3a; --muted: #6b6889; --line: rgba(99, 88, 160, .14);
@@ -132,6 +133,7 @@
         <input id="c-code" class="inp text-center font-mono text-xl tracking-[0.3em] uppercase" maxlength="9" placeholder="XXXX-XXXX" autocomplete="one-time-code" autocapitalize="characters">
         <button id="c-btn" class="btn btn-gold w-full justify-center py-3 text-sm">Kod bilan kirish →</button>
       </div>
+      <button onclick="startDemo()" class="btn btn-soft w-full justify-center py-2.5 mb-3">👀 Demo rejimda ko‘rish</button>
       <details class="group">
         <summary class="text-xs text-slate-500 font-bold cursor-pointer text-center list-none">yoki email va parol bilan ▾</summary>
       <div class="space-y-3 mt-3">
@@ -169,6 +171,10 @@
       </div>
     </aside>
     <main class="flex-1 p-4 lg:p-8 min-w-0 overflow-x-hidden">
+      <div id="demo-bar" class="hidden max-w-[1400px] mx-auto mb-4 rounded-2xl px-4 py-2.5 text-sm font-bold text-white flex items-center gap-3" style="background:linear-gradient(135deg,#f59e0b,#f97316)">
+        <span class="flex-1">👀 DEMO rejim — namuna ma’lumotlar. O‘zgarishlar saqlanmaydi.</span>
+        <button onclick="stopDemo()" class="bg-white/25 hover:bg-white/35 rounded-full px-3 py-1 text-xs">Chiqish</button>
+      </div>
       <div id="view" class="max-w-[1400px] mx-auto"></div>
     </main>
     <nav class="tabbar" id="tabbar"></nav>
@@ -190,6 +196,7 @@
 
   <script type="module" src="app.js"></script>
   <script>
+    if (window.KA_DEMO) { document.getElementById('demo-bar').classList.remove('hidden'); addEventListener('ka-demo-write', () => window.toast && setTimeout(() => window.toast('Demo rejim: o‘zgarishlar saqlanmaydi', false), 300)); }
     // PWA: o'rnatish va oflayn qobiq
     if ('serviceWorker' in navigator && !window.Capacitor) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
     let deferredInstall = null;

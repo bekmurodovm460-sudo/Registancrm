@@ -103,7 +103,8 @@ $('c-code').addEventListener('input', e => {
 // Botdagi “🌐 Brauzerda ochish” havolasi: #kod=XXXXXXXX
 if (location.hash.startsWith('#kod=')) { const k = location.hash.slice(5); setTimeout(() => { $('c-code').value = k; codeLogin(k); }, 50); }
 
-window.logout = async () => { await sb.auth.signOut(); location.reload(); };
+window.logout = async () => {
+  if (window.KA_DEMO) return window.stopDemo(); await sb.auth.signOut(); location.reload(); };
 
 async function boot() {
   const { data: { session } } = await sb.auth.getSession();
@@ -938,13 +939,13 @@ VIEWS.home = async () => {
           <h1 class="font-serif text-3xl font-black">${esc((S.me.full_name || '').split(' ')[0] || 'Ustoz')}</h1>
         </div>
         ${host ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <button class="tile g-coral" onclick="newLesson()"><span class="t-ico">🎥</span><span class="t-txt"><div class="font-black text-lg leading-tight">Yangi dars</div><div class="text-xs opacity-85">darhol boshlash</div></span></button>
-          <button class="tile g-blue" onclick="scheduleLesson()"><span class="t-ico">📅</span><span class="t-txt"><div class="font-black text-lg leading-tight">Rejalashtirish</div><div class="text-xs opacity-85">guruhga dars</div></span></button>
-          <button class="tile g-gold" onclick="go('groups')"><span class="t-ico">👥</span><span class="t-txt"><div class="font-black text-lg leading-tight">Guruhlar</div><div class="text-xs opacity-85">chat va a’zolar</div></span></button>
-          <button class="tile g-violet" onclick="go('courses')"><span class="t-ico">🎓</span><span class="t-txt"><div class="font-black text-lg leading-tight">Arizalar</div><div class="text-xs opacity-85">${(regs || []).length} ta yangi</div></span></button>
+          <button class="tile g-coral" onclick="newLesson()"><span class="t-ico">🎥</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Yangi dars</div><div class="text-xs opacity-85">darhol boshlash</div></span></button>
+          <button class="tile g-blue" onclick="scheduleLesson()"><span class="t-ico">📅</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Rejalashtirish</div><div class="text-xs opacity-85">guruhga dars</div></span></button>
+          <button class="tile g-gold" onclick="go('groups')"><span class="t-ico">👥</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Guruhlar</div><div class="text-xs opacity-85">chat va a’zolar</div></span></button>
+          <button class="tile g-violet" onclick="go('courses')"><span class="t-ico">🎓</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Arizalar</div><div class="text-xs opacity-85">${(regs || []).length} ta yangi</div></span></button>
         </div>` : `<div class="grid grid-cols-2 gap-3">
-          <button class="tile g-violet" onclick="go('courses')"><span class="t-ico">🎓</span><span class="t-txt"><div class="font-black text-lg leading-tight">Kurs arizalari</div><div class="text-xs opacity-85">yangi arizalar</div></span></button>
-          <button class="tile g-mint" onclick="go('kassa')"><span class="t-ico">💳</span><span class="t-txt"><div class="font-black text-lg leading-tight">Kassa</div><div class="text-xs opacity-85">to‘lovlar</div></span></button>
+          <button class="tile g-violet" onclick="go('courses')"><span class="t-ico">🎓</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Kurs arizalari</div><div class="text-xs opacity-85">yangi arizalar</div></span></button>
+          <button class="tile g-mint" onclick="go('kassa')"><span class="t-ico">💳</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Kassa</div><div class="text-xs opacity-85">to‘lovlar</div></span></button>
         </div>`}
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
           ${[['👤', 'A’zolar', d?.members ?? 0, '#ffe4e6'], ['🎓', 'Yangi arizalar', (regs || []).length, '#ede9fe'], ['📚', 'Kitoblar', d?.books ?? 0, '#fef3c7'], ['📅', 'Kelgusi darslar', d?.meetings_next ?? 0, '#d1fae5']].map(([i, l, v, bg]) => `<div class="card py-4 stat"><span class="s-ico" style="background:${bg}">${i}</span><div><div class="text-2xl font-black leading-none">${v}</div><div class="text-[11px] font-bold text-slate-500 mt-1">${l}</div></div></div>`).join('')}
