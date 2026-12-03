@@ -4142,6 +4142,23 @@ async function callScript(st: any, info: { phones: string[]; notes: string[]; ca
     return text ? { text, ai: true } : { text: fallback, ai: false };
   } catch (e) { console.error('call script', e); return { text: fallback, ai: false }; }
 }
+// 📲 Avto-terish: moliyachi telefonidagi ilova (MacroDroid va h.k.) bergan havola — bot raqamni yuboradi, telefon o'zi teradi
+async function callHook(tgId?: number | string) { const m = (await getSetting<Record<string, string>>('callHooks', {})) || {}; return tgId ? m[String(tgId)] || '' : ''; }
+const rawDigits = (p: string) => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 9 ? '+998' + d.slice(-9) : ''; };
+async function dialVia(hook: string, phone: string) {
+  const num = rawDigits(phone);
+  if (!hook || !num) return false;
+  const url = hook.includes('{number}') ? hook.replace('{number}', encodeURIComponent(num)) : `${hook}${hook.includes('?') ? '&' : '?'}number=${encodeURIComponent(num)}`;
+  try { const r = await fetch(url, { signal: AbortSignal.timeout(8000) }); return r.ok; } catch (e) { console.error('dial hook', String(e)); return false; }
+}
+const HOOK_HELP = '📲 <b>Telefon o‘zi raqam tersin — sozlash</b> (bir marta, moliyachi telefonida)\n\n' +
+  '1. Shu SIM-kartali Android telefonga <b>MacroDroid</b> ilovasini o‘rnating (Play Market, bepul).\n' +
+  '2. Yangi makro: <b>Trigger → Webhook (URL)</b>. Ilova sizga shaxsiy havola beradi (https://… bilan boshlanadi). Havoladagi <b>number</b> parametrini o‘zgaruvchiga saqlang.\n' +
+  '3. <b>Action → Make call</b> (qo‘ng‘iroq qilish): raqam o‘rniga shu o‘zgaruvchini tanlang. Xohlasangiz <b>Speakerphone</b> (karnay) ni yoqing.\n' +
+  '4. Makroni saqlang va telefonga “qo‘ng‘iroq qilish” ruxsatini bering.\n' +
+  '5. Havolani shu yerga yuboring. Agar havolada raqam joyi bo‘lsa, uni <code>{number}</code> deb yozing; bo‘lmasa bot o‘zi <code>?number=+998…</code> qo‘shadi.\n\n' +
+  '<i>Ilova menyusi nomlari versiyaga qarab biroz farq qilishi mumkin. Boshqa avto-terish ilovasi (masalan Tasker) ham shu havola usulida ishlaydi.</i>';
+
 async function callAssistNext(chatId: number, branch?: string | null) {
   await typing(chatId);
   const s0 = await getSession(chatId);
@@ -4164,8 +4181,10 @@ async function callAssistNext(chatId: number, branch?: string | null) {
     (d.phoneNumber || row?.phone) ? `🧒 O‘quvchi: ${fmtPhone(d.phoneNumber || row?.phone)}` : ''
   ].filter(Boolean))];
   const notes = (((cm as any)?.comments || {})[st.id] || []).map((c: any) => noteLine(c, 120));
+  const dialList = [par.motherPhoneNumber, par.fatherPhoneNumber, d.phoneNumber || row?.phone].map((x: any) => rawDigits(x)).filter((x, i, a) => x && a.indexOf(x) === i);
+  const hook = await callHook(als.getStore()?.from?.id || chatId);
   const sc = await callScript(st, { phones, notes: notes.map((n: string) => stripHtml(n)), card });
-  await setSession(chatId, 'fa', { b, skip: [...skip], st: { id: st.id, name: st.name, phone: st.phone, balance: st.balance, groups: st.groups } });
+  await setSession(chatId, 'fa', { b, skip: [...skip], dial: dialList, st: { id: st.id, name: st.name, phone: st.phone, balance: st.balance, groups: st.groups } });
   const left = todo.length;
   await send(chatId,
     `📞 <b>Qo‘ng‘iroq yordamchisi</b> · navbatda ${left} ta · qilindi ${done}\n\n👤 <b>${esc(st.name)}</b>${st.groups ? `\n👥 ${esc(String(st.groups).slice(0, 60))}` : ''}\n${st.why}${card?.must_pay ? `\n🧾 Oy uchun to‘lash kerak: <b>${sum(card.must_pay)}</b>` : ''}\n\n${phones.join('\n') || '⚠️ Telefon raqami yo‘q'}\n<i>(raqamni bossangiz qo‘ng‘iroq qilinadi)</i>` +
@@ -4173,12 +4192,17 @@ async function callAssistNext(chatId: number, branch?: string | null) {
     { reply_markup: { inline_keyboard: [
       [ib('🤝 Va’da oldim', 'fa:p'), ib('✅ To‘laydi / to‘ladi', 'fa:y')],
       [ib('📵 Ko‘tarmadi', 'fa:n'), ib('❌ Rad etdi', 'fa:r')],
-      [ib('⏭ Keyingi (o‘tkazib yuborish)', 'fa:s'), ib('⏹ To‘xtatish', 'fa:x')]] } });
+      [ib('⏭ Keyingi (o‘tkazib yuborish)', 'fa:s'), ib('⏹ To‘xtatish', 'fa:x')],
+      hook ? dialList.map((n, i) => ib(`📲 ${i === 0 ? 'Qayta terish' : n.slice(-4)}`, `fa:d:${i}`)) : [ib('📲 Telefon o‘zi tersin — sozlash', 'fa:h')]].filter(r => r.length) } });
+  // Avto-terish: telefon birinchi raqamni o'zi teradi (onasi → otasi → o'quvchi)
+  if (hook && dialList[0]) { const ok = await dialVia(hook, dialList[0]); if (!ok) await send(chatId, '⚠️ Telefonga buyruq yetmadi — telefon internetda va ilova yoqiq ekanini tekshiring.'); }
 }
 async function callAssistCallback(chatId: number, data: string, s: any, from: any) {
   const k = data.split(':')[1];
   if (k === 'go') return callAssistNext(chatId);
   if (k === 'go2') { const b = data.split(':')[2]; return callAssistNext(chatId, b === 'all' ? null : b); }
+  if (k === 'h') { await setSession(chatId, 'fa_hook', s.step === 'fa' ? s.data : {}); return void send(chatId, HOOK_HELP + '\n\n🔗 Havolani yuboring (yoki “❌ Bekor qilish”). O‘chirish uchun: <code>o‘chir</code>', { reply_markup: CANCEL_KB }); }
+  if (k === 'd') { const n = s.data?.dial?.[Number(data.split(':')[2])]; const hook = await callHook(from?.id); if (!n || !hook) return; const ok = await dialVia(hook, n); return void send(chatId, ok ? `📲 Terilmoqda: ${fmtPhone(n)}` : '⚠️ Telefonga buyruq yetmadi.'); }
   if (s.step !== 'fa' || !s.data?.st) return callAssistNext(chatId);
   const st = s.data.st;
   if (k === 'x') { await setSession(chatId, null); return void send(chatId, '⏹ Yordamchi to‘xtatildi.', { reply_markup: menu() }); }
@@ -6010,6 +6034,17 @@ async function onMessage(m: any) {
   if (r === 'teacher' && (text === B_PDF || cmd === '/pdf')) return pdfStart(chatId);
 
   const s = await getSession(chatId);
+  if (s.step === 'fa_hook') {
+    const t = text.trim();
+    const hooks = (await getSetting<Record<string, string>>('callHooks', {})) || {};
+    if (/^o.?chir/i.test(t)) { delete hooks[String(m.from.id)]; await admin.from('crm_settings').upsert({ key: 'callHooks', value: hooks }); await setSession(chatId, null); return void send(chatId, '🗑 Avto-terish o‘chirildi.', { reply_markup: menu() }); }
+    if (!/^https:\/\/\S{8,}$/.test(t)) return void send(chatId, 'Havola <b>https://</b> bilan boshlanishi kerak. Qaytadan yuboring yoki “❌ Bekor qilish”.');
+    hooks[String(m.from.id)] = t;
+    await admin.from('crm_settings').upsert({ key: 'callHooks', value: hooks });
+    await setSession(chatId, s.data?.st ? 'fa' : null, s.data || {});
+    await send(chatId, '✅ Telefon ulandi. Endi yordamchi har qarzdorni ko‘rsatganda telefon o‘zi raqam teradi.', { reply_markup: menu() });
+    return callAssistNext(chatId);
+  }
   if (/^(fp_|fin_)/.test(String(s.step || '')) && await finStep(chatId, s, text, m.from)) return;
   if ((s.step === 'chl_cfg' || s.step === 'chl_base') && await chalStep(chatId, text, s.step)) return;
   if (isTop && await catalogStep(chatId, s, text, m.from)) return;
