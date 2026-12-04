@@ -1238,13 +1238,73 @@ async function kmExcel(chatId: number, t: Teacher) {
   const r = await tg(await token(), 'sendDocument', form);
   if (!r?.ok) await send(chatId, '⚠️ Excel faylni yuborib bo‘lmadi.');
 }
+// 👮 Nazoratchilar (crm_proctors) va Kids ustozlari (crm_exam_teachers) — xonalarga biriktirish va xabar
+type Staff = { key: string; name: string; kind: string; chat: number };
+async function kmStaff(): Promise<Staff[]> {
+  const [{ data: ps }, { data: ts }] = await Promise.all([
+    admin.from('crm_proctors').select('id,full_name,role,tg_user_id,active').eq('active', true),
+    admin.from('crm_exam_teachers').select('tg_id,chat_id,full_name,status').eq('status', 'active')
+  ]);
+  return [
+    ...((ps || []) as any[]).filter(p => p.tg_user_id).map(p => ({ key: `p:${p.id}`, name: p.full_name, kind: p.role === 'ustoz' ? 'ustoz (nazorat)' : 'nazoratchi', chat: Number(p.tg_user_id) })),
+    ...((ts || []) as any[]).filter(t => t.chat_id).map(t => ({ key: `t:${t.tg_id}`, name: t.full_name, kind: 'Kids ustozi', chat: Number(t.chat_id) }))
+  ];
+}
+const KM_OK = 'Tasdiqlandi';
+const regSubj = (r: any) => `${r.subject1 || 'Matematika'} (${r.level || '—'}) + ${r.subject2 || 'Ingliz tili'} (${r.level2 || '—'})`;
+function kmRoomXlsx(regs: any[]) {
+  const rows = regs.map((r, i) => ({ '№': i + 1, 'Ariza': `KM-${r.id}`, 'F.I.Sh.': r.full_name, 'Sinf': r.grade || '', '1-fan': r.subject1 || 'Matematika', 'Daraja': r.level || '', '2-fan': r.subject2 || 'Ingliz tili', '2-fan darajasi': r.level2 || '', 'Ota-ona tel.': r.phone || r.student_phone || '', 'Keldi / imzo': '' }));
+  const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ '№': '—' }]);
+  ws['!cols'] = [4, 9, 30, 8, 12, 8, 12, 8, 16, 14].map(wch => ({ wch }));
+  return ws;
+}
+async function kmNotifyStaff(session: string, by: string) {
+  const map = ((await getSetting<Record<string, Record<string, string[]>>>('mockRoomStaff', {})) || {})[session] || {};
+  const sch = ((await getSetting<Record<string, any>>('mockSchedule', {})) || {})[session] || {};
+  const staff = new Map((await kmStaff()).map(s => [s.key, s]));
+  const { data } = await admin.from('crm_mock_registrations').select('id,full_name,grade,room,status,confirm,subject1,level,subject2,level2,phone,student_phone').eq('session', session).eq('status', KM_OK).order('full_name');
+  const regs = ((data || []) as any[]).filter(r => !kmDeclined(r));
+  let sent = 0, failed = 0;
+  const rooms: Record<string, number> = {}, missing: string[] = [];
+  for (const [room, keys] of Object.entries(map)) {
+    const rs = regs.filter(r => (r.room || NAV) === room);
+    for (const key of keys || []) {
+      const s = staff.get(key);
+      if (!s) { missing.push(key); continue; }
+      const list = rs.slice(0, 40).map((r, i) => `${i + 1}. ${esc(r.full_name)} · ${esc(r.grade || '')} · ${esc(regSubj(r))}`).join('\n');
+      const r1 = await send(s.chat,
+        `👮 <b>Kids Mock nazorati</b> · ${esc(session)}\n📅 ${sch.date ? esc(uzDate(sch.date)) : '—'} · ⏰ <b>${esc(sch.time || '09:00')}</b>${sch.place ? `\n📍 ${esc(sch.place)}` : ''}\n\n` +
+        `🚪 Sizning xonangiz: <b>${esc(room)}</b> (${rs.length} o‘quvchi)\n\n${list || 'Hozircha tasdiqlangan o‘quvchi yo‘q.'}${rs.length > 40 ? `\n… va yana ${rs.length - 40} ta (Excel faylda)` : ''}`);
+      if (!r1?.ok) { failed++; continue; }
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, kmRoomXlsx(rs), room.slice(0, 31).replace(/[\\/?*[\]:]/g, ' ') || 'Xona');
+      const form = new FormData();
+      form.append('chat_id', String(s.chat));
+      form.append('document', new Blob([new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `KidsMock_${room.replace(/[^\p{L}\d]+/gu, '_')}.xlsx`);
+      form.append('caption', `🚪 ${room} · ${rs.length} o‘quvchi`);
+      await tg(await token(), 'sendDocument', form);
+      sent++; rooms[room] = (rooms[room] || 0) + 1;
+    }
+  }
+  if (sent || failed) await notifyAdmin(`👮 Nazoratchilarga xabar (${esc(session)}): ${sent} ta yuborildi${failed ? `, ⚠️ ${failed} xato` : ''} · ${esc(by)}`);
+  return { ok: true, sent, failed, rooms, missing: missing.length };
+}
+async function kmStaffAsk(chatId: number, t: Teacher, msgId?: number) {
+  const session = await teacherSession(t);
+  const map = ((await getSetting<Record<string, Record<string, string[]>>>('mockRoomStaff', {})) || {})[session] || {};
+  const staff = new Map((await kmStaff()).map(s => [s.key, s]));
+  const lines = Object.entries(map).filter(([, k]) => (k || []).length).map(([room, ks]) => `🚪 ${esc(room)}: ${ks.map(k => esc(staff.get(k)?.name || '?')).join(', ')}`);
+  if (!lines.length) return sendOrEdit(chatId, msgId, `👮 <b>${esc(session)}</b> uchun xonalarga nazoratchi biriktirilmagan.\nBiriktirish: CRM → 🧒 Bot arizalari → “👮 Nazoratchilar va xonalar”.`, { inline_keyboard: [[ib('⬅️ Sozlamalar', 'trs')]] });
+  await sendOrEdit(chatId, msgId, `👮 <b>Nazoratchilarga xabar</b> · ${esc(session)}\n\n${lines.join('\n')}\n\nHar biriga o‘z xonasidagi tasdiqlangan o‘quvchilar ro‘yxati va Excel fayl yuboriladi. Yuborilsinmi?`,
+    { inline_keyboard: [[ib('📨 Ha, yuborish', 'trswy')], [ib('⬅️ Sozlamalar', 'trs')]] });
+}
 // ⚙️ Sana, vaqt, manzil, xonalar, sessiyalar
 async function kmSettings(chatId: number, t: Teacher, msgId?: number, note = '') {
   const [session, ss, rooms] = [await teacherSession(t), await getSetting<string[]>('mockSessions', []), await getSetting<Room[]>('mockRooms', DEF_ROOMS)];
   const sch = ((await getSetting<Record<string, any>>('mockSchedule', {})) || {})[session] || {};
   await sendOrEdit(chatId, msgId,
     `${note ? note + '\n\n' : ''}⚙️ <b>Kids Mock sozlamalari</b>\n🗓 Sessiya: <b>${esc(session)}</b>${ss.length > 1 ? ` (jami ${ss.length})` : ''}\n📅 Sana: <b>${sch.date ? esc(uzDate(sch.date)) : '—'}</b>\n⏰ Vaqt: <b>${esc(sch.time || '09:00')}</b>\n📍 Manzil: <b>${esc(sch.place || '—')}</b>\n🚪 Xonalar: ${rooms.map(r => `${esc(r.name)} (${Number(r.capacity) || 30})`).join(', ')}\n\nSana/vaqt eslatmalar va SMS’da ishlatiladi. Bot ota-onalarga 1 kun va 2 soat oldin eslatma yuboradi.`,
-    { inline_keyboard: [[ib('📅 Sana', 'trsd'), ib('⏰ Vaqt', 'trst'), ib('📍 Manzil', 'trsp')], [ib('🚪 Xonalar va sig‘imi', 'trsr')], [ib('🗓 Sessiyani tanlash', 'trss'), ib('➕ Yangi sessiya', 'trsn')], [ib('🖥 CRM', 'trk')]] });
+    { inline_keyboard: [[ib('📅 Sana', 'trsd'), ib('⏰ Vaqt', 'trst'), ib('📍 Manzil', 'trsp')], [ib('🚪 Xonalar va sig‘imi', 'trsr')], [ib('🗓 Sessiyani tanlash', 'trss'), ib('➕ Yangi sessiya', 'trsn')], [ib('👮 Nazoratchilarga xabar', 'trsw')], [ib('🖥 CRM', 'trk')]] });
 }
 const KM_SET_ASK: Record<string, string> = {
   km_date: '📅 Imtihon sanasini yozing, masalan: <code>06.12.2026</code>',
@@ -3745,7 +3805,7 @@ async function routeCallback(q: any) {
     if (tt) { await send(tt.chat_id, `✅ <b>${esc(tt.full_name)}</b>, siz ustoz sifatida tasdiqlandingiz!`, { reply_markup: MENU }); await teacherHome(tt.chat_id, tt as Teacher); }
     return void send(chatId, `✅ Ustoz tasdiqlandi: ${esc(bt?.full_name || data.slice(3))}`);
   }
-  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trp:|trlv:|trsk:|tra:|trc:|trn:|trsx:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:|tsmy:|tsmgo:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trd', 'trph', 'trk', 'trq', 'trxl', 'trs', 'trsd', 'trst', 'trsp', 'trsr', 'trsn', 'trss', 'tt', 'tn', 'ktn', 'kts', 'tsm', 'tsp'].includes(data)) {
+  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trp:|trlv:|trsk:|tra:|trc:|trn:|trsx:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:|tsmy:|tsmgo:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trd', 'trph', 'trk', 'trq', 'trxl', 'trs', 'trsd', 'trst', 'trsp', 'trsr', 'trsn', 'trss', 'trsw', 'trswy', 'tt', 'tn', 'ktn', 'kts', 'tsm', 'tsp'].includes(data)) {
     const t = await getActor(q.from?.id);
     if (!t || t.status !== 'active') return void send(chatId, '⛔ Avval “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.', { reply_markup: MENU });
     const mid = q.message?.message_id as number | undefined;
@@ -3785,6 +3845,12 @@ async function routeCallback(q: any) {
       if (k === 'trs') { await setSession(chatId, null); return kmSettings(chatId, t, mid); }
       if (k === 'trsd' || k === 'trst' || k === 'trsp' || k === 'trsr' || k === 'trsn') return kmSettingsAsk(chatId, ({ trsd: 'km_date', trst: 'km_time', trsp: 'km_place', trsr: 'km_rooms', trsn: 'km_ses' } as any)[k], mid);
       if (k === 'trss') return kmSessionPick(chatId, t, mid);
+      if (k === 'trsw') return kmStaffAsk(chatId, t, mid);
+      if (k === 'trswy') {
+        await sendOrEdit(chatId, mid, '⏳ Yuborilmoqda…', { inline_keyboard: [] });
+        const r = await kmNotifyStaff(await teacherSession(t), t.mgr || t.full_name);
+        return sendOrEdit(chatId, mid, `${r.sent ? '✅' : '⚠️'} Nazoratchilarga yuborildi: <b>${r.sent}</b>${r.failed ? ` · ⚠️ xato: ${r.failed} (botni ishga tushirmagan bo‘lishi mumkin)` : ''}`, { inline_keyboard: [[ib('⬅️ Sozlamalar', 'trs')]] });
+      }
       if (k === 'trsx') { const ss = await getSetting<string[]>('mockSessions', []); const name = ss[Number(a)]; if (name) { await setActorSession(t, name); const t2 = await getActor(q.from?.id); return kmSettings(chatId, t2 || t, mid, `✅ Joriy sessiya: <b>${esc(name)}</b>`); } return kmSettings(chatId, t, mid); }
       if (k === 'trc' || k === 'trn') return kmCallList(chatId, t, k === 'trc' ? 'c' : 'n', Number(a) || 0, mid);
       if (k === 'trlv') { const [, id, cd, L] = data.split(':'); return kmMgrLevel(chatId, t, Number(id), cd, L, mid); }
@@ -4001,6 +4067,17 @@ Deno.serve(async req => {
       const r = await kmRegDelete({ mgr: `CRM · ${who.name}`, full_name: who.name } as unknown as Teacher, id);
       const txt = String(r.text || '').replace(/<[^>]+>/g, '');
       out = { ok: r.ok, error: r.ok ? undefined : txt, text: txt };
+    } else if (body.op === 'staff') {
+      const all = (await getSetting<Record<string, any>>('mockRoomStaff', {})) || {};
+      out = { ok: true, staff: (await kmStaff()).map(({ key, name, kind }) => ({ key, name, kind })), map: body.session ? all[String(body.session)] || {} : all };
+    } else if (body.op === 'staffSave' && body.session && body.map && typeof body.map === 'object') {
+      const all = (await getSetting<Record<string, any>>('mockRoomStaff', {})) || {};
+      const clean: Record<string, string[]> = {};
+      Object.entries(body.map as Record<string, unknown>).forEach(([room, ks]) => { const v = (Array.isArray(ks) ? ks : []).map(String).filter(k => /^[pt]:\d+$/.test(k)); if (v.length) clean[String(room).slice(0, 40)] = [...new Set(v)]; });
+      await setSettingNow('mockRoomStaff', { ...all, [String(body.session)]: clean });
+      out = { ok: true, map: clean };
+    } else if (body.op === 'notifyStaff' && body.session) {
+      out = await kmNotifyStaff(String(body.session), `CRM · ${who.name}`).catch(e => ({ ok: false, error: String((e as Error).message || e) }));
     } else out = { ok: false, error: 'op' };
     return new Response(JSON.stringify(out), { headers: H });
   }
