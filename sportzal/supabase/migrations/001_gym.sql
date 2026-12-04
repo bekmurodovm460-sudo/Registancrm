@@ -23,7 +23,7 @@ create table if not exists gym_plans (
 create table if not exists gym_members (
   id bigint generated always as identity primary key,
   name text not null, phone text unique, tg_id bigint unique, birth date, note text,
-  qr_code text unique not null default encode(gen_random_bytes(9), 'hex'),
+  qr_code text unique not null default encode(extensions.gen_random_bytes(9), 'hex'),
   trainer_id bigint references gym_trainers on delete set null,
   created_at timestamptz default now()
 );
@@ -71,6 +71,8 @@ create table if not exists gym_pt (
 create index if not exists gym_subs_member on gym_subs(member_id, end_date desc);
 create index if not exists gym_pay_member on gym_payments(member_id);
 create index if not exists gym_pay_tx on gym_payments(provider, provider_tx);
+create index if not exists gym_pt_member on gym_pt(member_id);
+create index if not exists gym_visits_member on gym_visits(member_id);
 
 -- ---------- RLS ----------
 create or replace function gym_role() returns text language sql stable security definer set search_path = public as
@@ -101,6 +103,7 @@ create policy gym_pt_trainer_upd on gym_pt for update using (gym_role() = 'train
 create or replace function gym_claim_staff() returns gym_staff language plpgsql security definer set search_path = public as $$
 declare r gym_staff; u auth.users;
 begin
+  if auth.uid() is null then raise exception 'Kirish talab qilinadi'; end if;
   select * into r from gym_staff where id = auth.uid();
   if found then return r; end if;
   select * into u from auth.users where id = auth.uid();
@@ -233,8 +236,8 @@ create or replace function gym_dashboard() returns json language sql stable secu
     'week', (select coalesce(json_agg(json_build_object('day', d, 'c', c) order by d), '[]') from (select day d, count(*) c from gym_visits where day >= gym_today() - 6 group by day) w)
   ) end $$;
 
-revoke all on function gym_sell, gym_pay_debt, gym_checkin from public, anon;
-grant execute on function gym_sell, gym_pay_debt, gym_checkin, gym_claim_staff, gym_dashboard, gym_kassa to authenticated;
+revoke all on function gym_sell, gym_pay_debt, gym_checkin, gym_claim_staff, gym_dashboard, gym_kassa, gym_role, gym_my_trainer, gym_guard from public, anon;
+grant execute on function gym_sell, gym_pay_debt, gym_checkin, gym_claim_staff, gym_dashboard, gym_kassa, gym_role, gym_my_trainer, gym_guard to authenticated;
 
 insert into gym_plans(name, days, visits, price)
 select * from (values ('Bir martalik',1,1,30000),('Oylik (12 mashg''ulot)',30,12,300000),('Oylik cheksiz',30,null,400000),('3 oylik',90,null,1000000)) v
