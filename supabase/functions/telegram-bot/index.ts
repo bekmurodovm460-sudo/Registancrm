@@ -1704,9 +1704,15 @@ async function linkTeacher(chatId: number, m: any) {
 const KM_PENDING = 'Daraja kutilmoqda';
 const KM_GRADES = [2, 3, 4, 5, 6, 7];
 // Kids: guruh nomida "Kids" yoki ustoz Markaz botida "Kids ustoz" deb belgilangan (barcha guruhlari)
+// yoki guruhning o'zi "kidsGroups" sozlamasida (nomida Kids bo'lmagan alohida guruhlar)
 let KIDS_T: Set<string> = new Set();
-async function loadKidsTeachers() { KIDS_T = new Set(Object.keys((await getSetting<Record<string, string>>('kidsTeachers', {})) || {})); }
-const isKidsLink = (l: Link) => /kids/i.test(String(l.group_name || '')) || KIDS_T.has(String(l.teacher_id || ''));
+let KIDS_G: Set<string> = new Set();
+async function loadKidsTeachers() {
+  const [t, g] = await Promise.all([getSetting<Record<string, string>>('kidsTeachers', {}), getSetting<Record<string, string>>('kidsGroups', {})]);
+  KIDS_T = new Set(Object.keys(t || {}));
+  KIDS_G = new Set(Object.keys(g || {}));
+}
+const isKidsLink = (l: Link) => /kids/i.test(String(l.group_name || '')) || KIDS_T.has(String(l.teacher_id || '')) || KIDS_G.has(String(l.group_id || ''));
 const kmComplete = (r: any) => !!(r?.subject1 && r?.level_by && r?.subject2 && r?.level2_by);
 const regLabel = (r: any) => `${r.subject1 ? `${SUBJ_ICON[r.subject1] || ''} ${r.subject1}: ${r.level_by ? `${lvIcon(r.level)} ${r.level}` : '⬜'}` : '1-fan: ⬜'} · ${r.subject2 ? `${SUBJ_ICON[r.subject2] || ''} ${r.subject2}: ${r.level2_by ? `${lvIcon(r.level2)} ${r.level2}` : '⬜'}` : '2-fan: ⬜'}`;
 
@@ -2050,7 +2056,7 @@ async function kidsTeacherList() {
   const m = new Map<string, { id: string; name: string; groups: number }>();
   ((data || []) as any[]).forEach(g => {
     if ((g.st || 'active') !== 'active' || !g.tid || (g.br && g.br !== km)) return;
-    if (!(/kids/i.test(String(g.name || '')) || KIDS_T.has(String(g.tid)))) return;
+    if (!(/kids/i.test(String(g.name || '')) || KIDS_T.has(String(g.tid)) || KIDS_G.has(String(g.id)))) return;
     const x = m.get(g.tid) || { id: String(g.tid), name: `${g.tf || ''} ${g.tl || ''}`.trim() || String(g.tid), groups: 0 };
     x.groups++;
     m.set(g.tid, x);
