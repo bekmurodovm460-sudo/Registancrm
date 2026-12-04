@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <title>Dars xonasi — Kitobxonlik Akademiyasi</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="config.js"></script>
+  <style>
+    :root { --bg: #0f141c; --panel: #171e29; --text: #eef1f5; --muted: #95a1b2; --gold: #e2bf6a; --red: #e5484d; --green: #2fb36d; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 Inter, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .wrap { height: 100%; display: flex; flex-direction: column; }
+    header { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid #232c3a; padding-top: calc(10px + env(safe-area-inset-top)); }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px rgba(229,72,77,.18); flex: none; }
+    .title { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .grow { flex: 1; min-width: 0; }
+    .btn { border: 0; border-radius: 10px; padding: 9px 14px; font-weight: 800; font-size: 13px; cursor: pointer; color: #fff; background: #2a3546; white-space: nowrap; }
+    .btn.red { background: var(--red); }
+    .btn.gold { background: #b8892d; }
+    #stage { flex: 1; position: relative; }
+    #jitsi { position: absolute; inset: 0; }
+    .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px; }
+    .spinner { width: 42px; height: 42px; border-radius: 50%; border: 4px solid #2a3546; border-top-color: var(--gold); animation: s 1s linear infinite; }
+    @keyframes s { to { transform: rotate(360deg); } }
+    .pill { font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: #2a3546; color: var(--gold); }
+    @media (max-width: 560px) { .hide-sm { display: none; } }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="dot" id="live-dot" title="Jonli"></span>
+    <div class="grow">
+      <div class="title" id="m-title">Dars xonasi</div>
+      <div class="muted"><span id="m-sub"></span> · <span id="timer">00:00</span></div>
+    </div>
+    <span class="pill hide-sm" id="role-pill"></span>
+    <button class="btn red" id="end-btn" style="display:none" onclick="endForAll()">Darsni yakunlash</button>
+    <button class="btn" onclick="leave()">Chiqish</button>
+  </header>
+  <div id="stage">
+    <div id="jitsi"></div>
+    <div class="center" id="overlay"><div class="spinner"></div><div class="muted">Dars xonasi tayyorlanmoqda…</div></div>
+  </div>
+</div>
+
+<script type="module">
+  import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+  const tgApp = window.Telegram?.WebApp;
+  tgApp?.ready(); tgApp?.expand();
+  const { SUPABASE_URL, SUPABASE_KEY } = window.KA_CONFIG;
+  const FN = `${SUPABASE_URL}/functions/v1/ka-meet`;
+  const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'ka-academy-auth' } });
+  const $ = id => document.getElementById(id);
+  const overlay = (html) => { $('overlay').style.display = 'flex'; $('overlay').innerHTML = html; };
+
+  let J = null, api = null, beat = null, startedAt = Date.now(), ended = false;
+
+  async function call(body, withAuth) {
+    const headers = { 'Content-Type': 'application/json', apikey: SUPABASE_KEY };
+    if (withAuth) { const { data: { session } } = await sb.auth.getSession(); if (session) headers.Authorization = `Bearer ${session.access_token}`; }
+    const r = await fetch(FN, { method: 'POST', headers, body: JSON.stringify(body) });
+    return r.json().catch(() => ({ ok: false, error: 'Tarmoq xatosi' }));
+  }
+  const ping = (event) => J && call({ action: 'ping', t: J.attend, event }).catch(() => {});
+
+  async function getJoin() {
+    // 1) CRM'dan: sessionStorage'da tayyor javob; 2) Telegram Mini App: ?m=<id> → initData bilan token
+    for (const st of [localStorage, sessionStorage]) {
+      try { const s = st.getItem('ka-meet-join'); if (s) { st.removeItem('ka-meet-join'); return JSON.parse(s); } } catch (e) { /* */ }
+    }
+    const id = new URLSearchParams(location.search).get('m');
+    if (!id) return { ok: false, error: 'Dars tanlanmagan' };
+    if (tgApp?.initData) return call({ action: 'token', meetingId: Number(id), initData: tgApp.initData });
+    return call({ action: 'token', meetingId: Number(id) }, true);
+  }
+
+  function loadScript(src) {
+    return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Video modul yuklanmadi')); document.head.appendChild(s); });
+  }
+
+  function tick() {
+    const s = Math.floor((Date.now() - startedAt) / 1000);
+    $('timer').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  async function main() {
+    J = await getJoin();
+    if (!J?.ok) {
+      overlay(`<div style="font-size:42px">📅</div><div style="font-weight:800;font-size:16px">${(J?.error || 'Darsga kirib bo‘lmadi').replace(/[<>&]/g, '')}</div><button class="btn" onclick="leave()">Orqaga</button>`);
+      return;
+    }
+    const m = J.meeting;
+    document.title = `${m.title} — Dars`;
+    $('m-title').textContent = m.title;
+    $('m-sub').textContent = [m.group, J.moderator ? 'Siz — ustoz' : 'Qatnashuvchi'].filter(Boolean).join(' · ');
+    $('role-pill').textContent = J.moderator ? '🎓 MODERATOR' : '👤 QATNASHUVCHI';
+    if (J.moderator) $('end-btn').style.display = '';
+    if (m.status === 'live' && m.started_at) startedAt = Date.now();
+    setInterval(tick, 1000);
+
+    await loadScript(`https://8x8.vc/${J.appId}/external_api.js`);
+    $('overlay').style.display = 'none';
+    api = new JitsiMeetExternalAPI(J.domain, {
+      roomName: J.roomName,
+      jwt: J.jwt,
+      parentNode: $('jitsi'),
+      lang: 'uz',
+      configOverwrite: {
+        prejoinConfig: { enabled: true },
+        disableDeepLinking: true,
+        startWithAudioMuted: !J.moderator,
+        subject: m.title,
+        hideConferenceSubject: false,
+        toolbarButtons: J.moderator
+          ? ['microphone', 'camera', 'desktop', 'chat', 'raisehand', 'participants-pane', 'tileview', 'recording', 'reactions', 'security', 'settings', 'fullscreen', 'hangup']
+          : ['microphone', 'camera', 'desktop', 'chat', 'raisehand', 'participants-pane', 'tileview', 'reactions', 'settings', 'fullscreen', 'hangup']
+      },
+      interfaceConfigOverwrite: { MOBILE_APP_PROMO: false, SHOW_JITSI_WATERMARK: false }
+    });
+    api.addListener('videoConferenceJoined', () => {
+      startedAt = Date.now();
+      ping('join');
+      clearInterval(beat);
+      beat = setInterval(() => ping('ping'), 60000);
+      if (J.moderator) {
+        if (m.lobby) setTimeout(() => api.executeCommand('toggleLobby', true), 1500);
+        if (m.record) setTimeout(() => api.executeCommand('startRecording', { mode: 'file' }), 3000);
+      }
+    });
+    api.addListener('videoConferenceLeft', () => { ping('leave'); clearInterval(beat); done(); });
+    api.addListener('readyToClose', done);
+  }
+
+  function done() {
+    if (ended) return;
+    ended = true;
+    try { api?.dispose(); } catch (e) { /* */ }
+    overlay(`<div style="font-size:42px">👋</div><div style="font-weight:800;font-size:16px">Darsdan chiqdingiz</div><div class="muted">Davomatingiz yozildi.</div><button class="btn gold" onclick="leave()">Yopish</button>`);
+  }
+
+  window.leave = () => {
+    if (!ended) { ping('leave'); try { api?.executeCommand('hangup'); } catch (e) { /* */ } }
+    ended = true;
+    if (tgApp?.close && tgApp.initData) return tgApp.close();
+    if (history.length > 1) history.back(); else location.href = './';
+  };
+
+  window.endForAll = async () => {
+    if (!confirm('Dars hamma uchun yakunlansinmi?')) return;
+    try { api?.executeCommand('endConference'); } catch (e) { /* */ }
+    await call({ action: 'end', meetingId: J.meeting.id }, true);
+    ping('leave');
+    done();
+  };
+
+  // Sahifa yopilsa ham chiqish qayd etiladi
+  addEventListener('pagehide', () => {
+    if (J && !ended) navigator.sendBeacon?.(FN, new Blob([JSON.stringify({ action: 'ping', t: J.attend, event: 'leave' })], { type: 'text/plain' }));
+  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && J && !ended) ping('ping'); });
+
+  main().catch(e => overlay(`<div style="font-size:42px">⚠️</div><div>${String(e.message || e).replace(/[<>&]/g, '')}</div><button class="btn" onclick="location.reload()">Qayta urinish</button>`));
+</script>
+</body>
+</html>
