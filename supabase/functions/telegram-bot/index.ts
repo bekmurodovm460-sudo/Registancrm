@@ -692,10 +692,22 @@ async function kmParentLink(id: number) {
   const u = await botUsername();
   return u ? `https://t.me/${u}?start=k${id}_${await kmSig(id)}` : '';
 }
-const smsName = (s: string) => String(s || '').replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+const smsName = (s: string) => String(s || '').replace(/\([^)]*\)/g, '').replace(/[‘’ʻʼ`´]/g, "'").replace(/\s+/g, ' ').trim();
+// Edutizim 160 belgidan uzun SMS'ni rad etadi ("403 NotEnoughPermission") — matn 160 ga sig'adigan birinchi variant tanlanadi
+const KM_SMS_MAX = 160;
+const uzDay = (iso: string) => { const d = new Date(iso + 'T00:00:00Z'); return isNaN(+d) ? iso : `${d.getUTCDate()}-${UZ_MONTHS[d.getUTCMonth()]}`; };
 async function kmSmsText(r: any, sch: any) {
-  const link = await kmParentLink(r.id);
-  return `Hurmatli ota-ona! ${smsName(r.full_name)} Kids Mock imtihoni: ${sch?.date ? uzDate(sch.date) : r.session}, soat ${sch?.time || '09:00'}, ${r.room}${sch?.place ? `, ${sch.place}` : ''}. Ariza KM-${r.id}. Farzandingiz paneli: ${link} Registan LC`;
+  const full = await kmParentLink(r.id), short = full.replace(/^https:\/\//, '');
+  const name = smsName(r.full_name), first = name.split(' ')[0];
+  const when = `${sch?.date ? uzDay(sch.date) : r.session} soat ${sch?.time || '09:00'}`;
+  const place = sch?.place ? `, ${smsName(sch.place)}` : '';
+  const room = smsName(r.room || '');
+  const v = (pre: string, nm: string, pl: string, link: string) => `${pre}${nm}: ${when}, ${room}${pl}. Panel: ${link}`;
+  const opts = [
+    v('Registan LC Kids Mock. ', name, place, full), v('Registan LC Kids Mock. ', name, place, short),
+    v('Kids Mock. ', name, place, short), v('Kids Mock. ', first, place, short), v('Kids Mock. ', first, '', short),
+  ];
+  return opts.find(x => x.length <= KM_SMS_MAX) || opts[opts.length - 1];
 }
 // SMS oluvchilar: CRM'ga tushgan (daraja belgilangan), bekor qilinmagan, Edutizim o'quvchisi
 async function kmSmsList(session: string) {
@@ -730,7 +742,7 @@ async function kmSmsScreen(chatId: number, t: Teacher, msgId?: number) {
     `👥 CRM’dagi o‘quvchilar: <b>${list.length}</b> · Edutizim orqali: <b>${can.length}</b>\n` +
     `👨‍👩‍👧 ota-ona raqamiga: ${can.filter(r => r.hasParent).length} · 📱 ota-ona raqami yo‘q → o‘quvchining o‘ziga: ${can.filter(r => !r.hasParent).length}\n` +
     `✅ Yuborilgan: ${can.length - todo.length}${can.some(r => r.sms_err) ? ` · ⚠️ xato: ${can.filter(r => r.sms_err).length}` : ''}\n\n` +
-    (sample ? `Namuna (har bolaga o‘z ismi, xonasi va shaxsiy havolasi):\n<code>${esc(sample)}</code>\n\nHavola — ota-ona paneli: bosganda bot arizani ota-onaga bog‘laydi, sana/vaqt/xonani ko‘rsatadi; keyin eslatma, xona o‘zgarishi va natija botga keladi.` : 'Yuboriladigan o‘quvchi yo‘q.'),
+    (sample ? `Namuna (har bolaga o‘z ismi, xonasi va shaxsiy havolasi) · ${sample.length} belgi, 1 SMS:\n<code>${esc(sample)}</code>\n\nHavola — ota-ona paneli: bosganda bot arizani ota-onaga bog‘laydi, sana/vaqt/xonani ko‘rsatadi; keyin eslatma, xona o‘zgarishi va natija botga keladi.` : 'Yuboriladigan o‘quvchi yo‘q.'),
     { inline_keyboard: kb });
 }
 async function kmSmsConfirm(chatId: number, t: Teacher, mode: string, msgId?: number) {
