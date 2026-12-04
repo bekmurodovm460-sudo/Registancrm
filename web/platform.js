@@ -967,6 +967,7 @@ function renderRegsTab() {
             <div class="flex gap-2 flex-wrap">
               <input value="${esc(regSearch)}" oninput="crmRegSearch(this.value)" placeholder="Ism / telefon / xona" class="${input}">
               <select onchange="crmRegSession(this.value)" class="${input}"><option value="ALL">Barcha sessiyalar</option>${sessions.map(s => `<option ${s === regSession ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+              ${canWrite() ? `<button id="reg-refresh" onclick="crmRegRefresh()" class="${btn('sky-600')}" title="Raqamlarni Edutizim’dan qayta olish (Edutizim’ga hech narsa yozilmaydi)">🔄 Edutizim’dan yangilash</button>` : ''}
               <button onclick="crmExportRegs()" class="${btn('emerald-600')}">📥 Excel</button>
             </div>
           </div>
@@ -983,7 +984,7 @@ function renderRegsTab() {
                 <td class="whitespace-nowrap">${esc(r.grade)}<div class="text-[10px] text-slate-400">${esc(kmCat(r))}</div></td>
                 <td class="whitespace-nowrap">${r.subject1 || r.subject2 ? `${r.subject1 ? `${r.subject1 === 'Rus tili' ? '🇷🇺' : '📐'} ${esc(r.subject1)} · <b class="${r.level === 'Qiyin' ? 'text-rose-700' : 'text-emerald-700'}">${esc(r.level || '')}</b>${r.level_by ? ` <span title="Ustoz belgilagan: ${esc(r.level_by)}">👩‍🏫</span>` : ''}` : '<span class="text-slate-400">1-fan —</span>'}<div class="text-[10px] text-slate-500">+ ${esc(r.subject2 || 'Ingliz tili')} · <b class="${r.level2 === 'Qiyin' ? 'text-rose-700' : 'text-emerald-700'}">${esc(r.level2 || 'Oson')}</b>${r.level2_by ? ` <span title="Ustoz belgilagan: ${esc(r.level2_by)}">👩‍🏫</span>` : ''}</div>` : '<span class="text-slate-400">—</span>'}</td>
                 <td class="text-[11px]">${esc(r.teacher || '—')}</td>
-                <td class="whitespace-nowrap">${r.phone ? `<span class="font-mono">${esc(r.phone)}</span>` : '<span class="text-rose-600 font-black">raqam yo‘q</span>'}${r.parent_name ? `<div class="text-[10px] text-slate-500">${esc(r.parent_name)}</div>` : ''}</td>
+                <td class="whitespace-nowrap">${r.phone ? `<span class="font-mono">${esc(r.phone)}</span>${r.phone_src === 'student' ? '<div class="text-[10px] font-bold text-amber-700">📱 o‘quvchi raqami (ota-ona raqami Edutizim’da yo‘q)</div>' : ''}` : r.student_phone ? `<span class="font-mono">${esc(r.student_phone)}</span><div class="text-[10px] font-bold text-amber-700">📱 o‘quvchi raqami</div>` : '<span class="text-rose-600 font-black">raqam yo‘q</span>'}${r.parent_name ? `<div class="text-[10px] text-slate-500">${esc(r.parent_name)}</div>` : ''}</td>
                 <td class="font-mono text-slate-500 whitespace-nowrap">${esc(r.student_phone || '')}</td>
                 <td class="text-[11px]">${esc(r.session)}</td>
                 <td>${canWrite() ? `<select onchange="crmRegUpdate(${r.id},{room:this.value})" class="${input} py-1">${[...rooms.map(x => x.name), 'Navbatda'].map(n => `<option ${n === r.room ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : esc(r.room)}</td>
@@ -1017,6 +1018,14 @@ function renderRegsTab() {
 window.crmRegSearch = v => { regSearch = v; renderRegsTab(); const i = document.querySelector('#tab-regs input'); i.focus(); i.setSelectionRange(v.length, v.length); };
 window.crmRegSession = v => { regSession = v; renderRegsTab(); };
 window.crmRegCat = c => { regCat = regCat === c ? 'ALL' : c; renderRegsTab(); };
+window.crmRegRefresh = async () => {
+  const b = document.getElementById('reg-refresh');
+  if (b) { b.disabled = true; b.textContent = '⏳ Yangilanmoqda…'; }
+  const r = await invoke('edutizim-sync', { action: 'regPhones', session: regSession !== 'ALL' ? regSession : undefined, by: 'CRM web' });
+  if (!r?.ok) { if (b) { b.disabled = false; b.textContent = '🔄 Edutizim’dan yangilash'; } return showToast(r?.error || 'Yangilab bo‘lmadi', '⚠️'); }
+  await crm().reloadPlatformData();
+  showToast(`✅ ${r.checked} tekshirildi · ${r.updated} yangilandi · ${r.fromStudent} tasiga o‘quvchi raqami${(r.noPhone || []).length ? ` · 📵 raqamsiz: ${r.noPhone.length}` : ''}`, '🔄');
+};
 window.crmRegUpdate = async (id, patch) => {
   const { error } = await sb().from('crm_mock_registrations').update(patch).eq('id', id);
   if (error) return showToast(error.message, '⚠️');
@@ -1058,7 +1067,7 @@ window.crmRemindNow = async i => {
 };
 window.crmExportRegs = () => {
   const combo = Object.fromEntries(KM_COMBOS);
-  const rows = crm().registrations.map(r => ({ 'Ariza': `KM-${r.id}`, 'F.I.Sh.': r.full_name, Sinf: r.grade, Kategoriya: kmCat(r), '1-fan': r.subject1 || '', Daraja: r.level || '', '2-fan': r.subject2 || 'Ingliz tili', '2-fan darajasi': r.level2 || '', 'Daraja juftligi': combo[kmCombo(r)].replace(/^\S+\s/, ''), 'O‘qituvchi': r.teacher || '', 'Ota-ona': r.parent_name || '', 'Ota-ona tel.': r.phone || '', 'O‘quvchi tel.': r.student_phone || '', Sessiya: r.session, Xona: r.room, Holat: r.status, Tasdiq: r.confirm || '', Telegram: r.tg_username ? '@' + r.tg_username : '', Vaqt: fmtDate(r.created_at) }));
+  const rows = crm().registrations.map(r => ({ 'Ariza': `KM-${r.id}`, 'F.I.Sh.': r.full_name, Sinf: r.grade, Kategoriya: kmCat(r), '1-fan': r.subject1 || '', Daraja: r.level || '', '2-fan': r.subject2 || 'Ingliz tili', '2-fan darajasi': r.level2 || '', 'Daraja juftligi': combo[kmCombo(r)].replace(/^\S+\s/, ''), 'O‘qituvchi': r.teacher || '', 'Ota-ona': r.parent_name || '', 'Ota-ona tel.': r.phone || r.student_phone || '', 'Raqam manbai': r.phone_src === 'student' || (!r.phone && r.student_phone) ? 'o‘quvchi raqami' : r.phone_src === 'manual' ? 'qo‘lda' : r.phone ? 'ota-ona' : '', 'O‘quvchi tel.': r.student_phone || '', Sessiya: r.session, Xona: r.room, Holat: r.status, Tasdiq: r.confirm || '', Telegram: r.tg_username ? '@' + r.tg_username : '', Vaqt: fmtDate(r.created_at) }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Kids Mock arizalar');
   XLSX.writeFile(wb, 'KidsMock_arizalar.xlsx');
