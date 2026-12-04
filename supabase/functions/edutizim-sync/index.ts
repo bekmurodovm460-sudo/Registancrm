@@ -37,8 +37,29 @@ async function login(base: string, site: string, phone: string, password: string
   throw new Error('Edutizimga kirib bo‘lmadi (telefon/parolni tekshiring): ' + last);
 }
 
-async function fetchPage(base: string, path: string, headers: Record<string, string>, page: number, limit: number) {
-  const res = await fetch(`${base}${path}`, { method: 'POST', headers, body: JSON.stringify({ page, limit }) });
+// Biriktirilgan (shaxsiy) akkaunt tokeni 10 daqiqa keshlanadi: Edutizim bir vaqtdagi ikki kirishni rad etadi ("AllreadyExist")
+async function linkedLogin(base: string, site: string, phone: string, password: string) {
+  const key = 'eduTok:' + phone.replace(/\D/g, '').slice(-9);
+  const read = async () => { const { data } = await admin.from('crm_secrets').select('value').eq('key', key).maybeSingle(); try { const v = JSON.parse(String(data?.value || 'null')); return v && Date.now() - v.at < 10 * 60_000 ? v : null; } catch { return null; } };
+  const c = await read();
+  if (c) return { token: c.token, branches: c.branches };
+  for (let i = 0; i < 3; i++) {
+    try {
+      const la = await login(base, site, phone, password);
+      await admin.from('crm_secrets').upsert({ key, value: JSON.stringify({ token: la.token, branches: la.branches, at: Date.now() }) });
+      return la;
+    } catch (e) {
+      if (!/AllreadyExist|AlreadyExist/i.test(String((e as Error).message)) || i === 2) throw e;
+      await new Promise(r => setTimeout(r, 1200 + i * 800));
+      const c2 = await read();
+      if (c2) return { token: c2.token, branches: c2.branches };
+    }
+  }
+  throw new Error('Edutizim: kirib bo‘lmadi');
+}
+
+async function fetchPage(base: string, path: string, headers: Record<string, string>, page: number, limit: number, extra: Record<string, unknown> = {}) {
+  const res = await fetch(`${base}${path}`, { method: 'POST', headers, body: JSON.stringify({ ...extra, page, limit }) });
   if (res.status === 401) throw new Error('Edutizim sessiyasi rad etildi (401)');
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`${path}: ${res.status} ${body?.message || ''}`);
@@ -48,22 +69,35 @@ async function fetchPage(base: string, path: string, headers: Record<string, str
 }
 
 // 1-sahifadan jami sonni bilib, qolgan sahifalarni 8 tadan parallel olamiz
-async function fetchAll(base: string, path: string, headers: Record<string, string>) {
+async function fetchAll(base: string, path: string, headers: Record<string, string>, extra: Record<string, unknown> = {}) {
   const seen = new Map<string, any>();
   const add = (items: any[]) => items.forEach(it => {
     const id = String(it?._id ?? it?.id ?? it?.uuid ?? '');
     if (id && !seen.has(id)) seen.set(id, it);
   });
-  const first = await fetchPage(base, path, headers, 1, 100);
+  const first = await fetchPage(base, path, headers, 1, 100, extra);
   add(first.items);
   const limit = first.items.length || 100;
   const pages = first.total ? Math.min(300, Math.ceil(first.total / limit)) : 1;
   for (let p = 2; p <= pages; p += 8) {
     const batch = [];
-    for (let q = p; q < p + 8 && q <= pages; q++) batch.push(fetchPage(base, path, headers, q, limit));
+    for (let q = p; q < p + 8 && q <= pages; q++) batch.push(fetchPage(base, path, headers, q, limit, extra));
     (await Promise.all(batch)).forEach(r => add(r.items));
   }
   return [...seen.values()];
+}
+
+// Edutizim o'quvchi holati (Edutizim'dagi "Aktiv" / "Yangi" sonlari aynan shu filtr bilan): id → 'active' | 'new'
+// Umumiy ro'yxatda bo'lmagan aktiv/yangi o'quvchilar `students` ga qo'shiladi
+async function studentStates(base: string, headers: Record<string, string>, students: any[]) {
+  const m = new Map<string, string>();
+  const have = new Set(students.map((x: any) => String(x._id ?? x.uuid)));
+  for (const st of ['new', 'active']) {
+    const list = await fetchAll(base, '/student-list/students-pagin', headers, { state: st }).catch(() => null);
+    if (!list) return null;
+    list.forEach((x: any) => { const id = String(x._id ?? x.uuid); m.set(id, st); if (!have.has(id)) { have.add(id); students.push(x); } });
+  }
+  return m;
 }
 
 const nameOf = (s: any) =>
@@ -116,6 +150,30 @@ async function pushLeads(base: string, headers: Record<string, string>, body: an
     const row: any = { crm_student_id: st.crmId || null, school_id: st.schoolId || null, full_name: name, phone: phone9 ? '+998' + phone9 : '', created_by: userId };
     try {
       if (!name) throw new Error('Ism yo‘q');
+      // Mavjud Edutizim o'quvchisiga buyurtma (yangi o'quvchi yaratilmaydi) — Edutizim saytining o'zi ham shunday yuboradi
+      if (st.eduStudentId) {
+        const sid = String(st.eduStudentId);
+        row.edu_student_id = sid;
+        if (!body.force) {
+          const { data: rec } = await admin.from('crm_edu_pushes').select('created_at,message').eq('edu_student_id', sid).eq('ok', true)
+            .gte('created_at', new Date(Date.now() - 14 * 86400_000).toISOString()).order('created_at', { ascending: false }).limit(1);
+          if (rec?.length) { results.push({ ok: true, skipped: 'recent', message: `Oxirgi 14 kunda buyurtma ochilgan (${String(rec[0].created_at).slice(0, 10)})` }); continue; }
+        }
+        const { firstName, lastName } = splitName(name);
+        const payload = {
+          statusId, courseId, referredByStudentId: null, customFields: [], studentId: sid,
+          studentParams: { _id: sid, firstName, lastName, phoneNumber: phone9 ? '+998' + phone9 : '', customFields: [] }
+        };
+        const res = await fetch(`${base}/order`, { method: 'POST', headers, body: JSON.stringify(payload) });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok || (out?.code && out.code !== 0)) throw new Error(`${res.status} ${out?.message || out?.messages?.uz || ''}`.trim());
+        row.edu_order_id = out?.data?._id || null;
+        row.ok = true;
+        row.message = 'Buyurtma (mavjud o‘quvchi)';
+        results.push({ ok: true, orderId: row.edu_order_id, studentId: sid, message: row.message });
+        await admin.from('crm_edu_pushes').insert(row);
+        continue;
+      }
       // Takroriy yuborishning oldini olish
       const { data: prev } = await admin.from('crm_edu_pushes').select('id,created_at').eq('crm_student_id', st.crmId).eq('ok', true).limit(1);
       if (st.crmId && prev?.length && !body.force) { results.push({ crmId: st.crmId, ok: true, skipped: 'already_pushed', message: 'Avval yuborilgan' }); continue; }
@@ -135,7 +193,7 @@ async function pushLeads(base: string, headers: Record<string, string>, body: an
       row.edu_student_id = out?.data?.studentId || out?.data?.student?._id || null;
       row.ok = true;
       row.message = 'Lid yaratildi';
-      results.push({ crmId: st.crmId, ok: true, orderId: row.edu_order_id, message: row.message });
+      results.push({ crmId: st.crmId, ok: true, orderId: row.edu_order_id, studentId: row.edu_student_id, message: row.message });
     } catch (e) {
       row.ok = false;
       row.message = String((e as Error).message || e).slice(0, 300);
@@ -215,7 +273,7 @@ async function kassaTx(base: string, headers: Record<string, string>, b: any) {
 const READ_PATHS = new Set([
   '/attendance-histoy-pagin', '/comments-pagin', '/analitics/student/teacher', '/analitics/teacher/students',
   '/teacher-students-pagin', '/hr/employees-pagin', '/group-pagin', '/shift-bells-pagin', '/student-list/students-pagin',
-  '/courses-pagin', '/reasons/attendance', '/analitics/headcount'
+  '/courses-pagin', '/reasons/attendance', '/analitics/headcount', '/student/transactions-pagin', '/student-list/students-debit-credit'
 ]);
 async function eduRead(base: string, headers: Record<string, string>, b: any) {
   const path = String(b.path || '');
@@ -226,6 +284,7 @@ async function eduRead(base: string, headers: Record<string, string>, b: any) {
   let total: number | null = null, raw = '', extra: any = null;
   for (let page = Number(b.page) || 1, n = 0; n < maxPages; page++, n++) {
     const res = await fetch(`${base}${path}`, { method: b.method === 'get' ? 'GET' : 'POST', headers, body: b.method === 'get' ? undefined : JSON.stringify({ ...(b.body || {}), page, limit }) });
+    if (res.status === 401) throw new Error('Edutizim sessiyasi rad etildi (401)');
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, status: res.status, error: `${res.status} ${body?.message || ''}`.trim(), raw: JSON.stringify(body).slice(0, 600) };
     if (n === 0 && b.raw) raw = JSON.stringify(body).slice(0, Number(b.raw) > 1 ? Number(b.raw) : 3000);
@@ -266,7 +325,8 @@ const fullName = (o: any) => [o?.firstName, o?.lastName].filter(Boolean).join(' 
 
 async function employees(base: string, headers: Record<string, string>) {
   const list = await pageAll(base, headers, '/hr/employees-pagin', {}, 100, 10);
-  return list.map((e: any) => ({ id: e._id, name: fullName(e), phone: e.phoneNumber || '', digits: String(e.phoneNumber || '').replace(/\D/g, '').slice(-9), roles: (e.roles || e.role ? [].concat(e.roles || e.role).map((r: any) => r?.name || r).filter(Boolean) : []), isTeacher: !!(e.isTeacher ?? (e.type === 'teacher')) }));
+  return list.map((e: any) => ({ id: e._id, name: fullName(e), phone: e.phoneNumber || '', digits: String(e.phoneNumber || '').replace(/\D/g, '').slice(-9), roles: (e.roles || e.role ? [].concat(e.roles || e.role).map((r: any) => r?.name || r).filter(Boolean) : []), isTeacher: !!(e.isTeacher ?? (e.type === 'teacher')),
+    role: e.role?.name || '', birthdate: e.birthdate ? String(e.birthdate).slice(0, 10) : null, activeGroups: Number(e.activeGroups) || 0, activeStudents: Number(e.activeStudents) || 0 }));
 }
 
 const mapAtt = (a: any) => ({
@@ -529,6 +589,146 @@ async function kassaCancel(base: string, headers: Record<string, string>, b: any
   return ok ? { ok: true } : { ok: false, error: `${res.status} ${out?.message || ''}`.trim() };
 }
 
+// =========================================================
+// 📅 "To'lov sanasi" (paymentDate): balans 0 ga tushgan kun (qarzdor/0) yoki pul tugaydigan kun (musbat balans)
+//   GET /student/transactions-pagin {studentId}  — beforeAmount/afterAmount bilan balans tarixi
+//   GET /student-list/student/:id → PUT /student-list/student (Edutizim saytining tahrirlash formasi kabi to'liq karta)
+// =========================================================
+const TZH = 5 * 3600_000;
+const localDay = (iso: string | number | Date) => new Date(new Date(iso).getTime() + TZH).toISOString().slice(0, 10);
+const dayIso = (d: string) => new Date(`${d}T00:00:00+05:00`).toISOString(); // Edutizim formasi saqlagandek (mahalliy yarim tun)
+
+function pastZeroDay(tx: any[]) {
+  const list = [...tx].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  let cand: any = null;
+  list.forEach((t, i) => {
+    const before = Number(t.beforeAmount), after = Number(t.afterAmount);
+    if (!Number.isFinite(after)) return;
+    if (after <= 0 && (before > 0 || i === 0)) cand = t;
+  });
+  if (!cand) return null;
+  return cand.lesson?.date ? String(cand.lesson.date).slice(0, 10) : localDay(cand.actualDate || cand.createdAt);
+}
+
+function futureZeroDay(balance: number, groups: { price: number; days: number[]; endsAt?: string | null; chargedToday: boolean }[], today: string) {
+  const g = groups.filter(x => x.price > 0 && x.days.length);
+  if (!g.length) return null;
+  let b = balance;
+  const t0 = new Date(`${today}T00:00:00Z`).getTime();
+  for (let i = 0; i < 400; i++) {
+    const d = new Date(t0 + i * 86400_000), ds = d.toISOString().slice(0, 10), wd = d.getUTCDay() + 1; // 1 = yakshanba
+    for (const x of g) {
+      if (!x.days.includes(wd) || (i === 0 && x.chargedToday) || (x.endsAt && ds > String(x.endsAt).slice(0, 10))) continue;
+      b -= x.price;
+      if (b <= 0) return ds;
+    }
+  }
+  return null;
+}
+
+function studentPutPayload(s: any, paymentDate: string | null) {
+  const a = s.additional || {}, p = s.parent || {};
+  const idOf = (v: any) => (v && typeof v === 'object' ? v._id ?? v.value ?? null : v ?? null);
+  return {
+    customFields: (Array.isArray(s.customFields) ? s.customFields : []).filter((x: any) => x?._id && x.value !== undefined).map((x: any) => ({ _id: x._id, value: x.value })),
+    _id: s._id, firstName: s.firstName ?? null, lastName: s.lastName ?? null, email: s.email ?? null,
+    birthdate: s.birthdate ?? null, paymentDate, phoneNumber: s.phoneNumber ?? null,
+    phoneVerified: true, skipPhoneVerify: true,
+    moderatorId: idOf(s.moderator) ?? s.moderatorId ?? null, lessonType: idOf(s.lessonType), categoryId: idOf(s.category) ?? s.categoryId ?? null,
+    language: idOf(s.language), surveyId: idOf(s.survey) ?? s.surveyId ?? null,
+    additional: { homeAddress: a.homeAddress ?? null, targetUniversity: a.targetUniversity ?? null, organization: a.organization ?? null, comment: a.comment ?? null },
+    parent: { fatherName: p.fatherName ?? null, fatherPhoneNumber: p.fatherPhoneNumber ?? null, fatherJob: p.fatherJob ?? null, motherName: p.motherName ?? null, motherPhoneNumber: p.motherPhoneNumber ?? null, motherJob: p.motherJob ?? null },
+    tagIds: (s.tags || s.tagIds || []).map((t: any) => idOf(t)).filter(Boolean)
+  };
+}
+
+async function getStudent(base: string, headers: Record<string, string>, id: string) {
+  const r = await fetch(`${base}/student-list/student/${encodeURIComponent(id)}`, { headers });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j?.data?._id) throw new Error(`student ${r.status} ${j?.message || ''}`.trim());
+  return j.data;
+}
+
+// 💳 To'lov rejasi: har bir o'quvchining faol guruhlari, 1 dars narxi va dars kunlari (bot "oy oxirigacha" hisobi uchun)
+async function savePayPlan(base: string, headers: Record<string, string>, stamp?: string, clear = true) {
+  const ts = await pageAll(base, headers, '/teacher-students-pagin', {}, 200, 40);
+  const { data: grs } = await admin.from('crm_edu_groups').select('id,name,days:data->courseDay->days,endsAt:data->endsAt');
+  const gmap = new Map((grs || []).map((g: any) => [g.id, g]));
+  const plan = new Map<string, any[]>();
+  for (const row of ts) for (const g of row.groups || []) {
+    const sid = row.student?._id, gid = g.group?._id;
+    if (!sid || !gid || g.state !== 'active') continue;
+    const gr: any = gmap.get(gid) || {};
+    const list = plan.get(sid) || plan.set(sid, []).get(sid)!;
+    if (!list.some(x => x.gid === gid)) list.push({ gid, name: g.group?.name || gr.name || '', price: Number(g.price) || 0, days: Array.isArray(gr.days) ? gr.days.map(Number) : [], endsAt: gr.endsAt || null });
+  }
+  const now = stamp || new Date().toISOString();
+  const rows = [...plan].map(([student_id, groups]) => ({ student_id, groups, updated_at: now }));
+  for (let i = 0; i < rows.length; i += 500) await admin.from('crm_edu_pay_plan').upsert(rows.slice(i, i + 500));
+  // Endi hech qaysi faol guruhda bo'lmaganlar — rejasi bo'shatiladi
+  if (clear && rows.length) await admin.from('crm_edu_pay_plan').update({ groups: [], updated_at: now }).lt('updated_at', now);
+  return rows.length;
+}
+
+async function paymentDates(base: string, headers: Record<string, string>, b: any) {
+  const today = localDay(Date.now());
+  const runId = String(b.runId || `pd-${today}`);
+  // Faqat faol guruhda o'qiyotganlar (groupsCount eskirgan bo'lishi mumkin — groupsList holatiga qaraymiz)
+  let q = admin.from('crm_edu_students').select('id,full_name,data').gt('data->>groupsCount', '0').order('id').limit(5000);
+  if (Array.isArray(b.ids) && b.ids.length) q = q.in('id', b.ids.map(String));
+  const { data: all, error } = await q;
+  if (error) throw error;
+  const act = (all || []).filter((x: any) => (x.data?.groupsList || []).some((g: any) => g?.state === 'active'));
+  const off = Number(b.offset) || 0;
+  const studs = b.ids?.length ? act : act.slice(off, off + Math.min(Number(b.limit) || 20, 60));
+  // Guruh narxi (1 dars) va holati — /teacher-students-pagin; dars kunlari — CRM'dagi guruh nusxasi
+  const ts = await pageAll(base, headers, '/teacher-students-pagin', {}, 200, 40);
+  const price = new Map<string, { gid: string; price: number; state: string }[]>();
+  for (const row of ts) for (const g of row.groups || []) {
+    const sid = row.student?._id; if (!sid) continue;
+    (price.get(sid) || price.set(sid, []).get(sid)!).push({ gid: g.group?._id, price: Number(g.price) || 0, state: g.state });
+  }
+  const { data: grs } = await admin.from('crm_edu_groups').select('id,days:data->courseDay->days,endsAt:data->endsAt,state:data->state');
+  const gmap = new Map((grs || []).map((g: any) => [g.id, g]));
+  const out: any[] = [];
+  for (const st of studs || []) {
+    const sid = String(st.id), bal = Number(st.data?.balance) || 0, old = st.data?.paymentDate || null;
+    const row: any = { run_id: runId, student_id: sid, full_name: st.full_name, balance: bal, old_date: old };
+    try {
+      const tx = await pageAll(base, headers, '/student/transactions-pagin', { studentId: sid }, 200, 30);
+      let day: string | null;
+      if (bal <= 0) { row.kind = 'past'; day = pastZeroDay(tx); }
+      else {
+        row.kind = 'future';
+        const charged = new Set(tx.filter((t: any) => t.type === 'attendance' && t.lesson?.date && String(t.lesson.date).slice(0, 10) === today).map((t: any) => t.group?._id));
+        const gs = (price.get(sid) || []).filter(x => x.state === 'active').map(x => {
+          const g: any = gmap.get(x.gid) || {};
+          // Narx 0 bo'lsa — shu guruh uchun oxirgi dars yechimi
+          const last = [...tx].reverse().find((t: any) => t.type === 'attendance' && t.group?._id === x.gid && Number(t.amount) < 0);
+          return { price: x.price || Math.abs(Number(last?.amount) || 0), days: Array.isArray(g.days) ? g.days.map(Number) : [], endsAt: g.endsAt || null, chargedToday: charged.has(x.gid) };
+        });
+        day = futureZeroDay(bal, gs, today);
+      }
+      row.new_date = day;
+      if (!day) { row.ok = false; row.error = 'sanani aniqlab bo‘lmadi'; }
+      else if (old && localDay(old) === day) { row.ok = true; row.error = 'o‘zgarmagan'; }
+      else if (b.write) {
+        const cur = await getStudent(base, headers, sid);
+        const payload = studentPutPayload(cur, dayIso(day));
+        const r = await fetch(`${base}/student-list/student`, { method: 'PUT', headers, body: JSON.stringify(payload) });
+        const j = await r.json().catch(() => ({}));
+        row.ok = r.ok && (!j?.code || j.code === 0);
+        if (!row.ok) row.error = `${r.status} ${j?.message || JSON.stringify(j).slice(0, 200)}`.trim();
+        if (b.verify) { row._before = cur; row._after = await getStudent(base, headers, sid); row._payload = payload; }
+      } else row.ok = null;
+    } catch (e) { row.ok = false; row.error = String((e as Error).message || e).slice(0, 300); }
+    const { _before, _after, _payload, ...log } = row;
+    if (b.write) await admin.from('crm_edu_paydate_log').insert(log);
+    out.push(b.verify ? row : log);
+  }
+  return { ok: true, runId, today, total: act.length, count: out.length, written: out.filter(r => r.ok && !r.error).length, rows: out };
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const cronSecret = await getSecret('cron_secret');
@@ -560,10 +760,12 @@ Deno.serve(async req => {
       if (role !== 'cron') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
       const digits = String(body.phone || '').replace(/\D/g, '').slice(-9);
       if (digits.length !== 9 || !body.password) return json({ ok: false, error: 'Telefon va parol kerak' });
-      try { await login(base, site, '+998' + digits, String(body.password)); }
+      let la: any;
+      try { la = await login(base, site, '+998' + digits, String(body.password)); }
       catch (e) { return json({ ok: false, error: String((e as Error).message || e) }); }
-      await admin.from('crm_edu_accounts').upsert({ phone_digits: digits, phone: '+998' + digits, password: String(body.password), tg_id: body.tgId || null, full_name: body.name || null, ok: true, checked_at: new Date().toISOString(), updated_at: new Date().toISOString() });
-      return json({ ok: true });
+      const accBranches = (la.branches || []).map((b: any) => ({ id: String(b._id), name: b.name }));
+      await admin.from('crm_edu_accounts').upsert({ phone_digits: digits, phone: '+998' + digits, password: String(body.password), tg_id: body.tgId || null, full_name: body.name || null, ok: true, branches: accBranches, checked_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+      return json({ ok: true, branches: accBranches });
     }
     if (body.action === 'unlinkAccount') {
       if (role !== 'cron') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
@@ -582,12 +784,26 @@ Deno.serve(async req => {
       catch (e) { personalErr = String((e as Error).message || e); await admin.from('crm_edu_accounts').update({ ok: false, checked_at: new Date().toISOString() }).eq('phone_digits', personalAcc.phone_digits); }
     }
     const personal = !!auth;
-    if (!auth) auth = await login(base, site, phone, password);
+    // "Menejer nomidan yozilsin" — shaxsiy akkaunt bo'lmasa umumiy akkauntga o'tmaymiz, hech narsa yozilmaydi
+    if (body.requirePersonal && WRITE.has(body.action) && !personal) {
+      return json({ ok: false, needAccount: true, error: personalErr ? `Shaxsiy Edutizim akkauntiga kirib bo‘lmadi: ${personalErr}` : 'Shaxsiy Edutizim akkaunti ulanmagan' });
+    }
+    if (!auth) auth = await linkedLogin(base, site, phone, password);
     const branches: { id: string; name: string }[] = auth.branches.map((b: any) => ({ id: String(b._id), name: b.name }));
     if (body.action === 'test') return json({ ok: true, branches });
     // 'cron' roli = ichki chaqiruv (pg_cron yoki Telegram bot admin bo'limi, x-cron-secret bilan)
-    if (['meta', 'pushLead', 'kassaMeta', 'kassaPay', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'smsMeta', 'sendSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice'].includes(body.action)) {
-      const br = body.branchId ? branches.find(b => b.id === body.branchId) : branches[0];
+    if (['meta', 'pushLead', 'kassaMeta', 'kassaPay', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'smsMeta', 'sendSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice', 'paymentDates', 'studentTxMany', 'mustPayMany', 'employeeGet', 'studentGetMany'].includes(body.action)) {
+      let br = body.branchId ? branches.find(b => b.id === body.branchId) : branches[0];
+      // Asosiy akkaunt ko'rmaydigan filial (masalan Imperial) — shu filial biriktirilgan shaxsiy akkaunt orqali (faqat o'qish va SMS)
+      if (!br && body.branchId && ['kassaMeta', 'kassaTx', 'teacherReport', 'smsMeta', 'sendSms', 'studentTxMany', 'mustPayMany', 'absences', 'absenceRisk', 'read', 'commentsFor', 'comment'].includes(body.action)) {
+        const { data: accs } = await admin.from('crm_edu_accounts').select('phone,password,branches').eq('ok', true).not('branches', 'is', null);
+        const acc = (accs || []).find((a: any) => ((a.branches || []) as any[]).some((b: any) => String(b?.id) === String(body.branchId)));
+        if (acc) {
+          const la = await linkedLogin(base, site, acc.phone, acc.password);
+          const b2 = (la.branches || []).map((x: any) => ({ id: String(x._id), name: x.name })).find((x: any) => x.id === String(body.branchId));
+          if (b2) { auth = la; br = b2; }
+        }
+      }
       if (!br) throw new Error('Filial topilmadi');
       const headers = { ...baseHeaders(site), Authorization: `Bearer ${auth.token}`, branch: br.id };
       if (body.action === 'meta') return json({ ok: true, branch: br, ...(await eduMeta(base, headers)), defaults: await getSetting('eduLeadDefaults', {}) });
@@ -598,6 +814,64 @@ Deno.serve(async req => {
       }
       if (body.action === 'kassaTx') return json(await kassaTx(base, headers, body));
       if (body.action === 'read') return json(await eduRead(base, headers, body));
+      // O'quvchi to'liq kartasi (faqat o'qish)
+      if (body.action === 'studentGetMany') {
+        const ids: string[] = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 100);
+        const out: Record<string, any> = {};
+        for (let i = 0; i < ids.length; i += 6) {
+          await Promise.all(ids.slice(i, i + 6).map(async id => { const st = await getStudent(base, headers, id).catch(() => null); if (st) out[id] = st; }));
+        }
+        return json({ ok: true, students: out });
+      }
+      // Xodim profili (faqat o'qish): oylik turi va foizi
+      if (body.action === 'employeeGet') {
+        const ids: string[] = (Array.isArray(body.ids) ? body.ids : [body.id]).filter(Boolean).map(String).slice(0, 60);
+        const out: Record<string, any> = {};
+        for (let i = 0; i < ids.length; i += 6) {
+          await Promise.all(ids.slice(i, i + 6).map(async id => {
+            const r = await fetch(`${base}/hr/employee/${encodeURIComponent(id)}`, { headers });
+            const j = await r.json().catch(() => ({}));
+            if (r.ok && j?.data) out[id] = j.data;
+          }));
+        }
+        return json({ ok: true, employees: out });
+      }
+      // Edutizim kartasidagi "To'lanish kerak" (qolgan darslar summasi − balans) — faqat o'qish, 6 tadan parallel
+      if (body.action === 'mustPayMany') {
+        const ids: string[] = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 200);
+        const must: Record<string, any> = {};
+        for (let i = 0; i < ids.length; i += 6) {
+          await Promise.all(ids.slice(i, i + 6).map(async id => {
+            const st = await getStudent(base, headers, id).catch(() => null);
+            if (st) {
+              const left = Number(st.leftAmountAndLessonsCount?.leftPriceAmount) || 0, bal = Number(st.balance) || 0;
+              must[id] = { left, lessons: Number(st.leftAmountAndLessonsCount?.lessonsCount) || 0, balance: bal, mustPay: Math.max(0, left - bal) };
+            }
+          }));
+        }
+        return json({ ok: true, must });
+      }
+      // Bir necha o'quvchining balans tarixi — bitta kirishda (faqat o'qish), 4 tadan parallel
+      if (body.action === 'studentTxMany') {
+        const ids: string[] = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 60);
+        const out: Record<string, any[]> = {};
+        const must: Record<string, any> = {};
+        for (let i = 0; i < ids.length; i += 4) {
+          await Promise.all(ids.slice(i, i + 4).map(async id => {
+            out[id] = await pageAll(base, headers, '/student/transactions-pagin', { studentId: id }, 200, 10).catch(() => []);
+            // Edutizim kartasidagi "To'lanish kerak": qolgan darslar summasi − balans (sayt formulasi bilan bir xil)
+            const st = await getStudent(base, headers, id).catch(() => null);
+            if (st) {
+              const left = Number(st.leftAmountAndLessonsCount?.leftPriceAmount) || 0, bal = Number(st.balance) || 0;
+              // Profildagi "Chegirma turi" maxsus maydoni (vaucher kategoriyasi)
+              const cfId = (st.customFieldsData || []).find((f: any) => /chegirma/i.test(String(f?.name || '')))?._id;
+              const chegirma = cfId ? String((st.customFields || []).find((f: any) => f?._id === cfId)?.value ?? '').trim() : '';
+              must[id] = { left, lessons: Number(st.leftAmountAndLessonsCount?.lessonsCount) || 0, balance: bal, mustPay: Math.max(0, left - bal), chegirma };
+            }
+          }));
+        }
+        return json({ ok: true, tx: out, must });
+      }
       if (body.action === 'employees') return json({ ok: true, employees: await employees(base, headers) });
       if (body.action === 'absences') return json({ ok: true, rows: await attendance(base, headers, ['reasonable', 'unreasonable'], body.fromDate, body.toDate) });
       if (body.action === 'absenceRisk') return json({ ok: true, rows: await absenceRisk(base, headers, Number(body.days) || 21) });
@@ -617,6 +891,10 @@ Deno.serve(async req => {
         }
         await admin.from('crm_sync_log').insert({ source: 'edutizim-fix', ok: !!r.ok, message: `${body.action} ${body.id || body.studentId || ''} ${body.price || ''} · ${body.by || ''}`.slice(0, 300) });
         return json(r);
+      }
+      if (body.action === 'paymentDates') {
+        if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+        return json(await paymentDates(base, headers, body));
       }
       if (body.action === 'smsMeta') return json({ ok: true, ...(await smsMeta(base, headers, !!body.raw)) });
       if (body.action === 'sendSms') {
@@ -638,7 +916,7 @@ Deno.serve(async req => {
       let userId: string | null = null;
       const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer /, '');
       if (jwt) { const { data: u } = await admin.auth.getUser(jwt); userId = u?.user?.id || null; }
-      return json(await pushLeads(base, headers, body, userId));
+      return json({ ...(await pushLeads(base, headers, body, userId)), personal });
     }
     if (!branches.length) throw new Error('Hisobga filial biriktirilmagan');
 
@@ -650,16 +928,51 @@ Deno.serve(async req => {
       const headers = { ...baseHeaders(site), Authorization: `Bearer ${auth.token}`, branch: br.id };
       const students = await fetchAll(base, '/student-list/students-pagin', headers);
       const groups = await fetchAll(base, '/group-pagin', headers).catch(() => []);
+      const states = await studentStates(base, headers, students);
       students.forEach(s => sRows.push({
         id: String(s._id ?? s.uuid),
         full_name: nameOf(s),
         phone: phoneOf(s),
         groups: groupsOf(s),
-        data: { ...s, _branch: br },
+        data: { ...s, _branch: br, ...(states ? { _state: states.get(String(s._id ?? s.uuid)) || 'other', _states: { [br.id]: states.get(String(s._id ?? s.uuid)) || 'other' } } : {}) },
         synced_at: now
       }));
       groups.forEach(g => gRows.push({ id: String(g._id), name: g.name || '', data: { ...g, _branch: br }, synced_at: now }));
     }
+    // Asosiy akkaunt ko'rmaydigan filiallar — shu filialga biriktirilgan shaxsiy akkaunt (masalan moliyachi) orqali
+    const extra: { token: string; br: { id: string; name: string } }[] = [];
+    if (!body.branchId) {
+      const seen = new Set(targets.map(b => b.id));
+      const { data: accs } = await admin.from('crm_edu_accounts').select('phone,password,branches').eq('ok', true).not('branches', 'is', null);
+      for (const a of accs || []) {
+        const want = ((a.branches || []) as any[]).filter((b: any) => b?.id && !seen.has(String(b.id)));
+        if (!want.length) continue;
+        try {
+          const la = await linkedLogin(base, site, a.phone, a.password);
+          for (const b of (la.branches || []).map((x: any) => ({ id: String(x._id), name: x.name })).filter((x: any) => want.some((w: any) => String(w.id) === x.id) && !seen.has(x.id))) {
+            seen.add(b.id);
+            const headers = { ...baseHeaders(site), Authorization: `Bearer ${la.token}`, branch: b.id };
+            const students = await fetchAll(base, '/student-list/students-pagin', headers);
+            const groups = await fetchAll(base, '/group-pagin', headers).catch(() => []);
+            const states = await studentStates(base, headers, students);
+            students.forEach(st => sRows.push({ id: String(st._id ?? st.uuid), full_name: nameOf(st), phone: phoneOf(st), groups: groupsOf(st), data: { ...st, _branch: b, ...(states ? { _state: states.get(String(st._id ?? st.uuid)) || 'other', _states: { [b.id]: states.get(String(st._id ?? st.uuid)) || 'other' } } : {}) }, synced_at: now }));
+            groups.forEach(g => gRows.push({ id: String(g._id), name: g.name || '', data: { ...g, _branch: b }, synced_at: now }));
+            extra.push({ token: la.token, br: b });
+          }
+        } catch (e) { console.error('extra branch sync', String((e as Error).message || e)); }
+      }
+    }
+    // Ikkala filialda bor o'quvchi — bitta yozuv, holati har filial uchun alohida (_states); asosiy filial — aktiv bo'lgani
+    { const byId = new Map<string, any>();
+      for (const r of sRows) {
+        const ex = byId.get(r.id);
+        if (!ex) { byId.set(r.id, r); continue; }
+        const states = { ...(ex.data._states || {}), ...(r.data._states || {}) };
+        const keep = r.data._state === 'active' && ex.data._state !== 'active' ? r : ex;
+        const anyState = Object.values(states).includes('active') ? 'active' : Object.values(states).includes('new') ? 'new' : keep.data._state;
+        byId.set(r.id, { ...keep, data: { ...keep.data, _states: states, _state: anyState } });
+      }
+      sRows.length = 0; sRows.push(...byId.values()); }
     for (let i = 0; i < sRows.length; i += 500) {
       const { error } = await admin.from('crm_edu_students').upsert(sRows.slice(i, i + 500));
       if (error) throw error;
@@ -668,11 +981,21 @@ Deno.serve(async req => {
       const { error } = await admin.from('crm_edu_groups').upsert(gRows.slice(i, i + 500));
       if (error) throw error;
     }
-    const stats = { students: sRows.length, groups: gRows.length, branches: targets.map(b => b.name), ms: Date.now() - started, by: role };
-    await admin.from('crm_sync_log').insert({ source: 'edutizim', ok: true, message: `${sRows.length} o‘quvchi, ${gRows.length} guruh (${targets.map(b => b.name).join(', ')})`, stats });
+    let payPlan: number | string = 0;
+    // Har bir filial uchun (ikkinchi filial biriktirilsa — u ham)
+    try {
+      const jobs = [...targets.map(b => ({ token: auth.token, br: b })), ...extra];
+      let n = 0; const stamp = new Date().toISOString();
+      for (let i = 0; i < jobs.length; i++) n += Number(await savePayPlan(base, { ...baseHeaders(site), Authorization: `Bearer ${jobs[i].token}`, branch: jobs[i].br.id }, stamp, i === jobs.length - 1)) || 0;
+      payPlan = n;
+    } catch (e) { payPlan = String((e as Error).message || e).slice(0, 120); }
+    const stats = { students: sRows.length, groups: gRows.length, payPlan, branches: [...targets.map(b => b.name), ...extra.map(x => x.br.name)], ms: Date.now() - started, by: role };
+    await admin.from('crm_sync_log').insert({ source: 'edutizim', ok: true, message: `${sRows.length} o‘quvchi, ${gRows.length} guruh (${stats.branches.join(', ')})`, stats });
     return json({ ok: true, ...stats });
   } catch (e) {
     const message = String((e as Error).message || e);
+    // Token eskirgan/bekor qilingan bo'lsa — kesh tozalanadi, keyingi so'rov qayta kiradi
+    if (/\b401\b|sessiya/i.test(message)) await admin.from('crm_secrets').delete().like('key', 'eduTok:%');
     await admin.from('crm_sync_log').insert({ source: 'edutizim', ok: false, message });
     return json({ ok: false, error: message });
   }

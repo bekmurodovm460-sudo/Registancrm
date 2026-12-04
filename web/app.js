@@ -1186,10 +1186,18 @@
     // =========================================================
     // 8. CALL CRM, YUTUQLI KARTALAR, KASSA, GRANTLAR, OTA-ONA PORTALI
     // =========================================================
+    const CALL_STATUS_LIST = ['Yangi', 'Bog‘lanildi', 'Sinov darsiga yozildi', 'Kelmaydi', 'Raqamsiz'];
+    let callHideEdu = true;
     function renderCallsTab() {
       const container = document.getElementById('tab-calls');
+      const C = window.crm || {};
+      if (!C.eduLinks && window.crmLoadEduLinks) window.crmLoadEduLinks().then(m => { if (m && Object.keys(m).length && currentTab === 'calls') renderCallsTab(); });
+      const links = C.eduLinks || {};
+      const studying = (state.students || []).filter(s => links[s.id]?.edu_state === 'active').length;
+      const kelmaydi = window.crmKelmaydiCandidates ? window.crmKelmaydiCandidates().length : 0;
       const filtered = (state.students || [])
         .filter(s => callFilter === 'ALL' || s.callStatus === callFilter)
+        .filter(s => !callHideEdu || links[s.id]?.edu_state !== 'active')
         .filter(s => !callSearch || s.fullName.toLowerCase().includes(callSearch.toLowerCase()) || (s.phone || '').includes(callSearch));
 
       const pageSize = 25;
@@ -1207,10 +1215,18 @@
                 <option value="Yangi">Yangi</option>
                 <option value="Bog‘lanildi">Bog‘lanildi</option>
                 <option value="Sinov darsiga yozildi">Sinov darsiga yozildi</option>
+                <option value="Kelmaydi">Kelmaydi</option>
                 <option value="Raqamsiz">Raqamsiz</option>
               </select>
               <input value="${escapeHtml(callSearch)}" oninput="callSearch=this.value; callPage=1; renderCallsTab()" placeholder="Ism yoki telefon..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold" />
             </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <label class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 font-bold text-emerald-800 cursor-pointer">
+              <input type="checkbox" ${callHideEdu ? 'checked' : ''} onchange="callHideEdu=this.checked; callPage=1; renderCallsTab()" />
+              🎓 Registan’da o‘qiyotganlarni yashirish (${studying} ta)
+            </label>
+            ${kelmaydi ? `<button onclick="crmPushKelmaydi()" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black">🚫➡️ "Kelmaydi" deganlarni Edutizimga lid qilish (${kelmaydi} ta)</button>` : ''}
           </div>
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse text-xs">
@@ -1226,13 +1242,13 @@
               <tbody class="divide-y divide-slate-100">
                 ${rows.map(s => `
                   <tr>
-                    <td class="py-2 px-2 font-extrabold">${escapeHtml(s.fullName)}</td>
+                    <td class="py-2 px-2 font-extrabold">${escapeHtml(s.fullName)} ${window.crmEduLinkBadge ? window.crmEduLinkBadge(s.id) : ''}</td>
                     <td class="py-2 px-2 font-bold text-indigo-700">${escapeHtml(s.className)}</td>
                     <td class="py-2 px-2">${escapeHtml(s.phone || '—')}</td>
                     <td class="py-2 px-2 font-black">${s.score}</td>
                     <td class="py-2 px-2">
                       <select onchange="updateCallStatus(${s.id}, this.value)" class="px-2 py-1 rounded-lg border border-slate-300 text-xs font-bold bg-white">
-                        ${['Yangi', 'Bog‘lanildi', 'Sinov darsiga yozildi', 'Raqamsiz'].map(st => `<option value="${st}" ${s.callStatus === st ? 'selected' : ''}>${st}</option>`).join('')}
+                        ${CALL_STATUS_LIST.map(st => `<option value="${st}" ${s.callStatus === st ? 'selected' : ''}>${st}</option>`).join('')}
                       </select>
                     </td>
                   </tr>

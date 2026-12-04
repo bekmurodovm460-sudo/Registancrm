@@ -7,7 +7,7 @@ import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 
 const FONT_BASE = 'https://raw.githubusercontent.com/bekmurodovm460-sudo/Registancrm/refs/heads/claude/html-site-web-platform-pltyl0/brand/fonts/';
 let fontCache: { r: Uint8Array; b: Uint8Array } | null = null;
-async function fonts() {
+export async function fonts() {
   if (!fontCache) {
     const [r, b] = await Promise.all(['DejaVuSansCondensed.ttf', 'DejaVuSansCondensed-Bold.ttf'].map(async f => {
       const res = await fetch(FONT_BASE + f);

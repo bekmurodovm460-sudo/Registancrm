@@ -102,28 +102,78 @@
   .refresh { position: absolute; right: 14px; top: 14px; z-index: 3; width: 40px; height: 40px; border-radius: 12px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.12); color: #fff; font-size: 20px; cursor: pointer; backdrop-filter: blur(6px); }
   .refresh.spin span { display: inline-block; animation: rot .8s linear infinite; }
   @keyframes rot { to { transform: rotate(360deg); } }
+  /* ---------- Bo'lim almashtirgich va 💰 Kassa ---------- */
+  .sect { position: relative; z-index: 1; display: inline-flex; gap: 4px; margin-top: 12px; background: rgba(255,255,255,.12); border-radius: 12px; padding: 4px; }
+  .sect[hidden] { display: none; }
+  .sect button { border: 0; background: none; color: #C7D2FE; font: 700 13px Inter, sans-serif; padding: 7px 12px; border-radius: 9px; cursor: pointer; }
+  .sect button.on { background: #fff; color: var(--navy); }
+  body.kassa .att-only { display: none !important; }
+  body:not(.kassa) .kassa-only { display: none !important; }
+  .kbox { background: var(--card); border-radius: 18px; padding: 14px; box-shadow: var(--shadow); margin: -36px 0 12px; position: relative; z-index: 2; }
+  .kbox h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .kday { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .kday div { border-radius: 14px; padding: 10px 12px; }
+  .kday b { display: block; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+  .kday span { font-size: 11.5px; font-weight: 600; }
+  .cb { border-top: 1px solid var(--line); padding: 9px 0 4px; }
+  .cb:first-of-type { border-top: 0; }
+  .cb .nm3 { font-weight: 700; font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }
+  .cb .parts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 12px; }
+  .kact { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
+  .kact button { border: 0; border-radius: 14px; padding: 14px; font: 800 15px Inter, sans-serif; color: #fff; cursor: pointer; box-shadow: var(--shadow); transition: transform .15s; }
+  .kact button:active { transform: scale(.97); }
+  .b-in { background: linear-gradient(135deg, #16A34A, #22C55E); } .b-out { background: linear-gradient(135deg, #DC2626, #F87171); }
+  .tx { background: var(--card); border-radius: 14px; padding: 11px 13px; margin-bottom: 8px; box-shadow: var(--shadow); display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; animation: rise .45s both; }
+  .tx .am { font-weight: 800; font-size: 15px; text-align: right; white-space: nowrap; }
+  .tx .ds { font-size: 12px; color: var(--muted); grid-column: 1 / -1; line-height: 1.4; }
+  .tx.cx { opacity: .45; text-decoration: line-through; }
+  .tx .undo { grid-column: 1 / -1; justify-self: start; border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 999px; padding: 4px 10px; font: 600 12px Inter, sans-serif; cursor: pointer; }
+  .sheet-bg { position: fixed; inset: 0; background: rgba(8,14,30,.5); z-index: 20; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .sheet-bg.on { opacity: 1; pointer-events: auto; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: var(--card); border-radius: 20px 20px 0 0; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); max-height: 88vh; overflow-y: auto; transform: translateY(105%); transition: transform .32s cubic-bezier(.22,1,.36,1); }
+  .sheet.on { transform: none; }
+  .sheet h2 { margin: 0 0 12px; font-size: 18px; }
+  .fl { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 5px; }
+  .fi, .fs { width: 100%; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 12px; padding: 11px 12px; font: 500 15px Inter, sans-serif; }
+  .fi.big { font-size: 22px; font-weight: 800; }
+  .chipsel { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chipsel button { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 999px; padding: 7px 11px; font: 600 13px Inter, sans-serif; cursor: pointer; }
+  .chipsel button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .sres button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); padding: 9px 2px; font: 500 14px Inter, sans-serif; cursor: pointer; }
+  .sres small { color: var(--muted); }
+  .picked { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: var(--ok-soft); font-size: 13px; display: flex; justify-content: space-between; gap: 8px; }
+  .picked button { border: 0; background: none; color: var(--bad); font-weight: 700; cursor: pointer; }
+  .go { width: 100%; margin-top: 16px; border: 0; border-radius: 14px; padding: 15px; font: 800 16px Inter, sans-serif; color: #fff; cursor: pointer; }
+  .go:disabled { opacity: .5; }
+  .toast { position: fixed; left: 16px; right: 16px; bottom: 20px; z-index: 30; background: var(--navy); color: #fff; border-radius: 14px; padding: 12px 14px; font-size: 14px; font-weight: 600; box-shadow: var(--shadow); transform: translateY(calc(100% + 40px)); visibility: hidden; transition: transform .3s, visibility .3s; }
+  .toast.on { transform: none; visibility: visible; }
   @media (prefers-reduced-motion: reduce) { *, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 </style>
 </head>
 <body>
   <div class="hero">
-    <h1>📅 Davomat · Edutizim</h1>
+    <h1 id="h1">📅 Davomat · Edutizim</h1>
     <p id="sub">Kelgan va kelmaganlar — toq va juft kunlar alohida</p>
+    <div class="sect" id="sect" hidden><button data-s="att" class="on">📅 Davomat</button><button data-s="kassa">💰 Kassa</button></div>
     <button class="refresh" id="refresh" aria-label="Yangilash"><span>⟳</span></button>
   </div>
-  <div class="tabs" id="tabs">
+  <div class="kassa-only" id="kassa"></div>
+  <div class="tabs att-only" id="tabs">
     <span class="pill"></span>
     <button data-k="toq" class="on">Toq kunlar<small>Du · Ch · Ju</small></button>
     <button data-k="juft">Juft kunlar<small>Se · Pa · Sh</small></button>
   </div>
-  <div class="daybar">
+  <div class="daybar att-only">
     <button id="prev" aria-label="Oldingi dars kuni">‹</button>
     <div class="daylabel"><b id="dayName">—</b><span id="dayDate"></span></div>
     <button id="next" aria-label="Keyingi dars kuni">›</button>
   </div>
-  <div id="summary"></div>
-  <div class="filters" id="filters"></div>
-  <div id="list"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+  <div id="summary" class="att-only"></div>
+  <div class="filters att-only" id="filters"></div>
+  <div id="list" class="att-only"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
 <script>
 const API = 'https://bbnakgvgoydahagiwltn.supabase.co/functions/v1/edu-app';
 const tgw = window.Telegram?.WebApp;
@@ -154,6 +204,7 @@ async function load() {
     const d = await r.json();
     if (!d.ok) throw new Error(d.error || 'Xatolik');
     state.data = d; state.today = d.today; state.day[state.kind] = d.day;
+    if (['top', 'senior', 'finance'].includes(d.role)) $('sect').hidden = false;
     render();
   } catch (e) {
     $('summary').innerHTML = '';
@@ -232,12 +283,103 @@ $('tabs').addEventListener('click', e => {
 });
 $('prev').onclick = () => { if (!state.data) return; haptic(); state.day[state.kind] = shift(state.data.day, -1); load(); };
 $('next').onclick = () => { if (!state.data) return; const n = shift(state.data.day, 1); if (n > state.today) return; haptic(); state.day[state.kind] = n; load(); };
-$('refresh').onclick = () => { haptic(); load(); };
+$('refresh').onclick = () => { haptic(); if (document.body.classList.contains('kassa')) { K.data = null; loadKassa(); } else load(); };
 $('filters').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; haptic(); state.filter = b.dataset.f; render(); });
 $('list').addEventListener('click', e => { const g = e.target.closest('.g'); if (g) { haptic(); g.classList.toggle('open'); } });
+// ================= 💰 Kassa =================
+const K = { data: null, form: null, loading: false };
+const som = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const hm = d => { if (!d) return ''; const x = new Date(new Date(d).getTime() + 5 * 3600e3); return `${String(x.getUTCHours()).padStart(2, '0')}:${String(x.getUTCMinutes()).padStart(2, '0')}`; };
+const api = async (body) => { const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, initData: tgw?.initData || '' }) }); return r.json(); };
+const toast = (t) => { const el = $('toast'); el.textContent = t; el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 2600); };
+function setSection(sec) {
+  document.body.classList.toggle('kassa', sec === 'kassa');
+  document.querySelectorAll('#sect button').forEach(b => b.classList.toggle('on', b.dataset.s === sec));
+  $('h1').textContent = sec === 'kassa' ? '💰 Kassa · Edutizim' : '📅 Davomat · Edutizim';
+  $('sub').textContent = sec === 'kassa' ? 'Qoldiq, bugungi kirim-chiqim va amallar' : 'Kelgan va kelmaganlar — toq va juft kunlar alohida';
+  if (sec === 'kassa' && !K.data) loadKassa();
+  if (sec !== 'kassa' && !state.data) load();
+}
+async function loadKassa() {
+  const btn = $('refresh'); btn.classList.add('spin');
+  if (!K.data) $('kassa').innerHTML = '<div class="kbox"><div class="sk"></div></div><div class="sk"></div><div class="sk"></div>';
+  try {
+    const d = await api({ action: 'kassa' });
+    if (!d.ok) throw new Error(d.error || 'Xatolik');
+    K.data = d;
+    // Moliyachiga faqat kassa: davomat bo'limi ko'rinmaydi
+    if (d.role === 'finance') $('sect').hidden = true; else if (['top', 'senior'].includes(d.role)) $('sect').hidden = false;
+    renderKassa();
+  } catch (e) { $('kassa').innerHTML = `<div class="kbox"><div class="err">⚠️ ${esc(e.message)}</div></div>`; }
+  finally { btn.classList.remove('spin'); }
+}
+function renderKassa() {
+  const d = K.data;
+  const boxes = d.cashboxes.map(c => { const tot = c.cash + c.card + c.terminal + c.transfer; return `<div class="cb"><div class="nm3"><span>🏦 ${esc(c.name)}${c.main ? ' · asosiy' : ''}</span><span>${som(tot)}</span></div><div class="parts"><span class="chip s-ok">💵 Naqd ${som(c.cash)}</span><span class="chip s-none">💳 Karta ${som(c.card)}</span>${c.terminal ? `<span class="chip s-none">🏧 Terminal ${som(c.terminal)}</span>` : ''}${c.transfer ? `<span class="chip s-none">🔁 O‘tkazma ${som(c.transfer)}</span>` : ''}</div></div>`; }).join('');
+  const tx = d.tx.map((t, i) => `<div class="tx ${t.cancelled ? 'cx' : ''}" style="animation-delay:${Math.min(i * .03, .6)}s"><div><b>${t.type === 'payIn' ? '💰' : t.type === 'payOut' ? '💸' : '🔁'} ${esc(t.category)}</b></div><div class="am" style="color:${t.type === 'payIn' ? 'var(--ok)' : 'var(--bad)'}">${t.type === 'payIn' ? '+' : '−'}${som(t.amount)}</div>
+    <div class="ds">${hm(t.date)} · ${esc(t.method)} · ${esc(t.cashbox)}${t.person ? ' · ' + esc(t.person) : ''}${t.comment ? '<br>' + esc(t.comment) : ''}${t.cancelled ? ' · bekor qilingan' : ''}</div>${d.canEdit && !t.cancelled && t.id ? `<button class="undo" data-x="${esc(t.id)}">↩️ Bekor qilish</button>` : ''}</div>`).join('');
+  $('kassa').innerHTML = `<div class="kbox"><div class="kday"><div class="s-ok"><b>+${som(d.today.in)}</b><span>Bugun kirim</span></div><div class="s-bad"><b>−${som(d.today.out)}</b><span>Bugun chiqim</span></div></div><h3>Kassalar qoldig‘i</h3>${boxes || '<div class="empty">Kassa yo‘q</div>'}</div>
+    ${d.canEdit ? '<div class="kact"><button class="b-in" data-k="in">➕ Kirim</button><button class="b-out" data-k="out">➖ Chiqim</button></div>' : '<div class="note">👁 Ko‘rish rejimi — kirim/chiqimni top menejer qiladi.</div>'}
+    <div class="note">Bugungi amallar (${d.today.count})</div>${tx || '<div class="empty">Bugun hali amal yo‘q</div>'}`;
+}
+function openForm(kind) {
+  const d = K.data;
+  const types = d.types.filter(t => t.type === (kind === 'in' ? 'payIn' : 'payOut'));
+  K.form = { kind, cashboxId: (d.cashboxes.find(c => c.main) || d.cashboxes[0] || {}).id, typeId: types[0]?.id, methodId: (d.methods.find(m => /naqd/i.test(m.name)) || d.methods[0] || {}).id, amount: 0, student: null, comment: '' };
+  drawForm(); $('sheet').classList.add('on'); $('sheetBg').classList.add('on');
+}
+function closeForm() { $('sheet').classList.remove('on'); $('sheetBg').classList.remove('on'); }
+function drawForm() {
+  const d = K.data, f = K.form, types = d.types.filter(t => t.type === (f.kind === 'in' ? 'payIn' : 'payOut'));
+  const ch = (list, key, sel) => `<div class="chipsel" data-key="${key}">${list.map(x => `<button data-v="${esc(x.id)}" class="${x.id === sel ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>`;
+  $('sheet').innerHTML = `<h2>${f.kind === 'in' ? '➕ Kirim' : '➖ Chiqim'}</h2>
+    <label class="fl">Summa (so‘m)</label><input class="fi big" id="fAmt" inputmode="numeric" placeholder="0" value="${f.amount ? som(f.amount) : ''}">
+    <label class="fl">Turi</label>${ch(types, 'typeId', f.typeId)}
+    <label class="fl">To‘lov usuli</label>${ch(d.methods, 'methodId', f.methodId)}
+    ${d.cashboxes.length > 1 ? `<label class="fl">Kassa</label>${ch(d.cashboxes, 'cashboxId', f.cashboxId)}` : ''}
+    ${f.kind === 'in' ? `<label class="fl">O‘quvchi (ixtiyoriy — to‘lov uning balansiga tushadi)</label>${f.student ? `<div class="picked"><span>👤 ${esc(f.student.name)} · balans ${som(f.student.balance)}</span><button id="fUnpick">✕</button></div>` : '<input class="fi" id="fFind" placeholder="Ism yoki telefon (kamida 3 belgi)"><div class="sres" id="fRes"></div>'}` : ''}
+    <label class="fl">Izoh</label><input class="fi" id="fCom" maxlength="200" placeholder="${f.kind === 'in' ? 'masalan: dekabr to‘lovi' : 'masalan: kanstovar'}" value="${esc(f.comment)}">
+    <button class="go ${f.kind === 'in' ? 'b-in' : 'b-out'}" id="fGo">${f.kind === 'in' ? 'Kirim qilish' : 'Chiqim qilish'}</button>
+    <button class="go" style="background:var(--none-soft);color:var(--ink);margin-top:8px" id="fCancel">Bekor</button>`;
+  const amt = $('fAmt');
+  amt.oninput = () => { const v = Number(amt.value.replace(/\D/g, '')) || 0; f.amount = v; amt.value = v ? som(v) : ''; };
+  $('fCom').oninput = e => { f.comment = e.target.value; };
+  $('fCancel').onclick = closeForm;
+  $('fGo').onclick = submitForm;
+  document.querySelectorAll('#sheet .chipsel').forEach(g => g.onclick = e => { const b = e.target.closest('button'); if (!b) return; haptic(); f[g.dataset.key] = b.dataset.v; g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
+  if ($('fUnpick')) $('fUnpick').onclick = () => { f.student = null; drawForm(); };
+  if ($('fFind')) { let tm; $('fFind').oninput = e => { clearTimeout(tm); const q = e.target.value.trim(); if (q.length < 3) { $('fRes').innerHTML = ''; return; } tm = setTimeout(async () => { const r = await api({ action: 'kassaFind', q }); $('fRes').innerHTML = (r.list || []).map((s, i) => `<button data-i="${i}">👤 ${esc(s.name)} <small>· ${esc(s.phone || '')} · balans ${som(s.balance)}</small></button>`).join('') || '<small>Topilmadi</small>'; $('fRes').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; f.student = r.list[Number(b.dataset.i)]; drawForm(); }; }, 350); }; }
+}
+async function submitForm() {
+  const d = K.data, f = K.form;
+  if (!(f.amount >= 1000)) return toast('Summani kiriting (kamida 1 000)');
+  if (!f.typeId || !f.methodId || !f.cashboxId) return toast('Turi va to‘lov usulini tanlang');
+  const type = d.types.find(t => t.id === f.typeId)?.name, method = d.methods.find(m => m.id === f.methodId)?.name;
+  const msg = `${f.kind === 'in' ? 'Kirim' : 'Chiqim'}: ${som(f.amount)} so‘m\n${type} · ${method}${f.student ? '\n' + f.student.name : ''}\n\nEdutizim kassasiga darhol yoziladi. Tasdiqlaysizmi?`;
+  const ok = await new Promise(res => { try { tgw?.showConfirm ? tgw.showConfirm(msg, res) : res(confirm(msg)); } catch { res(confirm(msg)); } });
+  if (!ok) return;
+  $('fGo').disabled = true; $('fGo').textContent = 'Yozilmoqda…';
+  try {
+    const r = await api({ action: 'kassaPay', kind: f.kind, cashboxId: f.cashboxId, typeId: f.typeId, methodId: f.methodId, amount: f.amount, studentId: f.student?.id || null, comment: f.comment });
+    if (!r.ok) throw new Error(r.error || 'Yozilmadi');
+    try { tgw?.HapticFeedback?.notificationOccurred('success'); } catch {}
+    closeForm(); toast('✅ Kassaga yozildi'); K.data = null; loadKassa();
+  } catch (e) { toast('⚠️ ' + e.message); $('fGo').disabled = false; $('fGo').textContent = f.kind === 'in' ? 'Kirim qilish' : 'Chiqim qilish'; }
+}
+$('kassa').addEventListener('click', async e => {
+  const a = e.target.closest('[data-k]'); if (a) { haptic(); return openForm(a.dataset.k); }
+  const x = e.target.closest('[data-x]'); if (!x) return;
+  const ok = await new Promise(res => { try { tgw?.showConfirm ? tgw.showConfirm('Bu amalni Edutizim kassasida bekor qilasizmi?', res) : res(confirm('Bekor qilinsinmi?')); } catch { res(confirm('Bekor qilinsinmi?')); } });
+  if (!ok) return;
+  const r = await api({ action: 'kassaCancel', id: x.dataset.x });
+  toast(r.ok ? '↩️ Bekor qilindi' : '⚠️ ' + (r.error || 'Xatolik')); if (r.ok) { K.data = null; loadKassa(); }
+});
+$('sheetBg').onclick = closeForm;
+$('sect').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { haptic(); setSection(b.dataset.s); } });
 // Bugungi kun turini avtomatik tanlash (Du/Ch/Ju → toq, Se/Pa/Sh → juft)
 (() => { const wd = new Date(Date.now() + 5 * 3600e3).getUTCDay(); if (PAT.juft.includes(wd)) { state.kind = 'juft'; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.k === 'juft')); $('tabs').classList.add('juft'); } })();
-load();
+// #kassa bilan ochilsa — darhol kassa (botdagi “💰 Kassa” tugmasidan)
+if (location.hash === '#kassa') { setSection('kassa'); } else load();
 </script>
 </body>
 </html>

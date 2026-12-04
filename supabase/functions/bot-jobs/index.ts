@@ -245,6 +245,45 @@ async function eduCall(action: string, body: Record<string, unknown> = {}): Prom
 }
 const normName = (s: string) => String(s || '').toLowerCase().replace(/[ʻʼ‘’'`]/g, '').replace(/\s+/g, ' ').trim();
 
+// 📅 Har kuni ertalab (06:00 dan) Edutizimdagi "To'lov sanasi"ni yangilash — har 10 daqiqalik tekshiruvda 40 tadan
+const PAY_BATCH = 40;
+async function payDates(force = false) {
+  const local = new Date(Date.now() + 5 * 3600_000), today = local.toISOString().slice(0, 10);
+  if (!force && local.getUTCHours() < 6) return { skipped: 'erta' };
+  if (!force && !(await getSetting<boolean>('eduPayDatesAuto', true))) return { skipped: 'o‘chirilgan' };
+  const st = (await getSetting<any>('eduPayDateRun', {})) || {};
+  if (st.day === today && st.done) return { skipped: 'bugun tugagan' };
+  // Oldingi to'plam hali ishlayotgan bo'lsa kutamiz (5 daqiqadan eski bo'lsa — qayta urinamiz)
+  if (st.day === today && st.busyAt && Date.now() - st.busyAt < 5 * 60_000) return { skipped: 'ishlamoqda', offset: st.offset };
+  const offset = st.day === today ? Number(st.offset) || 0 : 0;
+  const base = { day: today, offset, written: st.day === today ? Number(st.written) || 0 : 0, failed: st.day === today ? Number(st.failed) || 0 : 0 };
+  await admin.from('crm_settings').upsert({ key: 'eduPayDateRun', value: { ...base, busyAt: Date.now() } });
+  EdgeRuntime.waitUntil((async () => {
+    try {
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/edutizim-sync`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') },
+        body: JSON.stringify({ action: 'paymentDates', offset, limit: PAY_BATCH, write: true, runId: `pd-${today}` })
+      });
+      const j = await r.json().catch(() => ({ ok: false }));
+      if (!j?.ok) { await admin.from('crm_settings').upsert({ key: 'eduPayDateRun', value: { ...base, error: String(j?.error || r.status).slice(0, 200) } }); return; }
+      const rows: any[] = j.rows || [];
+      const next = { ...base, offset: offset + (j.count || 0), written: base.written + rows.filter(x => x.ok && !x.error).length, failed: base.failed + rows.filter(x => x.ok === false).length, total: j.total };
+      const done = (j.count || 0) < PAY_BATCH || next.offset >= (j.total || 0);
+      await admin.from('crm_settings').upsert({ key: 'eduPayDateRun', value: { ...next, done } });
+      if (done) await admin.from('crm_sync_log').insert({ source: 'edutizim-paydate', ok: true, message: `To‘lov sanasi: ${next.written} ta yangilandi, ${next.failed} ta aniqlanmadi (${j.total} faol)`, stats: next });
+    } catch (e) {
+      await admin.from('crm_settings').upsert({ key: 'eduPayDateRun', value: { ...base, error: String((e as Error).message || e).slice(0, 200) } });
+    }
+  })());
+  return { started: offset };
+}
+
+// edu-bot ichki amali (rahbarga SMS, haftalik/oylik hisobot)
+async function eduBotInternal(body: Record<string, unknown>) {
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/edu-bot`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') }, body: JSON.stringify(body) });
+  return await r.json().catch(() => ({ ok: false, status: r.status }));
+}
+
 // 🏦 Juma ertalab (09:00 dan keyin, bir marta) — top menejerlarga bankka topshiriladigan naqd inkassa
 async function fridayInkassa(force = false) {
   const token = await getSecret('edu_bot_token');
@@ -261,11 +300,67 @@ async function fridayInkassa(force = false) {
   const text = `🏦 <b>Bugun Juma — naqd inkassani bankka topshirish kuni</b>\n\n${report}\n\n<i>Kun davomida yana to‘lov tushsa, summa o‘zgaradi. Batafsil: 💵 Naqd inkassa</i>`;
   const [ids, chat, { data: users }] = await Promise.all([
     getSetting<any[]>('botAdmins', []), getSecret('telegram_admin_chat_id'),
-    admin.from('crm_edu_bot_users').select('tg_id').eq('role', 'top')
+    admin.from('crm_edu_bot_users').select('tg_id').in('role', ['top', 'director'])
   ]);
-  const tops = new Set<string>([...(ids || []).map(String), String(chat || ''), ...(users || []).map(u => String(u.tg_id))].filter(Boolean));
-  for (const id of tops) await tg(token, 'sendMessage', { chat_id: id, text, parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: '💵 Batafsil', callback_data: 'ink:cur' }]] } }).catch(() => {});
-  return { sent: tops.size };
+  const grp = await getSetting<number | null>('reportsChatId', null);
+  const tops = new Set<string>([...(ids || []).map(String), String(chat || ''), ...(users || []).map(u => String(u.tg_id)), grp ? String(grp) : ''].filter(Boolean));
+  for (const id of tops) await tg(token, 'sendMessage', { chat_id: id, text, parse_mode: 'HTML', ...(String(id) === String(grp) ? {} : { reply_markup: { inline_keyboard: [[{ text: '💵 Batafsil', callback_data: 'ink:cur' }], [{ text: '🏦 Bankka topshirdim — tasdiqlash', callback_data: 'inkd:new' }]] } }) }).catch(() => {});
+  const sms = await eduBotInternal({ action: 'smsReport', kind: 'inkassa' }).catch(e => ({ error: String(e) }));
+  return { sent: tops.size, sms };
+}
+
+// 🎂 Har kuni 08:00 dan keyin (bir marta) — top menejer va rahbarga: bugun va ertaga tug'ilgan kuni bo'lgan ustoz/xodimlar (Edutizimdan)
+const MONTHS_UZ = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
+async function birthdays(force = false) {
+  const token = await getSecret('edu_bot_token');
+  if (!token) return { skipped: 'no token' };
+  const local = new Date(Date.now() + 5 * 3600_000), today = local.toISOString().slice(0, 10);
+  if (!force) {
+    if (local.getUTCHours() < 8) return { skipped: 'early' };
+    if ((await getSetting<string>('eduBirthdaySent', '')) === today) return { skipped: 'sent' };
+  }
+  await admin.from('crm_settings').upsert({ key: 'eduBirthdaySent', value: today });
+  const r = await eduCall('employees');
+  if (!r?.ok) return { error: String(r?.error || 'employees') };
+  const md = (d: Date) => d.toISOString().slice(5, 10);
+  const tmr = new Date(local.getTime() + 86400_000);
+  const pick = (k: string) => (r.employees || []).filter((e: any) => e.birthdate && String(e.birthdate).slice(5, 10) === k);
+  const tod = pick(md(local)), tom = pick(md(tmr));
+  if (!tod.length && !tom.length) return { none: true };
+  const age = (e: any, y: number) => { const by = Number(String(e.birthdate).slice(0, 4)); return by > 1900 ? ` · ${y - by} yosh` : ''; };
+  const who = (e: any, y: number) => `• <b>${esc(e.name)}</b> — ${esc(e.isTeacher ? 'ustoz' : (e.role || 'xodim'))}${age(e, y)}${e.phone ? `\n   📱 ${esc(e.phone)}` : ''}`;
+  const dl = (d: Date) => `${d.getUTCDate()} ${MONTHS_UZ[d.getUTCMonth()]}`;
+  const text = [
+    tod.length ? `🎉 <b>Bugun tug‘ilgan kun</b> (${dl(local)})\n\n${tod.map(e => who(e, local.getUTCFullYear())).join('\n')}\n\n<i>Tabriklashni unutmang!</i>` : '',
+    tom.length ? `🔔 <b>Ertaga tug‘ilgan kun</b> (${dl(tmr)})\n\n${tom.map(e => who(e, tmr.getUTCFullYear())).join('\n')}` : ''
+  ].filter(Boolean).join('\n\n');
+  const [ids, chat, { data: users }] = await Promise.all([
+    getSetting<any[]>('botAdmins', []), getSecret('telegram_admin_chat_id'),
+    admin.from('crm_edu_bot_users').select('tg_id').in('role', ['top', 'director'])
+  ]);
+  const to = new Set<string>([...(ids || []).map(String), String(chat || ''), ...(users || []).map(u => String(u.tg_id))].filter(Boolean));
+  for (const id of to) await tg(token, 'sendMessage', { chat_id: id, text, parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: '🎂 Barcha tug‘ilgan kunlar', callback_data: 'ph:b' }]] } }).catch(() => {});
+  return { today: tod.length, tomorrow: tom.length, sent: to.size };
+}
+
+// 📅 Dushanba va 🗓 oyning 1-sanasi 09:00 dan keyin — rahbarga (va topga) haftalik/oylik yakun (edu-bot yasaydi)
+async function periodicReports(force?: 'week' | 'month') {
+  const tz = 5 * 3600_000, local = new Date(Date.now() + tz);
+  const today = local.toISOString().slice(0, 10);
+  const out: Record<string, unknown> = {};
+  const call = async (kind: 'week' | 'month') => {
+    const r = await fetch(`${SUPABASE_URL}/functions/v1/edu-bot`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') }, body: JSON.stringify({ action: 'autoReport', kind }) });
+    return await r.json().catch(() => ({ ok: false, status: r.status }));
+  };
+  for (const kind of ['week', 'month'] as const) {
+    const due = force === kind || (!force && local.getUTCHours() >= 9 && (kind === 'week' ? local.getUTCDay() === 1 : local.getUTCDate() === 1));
+    if (!due) continue;
+    const key = kind === 'week' ? 'eduWeeklySent' : 'eduMonthlySent';
+    if (!force && (await getSetting<string>(key, '')) === today) continue;
+    await admin.from('crm_settings').upsert({ key, value: today });
+    out[kind] = await call(kind);
+  }
+  return out;
 }
 
 async function dailyReport(force = false) {
@@ -318,9 +413,10 @@ async function dailyReport(force = false) {
     `\nBatafsil: 📅 Davomat · ⚠️ Xavf ostida`;
   const [ids, chat, { data: users }] = await Promise.all([
     getSetting<any[]>('botAdmins', []), getSecret('telegram_admin_chat_id'),
-    admin.from('crm_edu_bot_users').select('tg_id,role,full_name').in('role', ['top', 'senior', 'service'])
+    admin.from('crm_edu_bot_users').select('tg_id,role,full_name').in('role', ['top', 'senior', 'service', 'director'])
   ]);
-  const tops = new Set<string>([...(ids || []).map(String), String(chat || ''), ...(users || []).filter(u => u.role === 'top' || u.role === 'senior').map(u => String(u.tg_id))].filter(Boolean));
+  const grp = await getSetting<number | null>('reportsChatId', null);
+  const tops = new Set<string>([...(ids || []).map(String), String(chat || ''), ...(users || []).filter(u => u.role === 'top' || u.role === 'senior' || u.role === 'director').map(u => String(u.tg_id)), grp ? String(grp) : ''].filter(Boolean));
   const stk = (await getSetting<Record<string, string>>('eduStickerIds', {}))?.hisobot || 'https://raw.githubusercontent.com/bekmurodovm460-sudo/Registancrm/refs/heads/claude/html-site-web-platform-pltyl0/brand/stickers/hisobot.webp';
   for (const id of tops) {
     await tg(token, 'sendSticker', { chat_id: id, sticker: stk }).catch(() => {});
@@ -338,7 +434,8 @@ async function dailyReport(force = false) {
     await tg(token, 'sendMessage', { chat_id: u.tg_id, text: body, parse_mode: 'HTML' }).catch(() => {});
     serviceSent++;
   }
-  return { sent: tops.size, serviceSent, absent: rows.length, done, risk: riskRows.length };
+  const sms = await eduBotInternal({ action: 'smsReport', kind: 'day' }).catch(e => ({ error: String(e) }));
+  return { sent: tops.size, serviceSent, absent: rows.length, done, risk: riskRows.length, sms };
 }
 
 // ---------------------------------------------------------
@@ -358,11 +455,32 @@ Deno.serve(async req => {
         const tasks = await taskReminders().catch(e => ({ error: String(e) }));
         const daily = await dailyReport().catch(e => ({ error: String(e) }));
         const inkassa = await fridayInkassa().catch(e => ({ error: String(e) }));
+        const periodic = await periodicReports().catch(e => ({ error: String(e) }));
+        const paydates = await payDates().catch(e => ({ error: String(e) }));
+        const bdays = await birthdays().catch(e => ({ error: String(e) }));
+        // 📞 Call center: Edutizimga qo'shilgan o'quvchi guruhda aktiv bo'lsa — operatorga xabar (edu-bot o'zi 20 daqiqada bir tekshiradi)
+        const calls = await eduBotInternal({ action: 'callTrack' }).catch(e => ({ error: String(e) }));
+        // 💳 Kitob qarzlari: muddati kelganlar — top menejerga kuniga bir marta
+        const bookDebts = await eduBotInternal({ action: 'bookDebts' }).catch(e => ({ error: String(e) }));
+        // 💼 Moliya: 0 balans SMS, va'dalar, ertalabki reja, kunlik nazorat + filiallar jadvali, oy yakuni
+        const fin = await eduBotInternal({ action: 'finTick' }).catch(e => ({ error: String(e) }));
         // To'xtab qolgan ommaviy xabarlarni davom ettirish
         const stale = new Date(Date.now() - 3 * 60_000).toISOString();
         const { data: stuck } = await admin.from('crm_broadcasts').select('id').in('status', ['queued', 'sending']).lt('updated_at', stale).limit(3);
         for (const b of stuck || []) EdgeRuntime.waitUntil(work(Number(b.id)));
-        return json({ ok: true, reminders, tasks, daily, inkassa, resumed: (stuck || []).length });
+        return json({ ok: true, reminders, tasks, daily, inkassa, periodic, paydates, bdays, calls, bookDebts, fin, resumed: (stuck || []).length });
+      }
+      case 'birthdays': {
+        if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+        return json({ ok: true, ...(await birthdays(true)) });
+      }
+      case 'paydates': {
+        if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+        return json({ ok: true, ...(await payDates(true)) });
+      }
+      case 'periodic': {
+        if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+        return json({ ok: true, ...(await periodicReports(body.kind === 'month' ? 'month' : 'week')) });
       }
       case 'inkassa': {
         if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);

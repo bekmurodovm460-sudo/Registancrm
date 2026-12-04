@@ -93,3 +93,10 @@ export async function cardPng(c: CardInfo): Promise<Uint8Array> {
   });
   return r.render().asPng();
 }
+
+/** Istalgan SVG → PNG (shu shriftlar bilan) — moliya jadvali va boshqalar uchun */
+export async function svgPng(svg: string, width?: number): Promise<Uint8Array> {
+  await ensureReady();
+  const r = new Resvg(svg, { font: { fontBuffers: fonts, defaultFontFamily: 'Inter', loadSystemFonts: false }, fitTo: width ? { mode: 'width', value: width } : { mode: 'original' } });
+  return r.render().asPng();
+}

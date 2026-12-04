@@ -2,9 +2,11 @@
 // Moliya boti Mini App API (Telegram initData bilan, edu_bot_token)
 //  • attendance — Edutizim davomati: Toq (Du·Ch·Ju) va Juft (Se·Pa·Sh) kunlar alohida
 //    har guruh: kelgan / sababli / sababsiz / belgilanmagan (guruh ro'yxatiga nisbatan)
-// Faqat o'qiydi — Edutizimda hech narsa o'zgartirilmaydi.
+//  • kassa — Edutizim kassalari: qoldiq, bugungi amallar; kirim/chiqim va bekor qilish (faqat top menejer,
+//    shaxsiy Edutizim akkaunti nomidan — botdagi “💰 Kirim / 💸 Chiqim” bilan bir xil qoidalar)
+// Davomat faqat o'qiladi.
 // =========================================================
-import { admin, cors, getSecret, getSetting, json, SUPABASE_URL, tg } from '../_shared/common.ts';
+import { admin, cors, getSecret, getSetting, json, ownerAdminChat, SUPABASE_URL, tg } from '../_shared/common.ts';
 
 const enc = new TextEncoder();
 async function hmac(key: Uint8Array, msg: string) {
@@ -51,11 +53,63 @@ function noteOf(c: any) {
   if (m) return { who: m[1], via: 'ustoz', text: t.slice(m[0].length), at: c.at };
   return { who: c?.by || '—', via: 'edutizim', text: t, at: c.at };
 }
+// ---------------- 💰 Kassa ----------------
+const KASSA_VIEW = ['top', 'senior', 'finance'];
+const sumUz = (n: number) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' so‘m';
+const escH = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+async function topIdsApp(): Promise<string[]> {
+  const [owners, chat, { data }] = await Promise.all([getSetting<any[]>('botAdmins', []), getSecret('telegram_admin_chat_id'), admin.from('crm_edu_bot_users').select('tg_id').eq('role', 'top')]);
+  return [...new Set([...(owners || []).map(String), String(chat || ''), ...(data || []).map((r: any) => String(r.tg_id))].filter(Boolean))];
+}
+async function kassaView() {
+  const meta = await edu('kassaMeta');
+  if (!meta.ok) return { ok: false, error: meta.error || 'Edutizim kassasi' };
+  const d0 = Date.UTC(new Date(Date.now() + TZ).getUTCFullYear(), new Date(Date.now() + TZ).getUTCMonth(), new Date(Date.now() + TZ).getUTCDate()) - TZ;
+  const boxes = (meta.cashboxes || []).filter((c: any) => !c.frozen);
+  const txs = (await Promise.all(boxes.map((c: any) => edu('kassaTx', { cashboxId: c.id, dateFrom: new Date(d0).toISOString(), dateTo: new Date().toISOString() }).then((r: any) => (r.tx || []).map((t: any) => ({ ...t, cashbox: c.name }))))))
+    .flat().sort((a: any, b: any) => String(b.date).localeCompare(String(a.date)));
+  const live = txs.filter((t: any) => !t.cancelled);
+  const inSum = live.filter((t: any) => t.type === 'payIn').reduce((a: number, t: any) => a + t.amount, 0);
+  const outSum = live.filter((t: any) => t.type === 'payOut').reduce((a: number, t: any) => a + t.amount, 0);
+  return { ok: true, cashboxes: boxes, types: (meta.types || []).filter((t: any) => t.type === 'payIn' || t.type === 'payOut'), methods: meta.methods || [], today: { in: inSum, out: outSum, count: live.length }, tx: txs.slice(0, 60) };
+}
+async function kassaPayApp(user: any, u: any, b: any) {
+  const kind = b.kind === 'out' ? 'out' : 'in';
+  const amount = Math.round(Number(b.amount) || 0);
+  if (!(amount >= 1000 && amount <= 200_000_000)) return { ok: false, error: 'Summa 1 000 dan 200 000 000 so‘mgacha bo‘lsin' };
+  const meta = await edu('kassaMeta');
+  if (!meta.ok) return { ok: false, error: meta.error || 'Edutizim kassasi' };
+  const box = (meta.cashboxes || []).find((c: any) => c.id === b.cashboxId && !c.frozen);
+  const type = (meta.types || []).find((t: any) => t.id === b.typeId && t.type === (kind === 'in' ? 'payIn' : 'payOut'));
+  const method = (meta.methods || []).find((m: any) => m.id === b.methodId);
+  if (!box || !type || !method) return { ok: false, error: 'Kassa, tur yoki to‘lov usuli noto‘g‘ri' };
+  let student: any = null;
+  if (b.studentId) { const { data } = await admin.from('crm_edu_students').select('id,full_name').eq('id', String(b.studentId)).maybeSingle(); student = data; if (!student) return { ok: false, error: 'O‘quvchi topilmadi' }; }
+  const by = u?.full_name || [user.first_name, user.last_name].filter(Boolean).join(' ') || (user.username ? '@' + user.username : '');
+  const comment = String(b.comment || '').trim().slice(0, 200);
+  const r = await edu('kassaPay', { asTg: user.id, kind, cashboxId: box.id, paymentTransactionId: type.id, paymentMethodId: method.id, amount, studentId: student?.id || undefined, comment: `[Mini App ${by}] ${comment || type.name}`.trim(), by });
+  if (!r.ok) return { ok: false, error: r.error || 'Kassaga yozilmadi' };
+  const token = await getSecret('edu_bot_token');
+  const line = `${kind === 'in' ? '💰 Kirim' : '💸 Chiqim'} (Mini App): ${escH(type.name)} · <b>${sumUz(amount)}</b> · ${escH(method.name)}${student ? ' · ' + escH(student.full_name) : ''}${comment ? ' · ' + escH(comment) : ''} · ${escH(by)}`;
+  await tg(token, 'sendMessage', { chat_id: user.id, text: `✅ <b>Kassaga yozildi</b>\n${line}`, parse_mode: 'HTML', ...(r.id ? { reply_markup: { inline_keyboard: [[{ text: '↩️ Bu amalni bekor qilish', callback_data: `kx:${r.id}` }]] } } : {}) }).catch(() => {});
+  for (const id of await topIdsApp()) if (id !== String(user.id)) await tg(token, 'sendMessage', { chat_id: id, text: line, parse_mode: 'HTML' }).catch(() => {});
+  return { ok: true, id: r.id || null, personal: !!r.personal };
+}
+async function kassaCancelApp(user: any, u: any, id: string) {
+  if (!id) return { ok: false, error: 'Amal tanlanmagan' };
+  const by = u?.full_name || user.first_name || '';
+  const r = await edu('kassaCancel', { asTg: user.id, transactionId: id, by });
+  if (!r.ok) return { ok: false, error: r.error || 'Bekor qilib bo‘lmadi' };
+  await admin.from('crm_edu_book_orders').update({ out_tx: null, out_amount: null, out_at: null, out_by: null }).eq('out_tx', id);
+  const token = await getSecret('edu_bot_token');
+  for (const t of await topIdsApp()) if (t !== String(user.id)) await tg(token, 'sendMessage', { chat_id: t, text: `↩️ Kassa amali bekor qilindi (Mini App) · ${escH(by)}`, parse_mode: 'HTML' }).catch(() => {});
+  return { ok: true };
+}
 const fullName = (o: any) => [o?.firstName, o?.lastName].filter(Boolean).join(' ').trim() || String(o?.fullName || '').trim();
 
 async function roleOf(tgId: number) {
-  const [owners, chat] = await Promise.all([getSetting<any[]>('botAdmins', []), getSecret('telegram_admin_chat_id')]);
-  if ([...(owners || []).map(String), String(chat || '')].includes(String(tgId))) return { role: 'top', user: null as any };
+  const [owners, chat] = await Promise.all([getSetting<any[]>('botAdmins', []), ownerAdminChat()]);
+  if ([...(owners || []).map(String), chat].filter(Boolean).includes(String(tgId))) return { role: 'top', user: null as any };
   const { data } = await admin.from('crm_edu_bot_users').select('role,full_name,employee_id').eq('tg_id', tgId).maybeSingle();
   return { role: String(data?.role || 'none'), user: data };
 }
@@ -234,7 +288,7 @@ Deno.serve(async req => {
   const user = await verifyInitData(String(body.initData || ''), token);
   if (!user?.id) return json({ ok: false, error: 'Telegram orqali oching' }, 401);
   const { role, user: u } = await roleOf(user.id);
-  if (!['top', 'senior', 'service', 'teacher', 'media'].includes(role)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+  if (!['top', 'senior', 'service', 'teacher', 'media', 'finance'].includes(role)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
   const MEDIA_ROLES = ['top', 'senior', 'media'];
   try {
     // 🎬 Video montaj: brauzerda tayyorlangan videoni yopiq bucket'ga yuklash → bot chatga yuboradi
@@ -281,8 +335,30 @@ Deno.serve(async req => {
       if (!r?.ok) return json({ ok: false, error: `Telegram: ${r?.description || 'yuborilmadi'}` });
       return json({ ok: true });
     }
+    if (body.action === 'kassa') {
+      if (!KASSA_VIEW.includes(role)) return json({ ok: false, error: 'Kassa top menejer, katta menejer va moliyachi uchun' }, 403);
+      return json({ ...(await kassaView()), role, canEdit: role === 'top', name: u?.full_name || user.first_name || '' });
+    }
+    if (body.action === 'kassaFind') {
+      if (role !== 'top') return json({ ok: false, error: 'Faqat top menejer' }, 403);
+      const q = String(body.q || '').trim();
+      if (q.length < 3) return json({ ok: true, list: [] });
+      const digits = q.replace(/\D/g, '');
+      const { data } = digits.length >= 4
+        ? await admin.from('crm_edu_students').select('id,full_name,phone,groups,data').ilike('phone_digits', `%${digits.slice(-9)}%`).limit(10)
+        : await admin.from('crm_edu_students').select('id,full_name,phone,groups,data').ilike('full_name', `%${q.replace(/[%_]/g, '')}%`).limit(10);
+      return json({ ok: true, list: (data || []).map((s: any) => ({ id: s.id, name: s.full_name, phone: s.phone, groups: s.groups, balance: Number(s.data?.balance) || 0 })) });
+    }
+    if (body.action === 'kassaPay') {
+      if (role !== 'top') return json({ ok: false, error: 'Kirim/chiqimni faqat top menejer qiladi' }, 403);
+      return json(await kassaPayApp(user, u, body));
+    }
+    if (body.action === 'kassaCancel') {
+      if (role !== 'top') return json({ ok: false, error: 'Faqat top menejer' }, 403);
+      return json(await kassaCancelApp(user, u, String(body.id || '')));
+    }
     if (body.action === 'attendance') {
-      if (role === 'media') return json({ ok: false, error: 'Davomat media roli uchun yopiq' }, 403);
+      if (role === 'media' || role === 'finance') return json({ ok: false, error: role === 'finance' ? 'Moliyachiga faqat kassa ochiq' : 'Davomat media roli uchun yopiq' }, 403);
       const kind = body.kind === 'juft' ? 'juft' : 'toq';
       const today = localYmd(Date.now());
       let day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day || '')) ? String(body.day) : lastDayOf(kind);
