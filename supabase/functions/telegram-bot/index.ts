@@ -669,6 +669,127 @@ async function ktCallback(chatId: number, t: Teacher, data: string, mid?: number
   }
 }
 
+// ---------------------------------------------------------
+// 📱 Kids Mock: ota-onalarga SMS (Edutizim orqali) — imtihon sanasi, vaqti, xonasi + shaxsiy bot havolasi (ota-ona paneli)
+// ---------------------------------------------------------
+const UZ_MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
+const UZ_DAYS = ['yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'];
+const uzDate = (iso: string) => { const d = new Date(iso + 'T00:00:00Z'); return isNaN(+d) ? iso : `${d.getUTCDate()}-${UZ_MONTHS[d.getUTCMonth()]} (${UZ_DAYS[d.getUTCDay()]})`; };
+// Ota-ona havolasi: t.me/<bot>?start=k<id>_<imzo> — imzo (HMAC) boshqa arizani taxmin qilib ochishga yo'l qo'ymaydi
+async function kmSig(id: number) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode((await getSecret('cron_secret')) || 'km'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`km:${id}`)));
+  return [...mac.slice(0, 4)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+let botUser: string | null = null;
+async function botUsername() {
+  if (botUser) return botUser;
+  const r = await tg(await token(), 'getMe', {});
+  botUser = r?.result?.username || null;
+  return botUser;
+}
+async function kmParentLink(id: number) {
+  const u = await botUsername();
+  return u ? `https://t.me/${u}?start=k${id}_${await kmSig(id)}` : '';
+}
+const smsName = (s: string) => String(s || '').replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+async function kmSmsText(r: any, sch: any) {
+  const link = await kmParentLink(r.id);
+  return `Hurmatli ota-ona! ${smsName(r.full_name)} Kids Mock imtihoni: ${sch?.date ? uzDate(sch.date) : r.session}, soat ${sch?.time || '09:00'}, ${r.room}${sch?.place ? `, ${sch.place}` : ''}. Ariza KM-${r.id}. Farzandingiz paneli: ${link} Registan LC`;
+}
+// SMS oluvchilar: CRM'ga tushgan (daraja belgilangan), bekor qilinmagan, Edutizim o'quvchisi
+async function kmSmsList(session: string) {
+  const { data } = await admin.from('crm_mock_registrations').select('id,full_name,room,session,edu_student_id,sms_at,sms_err,chat_id')
+    .eq('session', session).not('status', 'in', '("Bekor","Daraja kutilmoqda")').order('id');
+  const regs = (data || []) as any[];
+  const ids = regs.map(r => r.edu_student_id).filter(Boolean);
+  const par = new Map<string, boolean>();
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data: st } = await admin.from('crm_edu_students').select('id,m:data->parent->>motherPhoneNumber,f:data->parent->>fatherPhoneNumber').in('id', ids.slice(i, i + 150));
+    ((st || []) as any[]).forEach(s => par.set(String(s.id), !!(String(s.m || '').replace(/\D/g, '').length >= 9 || String(s.f || '').replace(/\D/g, '').length >= 9)));
+  }
+  return regs.map(r => ({ ...r, hasParent: par.get(String(r.edu_student_id)) ?? false }));
+}
+async function kmSmsScreen(chatId: number, t: Teacher, msgId?: number) {
+  const session = await teacherSession(t);
+  const sch = (await getSetting<Record<string, any>>('mockSchedule', {}))?.[session] || {};
+  const list = await kmSmsList(session);
+  const can = list.filter(r => r.edu_student_id);
+  const todo = can.filter(r => !r.sms_at);
+  const sample = can[0] ? await kmSmsText(can[0], sch) : '';
+  const kb: any[] = [];
+  if (todo.length && sch.date) kb.push([ib(`📤 Yuborish: ${todo.length} ta (hali yuborilmaganlar)`, 'tsmy:new')]);
+  if (can.length > todo.length && sch.date) kb.push([ib(`🔁 Hammasiga qayta (${can.length} ta)`, 'tsmy:all')]);
+  kb.push([ib(`📍 Manzil${sch.place ? ' (o‘zgartirish)' : 'ni kiritish'}`, 'tsp')]);
+  kb.push([ib('📋 Xonalar', 'trl'), ib('⬅️ Panel', 'tmg')]);
+  await sendOrEdit(chatId, msgId,
+    `📱 <b>Ota-onalarga SMS</b> · ${esc(session)}\n` +
+    `📅 ${sch.date ? esc(uzDate(sch.date)) : '⚠️ sana kiritilmagan (CRM → Bot arizalari → Imtihon sanasi)'} · ⏰ ${esc(sch.time || '09:00')}\n📍 ${sch.place ? esc(sch.place) : '⚠️ manzil kiritilmagan'}\n\n` +
+    `👥 CRM’dagi o‘quvchilar: <b>${list.length}</b> · Edutizim orqali: <b>${can.length}</b>\n` +
+    `👨‍👩‍👧 ota-ona raqamiga: ${can.filter(r => r.hasParent).length} · 📱 ota-ona raqami yo‘q → o‘quvchining o‘ziga: ${can.filter(r => !r.hasParent).length}\n` +
+    `✅ Yuborilgan: ${can.length - todo.length}${can.some(r => r.sms_err) ? ` · ⚠️ xato: ${can.filter(r => r.sms_err).length}` : ''}\n\n` +
+    (sample ? `Namuna (har bolaga o‘z ismi, xonasi va shaxsiy havolasi):\n<code>${esc(sample)}</code>\n\nHavola — ota-ona paneli: bosganda bot arizani ota-onaga bog‘laydi, sana/vaqt/xonani ko‘rsatadi; keyin eslatma, xona o‘zgarishi va natija botga keladi.` : 'Yuboriladigan o‘quvchi yo‘q.'),
+    { inline_keyboard: kb });
+}
+async function kmSmsConfirm(chatId: number, t: Teacher, mode: string, msgId?: number) {
+  const session = await teacherSession(t);
+  const list = (await kmSmsList(session)).filter(r => r.edu_student_id && (mode === 'all' || !r.sms_at));
+  if (!list.length) return kmSmsScreen(chatId, t, msgId);
+  await sendOrEdit(chatId, msgId, `📤 <b>${list.length} ta</b> SMS Edutizim orqali yuborilsinmi?\nOta-ona raqami bo‘lmaganlarga — o‘quvchining o‘ziga. Bu ommaviy yuborish, qaytarib bo‘lmaydi.`,
+    { inline_keyboard: [[ib(`✅ Ha, ${list.length} ta yuborish`, `tsmgo:${mode}`)], [ib('⬅️ Yo‘q', 'tsm')]] });
+}
+const smsBusy = new Set<number>();
+async function kmSmsSend(chatId: number, t: Teacher, mode: string, msgId?: number) {
+  if (smsBusy.has(chatId)) return;
+  smsBusy.add(chatId);
+  try {
+    const session = await teacherSession(t);
+    const sch = (await getSetting<Record<string, any>>('mockSchedule', {}))?.[session] || {};
+    if (!sch.date) return kmSmsScreen(chatId, t, msgId);
+    const list = (await kmSmsList(session)).filter(r => r.edu_student_id && (mode === 'all' || !r.sms_at));
+    if (!list.length) return kmSmsScreen(chatId, t, msgId);
+    await sendOrEdit(chatId, msgId, `⏳ ${list.length} ta SMS yuborilmoqda…`, { inline_keyboard: [] });
+    const meta = await edu('smsMeta');
+    const integ = (meta?.integrations || [])[0]?.id;
+    if (!integ) return sendOrEdit(chatId, msgId, `⚠️ Edutizim’da faol SMS integratsiyasi topilmadi${meta?.error ? `: ${esc(meta.error)}` : ''}.`, { inline_keyboard: [[ib('⬅️ SMS', 'tsm')]] });
+    const messages = await Promise.all(list.map(async r => ({ studentId: r.edu_student_id, content: await kmSmsText(r, sch), to: r.hasParent ? 'parent' : 'student' })));
+    const res = await edu('sendSms', { messages, integrationId: integ, fallbackStudent: true, by: `Kids Mock SMS · ${t.mgr || t.full_name}` });
+    const okSet = new Set<string>((res?.okIds || []).map(String));
+    const fail: Record<string, string> = res?.failIds || {};
+    const now = new Date().toISOString();
+    const okRegs = list.filter(r => okSet.has(String(r.edu_student_id))).map(r => r.id);
+    if (okRegs.length) await admin.from('crm_mock_registrations').update({ sms_at: now, sms_err: null }).in('id', okRegs);
+    for (const r of list.filter(r => !okSet.has(String(r.edu_student_id)))) await admin.from('crm_mock_registrations').update({ sms_err: String(fail[String(r.edu_student_id)] || res?.error || 'xato').slice(0, 200) }).eq('id', r.id);
+    const failed = list.length - okRegs.length;
+    await notifyAdmin(`📱 Kids Mock SMS (${esc(session)}): ${okRegs.length} ta yuborildi${res?.toStudent ? ` (${res.toStudent} tasi o‘quvchiga)` : ''}${failed ? `, ⚠️ ${failed} xato` : ''} · ${esc(t.mgr || t.full_name)}`);
+    await sendOrEdit(chatId, msgId, `${okRegs.length ? '✅' : '⚠️'} Yuborildi: <b>${okRegs.length}</b>${failed ? ` · ⚠️ xato: ${failed}${(res?.errors || [])[0] ? `\n<code>${esc(res.errors[0])}</code>` : ''}` : ''}`,
+      { inline_keyboard: [[ib('📱 SMS bo‘limi', 'tsm'), ib('⬅️ Panel', 'tmg')]] });
+  } finally { smsBusy.delete(chatId); }
+}
+// Ota-ona havolani bosdi: arizani shu chatga bog'lash + panel (sana, vaqt, xona, tasdiq, ilova)
+async function kmParentStart(chatId: number, id: number, sig: string, from: any) {
+  if (sig !== await kmSig(id)) return void send(chatId, '⚠️ Havola noto‘g‘ri yoki eskirgan.', { reply_markup: MENU });
+  const { data: r } = await admin.from('crm_mock_registrations').select('id,full_name,grade,session,room,status,chat_id,subject1,level,subject2,level2,confirm').eq('id', id).maybeSingle();
+  if (!r || r.status === 'Bekor') return void send(chatId, 'Ariza topilmadi yoki bekor qilingan. Savollar bo‘lsa: /aloqa', { reply_markup: MENU });
+  if (!r.chat_id) await admin.from('crm_mock_registrations').update({ chat_id: chatId, tg_username: from?.username || null }).eq('id', id).is('chat_id', null);
+  return kmParentPanel(chatId, id);
+}
+async function kmParentPanel(chatId: number, id: number) {
+  const { data: r } = await admin.from('crm_mock_registrations').select('id,full_name,grade,session,room,status,subject1,level,subject2,level2,confirm').eq('id', id).maybeSingle();
+  if (!r) return;
+  const sch = (await getSetting<Record<string, any>>('mockSchedule', {}))?.[r.session] || {};
+  const app = await miniAppUrl();
+  const kb: any[] = [];
+  if (!r.confirm) kb.push([ib('✅ Boraman', `att:y:${r.id}`), ib('❌ Bora olmayman', `att:n:${r.id}`)]);
+  if (app) kb.push([{ text: '📱 Ilova: natija va javoblar', web_app: { url: app } }]);
+  kb.push([ib('📋 Mening arizalarim', 'go:mine')]);
+  await send(chatId,
+    `👨‍👩‍👧 <b>Ota-ona paneli</b> · Kids Mock\n\n👤 <b>${esc(r.full_name)}</b> · ${esc(r.grade || '')}\n` +
+    `📅 ${sch.date ? esc(uzDate(sch.date)) : esc(r.session)} · ⏰ <b>${esc(sch.time || '09:00')}</b>\n🚪 Xona: <b>${esc(r.room)}</b>${sch.place ? `\n📍 ${esc(sch.place)}` : ''}\n` +
+    `📚 ${esc(r.subject1 || 'Matematika')} (${esc(r.level || '—')}) + ${esc(r.subject2 || 'Ingliz tili')} (${esc(r.level2 || '—')})\n🔖 KM-${r.id}${r.confirm ? `\nSiz: <b>${r.confirm === 'Boraman' ? '✅ Boraman' : '❌ Bora olmayman'}</b>` : ''}\n\n` +
+    `Imtihondan oldin eslatma, xona o‘zgarsa xabar va natija shu botga keladi.`, { reply_markup: { inline_keyboard: kb } });
+}
+
 // 📋 Menejer: ro'yxat va xonalar (botda) — xona bo'yicha ko'rish, ko'chirish, bekor/tiklash, dublikatlar
 const NAV = 'Navbatda';
 async function roomsCtx(t: Teacher) {
@@ -716,7 +837,7 @@ async function kmRooms(chatId: number, t: Teacher, msgId?: number) {
   if (dups.length) kb.push([ib(`👯 Dublikatlar (${dups.length})`, 'trd')]);
   if (bek) kb.push([ib(`❌ Bekor qilinganlar (${bek})`, 'trb:0')]);
   kb.push([ib('🔀 Guruh bo‘yicha qayta taqsimlash', 'trm')]);
-  kb.push([ib('📝 Testlar', 'tt'), ib('⬅️ Panel', 'tmg')]);
+  kb.push([ib('📝 Testlar', 'tt'), ib('📱 SMS', 'tsm')], [ib('⬅️ Panel', 'tmg')]);
   const seats = c.rooms.reduce((a, r) => a + (Number(r.capacity) || 30), 0);
   await sendOrEdit(chatId, msgId,
     `📋 <b>Ro‘yxat va xonalar</b> · ${esc(c.session)}\n👥 Faol: <b>${c.act.length}</b> · o‘rinlar: <b>${seats}</b>${c.act.length > seats ? ' ⚠️ o‘rin yetmaydi' : ''}${bek ? ` · ❌ bekor: ${bek}` : ''}\n` +
@@ -2003,7 +2124,7 @@ async function sendHome(chatId: number, firstName = '', userId?: number) {
   // Nazoratchi/ustozlar uchun: Excel ro'yxatni CRM'ga yuklash (ota-onalarga ko'rinmaydi)
   if (pr?.role === 'maktab') rows.unshift([ib('🏫 Maktab profili', 'sp:home')]);
   else if (pr) rows.push([ib('📥 Excel yuklash (CRM’ga ro‘yxat)', 'xl:start')], [ib('↩️ Excel importni bekor qilish', 'bu:list')], [ib('📸 Tadbir rasmlari', 'se:new'), ib('📝 O‘zlashtirish ballari', 'sm:new')]);
-  if (te?.mgr) rows.unshift([ib('🧒 Kids Mock: ro‘yxatga olish (menejer)', te.acting ? 'tm:h' : 'tmg')], [ib('📋 Kids Mock: ro‘yxat va xonalar', 'trl')], [ib('📝 Kids Mock testlari (yuklash)', 'tt')]);
+  if (te?.mgr) rows.unshift([ib('🧒 Kids Mock: ro‘yxatga olish (menejer)', te.acting ? 'tm:h' : 'tmg')], [ib('📋 Kids Mock: ro‘yxat va xonalar', 'trl')], [ib('📝 Kids Mock testlari (yuklash)', 'tt')], [ib('📱 Kids Mock: ota-onalarga SMS', 'tsm')]);
   else if (te?.status === 'active') rows.unshift([ib('👩‍🏫 Kids Mock: o‘quvchilarim', 'tm:h')]);
   if (app) rows.push([{ text: '📱 Ilovani ochish', web_app: { url: app } }]);
   const caption = '<b>Registan LC</b> — you belong here! 🧡\n\n' +
@@ -2640,7 +2761,7 @@ async function mgrSetActing(t: Teacher, tid: string | null) {
 async function mgrPanel(chatId: number, t: Teacher, msgId?: number) {
   const list = await kidsTeacherList();
   const kb: any[] = list.slice(0, 40).map(k => [ib(`${t.acting && t.edu_teacher_id === k.id ? '✅' : '👩‍🏫'} ${k.name} · ${k.groups} guruh`.slice(0, 60), `tmt:${k.id}`)]);
-  kb.push([ib('📋 Ro‘yxat va xonalar', 'trl'), ib('📝 Testlar', 'tt')]);
+  kb.push([ib('📋 Ro‘yxat va xonalar', 'trl'), ib('📝 Testlar', 'tt')], [ib('📱 Ota-onalarga SMS', 'tsm')]);
   if (t.acting) kb.push([ib('↩️ Menejer rejimidan chiqish', 'tmx')]);
   const app = await miniAppUrl();
   if (app) kb.push([{ text: '📱 Ilovada belgilash', web_app: { url: app + '#teacher' } }]);
@@ -2878,6 +2999,9 @@ async function onMessage(m: any) {
     if (text === '/hisobot') await answerReport(chatId);
     return;
   }
+  // Ota-ona paneli havolasi (SMS'dan): /start k<id>_<imzo>
+  const kp = raw.match(/^\/start\s+k(\d+)_([0-9a-f]{8})$/);
+  if (kp) { await setSession(chatId, null); return kmParentStart(chatId, Number(kp[1]), kp[2], m.from); }
   if (text === '/start' || text === '/menu' || text === BTN_HOME) {
     await setSession(chatId, null);
     return sendHome(chatId, m.from?.first_name || '', m.from?.id);
@@ -2909,6 +3033,18 @@ async function onMessage(m: any) {
 
   const s = await getSession(chatId);
   if (s.step?.startsWith('kt_')) return ktMessage(chatId, m, s, raw);
+  if (s.step === 'km_place') {
+    const t = await getActor(m.from?.id);
+    await setSession(chatId, null);
+    if (!t?.mgr) return void send(chatId, '⛔ Ruxsat yo‘q.', { reply_markup: MENU });
+    const place = raw.replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (place.length < 3) return void send(chatId, '📍 Manzilni yozing, masalan: Registan LC Globus filiali, 2-qavat');
+    const session = await teacherSession(t);
+    const sched = (await getSetting<Record<string, any>>('mockSchedule', {})) || {};
+    sched[session] = { ...(sched[session] || {}), place };
+    await admin.from('crm_settings').upsert({ key: 'mockSchedule', value: sched });
+    return kmSmsScreen(chatId, t);
+  }
   if (isSheetFile(m.document)) { if (s.step === 'sm_scores') return masteryFile(chatId, m, s); return handleEvalbeeFile(chatId, m); }
 
   if (s.step === 'km_parent') {
@@ -3145,11 +3281,19 @@ async function routeCallback(q: any) {
     if (tt) { await send(tt.chat_id, `✅ <b>${esc(tt.full_name)}</b>, siz ustoz sifatida tasdiqlandingiz!`, { reply_markup: MENU }); await teacherHome(tt.chat_id, tt as Teacher); }
     return void send(chatId, `✅ Ustoz tasdiqlandi: ${esc(bt?.full_name || data.slice(3))}`);
   }
-  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trd', 'tt', 'tn', 'ktn', 'kts'].includes(data)) {
+  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:|tsmy:|tsmgo:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trd', 'tt', 'tn', 'ktn', 'kts', 'tsm', 'tsp'].includes(data)) {
     const t = await getActor(q.from?.id);
     if (!t || t.status !== 'active') return void send(chatId, '⛔ Avval “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.', { reply_markup: MENU });
     const mid = q.message?.message_id as number | undefined;
     // 👔 Menejer: ustoz tanlash / rejimdan chiqish
+    if (/^ts(m|my|mgo|p)(:|$)/.test(data)) {
+      if (!t.mgr) return;
+      const [k, a] = data.split(':');
+      if (k === 'tsm') return kmSmsScreen(chatId, t, mid);
+      if (k === 'tsmy') return kmSmsConfirm(chatId, t, a === 'all' ? 'all' : 'new', mid);
+      if (k === 'tsmgo') return kmSmsSend(chatId, t, a === 'all' ? 'all' : 'new', mid);
+      if (k === 'tsp') { await setSession(chatId, 'km_place', {}); return sendOrEdit(chatId, mid, '📍 Imtihon manzilini yozing (SMS va eslatmalarda chiqadi), masalan:\n<code>Registan LC, Globus filiali</code>', { inline_keyboard: [[ib('⬅️ SMS', 'tsm')]] }); }
+    }
     if (/^(tt[a-z]*|tn[a-z]*|kt[a-z]+)(:|$)/.test(data)) {
       if (!t.mgr) return;
       return ktCallback(chatId, t, data, mid);

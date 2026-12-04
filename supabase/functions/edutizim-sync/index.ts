@@ -519,22 +519,39 @@ async function smsMeta(base: string, headers: Record<string, string>, raw = fals
     ...(raw ? { raw: { integ: JSON.stringify(integ).slice(0, 800), dev: JSON.stringify(dev).slice(0, 500), tpl: JSON.stringify(tpl).slice(0, 1200) } } : {})
   };
 }
-// Bir xil matn — bitta so'rov; shaxsiy matn (ism/qarz) — har biriga alohida
+// Bir xil matn — bitta so'rov; shaxsiy matn (ism/qarz) — har biriga alohida.
+// Edutizim: sekundiga 20 so'rovdan oshmaslik (5 tadan, oraliq bilan); "ParentNotFound" bo'lsa (fallbackStudent) — o'quvchining o'ziga.
+// Natijada okIds / failIds (o'quvchi id → xato) — qaysi o'quvchiga ketgani aniq bo'lsin.
 async function sendSms(base: string, headers: Record<string, string>, b: any) {
-  const target = { toStudent: b.to !== 'parent', toParent: b.to === 'parent' || b.to === 'both' };
-  const common = { integrationId: b.integrationId || null, ...(b.smsDeviceIds?.length ? { smsDeviceIds: b.smsDeviceIds } : {}), ...target };
-  const msgs: { ids: string[]; content: string }[] = Array.isArray(b.messages) ? b.messages.map((m: any) => ({ ids: [m.studentId], content: String(m.content || '').slice(0, 900) }))
-    : [{ ids: (b.studentIds || []).slice(0, 500), content: String(b.content || '').slice(0, 900) }];
-  let sent = 0, failed = 0; const errors: string[] = [];
+  const tgt = (to: string) => ({ toStudent: to !== 'parent', toParent: to === 'parent' || to === 'both' });
+  const common = { integrationId: b.integrationId || null, ...(b.smsDeviceIds?.length ? { smsDeviceIds: b.smsDeviceIds } : {}) };
+  const msgs: { ids: string[]; content: string; to: string }[] = Array.isArray(b.messages) ? b.messages.map((m: any) => ({ ids: [m.studentId], content: String(m.content || '').slice(0, 900), to: String(m.to || b.to || 'student') }))
+    : [{ ids: (b.studentIds || []).slice(0, 500), content: String(b.content || '').slice(0, 900), to: String(b.to || 'student') }];
+  let sent = 0, failed = 0, toStudent = 0; const errors: string[] = []; const okIds: string[] = []; const failIds: Record<string, string> = {};
+  const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+  const post = async (m: { ids: string[]; content: string }, to: string) => {
+    for (let a = 0; ; a++) {
+      try { const r = await postJson(base, headers, '/sms', { ...common, ...tgt(to), studentIds: m.ids, content: m.content }); if (r?.code && r.code !== 0) throw new Error(r.message); return; }
+      catch (e) { if (a < 2 && /requests per 1 second|Too Many|429/i.test(String((e as Error).message || e))) { await wait(600 * (a + 1)); continue; } throw e; }
+    }
+  };
   for (let i = 0; i < msgs.length; i += 5) {
+    if (i) await wait(350);
     await Promise.all(msgs.slice(i, i + 5).map(async m => {
       if (!m.ids.length || !m.content) return;
-      try { const r = await postJson(base, headers, '/sms', { ...common, studentIds: m.ids, content: m.content }); if (r?.code && r.code !== 0) throw new Error(r.message); sent += m.ids.length; }
-      catch (e) { failed += m.ids.length; if (errors.length < 3) errors.push(String((e as Error).message || e).slice(0, 160)); }
+      try { await post(m, m.to); sent += m.ids.length; okIds.push(...m.ids); }
+      catch (e) {
+        let err = String((e as Error).message || e);
+        if (b.fallbackStudent && m.to === 'parent' && /ParentNotFound/i.test(err)) {
+          try { await post(m, 'student'); sent += m.ids.length; toStudent += m.ids.length; okIds.push(...m.ids); return; } catch (e2) { err = String((e2 as Error).message || e2); }
+        }
+        failed += m.ids.length; m.ids.forEach(id => { failIds[id] = err.slice(0, 160); });
+        if (errors.length < 3) errors.push(err.slice(0, 160));
+      }
     }));
   }
-  await admin.from('crm_sync_log').insert({ source: 'edutizim-sms', ok: failed === 0, message: `SMS: ${sent} yuborildi, ${failed} xato · ${b.by || ''}`.slice(0, 300), stats: { sent, failed, errors, to: b.to, sample: msgs[0]?.content?.slice(0, 200) } });
-  return { ok: sent > 0 && failed === 0, sent, failed, errors };
+  await admin.from('crm_sync_log').insert({ source: 'edutizim-sms', ok: failed === 0, message: `SMS: ${sent} yuborildi${toStudent ? ` (${toStudent} tasi o‘quvchiga)` : ''}, ${failed} xato · ${b.by || ''}`.slice(0, 300), stats: { sent, failed, toStudent, errors, to: b.to, sample: msgs[0]?.content?.slice(0, 200) } });
+  return { ok: sent > 0 && failed === 0, sent, failed, toStudent, errors, okIds, failIds };
 }
 
 // 🔔 Kassa qo'ng'iroqchalari (shift-bells): guruhdan chiqqan yoki narxi o'zgargan o'quvchilar
