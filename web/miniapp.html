@@ -56,7 +56,7 @@
     <section id="v-mock" class="space-y-4">
       <div class="card p-5 space-y-2">
         <div class="text-lg font-black">🧒 Kids Mock</div>
-        <div class="text-sm">Ro‘yxatga olishni farzandingizning <b>Kids guruhi ustozi</b> qiladi (2–7-sinf). Ism va raqam Edutizim’dan olinadi, ikkala fan darajasini ustozlar belgilaydi.</div>
+        <div class="text-sm">Ro‘yxatga olishni farzandingizning <b>Kids guruhi ustozi</b> qiladi (2–8-sinf). Ism va raqam Edutizim’dan olinadi, ikkala fan darajasini ustozlar belgilaydi.</div>
         <div class="text-xs muted">Ariza shu Telegram’ga bog‘langan bo‘lsa, quyida ko‘rinadi. Natijani “📸 Tekshirish” bo‘limida bilasiz.</div>
       </div>
       <div class="card p-5 space-y-4 hidden" id="m-form">
@@ -914,10 +914,11 @@
       return `<div class="card p-3 space-y-2">
         <div class="flex items-center gap-2">
           <button class="min-w-0 flex-1 text-left" data-ti="${i}"><b class="block truncate">${x.mark ? lvI(x.mark) : '⬜'} ${esc(x.name)}</b>
-            <span class="block text-xs muted truncate">${esc(SUBJ[x.code] || x.subject)} · ${esc(x.group)}${x.reg?.grade ? ' · ' + esc(x.reg.grade) : ''}</span></button>
+            <span class="block text-xs muted truncate">${esc(SUBJ[x.code] || x.subject)} · ${esc(x.group)}${x.reg?.grade ? ' · ' + esc(x.reg.grade) : ''}${x.reg?.needParent ? ' · 📞 raqam yo‘q' : ''}</span></button>
           ${right}
         </div>
         ${x._msg ? `<div class="text-xs p-2 rounded-xl whitespace-pre-line" style="background:var(--soft)">${esc(x._msg)}</div>` : ''}
+        ${x.reg?.needParent && x.mark ? `<div class="flex gap-2 items-center"><input class="inp py-2 flex-1 min-w-0" inputmode="tel" placeholder="📞 Ota-ona raqami: +998 90 123 45 67" data-pin="${i}"><button class="chip px-3 shrink-0" data-psave="${i}">Saqlash</button></div>` : ''}
         ${x._canAsk ? `<button class="chip on w-full" data-ask="${i}">📨 Ustozga yuborish</button>` : ''}
         ${x._second ? x._second.codes.map(c => `<div class="grid grid-cols-3 gap-2 items-center"><div class="text-xs font-bold">${esc(SUBJ[c])}</div><button class="chip" data-s2="${c}" data-i="${i}" data-l="O">🟢 Oson</button><button class="chip" data-s2="${c}" data-i="${i}" data-l="Q">🔴 Qiyin</button></div>`).join('') : ''}
       </div>`;
@@ -978,7 +979,7 @@
       $('t-sheet-body').innerHTML = `<div class="flex items-start justify-between gap-2"><div><div class="font-black text-lg">${esc(x.name)}</div>
         <div class="text-xs muted">${esc(x.group)}${x.phone ? ' · ' + esc(x.phone) : ''}</div></div><button class="text-2xl leading-none px-2" data-close>×</button></div>
         <div class="text-sm">${esc(SUBJ[x.code] || x.subject)}${x.reg?.grade ? ' · 🏫 ' + esc(x.reg.grade) : gOf(x) ? ' · 🏫 ' + gOf(x) + '-sinf (taklif)' : ''}</div>
-        ${x.reg ? `<div class="text-xs p-3 rounded-2xl" style="background:var(--soft)">${esc(x.reg.label)}<br>🔖 KM-${x.reg.id} · 🚪 ${esc(x.reg.room)} · ${x.reg.inCrm ? '✓ CRM’da' : '⏳ boshqa fan darajasi kutilmoqda'}</div>` : ''}
+        ${x.reg ? `<div class="text-xs p-3 rounded-2xl" style="background:var(--soft)">${esc(x.reg.label)}<br>🔖 KM-${x.reg.id} · 🚪 ${esc(x.reg.room)} · ${x.reg.inCrm ? '✓ CRM’da' : '⏳ boshqa fan darajasi kutilmoqda'}<br>👨‍👩‍👧 Ota-ona: ${x.reg.phone ? esc((x.reg.parentName ? x.reg.parentName + ' · ' : '') + x.reg.phone) : '<b>raqam yo‘q</b>'}${x.reg.studentPhone ? ' · 📱 o‘quvchi: ' + esc(x.reg.studentPhone) : ''}</div>` : ''}
         ${x.reg ? '' : `<button class="chip w-full" data-gg>🏫 Sinfni tanlash</button>`}
         <div class="text-xs font-extrabold muted">Kids Mock darajasi — ${esc(x.subject)}${x.mark ? ` (hozir ${lvI(x.mark)} ${esc(x.mark)})` : ''}</div>
         <div class="grid grid-cols-2 gap-2"><button class="chip" data-tl="O">🟢 Oson</button><button class="chip" data-tl="Q">🔴 Qiyin</button></div>
@@ -996,6 +997,18 @@
       const t = e.target;
       const qb = t.closest('[data-q]'); if (qb) return quick(Number(qb.dataset.q), qb.dataset.l);
       const gb = t.closest('[data-g]'); if (gb) { haptic(); return openGrade(Number(gb.dataset.g)); }
+      const ps = t.closest('[data-psave]');
+      if (ps) {
+        const i = Number(ps.dataset.psave), x = tData.rows[i];
+        const inp = document.querySelector(`[data-pin="${i}"]`);
+        haptic(); ps.textContent = '⏳';
+        const r = await api('tParent', { regId: x.reg.id, phone: inp?.value || '' });
+        if (!r.ok) { haptic('err'); x._msg = r.error; return renderTeacher(); }
+        haptic('ok');
+        tData.rows.forEach(y => { if (y.sid === x.sid) y.reg = { ...y.reg, ...r.reg }; });
+        x._keep = true; x._msg = `✅ Ota-ona raqami saqlandi: ${r.reg.phone}` + (x._msg ? '\n' + x._msg : '');
+        return renderTeacher();
+      }
       const ab = t.closest('[data-ask]');
       if (ab) {
         const x = tData.rows[Number(ab.dataset.ask)];
