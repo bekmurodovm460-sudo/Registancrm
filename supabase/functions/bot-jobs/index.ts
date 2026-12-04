@@ -156,7 +156,7 @@ async function sendReminders(kind: '1d' | '2h' | 'manual', session: string, s: a
   const col = kind === '2h' ? 'reminded_2h_at' : 'reminded_1d_at';
   let q = admin.from('crm_mock_registrations').select('id,chat_id,full_name,room,confirm,status').eq('session', session).not('chat_id', 'is', null).not('status', 'in', '("Bekor","Kelmadi")');
   if (kind !== 'manual') q = q.is(col, null);
-  if (kind === '2h') q = q.or('confirm.is.null,confirm.neq."Bora olmayman"');
+  q = q.or('confirm.is.null,confirm.neq."Bora olmayman"'); // kela olmaydi deganlarga eslatma ketmaydi
   const { data: regs } = await q.limit(3000);
   let sent = 0, failed = 0;
   for (const r of regs || []) {

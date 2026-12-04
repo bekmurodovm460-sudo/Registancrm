@@ -5,6 +5,7 @@
 // Javob kaliti mijozga yuborilmaydi (faqat e'lon qilinganlari) — baholash shu yerda.
 // =========================================================
 import { admin, cors, getSecret, getSetting, json, tg } from '../_shared/common.ts';
+import { pickKmTest } from '../_shared/kmtest.ts';
 import { gradeAnswers } from '../_shared/omr.js';
 
 const enc = new TextEncoder();
@@ -77,7 +78,7 @@ Deno.serve(async req => {
       case 'init': {
         const [sessions, tests, keys, schools, regs] = await Promise.all([
           getSetting<string[]>('mockSessions', ['2026-11 (Noyabr Mock)']),
-          admin.from('crm_tests').select('code,title,kind,num_questions,num_options,q1_count,w1,w2,variant,session').eq('active', true).order('created_at', { ascending: false }).limit(30),
+          admin.from('crm_tests').select('code,title,kind,num_questions,num_options,q1_count,w1,w2,variant,session,grades').eq('active', true).order('created_at', { ascending: false }).limit(120),
           admin.from('crm_tests').select('code,title,kind,num_questions').eq('answers_published', true).order('created_at', { ascending: false }).limit(30),
           admin.from('crm_schools').select('id,data').order('id'),
           admin.from('crm_mock_registrations').select(REG_COLS).eq('chat_id', chatId).order('created_at', { ascending: false }).limit(20)
@@ -187,10 +188,8 @@ Deno.serve(async req => {
           if (!r) return json({ ok: false, error: 'Ariza topilmadi' });
           reg = r;
           const { data: ts } = await admin.from('crm_tests').select('*').eq('active', true).in('variant', [variantOf(r.subject1, r.level, r.subject2, r.level2), baseVariant(r.subject1, r.level)]).order('created_at', { ascending: false });
-          // Aniq variant (2-fan bilan) ustun, bo'lmasa 1-fan+daraja varianti
-          const exact = variantOf(r.subject1, r.level, r.subject2, r.level2);
-          const pool = (ts || []).filter((t: any) => t.variant === exact).length ? (ts || []).filter((t: any) => t.variant === exact) : (ts || []);
-          test = pool.find((t: any) => !t.session || t.session === r.session) || pool[0];
+          // Aniq variant (2-fan bilan) ustun, bo'lmasa 1-fan+daraja varianti; sinf kategoriyasi (2-3 / 4-6) mos test ustun
+          test = pickKmTest(ts || [], variantOf(r.subject1, r.level, r.subject2, r.level2), r);
           if (!test) return json({ ok: false, error: `${r.subject1 || 'Matematika'} · ${r.level || 'Oson'} + ${r.subject2 || 'Ingliz tili'} (${r.level2 || 'Oson'}) varianti uchun faol test hali kiritilmagan` });
           body.name = r.full_name;
         } else {

@@ -519,22 +519,110 @@ async function smsMeta(base: string, headers: Record<string, string>, raw = fals
     ...(raw ? { raw: { integ: JSON.stringify(integ).slice(0, 800), dev: JSON.stringify(dev).slice(0, 500), tpl: JSON.stringify(tpl).slice(0, 1200) } } : {})
   };
 }
-// Bir xil matn — bitta so'rov; shaxsiy matn (ism/qarz) — har biriga alohida
+// Bir xil matn — bitta so'rov; shaxsiy matn (ism/qarz) — har biriga alohida.
+// Edutizim: sekundiga 20 so'rovdan oshmaslik (5 tadan, oraliq bilan); "ParentNotFound" bo'lsa (fallbackStudent) — o'quvchining o'ziga.
+// Natijada okIds / failIds (o'quvchi id → xato) — qaysi o'quvchiga ketgani aniq bo'lsin.
 async function sendSms(base: string, headers: Record<string, string>, b: any) {
-  const target = { toStudent: b.to !== 'parent', toParent: b.to === 'parent' || b.to === 'both' };
-  const common = { integrationId: b.integrationId || null, ...(b.smsDeviceIds?.length ? { smsDeviceIds: b.smsDeviceIds } : {}), ...target };
-  const msgs: { ids: string[]; content: string }[] = Array.isArray(b.messages) ? b.messages.map((m: any) => ({ ids: [m.studentId], content: String(m.content || '').slice(0, 900) }))
-    : [{ ids: (b.studentIds || []).slice(0, 500), content: String(b.content || '').slice(0, 900) }];
-  let sent = 0, failed = 0; const errors: string[] = [];
+  const tgt = (to: string) => ({ toStudent: to !== 'parent', toParent: to === 'parent' || to === 'both' });
+  const common = { integrationId: b.integrationId || null, ...(b.smsDeviceIds?.length ? { smsDeviceIds: b.smsDeviceIds } : {}) };
+  const msgs: { ids: string[]; content: string; to: string }[] = Array.isArray(b.messages) ? b.messages.map((m: any) => ({ ids: [m.studentId], content: String(m.content || '').slice(0, 900), to: String(m.to || b.to || 'student') }))
+    : [{ ids: (b.studentIds || []).slice(0, 500), content: String(b.content || '').slice(0, 900), to: String(b.to || 'student') }];
+  let sent = 0, failed = 0, toStudent = 0; const errors: string[] = []; const okIds: string[] = []; const failIds: Record<string, string> = {};
+  const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+  const post = async (m: { ids: string[]; content: string }, to: string) => {
+    for (let a = 0; ; a++) {
+      try { const r = await postJson(base, headers, '/sms', { ...common, ...tgt(to), studentIds: m.ids, content: m.content }); if (r?.code && r.code !== 0) throw new Error(r.message); return; }
+      catch (e) { if (a < 2 && /requests per 1 second|Too Many|429/i.test(String((e as Error).message || e))) { await wait(600 * (a + 1)); continue; } throw e; }
+    }
+  };
   for (let i = 0; i < msgs.length; i += 5) {
+    if (i) await wait(350);
     await Promise.all(msgs.slice(i, i + 5).map(async m => {
       if (!m.ids.length || !m.content) return;
-      try { const r = await postJson(base, headers, '/sms', { ...common, studentIds: m.ids, content: m.content }); if (r?.code && r.code !== 0) throw new Error(r.message); sent += m.ids.length; }
-      catch (e) { failed += m.ids.length; if (errors.length < 3) errors.push(String((e as Error).message || e).slice(0, 160)); }
+      try { await post(m, m.to); sent += m.ids.length; okIds.push(...m.ids); }
+      catch (e) {
+        let err = String((e as Error).message || e);
+        if (b.fallbackStudent && m.to === 'parent' && /ParentNotFound/i.test(err)) {
+          try { await post(m, 'student'); sent += m.ids.length; toStudent += m.ids.length; okIds.push(...m.ids); return; } catch (e2) { err = String((e2 as Error).message || e2); }
+        }
+        failed += m.ids.length; m.ids.forEach(id => { failIds[id] = err.slice(0, 160); });
+        if (errors.length < 3) errors.push(err.slice(0, 160));
+      }
     }));
   }
-  await admin.from('crm_sync_log').insert({ source: 'edutizim-sms', ok: failed === 0, message: `SMS: ${sent} yuborildi, ${failed} xato · ${b.by || ''}`.slice(0, 300), stats: { sent, failed, errors, to: b.to, sample: msgs[0]?.content?.slice(0, 200) } });
-  return { ok: sent > 0 && failed === 0, sent, failed, errors };
+  await admin.from('crm_sync_log').insert({ source: 'edutizim-sms', ok: failed === 0, message: `SMS: ${sent} yuborildi${toStudent ? ` (${toStudent} tasi o‘quvchiga)` : ''}, ${failed} xato · ${b.by || ''}`.slice(0, 300), stats: { sent, failed, toStudent, errors, to: b.to, sample: msgs[0]?.content?.slice(0, 200) } });
+  return { ok: sent > 0 && failed === 0, sent, failed, toStudent, errors, okIds, failIds };
+}
+
+// 🔄 Kids Mock arizalari raqamlarini Edutizim'dan yangilash (Edutizim'dan FAQAT o'qiladi, yozish — faqat CRM jadvaliga).
+// Ota-ona raqami bo'lmasa — o'quvchining Edutizim raqami "phone" ga (phone_src='student'); qo'lda kiritilgan ('manual') raqamga tegilmaydi.
+const ph998 = (v: unknown) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length >= 9 ? '+998' + d.slice(-9) : null; };
+const nameKey = (s: unknown) => String(s ?? '').toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-zа-яё0-9]/gi, '');
+async function regPhones(base: string, headers: Record<string, string>, b: any) {
+  let session = b.session ? String(b.session) : '';
+  if (!session) {
+    const { data: last } = await admin.from('crm_mock_registrations').select('session').not('session', 'is', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+    session = String(last?.session || '');
+  }
+  const { data: regs } = await admin.from('crm_mock_registrations').select('id,full_name,phone,phone_src,parent_name,student_phone,edu_student_id').eq('session', session).neq('status', 'Bekor');
+  const list = (regs || []) as any[];
+  // edu_student_id yo'q arizalar — nusxadan aniq ism bo'yicha yagona moslik
+  const noId = list.filter(r => !r.edu_student_id);
+  if (noId.length) {
+    for (const r of noId) {
+      const first = String(r.full_name || '').replace(/\([^)]*\)/g, '').trim().split(/\s+/)[0];
+      if (!first) continue;
+      const { data: cand } = await admin.from('crm_edu_students').select('id,name:data->>fullName,fn:data->>firstName,ln:data->>lastName').ilike('data->>firstName', first).limit(50);
+      const k = nameKey(r.full_name);
+      const hit = ((cand || []) as any[]).filter(c => nameKey(c.name || `${c.fn} ${c.ln}`) === k || nameKey(`${c.fn} ${c.ln}`) === k || nameKey(`${c.ln} ${c.fn}`) === k);
+      if (hit.length === 1) r._newId = String(hit[0].id);
+    }
+  }
+  const ids = [...new Set(list.map(r => r.edu_student_id || r._newId).filter(Boolean).map(String))];
+  const cards = new Map<string, any>();
+  for (let i = 0; i < ids.length; i += 6) {
+    await Promise.all(ids.slice(i, i + 6).map(async id => { const st = await getStudent(base, headers, id).catch(() => null); if (st) cards.set(id, st); }));
+  }
+  const miss = ids.filter(id => !cards.has(id));
+  let live = cards.size;
+  for (let i = 0; i < miss.length; i += 150) {
+    const { data: st } = await admin.from('crm_edu_students').select('id,data').in('id', miss.slice(i, i + 150));
+    ((st || []) as any[]).forEach(x => cards.set(String(x.id), x.data || {}));
+  }
+  let updated = 0, parentFound = 0, fromStudent = 0;
+  const noPhone: { id: number; name: string }[] = [];
+  for (const r of list) {
+    const sid = String(r.edu_student_id || r._newId || '');
+    const c = sid ? cards.get(sid) : null;
+    const patch: Record<string, unknown> = {};
+    if (r._newId) patch.edu_student_id = r._newId;
+    if (c) {
+      const par = c.parent || {};
+      const mom = ph998(par.motherPhoneNumber), dad = ph998(par.fatherPhoneNumber), stu = ph998(c.phoneNumber);
+      const pname = String((mom ? par.motherName : dad ? par.fatherName : '') || '').trim();
+      if (stu && stu !== r.student_phone) patch.student_phone = stu;
+      // Ustiga yozish mumkin: bo'sh, avval Edutizim'dan olingan (parent/student) yoki o'quvchi raqamining o'zi. Qo'lda/ota-ona kiritgan raqam qoladi.
+      const canOverwrite = !r.phone || r.phone_src === 'parent' || r.phone_src === 'student' || (!!stu && r.phone === stu);
+      if (mom || dad) {
+        parentFound++;
+        if (canOverwrite && ((mom || dad) !== r.phone || r.phone_src !== 'parent')) Object.assign(patch, { phone: mom || dad, phone_src: 'parent' });
+        else if (!canOverwrite && r.phone === (mom || dad) && !r.phone_src) patch.phone_src = 'parent';
+        if (pname && (!r.parent_name || patch.phone_src === 'parent') && pname !== r.parent_name) patch.parent_name = pname;
+      } else if (canOverwrite) {
+        const v = stu || r.phone || ph998(r.student_phone);
+        if (v) { fromStudent++; if (v !== r.phone || r.phone_src !== 'student') Object.assign(patch, { phone: v, phone_src: 'student' }); }
+      }
+    } else if (!r.phone && r.student_phone) { fromStudent++; Object.assign(patch, { phone: r.student_phone, phone_src: 'student' }); }
+    const finalPhone = (patch.phone as string) || r.phone || (patch.student_phone as string) || r.student_phone;
+    if (!finalPhone) noPhone.push({ id: r.id, name: r.full_name });
+    if (Object.keys(patch).length) {
+      const { error } = await admin.from('crm_mock_registrations').update(patch).eq('id', r.id);
+      if (!error) updated++;
+    }
+  }
+  const res = { ok: true, session, checked: list.length, live, updated, parentFound, fromStudent, noPhone };
+  await admin.from('crm_sync_log').insert({ source: 'edu-reg-phones', ok: true, message: `Kids Mock raqamlari: ${list.length} tekshirildi, ${updated} yangilandi, ${fromStudent} tasiga o‘quvchi raqami · ${b.by || ''}`.slice(0, 300), stats: { ...res, noPhone: noPhone.length } });
+  return res;
 }
 
 // 🔔 Kassa qo'ng'iroqchalari (shift-bells): guruhdan chiqqan yoki narxi o'zgargan o'quvchilar
@@ -792,7 +880,7 @@ Deno.serve(async req => {
     const branches: { id: string; name: string }[] = auth.branches.map((b: any) => ({ id: String(b._id), name: b.name }));
     if (body.action === 'test') return json({ ok: true, branches });
     // 'cron' roli = ichki chaqiruv (pg_cron yoki Telegram bot admin bo'limi, x-cron-secret bilan)
-    if (['meta', 'pushLead', 'kassaMeta', 'kassaPay', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'smsMeta', 'sendSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice', 'paymentDates', 'studentTxMany', 'mustPayMany', 'employeeGet', 'studentGetMany'].includes(body.action)) {
+    if (['meta', 'pushLead', 'kassaMeta', 'kassaPay', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'smsMeta', 'sendSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice', 'paymentDates', 'studentTxMany', 'mustPayMany', 'employeeGet', 'studentGetMany', 'regPhones'].includes(body.action)) {
       let br = body.branchId ? branches.find(b => b.id === body.branchId) : branches[0];
       // Asosiy akkaunt ko'rmaydigan filial (masalan Imperial) — shu filial biriktirilgan shaxsiy akkaunt orqali (faqat o'qish va SMS)
       if (!br && body.branchId && ['kassaMeta', 'kassaTx', 'teacherReport', 'smsMeta', 'sendSms', 'studentTxMany', 'mustPayMany', 'absences', 'absenceRisk', 'read', 'commentsFor', 'comment'].includes(body.action)) {
@@ -896,6 +984,7 @@ Deno.serve(async req => {
         if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
         return json(await paymentDates(base, headers, body));
       }
+      if (body.action === 'regPhones') return json(await regPhones(base, headers, body));
       if (body.action === 'smsMeta') return json({ ok: true, ...(await smsMeta(base, headers, !!body.raw)) });
       if (body.action === 'sendSms') {
         if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);

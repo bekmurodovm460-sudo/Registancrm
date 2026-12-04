@@ -424,7 +424,10 @@
         // Aniq variant (2-fan bilan) ustun, bo'lmasa 1-fan+daraja varianti (serverdagi kabi)
         const exact = (data.mockTests || []).filter(t => t.variant === variantOf(reg.subject1, reg.level, reg.subject2, reg.level2));
         const list = exact.length ? exact : (data.mockTests || []).filter(t => t.variant === baseVariant(reg.subject1, reg.level));
-        const t = list.find(x => !x.session || x.session === reg.session) || list[0];
+        // Sinf kategoriyasi (2-3 / 4-6) mos test ustun, keyin kategoriyasiz; so'ng sessiya (serverdagi pickKmTest kabi)
+        const g = parseInt(String(reg.grade || ''), 10);
+        const sc = x => (Array.isArray(x.grades) && x.grades.length ? (g && x.grades.includes(g) ? 4 : 0) : 2) + (!x.session || x.session === reg.session ? 1 : 0);
+        const t = [...list].sort((a, b) => sc(b) - sc(a))[0];
         return t ? { ...t, kind: 'mock', reg } : null;
       }
       return (data.tests || []).find(t => t.code === $('c-test').value);
