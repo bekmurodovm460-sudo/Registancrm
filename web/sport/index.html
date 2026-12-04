@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sport Zal CRM</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#262a34;--tx:#e8eaf0;--mut:#8a90a0;--ac:#ff6a2b;--ok:#2fbf71;--bad:#e5484d;--warn:#f5a524}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{background:#11141a;border:1px solid var(--line);border-radius:8px;padding:9px 11px;width:100%}
+button{background:var(--ac);border:0;border-radius:8px;padding:9px 14px;cursor:pointer;font-weight:600;color:#fff}
+button.g{background:#232733;color:var(--tx)}button.r{background:var(--bad)}button.s{padding:5px 10px;font-size:13px}button.ok{background:var(--ok)}
+#login{max-width:340px;margin:16vh auto;padding:24px;background:var(--card);border-radius:14px}
+#app{display:none}
+nav{position:fixed;inset:0 auto 0 0;width:210px;background:var(--card);border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:3px;overflow:auto}
+nav h1{font-size:18px;margin:0 8px 12px}nav a{padding:9px 12px;border-radius:8px;color:var(--mut);cursor:pointer}
+nav a.on,nav a:hover{background:#232733;color:var(--tx)}
+main{margin-left:210px;padding:24px;max-width:1150px}
+h2{margin:0 0 16px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}.row>*{width:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card b{display:block;font-size:24px;margin-top:4px}.card span{color:var(--mut);font-size:13px}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;margin-bottom:16px}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);font-size:14px}th{color:var(--mut);font-weight:500}
+tr.c{cursor:pointer}tr.c:hover{background:#1d212b}
+.b{padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600}.b.faol{background:#16382a;color:var(--ok)}.b.tugagan{background:#3a1c1e;color:var(--bad)}.b.yangi{background:#2b2f3b;color:var(--mut)}
+.debt{color:var(--bad);font-weight:600}
+.modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
+.modal>div{background:var(--card);border-radius:14px;padding:22px;width:100%;max-width:540px;max-height:92vh;overflow:auto}
+label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
+.bars{display:flex;gap:8px;align-items:flex-end;height:120px}.bars div{flex:1;text-align:center;font-size:12px;color:var(--mut)}.bars i{display:block;background:var(--ac);border-radius:5px 5px 0 0;margin-bottom:4px;min-height:2px}
+.pick div{padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer}.pick div:hover{background:#232733}
+#toast{position:fixed;bottom:20px;right:20px;background:#232733;padding:12px 16px;border-radius:10px;display:none;z-index:99;max-width:80vw}
+.mut{color:var(--mut)}
+@media(max-width:760px){nav{position:static;width:auto;flex-direction:row;overflow:auto;border:0}nav h1{display:none}nav a{white-space:nowrap}main{margin:0;padding:14px}table{display:block;overflow:auto}}
+</style></head><body>
+<div id="login"><h2>🏋️ Sport Zal CRM</h2><label>Email</label><input id="em" type="email"><label>Parol</label><input id="pw" type="password">
+<p id="lerr" style="color:var(--bad);min-height:1em"></p><button id="bin" style="width:100%">Kirish</button>
+<p class="mut" style="text-align:center"><a href="#" id="bup" style="color:var(--ac)">Yangi xodim — ro'yxatdan o'tish</a><br><small>Birinchi ro'yxatdan o'tgan — admin.</small></p></div>
+<div id="app"><nav id="nav"></nav><main id="main"></main></div><div id="toast"></div>
+<script src="config.js"></script><script type="module" src="app.js"></script>
+</body></html>

@@ -1,0 +1,7 @@
+# To'lov va bot webhooklari JWT yubormaydi — ularni o'zi tekshiradi.
+[functions.gym-bot]
+verify_jwt = false
+[functions.gym-pay]
+verify_jwt = false
+[functions.gym-admin]
+verify_jwt = false
