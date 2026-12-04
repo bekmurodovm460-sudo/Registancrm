@@ -860,7 +860,7 @@ async function kmRooms(chatId: number, t: Teacher, msgId?: number) {
   if (bek) kb.push([ib(`❌ Bekor qilinganlar (${bek})`, 'trb:0')]);
   kb.push([ib('🔀 Guruh bo‘yicha qayta taqsimlash', 'trm')]);
   kb.push([ib('🔄 Raqamlarni Edutizim’dan yangilash', 'trph')]);
-  kb.push([ib('📝 Testlar', 'tt'), ib('📱 SMS', 'tsm')], [ib('⬅️ Panel', 'tmg')]);
+  kb.push([ib('📝 Testlar', 'tt'), ib('📱 SMS', 'tsm')], [ib('🖥 CRM', 'trk'), ib('⬅️ Panel', 'tmg')]);
   const seats = c.rooms.reduce((a, r) => a + (Number(r.capacity) || 30), 0);
   await sendOrEdit(chatId, msgId,
     `📋 <b>Ro‘yxat va xonalar</b> · ${esc(c.session)}\n👥 Faol: <b>${c.act.length}</b> · o‘rinlar: <b>${seats}</b>${c.act.length > seats ? ' ⚠️ o‘rin yetmaydi' : ''}${bek ? ` · ❌ bekor: ${bek}` : ''}\n📞 ✅ keladi: <b>${yes}</b> · ❔ qo‘ng‘iroq qilinmagan: <b>${notCalled}</b> · ❌ kela olmaydi: <b>${c.no.length}</b> (xonadan chiqarilgan)${c.pend.length ? `\n⏳ Daraja kutilmoqda: <b>${c.pend.length}</b> (CRM’ga tushmagan, SMS ketmaydi)` : ''}\n` +
@@ -1016,6 +1016,141 @@ async function kmCancelled(chatId: number, t: Teacher, page: number, msgId?: num
   kb.push(...pager(pg, pages, p => `trb:${p}`));
   kb.push([ib('⬅️ Xonalar', 'trl')]);
   await sendOrEdit(chatId, msgId, `❌ <b>Bekor qilinganlar</b> (${rs.length}) · ${esc(c.session)}\nTiklash uchun tanlang:`, { inline_keyboard: kb });
+}
+
+// =========================================================
+// 🖥 CRM boshqaruvi (menejer, botda): bitta menyu — qidiruv, qo'ng'iroq, xonalar, Excel, sana/xonalar sozlamalari
+// =========================================================
+async function setSettingNow(key: string, value: unknown) {
+  await admin.from('crm_settings').upsert({ key, value });
+  settingCache.delete(key);
+}
+async function kmCrmMenu(chatId: number, t: Teacher, msgId?: number) {
+  const c = await roomsCtx(t);
+  const sch = ((await getSetting<Record<string, any>>('mockSchedule', {})) || {})[c.session] || {};
+  const yes = c.act.filter(r => r.confirm === 'Boraman').length, notCalled = c.act.filter(r => !r.confirm).length;
+  const bek = c.all.filter(r => r.status === 'Bekor').length;
+  const kb: any[] = [
+    [ib('🔎 Qidirish (ism / raqam / KM-…)', 'trq')],
+    [ib('📋 Ro‘yxat va xonalar', 'trl'), ib(`📞 Qo‘ng‘iroq (${notCalled})`, 'trc:0')],
+    [ib(`⏳ Daraja kutilmoqda (${c.pend.length})`, 'trp:0'), ib(`❌ Kela olmaydi (${c.no.length})`, 'trn:0')],
+    [ib('🧒 Ro‘yxatga olish', 'tmg'), ib('🔄 Raqamlar', 'trph')],
+    [ib('📱 SMS', 'tsm'), ib('📝 Testlar', 'tt'), ib('📥 Excel', 'trxl')],
+    [ib('⚙️ Sana, vaqt va xonalar', 'trs')],
+  ];
+  await sendOrEdit(chatId, msgId,
+    `🖥 <b>CRM · Kids Mock</b> · ${esc(c.session)}\n📅 ${sch.date ? esc(uzDate(sch.date)) : '⚠️ sana yo‘q'} · ⏰ ${esc(sch.time || '09:00')}${sch.place ? ` · 📍 ${esc(sch.place)}` : ''}\n\n` +
+    `👥 CRM’da: <b>${c.act.length + c.no.length}</b> · ✅ keladi: <b>${yes}</b> · ❔ qo‘ng‘iroq qilinmagan: <b>${notCalled}</b> · ❌ kela olmaydi: <b>${c.no.length}</b>\n` +
+    `⏳ daraja kutilmoqda: ${c.pend.length}${bek ? ` · bekor: ${bek}` : ''}\n🚪 ${c.rooms.map(r => `${esc(r.name)}: ${c.act.filter(x => x.room === r.name).length}/${Number(r.capacity) || 30}`).join(' · ')}`,
+    { inline_keyboard: kb });
+}
+// 🔎 Qidiruv: ism bo'lagi, raqam (kamida 4 ta oxirgi raqam) yoki KM-raqam
+async function kmSearch(chatId: number, t: Teacher, q: string) {
+  const c = await roomsCtx(t);
+  const n = (x: unknown) => String(x || '').toLowerCase().replace(/[‘’ʻʼ`´']/g, '').replace(/\s+/g, ' ').trim();
+  const km = q.match(/^\s*(?:km[-\s]?)?(\d{1,5})\s*$/i);
+  const dig = q.replace(/\D/g, '');
+  let rs: any[];
+  if (km && dig.length <= 5) rs = c.all.filter(r => r.id === Number(km[1]));
+  else if (dig.length >= 4) rs = c.all.filter(r => [r.phone, r.student_phone].some(p => String(p || '').replace(/\D/g, '').includes(dig)));
+  else { const w = n(q).split(' ').filter(Boolean); rs = c.all.filter(r => w.every(x => n(r.full_name).includes(x))); }
+  const kb: any[] = rs.slice(0, 20).map(r => [ib(`${r.status === 'Bekor' ? '🚫' : r.status === KM_PENDING ? '⏳' : r.confirm === 'Boraman' ? '✅' : kmDeclined(r) ? '❌' : '❔'} ${shortName(r.full_name, 26)} · KM-${r.id}`, `tre:${r.id}`)]);
+  kb.push([ib('🔎 Yana qidirish', 'trq'), ib('🖥 CRM', 'trk')]);
+  if (rs.length === 1) { await setSession(chatId, null); return kmRegCard(chatId, t, rs[0].id); }
+  await setSession(chatId, 'km_search', {});
+  await send(chatId, rs.length ? `🔎 “${esc(q)}” — ${rs.length} ta topildi${rs.length > 20 ? ' (birinchi 20 tasi)' : ''}. Tanlang yoki yana yozing:` : `🔎 “${esc(q)}” bo‘yicha ariza topilmadi (${esc(c.session)}). Boshqacha yozib ko‘ring.`, { reply_markup: { inline_keyboard: kb } });
+}
+// 📥 Excel: sessiyaning barcha arizalari (xona, qo'ng'iroq, raqamlar)
+async function kmExcel(chatId: number, t: Teacher) {
+  const session = await teacherSession(t);
+  const { data } = await admin.from('crm_mock_registrations').select('*').eq('session', session).order('id');
+  const regs = (data || []) as any[];
+  const rows = regs.map(r => ({
+    'Ariza': `KM-${r.id}`, 'F.I.Sh.': r.full_name, 'Sinf': r.grade || '', '1-fan': r.subject1 || '', 'Daraja': r.level || '', '2-fan': r.subject2 || '', '2-fan darajasi': r.level2 || '',
+    'O‘qituvchi': r.teacher || '', 'Ota-ona': r.parent_name || '', 'Ota-ona tel.': r.phone || r.student_phone || '', 'Raqam manbai': r.phone_src === 'student' || (!r.phone && r.student_phone) ? 'o‘quvchi raqami' : r.phone_src === 'manual' ? 'qo‘lda' : r.phone ? 'ota-ona' : '',
+    'O‘quvchi tel.': r.student_phone || '', 'Xona': kmDeclined(r) ? 'xonasiz (kela olmaydi)' : r.room || '', 'Holat': r.status || '',
+    'Qo‘ng‘iroq': r.confirm === 'Boraman' ? 'Keladi' : kmDeclined(r) ? 'Kela olmaydi' : '', 'Kim belgiladi': r.called_by || (r.confirm ? 'ota-ona (bot)' : ''), 'SMS': r.sms_at ? 'yuborilgan' : r.sms_err ? 'xato' : '',
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Ariza': '—' }]);
+  ws['!cols'] = [8, 28, 7, 12, 7, 12, 7, 22, 16, 15, 14, 15, 18, 16, 12, 22, 10].map(wch => ({ wch }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Arizalar');
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  form.append('document', new Blob([new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `KidsMock_${session.replace(/[^\p{L}\d]+/gu, '_').slice(0, 30)}.xlsx`);
+  form.append('caption', `📥 Kids Mock arizalari · ${session}\n${regs.length} ta ariza`);
+  const r = await tg(await token(), 'sendDocument', form);
+  if (!r?.ok) await send(chatId, '⚠️ Excel faylni yuborib bo‘lmadi.');
+}
+// ⚙️ Sana, vaqt, manzil, xonalar, sessiyalar
+async function kmSettings(chatId: number, t: Teacher, msgId?: number, note = '') {
+  const [session, ss, rooms] = [await teacherSession(t), await getSetting<string[]>('mockSessions', []), await getSetting<Room[]>('mockRooms', DEF_ROOMS)];
+  const sch = ((await getSetting<Record<string, any>>('mockSchedule', {})) || {})[session] || {};
+  await sendOrEdit(chatId, msgId,
+    `${note ? note + '\n\n' : ''}⚙️ <b>Kids Mock sozlamalari</b>\n🗓 Sessiya: <b>${esc(session)}</b>${ss.length > 1 ? ` (jami ${ss.length})` : ''}\n📅 Sana: <b>${sch.date ? esc(uzDate(sch.date)) : '—'}</b>\n⏰ Vaqt: <b>${esc(sch.time || '09:00')}</b>\n📍 Manzil: <b>${esc(sch.place || '—')}</b>\n🚪 Xonalar: ${rooms.map(r => `${esc(r.name)} (${Number(r.capacity) || 30})`).join(', ')}\n\nSana/vaqt eslatmalar va SMS’da ishlatiladi. Bot ota-onalarga 1 kun va 2 soat oldin eslatma yuboradi.`,
+    { inline_keyboard: [[ib('📅 Sana', 'trsd'), ib('⏰ Vaqt', 'trst'), ib('📍 Manzil', 'trsp')], [ib('🚪 Xonalar va sig‘imi', 'trsr')], [ib('🗓 Sessiyani tanlash', 'trss'), ib('➕ Yangi sessiya', 'trsn')], [ib('🖥 CRM', 'trk')]] });
+}
+const KM_SET_ASK: Record<string, string> = {
+  km_date: '📅 Imtihon sanasini yozing, masalan: <code>06.12.2026</code>',
+  km_time: '⏰ Boshlanish vaqtini yozing, masalan: <code>09:00</code>',
+  km_place: '📍 Imtihon manzilini yozing, masalan: <code>Qarshi Globus filiali</code>',
+  km_rooms: '🚪 Xonalar va sig‘imini yozing, har qatorda bittasi:\n<code>1-xona:15\n2-xona:15\n3-xona:15</code>\n\n⚠️ Ro‘yxatdan olib tashlangan xonadagi o‘quvchilar o‘sha xonada qoladi — keyin “🔀 qayta taqsimlash”ni bosing.',
+  km_ses: '➕ Yangi sessiya nomini yozing, masalan: <code>2027-01-10 (Yanvar Mock)</code>\nU ro‘yxat boshiga qo‘shiladi va joriy sessiya bo‘ladi.',
+};
+async function kmSettingsAsk(chatId: number, step: string, msgId?: number) {
+  await setSession(chatId, step, { back: 'trs' });
+  await sendOrEdit(chatId, msgId, KM_SET_ASK[step], { inline_keyboard: [[ib('⬅️ Sozlamalar', 'trs')]] });
+}
+// Matn javobi: true — ushlandi
+async function kmSettingsInput(chatId: number, t: Teacher, step: string, raw: string): Promise<string | null> {
+  const session = await teacherSession(t);
+  const sched = (await getSetting<Record<string, any>>('mockSchedule', {})) || {};
+  const put = async (patch: Record<string, unknown>) => { sched[session] = { ...(sched[session] || {}), ...patch }; await setSettingNow('mockSchedule', sched); };
+  if (step === 'km_date') {
+    const m = raw.match(/^\s*(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})\s*$/) || null, iso = raw.match(/^\s*(\d{4})-(\d{2})-(\d{2})\s*$/);
+    const [y, mo, d] = iso ? [iso[1], iso[2], iso[3]] : m ? [m[3], m[2].padStart(2, '0'), m[1].padStart(2, '0')] : [];
+    const dt = y ? new Date(`${y}-${mo}-${d}T00:00:00Z`) : null;
+    if (!dt || isNaN(+dt) || dt.getUTCDate() !== Number(d)) return '⚠️ Sanani <code>06.12.2026</code> ko‘rinishida yozing.';
+    await put({ date: `${y}-${mo}-${d}` });
+    return `✅ Sana: <b>${esc(uzDate(`${y}-${mo}-${d}`))}</b>`;
+  }
+  if (step === 'km_time') {
+    const m = raw.match(/^\s*(\d{1,2})[:.](\d{2})\s*$/);
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return '⚠️ Vaqtni <code>09:00</code> ko‘rinishida yozing.';
+    await put({ time: `${m[1].padStart(2, '0')}:${m[2]}` });
+    return `✅ Vaqt: <b>${m[1].padStart(2, '0')}:${m[2]}</b>`;
+  }
+  if (step === 'km_place') {
+    const place = raw.replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (place.length < 3) return '⚠️ Manzilni to‘liqroq yozing.';
+    await put({ place });
+    return `✅ Manzil: <b>${esc(place)}</b>`;
+  }
+  if (step === 'km_rooms') {
+    const rooms = raw.split(/\n|;/).map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^(.+?)\s*[:\-–]\s*(\d{1,3})$/); return m ? { name: m[1].trim().slice(0, 30), capacity: Number(m[2]) } : { name: l.slice(0, 30), capacity: 30 }; });
+    if (!rooms.length || rooms.some(r => !r.name || r.capacity < 1) || new Set(rooms.map(r => r.name)).size !== rooms.length || rooms.some(r => r.name === NAV)) return '⚠️ Har qatorda <code>xona:sig‘im</code> yozing, nomlar takrorlanmasin.';
+    await setSettingNow('mockRooms', rooms);
+    return `✅ Xonalar: ${rooms.map(r => `${esc(r.name)} (${r.capacity})`).join(', ')}`;
+  }
+  if (step === 'km_ses') {
+    const name = raw.replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (name.length < 4) return '⚠️ Sessiya nomini to‘liqroq yozing.';
+    const ss = await getSetting<string[]>('mockSessions', []);
+    if (!ss.includes(name)) await setSettingNow('mockSessions', [name, ...ss]);
+    await setActorSession(t, name);
+    return `✅ Yangi sessiya: <b>${esc(name)}</b> (joriy)`;
+  }
+  return null;
+}
+// Joriy sessiyani saqlash: menejer (yoki ustoz nomidan ishlayotgan menejer) — crm_km_managers, ustoz — crm_exam_teachers
+async function setActorSession(t: Teacher, session: string | null) {
+  if (t.mgr && (t.acting || !t.edu_teacher_id)) await admin.from('crm_km_managers').upsert({ tg_id: t.tg_id, acting_teacher: t.acting ? t.edu_teacher_id : null, acting_name: t.acting || null, session, updated_at: new Date().toISOString() });
+  else await admin.from('crm_exam_teachers').update({ session, updated_at: new Date().toISOString() }).eq('tg_id', t.tg_id);
+}
+async function kmSessionPick(chatId: number, t: Teacher, msgId?: number) {
+  const ss = await getSetting<string[]>('mockSessions', []);
+  const cur = await teacherSession(t);
+  await sendOrEdit(chatId, msgId, '🗓 Qaysi sessiya bilan ishlaysiz? (ro‘yxat, SMS, Excel shu sessiya bo‘yicha)', { inline_keyboard: [...ss.slice(0, 12).map((x, i) => [ib(`${x === cur ? '✅ ' : ''}${x}`, `trsx:${i}`)]), [ib('⬅️ Sozlamalar', 'trs')]] });
 }
 // 🔄 Ro'yxat raqamlarini Edutizim'dan yangilash (Edutizim'dan faqat o'qiladi): ota-ona raqami bo'lmasa — o'quvchi raqami
 async function kmRefreshPhones(chatId: number, t: Teacher, msgId?: number) {
@@ -2288,7 +2423,7 @@ async function sendHome(chatId: number, firstName = '', userId?: number) {
   // Nazoratchi/ustozlar uchun: Excel ro'yxatni CRM'ga yuklash (ota-onalarga ko'rinmaydi)
   if (pr?.role === 'maktab') rows.unshift([ib('🏫 Maktab profili', 'sp:home')]);
   else if (pr) rows.push([ib('📥 Excel yuklash (CRM’ga ro‘yxat)', 'xl:start')], [ib('↩️ Excel importni bekor qilish', 'bu:list')], [ib('📸 Tadbir rasmlari', 'se:new'), ib('📝 O‘zlashtirish ballari', 'sm:new')]);
-  if (te?.mgr) rows.unshift([ib('🧒 Kids Mock: ro‘yxatga olish (menejer)', te.acting ? 'tm:h' : 'tmg')], [ib('📋 Kids Mock: ro‘yxat va xonalar', 'trl')], [ib('📝 Kids Mock testlari (yuklash)', 'tt')], [ib('📱 Kids Mock: ota-onalarga SMS', 'tsm')]);
+  if (te?.mgr) rows.unshift([ib('🖥 CRM boshqaruvi (Kids Mock)', 'trk')], [ib('🧒 Kids Mock: ro‘yxatga olish (menejer)', te.acting ? 'tm:h' : 'tmg')], [ib('📋 Kids Mock: ro‘yxat va xonalar', 'trl')], [ib('📝 Kids Mock testlari (yuklash)', 'tt')], [ib('📱 Kids Mock: ota-onalarga SMS', 'tsm')]);
   else if (te?.status === 'active') rows.unshift([ib('👩‍🏫 Kids Mock: o‘quvchilarim', 'tm:h')]);
   if (app) rows.push([{ text: '📱 Ilovani ochish', web_app: { url: app } }]);
   const caption = '<b>Registan LC</b> — you belong here! 🧡\n\n' +
@@ -2929,6 +3064,7 @@ async function mgrSetActing(t: Teacher, tid: string | null) {
 async function mgrPanel(chatId: number, t: Teacher, msgId?: number) {
   const list = await kidsTeacherList();
   const kb: any[] = list.slice(0, 40).map(k => [ib(`${t.acting && t.edu_teacher_id === k.id ? '✅' : '👩‍🏫'} ${k.name} · ${k.groups} guruh`.slice(0, 60), `tmt:${k.id}`)]);
+  kb.unshift([ib('🖥 CRM boshqaruvi', 'trk')]);
   kb.push([ib('📋 Ro‘yxat va xonalar', 'trl'), ib('📝 Testlar', 'tt')], [ib('📱 Ota-onalarga SMS', 'tsm')]);
   if (t.acting) kb.push([ib('↩️ Menejer rejimidan chiqish', 'tmx')]);
   const app = await miniAppUrl();
@@ -3201,17 +3337,15 @@ async function onMessage(m: any) {
 
   const s = await getSession(chatId);
   if (s.step?.startsWith('kt_')) return ktMessage(chatId, m, s, raw);
-  if (s.step === 'km_place') {
+  if (s.step && ['km_place', 'km_date', 'km_time', 'km_rooms', 'km_ses', 'km_search'].includes(s.step) && raw && !raw.startsWith('/')) {
     const t = await getActor(m.from?.id);
+    if (!t?.mgr) { await setSession(chatId, null); return void send(chatId, '⛔ Ruxsat yo‘q.', { reply_markup: MENU }); }
+    if (s.step === 'km_search') return kmSearch(chatId, t, raw.slice(0, 60));
+    const res = await kmSettingsInput(chatId, t, s.step, raw);
+    if (res?.startsWith('⚠️')) return void send(chatId, res, { reply_markup: { inline_keyboard: [[ib('⬅️ Bekor', s.data?.back === 'trs' ? 'trs' : 'tsm')]] } });
     await setSession(chatId, null);
-    if (!t?.mgr) return void send(chatId, '⛔ Ruxsat yo‘q.', { reply_markup: MENU });
-    const place = raw.replace(/\s+/g, ' ').trim().slice(0, 120);
-    if (place.length < 3) return void send(chatId, '📍 Manzilni yozing, masalan: Registan LC Globus filiali, 2-qavat');
-    const session = await teacherSession(t);
-    const sched = (await getSetting<Record<string, any>>('mockSchedule', {})) || {};
-    sched[session] = { ...(sched[session] || {}), place };
-    await admin.from('crm_settings').upsert({ key: 'mockSchedule', value: sched });
-    return kmSmsScreen(chatId, t);
+    const t2 = (await getActor(m.from?.id)) || t;
+    return s.data?.back === 'trs' ? kmSettings(chatId, t2, undefined, res || '') : kmSmsScreen(chatId, t2);
   }
   if (isSheetFile(m.document)) { if (s.step === 'sm_scores') return masteryFile(chatId, m, s); return handleEvalbeeFile(chatId, m); }
 
@@ -3449,7 +3583,7 @@ async function routeCallback(q: any) {
     if (tt) { await send(tt.chat_id, `✅ <b>${esc(tt.full_name)}</b>, siz ustoz sifatida tasdiqlandingiz!`, { reply_markup: MENU }); await teacherHome(tt.chat_id, tt as Teacher); }
     return void send(chatId, `✅ Ustoz tasdiqlandi: ${esc(bt?.full_name || data.slice(3))}`);
   }
-  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trp:|trlv:|trsk:|tra:|trc:|trn:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:|tsmy:|tsmgo:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trd', 'trph', 'tt', 'tn', 'ktn', 'kts', 'tsm', 'tsp'].includes(data)) {
+  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trp:|trlv:|trsk:|tra:|trc:|trn:|trsx:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:|tsmy:|tsmgo:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trd', 'trph', 'trk', 'trq', 'trxl', 'trs', 'trsd', 'trst', 'trsp', 'trsr', 'trsn', 'trss', 'tt', 'tn', 'ktn', 'kts', 'tsm', 'tsp'].includes(data)) {
     const t = await getActor(q.from?.id);
     if (!t || t.status !== 'active') return void send(chatId, '⛔ Avval “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.', { reply_markup: MENU });
     const mid = q.message?.message_id as number | undefined;
@@ -3483,6 +3617,13 @@ async function routeCallback(q: any) {
       if (k === 'trp') return kmPending(chatId, t, Number(a) || 0, mid);
       if (k === 'trph') return kmRefreshPhones(chatId, t, mid);
       if (k === 'tra') return kmAttendCb(chatId, t, Number(a), b, mid);
+      if (k === 'trk') { await setSession(chatId, null); return kmCrmMenu(chatId, t, mid); }
+      if (k === 'trq') { await setSession(chatId, 'km_search', {}); return sendOrEdit(chatId, mid, '🔎 O‘quvchi ismi (yoki bir qismi), telefon raqami (kamida oxirgi 4 ta raqam) yoki ariza raqamini (KM-12) yozing:', { inline_keyboard: [[ib('🖥 CRM', 'trk')]] }); }
+      if (k === 'trxl') { await kmExcel(chatId, t); return; }
+      if (k === 'trs') { await setSession(chatId, null); return kmSettings(chatId, t, mid); }
+      if (k === 'trsd' || k === 'trst' || k === 'trsp' || k === 'trsr' || k === 'trsn') return kmSettingsAsk(chatId, ({ trsd: 'km_date', trst: 'km_time', trsp: 'km_place', trsr: 'km_rooms', trsn: 'km_ses' } as any)[k], mid);
+      if (k === 'trss') return kmSessionPick(chatId, t, mid);
+      if (k === 'trsx') { const ss = await getSetting<string[]>('mockSessions', []); const name = ss[Number(a)]; if (name) { await setActorSession(t, name); const t2 = await getActor(q.from?.id); return kmSettings(chatId, t2 || t, mid, `✅ Joriy sessiya: <b>${esc(name)}</b>`); } return kmSettings(chatId, t, mid); }
       if (k === 'trc' || k === 'trn') return kmCallList(chatId, t, k === 'trc' ? 'c' : 'n', Number(a) || 0, mid);
       if (k === 'trlv') { const [, id, cd, L] = data.split(':'); return kmMgrLevel(chatId, t, Number(id), cd, L, mid); }
       if (k === 'trsk') return kmMgrAsk(chatId, t, Number(a), mid);
@@ -3524,8 +3665,7 @@ async function routeCallback(q: any) {
     if (data === 'tse') return teacherSessions(chatId, mid);
     const ss = await mockSessions();
     const session = ss[Number(data.slice(4))] || ss[0] || null;
-    if (t.mgr && (t.acting || !t.edu_teacher_id)) await admin.from('crm_km_managers').upsert({ tg_id: t.tg_id, acting_teacher: t.acting ? t.edu_teacher_id : null, acting_name: t.acting || null, session, updated_at: new Date().toISOString() });
-    else await admin.from('crm_exam_teachers').update({ session, updated_at: new Date().toISOString() }).eq('tg_id', t.tg_id);
+    await setActorSession(t, session);
     return teacherHome(chatId, { ...t, session }, mid);
   }
   if (data.startsWith('t:')) return pickTest(chatId, data.slice(2));
