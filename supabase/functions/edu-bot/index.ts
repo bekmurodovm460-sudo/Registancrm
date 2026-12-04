@@ -3953,16 +3953,17 @@ async function examTeacherSet(chatId: number, tgId: number, active: boolean) {
 // 🧒 Kids ustozlar: guruh nomida "Kids" bo'lmasa ham barcha guruhlari Kids Mock'ga ochiladi (imtihon boti)
 async function kidsTeachersView(chatId: number) {
   const cur = (await getSetting<Record<string, string>>('kidsTeachers', {})) || {};
+  const groups = (await getSetting<Record<string, string>>('kidsGroups', {})) || {};
   const { data } = await admin.rpc('crm_edu_links', { p_teacher: null, p_student: null });
   const m = new Map<string, { name: string; subj: Set<string>; n: Set<string>; kidsGr: boolean }>();
   for (const l of (data as any[]) || []) {
     if (!l.subject || !l.teacher_id) continue;
     const x = m.get(l.teacher_id) || m.set(l.teacher_id, { name: l.teacher_name, subj: new Set(), n: new Set(), kidsGr: false }).get(l.teacher_id)!;
-    x.subj.add(l.subject); x.n.add(l.student_id); if (/kids/i.test(String(l.group_name || ''))) x.kidsGr = true;
+    x.subj.add(l.subject); x.n.add(l.student_id); if (/kids/i.test(String(l.group_name || '')) || groups[l.group_id]) x.kidsGr = true;
   }
   const list = [...m.entries()].sort((a, b) => Number(!!cur[b[0]]) - Number(!!cur[a[0]]) || a[1].name.localeCompare(b[1].name)).slice(0, 40);
   const top = role() === 'top';
-  await send(chatId, `🧒 <b>Kids ustozlar</b> (imtihon boti)\nKids Mock’ga o‘quvchini faqat Kids ustozi ro‘yxatga oladi. Guruh nomida “Kids” bo‘lsa — avtomatik; bo‘lmasa shu yerda belgilang (ustozning <b>barcha</b> guruhlari Kids hisoblanadi).\n\n${list.map(([id, x]) => `${cur[id] ? '✅' : x.kidsGr ? '🧒' : '⬜'} ${esc(x.name)} · ${[...x.subj].join(', ')} · ${x.n.size} o‘q.`).join('\n') || '—'}\n\n✅ belgilangan · 🧒 guruh nomida Kids · ⬜ yo‘q`, {
+  await send(chatId, `🧒 <b>Kids ustozlar</b> (imtihon boti)\nKids Mock’ga o‘quvchini faqat Kids ustozi ro‘yxatga oladi. Guruh nomida “Kids” bo‘lsa — avtomatik; bo‘lmasa shu yerda belgilang (ustozning <b>barcha</b> guruhlari Kids hisoblanadi).\n\n${list.map(([id, x]) => `${cur[id] ? '✅' : x.kidsGr ? '🧒' : '⬜'} ${esc(x.name)} · ${[...x.subj].join(', ')} · ${x.n.size} o‘q.`).join('\n') || '—'}\n\n✅ belgilangan · 🧒 Kids guruhi bor · ⬜ yo‘q${Object.keys(groups).length ? `\n\n🧒 Alohida Kids guruhlar (nomida Kids yo‘q):\n${Object.values(groups).map(g => '• ' + esc(g)).join('\n')}` : ''}`, {
     reply_markup: { inline_keyboard: [...(top ? list.filter(([, x]) => !x.kidsGr).map(([id, x]) => [ib(`${cur[id] ? '✅' : '⬜'} ${x.name}`.slice(0, 60), `xk:${id}`)]) : []), [ib('⬅️ Imtihon boti', 'xh:home')]] }
   });
 }

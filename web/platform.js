@@ -926,6 +926,25 @@ window.crmExportSubs = () => {
 // =========================================================
 let regSearch = '';
 let regSession = 'ALL';
+let regCat = 'ALL';
+// Kategoriyalar: 2-3 sinflar · 4-6 sinflar (7–8-sinflar ham shu yerga) · boshqa
+const KM_CATS = ['2-3 sinflar', '4-6 sinflar'];
+const kmCat = r => { const g = parseInt(String(r.grade || ''), 10); return g >= 2 && g <= 3 ? KM_CATS[0] : g >= 4 && g <= 8 ? KM_CATS[1] : 'Boshqa'; };
+// Daraja juftligi: 1-fan / 2-fan; ikkalasi belgilanmagan bo'lsa — kutilmoqda
+const kmCombo = r => (r.status === 'Daraja kutilmoqda' || !r.level || !r.level2) ? 'P' : (r.level === 'Qiyin' ? 'Q' : 'O') + (r.level2 === 'Qiyin' ? 'Q' : 'O');
+const KM_COMBOS = [['OO', '🟢🟢 Oson–Oson'], ['QQ', '🔴🔴 Qiyin–Qiyin'], ['OQ', '🟢🔴 Oson–Qiyin'], ['QO', '🔴🟢 Qiyin–Oson'], ['P', '⏳ Belgilanmoqda']];
+function kmCatCards(list) {
+  const act = list.filter(r => r.status !== 'Bekor');
+  const cats = [...KM_CATS, ...(act.some(r => kmCat(r) === 'Boshqa') ? ['Boshqa'] : [])];
+  return `<div class="grid sm:grid-cols-2 gap-3 mb-3">${cats.map(c => {
+    const rs = act.filter(r => kmCat(r) === c);
+    const n = k => rs.filter(r => kmCombo(r) === k).length;
+    return `<button onclick="crmRegCat('${c}')" class="text-left p-3 rounded-2xl border-2 ${regCat === c ? 'border-[#F2642A] bg-orange-50' : 'border-slate-200 bg-white'}">
+      <div class="flex items-center justify-between"><div class="font-black text-slate-900">🎓 ${esc(c)}</div><div class="text-2xl font-black text-[#F2642A]">${rs.length}</div></div>
+      <div class="grid grid-cols-2 gap-x-3 gap-y-0.5 mt-1 text-[11px] font-bold text-slate-700">${KM_COMBOS.map(([k, l]) => `<div class="flex justify-between ${k === 'P' ? 'text-slate-400' : ''}"><span>${l}</span><b>${n(k)}</b></div>`).join('')}</div>
+    </button>`;
+  }).join('')}</div>`;
+}
 const REG_STATUSES = ['Yangi', 'Tasdiqlandi', 'Keldi', 'Kelmadi', 'Bekor'];
 
 function renderRegsTab() {
@@ -933,7 +952,8 @@ function renderRegsTab() {
   const all = crm().registrations;
   const sessions = [...new Set(all.map(r => r.session).filter(Boolean))];
   const q = regSearch.toLowerCase();
-  const list = all.filter(r => (regSession === 'ALL' || r.session === regSession) && (!q || `${r.full_name} ${r.phone} ${r.room}`.toLowerCase().includes(q)));
+  const inSession = all.filter(r => regSession === 'ALL' || r.session === regSession);
+  const list = inSession.filter(r => (regCat === 'ALL' || kmCat(r) === regCat) && (!q || `${r.full_name} ${r.phone} ${r.student_phone || ''} ${r.parent_name || ''} ${r.room}`.toLowerCase().includes(q)));
   const rooms = state.mockRooms || [{ name: '1-xona', capacity: 30 }, { name: '2-xona', capacity: 30 }, { name: '3-xona', capacity: 30 }, { name: '4-xona', capacity: 30 }];
   const mockSessions = state.mockSessions || [mockExamSession];
   const byRoom = {};
@@ -950,24 +970,27 @@ function renderRegsTab() {
               <button onclick="crmExportRegs()" class="${btn('emerald-600')}">📥 Excel</button>
             </div>
           </div>
+          ${kmCatCards(inSession)}
+          ${regCat !== 'ALL' ? `<div class="mb-2 text-xs font-bold">Filtr: 🎓 ${esc(regCat)} · <button onclick="crmRegCat('ALL')" class="text-sky-700 underline">hammasi</button></div>` : ''}
           <div class="flex gap-2 flex-wrap mb-3">${Object.entries(byRoom).map(([r, n]) => `<span class="px-3 py-1 rounded-xl bg-orange-50 border border-orange-200 text-[11px] font-black text-orange-800">🚪 ${esc(r)}: ${n}</span>`).join('')}</div>
           <div class="overflow-x-auto max-h-[640px]"><table class="w-full text-xs">
-            <thead class="sticky top-0 bg-white"><tr class="text-left text-slate-500 border-b"><th class="py-2">№</th><th>F.I.Sh.</th><th>Sinf</th><th>Fanlar · daraja</th><th>O‘qituvchi</th><th>Telefon</th><th>Sessiya</th><th>Xona</th><th>Holat</th><th>Vaqt</th><th></th></tr></thead>
+            <thead class="sticky top-0 bg-white"><tr class="text-left text-slate-500 border-b"><th class="py-2">№</th><th>F.I.Sh.</th><th>Sinf</th><th>Fanlar · daraja</th><th>O‘qituvchi</th><th>👨‍👩‍👧 Ota-ona</th><th>📱 O‘quvchi</th><th>Sessiya</th><th>Xona</th><th>Holat</th><th>Vaqt</th><th></th></tr></thead>
             <tbody>
             ${list.map(r => `
               <tr class="border-b border-slate-100">
                 <td class="py-2 font-mono text-slate-400">KM-${r.id}</td>
                 <td class="font-black">${esc(r.full_name)}${r.tg_username ? `<div class="text-[10px] text-sky-600">@${esc(r.tg_username)}</div>` : ''}</td>
-                <td>${esc(r.grade)}</td>
+                <td class="whitespace-nowrap">${esc(r.grade)}<div class="text-[10px] text-slate-400">${esc(kmCat(r))}</div></td>
                 <td class="whitespace-nowrap">${r.subject1 || r.subject2 ? `${r.subject1 ? `${r.subject1 === 'Rus tili' ? '🇷🇺' : '📐'} ${esc(r.subject1)} · <b class="${r.level === 'Qiyin' ? 'text-rose-700' : 'text-emerald-700'}">${esc(r.level || '')}</b>${r.level_by ? ` <span title="Ustoz belgilagan: ${esc(r.level_by)}">👩‍🏫</span>` : ''}` : '<span class="text-slate-400">1-fan —</span>'}<div class="text-[10px] text-slate-500">+ ${esc(r.subject2 || 'Ingliz tili')} · <b class="${r.level2 === 'Qiyin' ? 'text-rose-700' : 'text-emerald-700'}">${esc(r.level2 || 'Oson')}</b>${r.level2_by ? ` <span title="Ustoz belgilagan: ${esc(r.level2_by)}">👩‍🏫</span>` : ''}</div>` : '<span class="text-slate-400">—</span>'}</td>
                 <td class="text-[11px]">${esc(r.teacher || '—')}</td>
-                <td class="font-mono">${esc(r.phone)}</td>
+                <td class="whitespace-nowrap">${r.phone ? `<span class="font-mono">${esc(r.phone)}</span>` : '<span class="text-rose-600 font-black">raqam yo‘q</span>'}${r.parent_name ? `<div class="text-[10px] text-slate-500">${esc(r.parent_name)}</div>` : ''}</td>
+                <td class="font-mono text-slate-500 whitespace-nowrap">${esc(r.student_phone || '')}</td>
                 <td class="text-[11px]">${esc(r.session)}</td>
                 <td>${canWrite() ? `<select onchange="crmRegUpdate(${r.id},{room:this.value})" class="${input} py-1">${[...rooms.map(x => x.name), 'Navbatda'].map(n => `<option ${n === r.room ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : esc(r.room)}</td>
                 <td>${canWrite() ? `<select onchange="crmRegUpdate(${r.id},{status:this.value})" class="${input} py-1">${REG_STATUSES.map(s => `<option ${s === r.status ? 'selected' : ''}>${s}</option>`).join('')}</select>` : esc(r.status)}${r.confirm ? `<div class="text-[10px] font-black ${r.confirm === 'Boraman' ? 'text-emerald-700' : 'text-rose-600'}">${r.confirm === 'Boraman' ? '✅ Boraman' : '❌ Bora olmayman'}</div>` : ''}</td>
                 <td class="text-slate-500 whitespace-nowrap">${fmtDate(r.created_at)}</td>
                 <td class="whitespace-nowrap">${canWrite() ? `<button onclick="crmRegToMock(${r.id})" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-bold" title="Kids Mock natijalar ro‘yxatiga qo‘shish">➕ Mock</button>` : ''}</td>
-              </tr>`).join('') || '<tr><td colspan="11" class="py-6 text-center text-slate-400 font-bold">Hali ariza yo‘q. Ota-onalar botdagi “🧒 Kids Mock ro‘yxatdan o‘tish” tugmasi orqali yoziladi.</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="12" class="py-6 text-center text-slate-400 font-bold">Hali ariza yo‘q. Ota-onalar botdagi “🧒 Kids Mock ro‘yxatdan o‘tish” tugmasi orqali yoziladi.</td></tr>'}
             </tbody></table></div>
         `)}
       </div>
@@ -993,6 +1016,7 @@ function renderRegsTab() {
 }
 window.crmRegSearch = v => { regSearch = v; renderRegsTab(); const i = document.querySelector('#tab-regs input'); i.focus(); i.setSelectionRange(v.length, v.length); };
 window.crmRegSession = v => { regSession = v; renderRegsTab(); };
+window.crmRegCat = c => { regCat = regCat === c ? 'ALL' : c; renderRegsTab(); };
 window.crmRegUpdate = async (id, patch) => {
   const { error } = await sb().from('crm_mock_registrations').update(patch).eq('id', id);
   if (error) return showToast(error.message, '⚠️');
@@ -1033,7 +1057,8 @@ window.crmRemindNow = async i => {
   showToast(`Eslatma yuborildi: ${r.sent} ta${r.failed ? ` · ⚠️ ${r.failed}` : ''}`, '⏰');
 };
 window.crmExportRegs = () => {
-  const rows = crm().registrations.map(r => ({ 'Ariza': `KM-${r.id}`, 'F.I.Sh.': r.full_name, Sinf: r.grade, '1-fan': r.subject1 || '', Daraja: r.level || '', '2-fan': r.subject2 || 'Ingliz tili', '2-fan darajasi': r.level2 || '', 'O‘qituvchi': r.teacher || '', Telefon: r.phone, Sessiya: r.session, Xona: r.room, Holat: r.status, Tasdiq: r.confirm || '', Telegram: r.tg_username ? '@' + r.tg_username : '', Vaqt: fmtDate(r.created_at) }));
+  const combo = Object.fromEntries(KM_COMBOS);
+  const rows = crm().registrations.map(r => ({ 'Ariza': `KM-${r.id}`, 'F.I.Sh.': r.full_name, Sinf: r.grade, Kategoriya: kmCat(r), '1-fan': r.subject1 || '', Daraja: r.level || '', '2-fan': r.subject2 || 'Ingliz tili', '2-fan darajasi': r.level2 || '', 'Daraja juftligi': combo[kmCombo(r)].replace(/^\S+\s/, ''), 'O‘qituvchi': r.teacher || '', 'Ota-ona': r.parent_name || '', 'Ota-ona tel.': r.phone || '', 'O‘quvchi tel.': r.student_phone || '', Sessiya: r.session, Xona: r.room, Holat: r.status, Tasdiq: r.confirm || '', Telegram: r.tg_username ? '@' + r.tg_username : '', Vaqt: fmtDate(r.created_at) }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Kids Mock arizalar');
   XLSX.writeFile(wb, 'KidsMock_arizalar.xlsx');
@@ -1096,7 +1121,7 @@ async function renderEdutizimTab() {
   const secrets = isAdmin() ? await secretStatus() : {};
   const q = eduSearch.toLowerCase();
   const list = eduRows.filter(r => !q || `${r.full_name} ${r.phone} ${r.groups}`.toLowerCase().includes(q));
-  const regPhones = new Set(crm().registrations.map(r => String(r.phone || '').replace(/\D/g, '').slice(-9)));
+  const regPhones = new Set(crm().registrations.flatMap(r => [r.phone, r.student_phone]).map(p => String(p || '').replace(/\D/g, '').slice(-9)).filter(Boolean));
   const matched = eduRows.filter(r => r.phone_digits && regPhones.has(r.phone_digits)).length;
   el.innerHTML = `
     <div class="grid lg:grid-cols-3 gap-5">

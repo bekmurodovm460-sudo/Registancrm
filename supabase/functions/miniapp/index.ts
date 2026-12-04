@@ -127,11 +127,12 @@ Deno.serve(async req => {
       case 'tAskAll':
       case 'tBulk':
       case 'tMgr':
-      case 'tMgrExit': {
-        const op = ({ tHome: 'home', tSet: 'set', tSecond: 'second', tAsk: 'ask', tAskAll: 'askAll', tBulk: 'bulk', tMgr: 'mgr', tMgrExit: 'mgrExit' } as Record<string, string>)[body.action];
+      case 'tMgrExit':
+      case 'tParent': {
+        const op = ({ tHome: 'home', tSet: 'set', tSecond: 'second', tAsk: 'ask', tAskAll: 'askAll', tBulk: 'bulk', tMgr: 'mgr', tMgrExit: 'mgrExit', tParent: 'parent' } as Record<string, string>)[body.action];
         const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/telegram-bot`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') },
-          body: JSON.stringify({ internal: 'km', op, tgId: chatId, sid: body.sid, code: body.code, L: body.L, g: body.g, regId: body.regId, tid: body.tid })
+          body: JSON.stringify({ internal: 'km', op, tgId: chatId, sid: body.sid, code: body.code, L: body.L, g: body.g, regId: body.regId, tid: body.tid, phone: body.phone })
         });
         const out = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
         if (out?.error === 'not_teacher') return json({ ok: false, notTeacher: true, error: 'Avval botdagi “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.' });
