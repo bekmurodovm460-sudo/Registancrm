@@ -927,6 +927,10 @@ window.crmExportSubs = () => {
 let regSearch = '';
 let regSession = 'ALL';
 let regCat = 'ALL';
+let regCall = 'ALL'; // 📞 qo'ng'iroq filtri: ALL | none | yes | no
+const KM_NO = 'Bora olmayman';
+const callOf = r => r.confirm === 'Boraman' ? 'yes' : r.confirm === KM_NO ? 'no' : 'none';
+const telLink = (p, cls = '') => p ? `<a href="tel:${esc(String(p).replace(/[^\d+]/g, ''))}" class="font-mono text-sky-700 hover:underline ${cls}">${esc(p)}</a>` : '';
 // Kategoriyalar: 2-3 sinflar · 4-6 sinflar (7–8-sinflar ham shu yerga) · boshqa
 const KM_CATS = ['2-3 sinflar', '4-6 sinflar'];
 const kmCat = r => { const g = parseInt(String(r.grade || ''), 10); return g >= 2 && g <= 3 ? KM_CATS[0] : g >= 4 && g <= 8 ? KM_CATS[1] : 'Boshqa'; };
@@ -953,11 +957,13 @@ function renderRegsTab() {
   const sessions = [...new Set(all.map(r => r.session).filter(Boolean))];
   const q = regSearch.toLowerCase();
   const inSession = all.filter(r => regSession === 'ALL' || r.session === regSession);
-  const list = inSession.filter(r => (regCat === 'ALL' || kmCat(r) === regCat) && (!q || `${r.full_name} ${r.phone} ${r.student_phone || ''} ${r.parent_name || ''} ${r.room}`.toLowerCase().includes(q)));
+  const list = inSession.filter(r => (regCat === 'ALL' || kmCat(r) === regCat) && (regCall === 'ALL' || (r.status !== 'Bekor' && callOf(r) === regCall)) && (!q || `${r.full_name} ${r.phone} ${r.student_phone || ''} ${r.parent_name || ''} ${r.room}`.toLowerCase().includes(q)));
   const rooms = state.mockRooms || [{ name: '1-xona', capacity: 30 }, { name: '2-xona', capacity: 30 }, { name: '3-xona', capacity: 30 }, { name: '4-xona', capacity: 30 }];
   const mockSessions = state.mockSessions || [mockExamSession];
   const byRoom = {};
-  list.filter(r => r.status !== 'Bekor').forEach(r => { byRoom[r.room] = (byRoom[r.room] || 0) + 1; });
+  list.filter(r => r.status !== 'Bekor' && callOf(r) !== 'no').forEach(r => { byRoom[r.room] = (byRoom[r.room] || 0) + 1; });
+  const live = inSession.filter(r => r.status !== 'Bekor' && r.status !== 'Daraja kutilmoqda');
+  const callN = k => live.filter(r => callOf(r) === k).length;
   el.innerHTML = `
     <div class="grid lg:grid-cols-4 gap-5">
       <div class="lg:col-span-3 space-y-5">
@@ -973,9 +979,10 @@ function renderRegsTab() {
           </div>
           ${kmCatCards(inSession)}
           ${regCat !== 'ALL' ? `<div class="mb-2 text-xs font-bold">Filtr: 🎓 ${esc(regCat)} · <button onclick="crmRegCat('ALL')" class="text-sky-700 underline">hammasi</button></div>` : ''}
+          <div class="flex gap-2 flex-wrap mb-2 items-center"><span class="text-[11px] font-black text-slate-500">📞 Qo‘ng‘iroq:</span>${[['ALL', 'Hammasi', live.length], ['none', '❔ Qo‘ng‘iroq qilinmagan', callN('none')], ['yes', '✅ Keladi', callN('yes')], ['no', '❌ Kela olmaydi', callN('no')]].map(([k, l, n]) => `<button onclick="crmRegCall('${k}')" class="px-3 py-1 rounded-xl border text-[11px] font-black ${regCall === k ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-200 text-slate-700'}">${l} <b>${n}</b></button>`).join('')}</div>
           <div class="flex gap-2 flex-wrap mb-3">${Object.entries(byRoom).map(([r, n]) => `<span class="px-3 py-1 rounded-xl bg-orange-50 border border-orange-200 text-[11px] font-black text-orange-800">🚪 ${esc(r)}: ${n}</span>`).join('')}</div>
           <div class="overflow-x-auto max-h-[640px]"><table class="w-full text-xs">
-            <thead class="sticky top-0 bg-white"><tr class="text-left text-slate-500 border-b"><th class="py-2">№</th><th>F.I.Sh.</th><th>Sinf</th><th>Fanlar · daraja</th><th>O‘qituvchi</th><th>👨‍👩‍👧 Ota-ona</th><th>📱 O‘quvchi</th><th>Sessiya</th><th>Xona</th><th>Holat</th><th>Vaqt</th><th></th></tr></thead>
+            <thead class="sticky top-0 bg-white"><tr class="text-left text-slate-500 border-b"><th class="py-2">№</th><th>F.I.Sh.</th><th>Sinf</th><th>Fanlar · daraja</th><th>O‘qituvchi</th><th>👨‍👩‍👧 Ota-ona</th><th>📱 O‘quvchi</th><th>📞 Qo‘ng‘iroq</th><th>Sessiya</th><th>Xona</th><th>Holat</th><th>Vaqt</th><th></th></tr></thead>
             <tbody>
             ${list.map(r => `
               <tr class="border-b border-slate-100">
@@ -984,14 +991,15 @@ function renderRegsTab() {
                 <td class="whitespace-nowrap">${esc(r.grade)}<div class="text-[10px] text-slate-400">${esc(kmCat(r))}</div></td>
                 <td class="whitespace-nowrap">${r.subject1 || r.subject2 ? `${r.subject1 ? `${r.subject1 === 'Rus tili' ? '🇷🇺' : '📐'} ${esc(r.subject1)} · <b class="${r.level === 'Qiyin' ? 'text-rose-700' : 'text-emerald-700'}">${esc(r.level || '')}</b>${r.level_by ? ` <span title="Ustoz belgilagan: ${esc(r.level_by)}">👩‍🏫</span>` : ''}` : '<span class="text-slate-400">1-fan —</span>'}<div class="text-[10px] text-slate-500">+ ${esc(r.subject2 || 'Ingliz tili')} · <b class="${r.level2 === 'Qiyin' ? 'text-rose-700' : 'text-emerald-700'}">${esc(r.level2 || 'Oson')}</b>${r.level2_by ? ` <span title="Ustoz belgilagan: ${esc(r.level2_by)}">👩‍🏫</span>` : ''}</div>` : '<span class="text-slate-400">—</span>'}</td>
                 <td class="text-[11px]">${esc(r.teacher || '—')}</td>
-                <td class="whitespace-nowrap">${r.phone ? `<span class="font-mono">${esc(r.phone)}</span>${r.phone_src === 'student' ? '<div class="text-[10px] font-bold text-amber-700">📱 o‘quvchi raqami (ota-ona raqami Edutizim’da yo‘q)</div>' : ''}` : r.student_phone ? `<span class="font-mono">${esc(r.student_phone)}</span><div class="text-[10px] font-bold text-amber-700">📱 o‘quvchi raqami</div>` : '<span class="text-rose-600 font-black">raqam yo‘q</span>'}${r.parent_name ? `<div class="text-[10px] text-slate-500">${esc(r.parent_name)}</div>` : ''}</td>
-                <td class="font-mono text-slate-500 whitespace-nowrap">${esc(r.student_phone || '')}</td>
+                <td class="whitespace-nowrap">${r.phone ? `${telLink(r.phone)}${r.phone_src === 'student' ? '<div class="text-[10px] font-bold text-amber-700">📱 o‘quvchi raqami (ota-ona raqami Edutizim’da yo‘q)</div>' : ''}` : r.student_phone ? `${telLink(r.student_phone)}<div class="text-[10px] font-bold text-amber-700">📱 o‘quvchi raqami</div>` : '<span class="text-rose-600 font-black">raqam yo‘q</span>'}${r.parent_name ? `<div class="text-[10px] text-slate-500">${esc(r.parent_name)}</div>` : ''}</td>
+                <td class="whitespace-nowrap">${telLink(r.student_phone, 'text-slate-500')}</td>
+                <td class="whitespace-nowrap">${r.status === 'Bekor' ? '<span class="text-slate-400">—</span>' : `<div class="text-[11px] font-black ${callOf(r) === 'yes' ? 'text-emerald-700' : callOf(r) === 'no' ? 'text-rose-600' : 'text-slate-400'}">${callOf(r) === 'yes' ? '✅ Keladi' : callOf(r) === 'no' ? '❌ Kela olmaydi' : '❔ Qilinmagan'}</div>${r.called_by ? `<div class="text-[10px] text-slate-500">${esc(r.called_by)} · ${fmtDate(r.called_at)}</div>` : r.confirm ? '<div class="text-[10px] text-slate-500">ota-ona botda</div>' : ''}${canWrite() ? `<div class="flex gap-1 mt-1">${callOf(r) !== 'yes' ? `<button onclick="crmRegAttend(${r.id},'y')" class="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black">✅ Keladi</button>` : ''}${callOf(r) !== 'no' ? `<button onclick="crmRegAttend(${r.id},'n')" class="px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[10px] font-black">❌ Kela olmaydi</button>` : ''}${r.confirm ? `<button onclick="crmRegAttend(${r.id},'')" class="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-700 text-[10px] font-black" title="Belgini olib tashlash">↺</button>` : ''}</div>` : ''}`}</td>
                 <td class="text-[11px]">${esc(r.session)}</td>
                 <td>${canWrite() ? `<select onchange="crmRegUpdate(${r.id},{room:this.value})" class="${input} py-1">${[...rooms.map(x => x.name), 'Navbatda'].map(n => `<option ${n === r.room ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : esc(r.room)}</td>
                 <td>${canWrite() ? `<select onchange="crmRegUpdate(${r.id},{status:this.value})" class="${input} py-1">${REG_STATUSES.map(s => `<option ${s === r.status ? 'selected' : ''}>${s}</option>`).join('')}</select>` : esc(r.status)}${r.confirm ? `<div class="text-[10px] font-black ${r.confirm === 'Boraman' ? 'text-emerald-700' : 'text-rose-600'}">${r.confirm === 'Boraman' ? '✅ Boraman' : '❌ Bora olmayman'}</div>` : ''}</td>
                 <td class="text-slate-500 whitespace-nowrap">${fmtDate(r.created_at)}</td>
-                <td class="whitespace-nowrap">${canWrite() ? `<button onclick="crmRegToMock(${r.id})" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-bold" title="Kids Mock natijalar ro‘yxatiga qo‘shish">➕ Mock</button>` : ''}</td>
-              </tr>`).join('') || '<tr><td colspan="12" class="py-6 text-center text-slate-400 font-bold">Hali ariza yo‘q. Ota-onalar botdagi “🧒 Kids Mock ro‘yxatdan o‘tish” tugmasi orqali yoziladi.</td></tr>'}
+                <td class="whitespace-nowrap">${canWrite() ? `<button onclick="crmRegToMock(${r.id})" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-bold" title="Kids Mock natijalar ro‘yxatiga qo‘shish">➕ Mock</button> <button onclick="crmRegDelete(${r.id})" class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-bold" title="Arizani butunlay o‘chirish">🗑</button>` : ''}</td>
+              </tr>`).join('') || '<tr><td colspan="13" class="py-6 text-center text-slate-400 font-bold">Hali ariza yo‘q. Ota-onalar botdagi “🧒 Kids Mock ro‘yxatdan o‘tish” tugmasi orqali yoziladi.</td></tr>'}
             </tbody></table></div>
         `)}
       </div>
@@ -1017,6 +1025,24 @@ function renderRegsTab() {
 }
 window.crmRegSearch = v => { regSearch = v; renderRegsTab(); const i = document.querySelector('#tab-regs input'); i.focus(); i.setSelectionRange(v.length, v.length); };
 window.crmRegSession = v => { regSession = v; renderRegsTab(); };
+window.crmRegCall = k => { regCall = k; renderRegsTab(); };
+window.crmRegAttend = async (id, v) => {
+  const r = await invoke('telegram-bot', { crm: 'km', op: 'attend', id, v: v || null });
+  if (!r?.ok) return showToast(r?.error || 'Saqlanmadi', '⚠️');
+  const row = crm().registrations.find(x => x.id === id);
+  if (row && r.reg) Object.assign(row, r.reg);
+  renderRegsTab();
+  showToast(v === 'y' ? `✅ Keladi · 🚪 ${r.reg?.room || ''}` : v === 'n' ? '❌ Kela olmaydi — xonadan chiqarildi' : '↺ Belgi olib tashlandi', '📞');
+};
+window.crmRegDelete = async id => {
+  const row = crm().registrations.find(x => x.id === id);
+  if (!row || !confirm(`${row.full_name} (KM-${id}) arizasini butunlay o‘chirasizmi? Bu amalni qaytarib bo‘lmaydi.`)) return;
+  const r = await invoke('telegram-bot', { crm: 'km', op: 'delete', id });
+  if (!r?.ok) return showToast(r?.error || 'O‘chirib bo‘lmadi', '⚠️');
+  crm().registrations = crm().registrations.filter(x => x.id !== id);
+  renderRegsTab();
+  showToast(`🗑 ${row.full_name} o‘chirildi`);
+};
 window.crmRegCat = c => { regCat = regCat === c ? 'ALL' : c; renderRegsTab(); };
 window.crmRegRefresh = async () => {
   const b = document.getElementById('reg-refresh');
@@ -1067,7 +1093,7 @@ window.crmRemindNow = async i => {
 };
 window.crmExportRegs = () => {
   const combo = Object.fromEntries(KM_COMBOS);
-  const rows = crm().registrations.map(r => ({ 'Ariza': `KM-${r.id}`, 'F.I.Sh.': r.full_name, Sinf: r.grade, Kategoriya: kmCat(r), '1-fan': r.subject1 || '', Daraja: r.level || '', '2-fan': r.subject2 || 'Ingliz tili', '2-fan darajasi': r.level2 || '', 'Daraja juftligi': combo[kmCombo(r)].replace(/^\S+\s/, ''), 'O‘qituvchi': r.teacher || '', 'Ota-ona': r.parent_name || '', 'Ota-ona tel.': r.phone || r.student_phone || '', 'Raqam manbai': r.phone_src === 'student' || (!r.phone && r.student_phone) ? 'o‘quvchi raqami' : r.phone_src === 'manual' ? 'qo‘lda' : r.phone ? 'ota-ona' : '', 'O‘quvchi tel.': r.student_phone || '', Sessiya: r.session, Xona: r.room, Holat: r.status, Tasdiq: r.confirm || '', Telegram: r.tg_username ? '@' + r.tg_username : '', Vaqt: fmtDate(r.created_at) }));
+  const rows = crm().registrations.map(r => ({ 'Ariza': `KM-${r.id}`, 'F.I.Sh.': r.full_name, Sinf: r.grade, Kategoriya: kmCat(r), '1-fan': r.subject1 || '', Daraja: r.level || '', '2-fan': r.subject2 || 'Ingliz tili', '2-fan darajasi': r.level2 || '', 'Daraja juftligi': combo[kmCombo(r)].replace(/^\S+\s/, ''), 'O‘qituvchi': r.teacher || '', 'Ota-ona': r.parent_name || '', 'Ota-ona tel.': r.phone || r.student_phone || '', 'Raqam manbai': r.phone_src === 'student' || (!r.phone && r.student_phone) ? 'o‘quvchi raqami' : r.phone_src === 'manual' ? 'qo‘lda' : r.phone ? 'ota-ona' : '', 'O‘quvchi tel.': r.student_phone || '', Sessiya: r.session, Xona: r.confirm === KM_NO ? 'xonasiz (kela olmaydi)' : r.room, Holat: r.status, 'Qo‘ng‘iroq': r.confirm === 'Boraman' ? 'Keladi' : r.confirm === KM_NO ? 'Kela olmaydi' : '', 'Kim belgiladi': r.called_by || (r.confirm ? 'ota-ona (bot)' : ''), Telegram: r.tg_username ? '@' + r.tg_username : '', Vaqt: fmtDate(r.created_at) }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Kids Mock arizalar');
   XLSX.writeFile(wb, 'KidsMock_arizalar.xlsx');
