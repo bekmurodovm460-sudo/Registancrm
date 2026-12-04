@@ -7,12 +7,14 @@ Supabase (baza, funksiyalar) + Netlify (sayt, `web/sport/`). Registan CRM bilan 
 
 **Bot:** telefon bilan ro'yxat · ✅ Keldim · 📋 Abonement va qarz · 🎟 QR kodim · 💳 Tariflar → **Payme/Click** orqali to'lov (abonement avtomatik faollashadi) · 🏋️ Murabbiyga yozilish (kun/soat tanlash, bekor qilish) · 📅 Jadval · eslatmalar (abonement tugashi, PT 1 soat oldin).
 
+**Botda xodim paneli:** xodim botga `/id` yozib raqamini oladi → CRM ⚙️ Sozlamalar → Xodimlar → «Telegram ID». Shundan so'ng botda: 📊 statistika · 💵 kassa va chiqim · ⚠️ qarzdorlar · 🔎 a'zo qidirish (✅ keldi, 💵 abonement sotish, 💳 qarz olish) · ➕ yangi a'zo · 🏋️ bugungi PT. A'zo qo'shimcha: 🧾 to'lovlar tarixi · 📈 tashriflar · 👤 profil · ✍️ fikr (adminga boradi).
+
 **Rollar:** admin (hammasi) · operator va kassir (a'zo, kassa, davomat) · murabbiy (ko'rish, o'z PT'lari) . Birinchi ro'yxatdan o'tgan xodim — admin, keyingilar «kutilmoqda» va admin ⚙️ Sozlamalar'da rol beradi.
 
 **Qarz qanday ishlaydi:** abonement sotilganda `narx` va `hozir to'langan` kiritiladi; farqi qarz. Qarz to'lovi eng eski abonementga taqsimlanadi.
 
 ## Joylash
-1. Supabase: `sportzal/supabase/migrations/001_gym.sql`, so'ng `002_cron.sql` (SQL editor yoki `supabase db push`).
+1. Supabase: `sportzal/supabase/migrations/001_gym.sql`, so'ng `002_cron.sql`, `003_bot.sql` (SQL editor yoki `supabase db push`).
 2. `insert into gym_secrets values ('functions_url','https://<ref>.supabase.co/functions/v1'),('cron_secret','<tasodifiy-uzun-qator>');`
 3. Funksiyalar: `supabase functions deploy gym-bot gym-admin gym-pay --no-verify-jwt` (`sportzal/supabase` papkasidan).
 4. Sayt: Netlify `web/` ni joylaydi → `/sport/`. Boshqa Supabase loyiha ishlatsangiz `web/sport/config.js` ni o'zgartiring.
