@@ -333,16 +333,96 @@ async function handleSheetPhoto(chatId: number, s: Session, fileId: string) {
 // ---------------------------------------------------------
 type Room = { name: string; capacity: number };
 
-async function pickRoom(session: string): Promise<string> {
-  const rooms = await getSetting<Room[]>('mockRooms', [
-    { name: '1-xona', capacity: 30 }, { name: '2-xona', capacity: 30 },
-    { name: '3-xona', capacity: 30 }, { name: '4-xona', capacity: 30 }
-  ]);
-  const { data } = await admin.from('crm_mock_registrations').select('room').eq('session', session).neq('status', 'Bekor');
-  const counts: Record<string, number> = {};
-  (data || []).forEach(r => { counts[r.room as string] = (counts[r.room as string] || 0) + 1; });
-  const free = rooms.find(r => (counts[r.name] || 0) < (Number(r.capacity) || 30));
-  return free ? free.name : 'Navbatda';
+// 🚪 Xona taqsimlash: bitta Edutizim guruhida o'qiydigan bolalar xonalarga teng bo'linadi
+// (xonada shu guruhdan iloji boricha kam), sig'im hisobga olinadi; sig'im tugasa — "Navbatda"
+const DEF_ROOMS: Room[] = [{ name: '1-xona', capacity: 30 }, { name: '2-xona', capacity: 30 }, { name: '3-xona', capacity: 30 }, { name: '4-xona', capacity: 30 }];
+async function studentGroups(ids: string[]) {
+  const out = new Map<string, string[]>();
+  const u = [...new Set(ids.filter(Boolean))];
+  for (let i = 0; i < u.length; i += 150) {
+    const { data } = await admin.from('crm_edu_students').select('id,gl:data->groupsList').in('id', u.slice(i, i + 150));
+    ((data || []) as any[]).forEach(s => out.set(String(s.id), (Array.isArray(s.gl) ? s.gl : []).filter((g: any) => g?.state === 'active' && g._id).map((g: any) => String(g._id))));
+  }
+  return out;
+}
+type RoomState = { load: Record<string, number>; groups: Record<string, Record<string, number>> };
+const roomStateAdd = (st: RoomState, room: string, groups: string[]) => {
+  st.load[room] = (st.load[room] || 0) + 1;
+  const m = st.groups[room] || (st.groups[room] = {});
+  groups.forEach(g => { m[g] = (m[g] || 0) + 1; });
+};
+// Eng yaxshi xona: avval guruhdoshlar soni eng kam, keyin (ixtiyoriy) hozirgi xona, keyin bandligi kam
+function bestRoom(rooms: Room[], st: RoomState, groups: string[], cur?: string | null, force = false) {
+  let best: Room | null = null, bk: number[] = [];
+  for (const r of rooms) {
+    const cap = Number(r.capacity) || 30, load = st.load[r.name] || 0;
+    if (!force && load >= cap) continue;
+    const conf = groups.reduce((a, g) => a + (st.groups[r.name]?.[g] || 0), 0);
+    const key = [conf, cur && r.name === cur ? 0 : 1, load / cap];
+    if (!best || key[0] < bk[0] || (key[0] === bk[0] && (key[1] < bk[1] || (key[1] === bk[1] && key[2] < bk[2])))) { best = r; bk = key; }
+  }
+  return best?.name || null;
+}
+async function pickRoom(session: string, sid?: string | null): Promise<string> {
+  const rooms = await getSetting<Room[]>('mockRooms', DEF_ROOMS);
+  const { data } = await admin.from('crm_mock_registrations').select('room,edu_student_id').eq('session', session).neq('status', 'Bekor');
+  const regs = (data || []) as any[];
+  const gm = await studentGroups([...regs.map(r => r.edu_student_id), sid || '']);
+  const st: RoomState = { load: {}, groups: {} };
+  regs.forEach(r => roomStateAdd(st, r.room, gm.get(String(r.edu_student_id)) || []));
+  return bestRoom(rooms, st, sid ? gm.get(sid) || [] : []) || 'Navbatda';
+}
+// Bir xonadagi guruhdosh juftliklar soni (kamroq — yaxshiroq)
+const samePairs = (st: RoomState) => Object.values(st.groups).reduce((a, m) => a + Object.values(m).reduce((b, n) => b + (n * (n - 1)) / 2, 0), 0);
+// Butun sessiyani qayta taqsimlash rejasi: katta guruh bolalaridan boshlab, ko'chishlar iloji boricha kam
+async function kmRoomPlan(session: string) {
+  const rooms = await getSetting<Room[]>('mockRooms', DEF_ROOMS);
+  const { data } = await admin.from('crm_mock_registrations').select('id,full_name,room,edu_student_id,chat_id,session').eq('session', session).neq('status', 'Bekor');
+  const regs = (data || []) as any[];
+  const gm = await studentGroups(regs.map(r => r.edu_student_id));
+  const gOf = (r: any) => gm.get(String(r.edu_student_id)) || [];
+  const size: Record<string, number> = {};
+  regs.forEach(r => gOf(r).forEach(g => { size[g] = (size[g] || 0) + 1; }));
+  const before: RoomState = { load: {}, groups: {} };
+  regs.forEach(r => roomStateAdd(before, r.room, gOf(r)));
+  const order = [...regs].sort((a, b) => Math.max(0, ...gOf(b).map(g => size[g])) - Math.max(0, ...gOf(a).map(g => size[g])) || a.id - b.id);
+  const st: RoomState = { load: {}, groups: {} };
+  const moves: { id: number; name: string; from: string; to: string; chat_id: number | null }[] = [];
+  let overflow = 0;
+  for (const r of order) {
+    let to = bestRoom(rooms, st, gOf(r), r.room);
+    if (!to) { to = bestRoom(rooms, st, gOf(r), r.room, true) || r.room; overflow++; }
+    roomStateAdd(st, to!, gOf(r));
+    if (to !== r.room) moves.push({ id: r.id, name: r.full_name, from: r.room, to: to!, chat_id: r.chat_id || null });
+  }
+  return { session, total: regs.length, rooms, load: st.load, before: samePairs(before), after: samePairs(st), moves, overflow };
+}
+async function kmRoomPreview(chatId: number, t: Teacher, msgId?: number) {
+  const p = await kmRoomPlan(await teacherSession(t));
+  const cap = p.rooms.reduce((a, r) => a + (Number(r.capacity) || 30), 0);
+  const kb: any[] = [];
+  if (p.moves.length) kb.push([ib(`✅ Ko‘chirish (${p.moves.length} ta) + ota-onalarga xabar`, 'trmok')]);
+  kb.push([ib('⬅️ Panel', 'tmg')]);
+  await sendOrEdit(chatId, msgId,
+    `🚪 <b>Xonalarni qayta taqsimlash</b> · ${esc(p.session)}\n` +
+    `Bitta guruhda o‘qiydigan bolalar xonalarga teng bo‘linadi.\n\n` +
+    `👥 Arizalar: <b>${p.total}</b> · o‘rinlar: <b>${cap}</b>${p.overflow ? ` · ⚠️ ${p.overflow} ta sig‘imdan ortiq (xona sig‘imini oshiring)` : ''}\n` +
+    `🔁 Bir xonadagi guruhdosh juftliklar: <b>${p.before}</b> → <b>${p.after}</b>\n` +
+    `🚪 ${p.rooms.map(r => `${esc(r.name)}: ${p.load[r.name] || 0}/${Number(r.capacity) || 30}`).join(' · ')}\n\n` +
+    (p.moves.length ? `Ko‘chadiganlar (${p.moves.length}):\n${p.moves.slice(0, 40).map(m => `• ${esc(m.name)}: ${esc(m.from)} → <b>${esc(m.to)}</b>`).join('\n')}${p.moves.length > 40 ? `\n… yana ${p.moves.length - 40} ta` : ''}` : '✅ Taqsimot allaqachon eng yaxshi holatda — ko‘chirish kerak emas.'),
+    { inline_keyboard: kb });
+}
+async function kmRoomApply(chatId: number, t: Teacher, msgId?: number) {
+  const p = await kmRoomPlan(await teacherSession(t));
+  let ok = 0, sent = 0;
+  for (const m of p.moves) {
+    const { error } = await admin.from('crm_mock_registrations').update({ room: m.to }).eq('id', m.id);
+    if (error) { console.error('room move', error.message); continue; }
+    ok++;
+    if (m.chat_id) { const r = await send(m.chat_id, `🚪 <b>Xona o‘zgardi</b>\n👤 ${esc(m.name)} · Kids Mock (${esc(p.session)})\nYangi xona: <b>${esc(m.to)}</b> (avval ${esc(m.from)})\n🔖 KM-${m.id}`).catch(() => null); if (r?.ok) sent++; }
+  }
+  await notifyAdmin(`🚪 Kids Mock xonalari qayta taqsimlandi (${esc(p.session)}): ${ok} ta ko‘chirildi · guruhdosh juftliklar ${p.before} → ${p.after} · ${esc(t.mgr || t.full_name)}`);
+  await sendOrEdit(chatId, msgId, `✅ ${ok} ta o‘quvchi yangi xonaga ko‘chirildi.\n📨 Botdagi ota-onalarga xabar: ${sent} ta (qolganlari botda emas — eslatmada yangi xona boradi).\n🔁 Guruhdosh juftliklar: ${p.before} → ${p.after}`, { inline_keyboard: [[ib('⬅️ Panel', 'tmg')]] });
 }
 
 // Ota-onalar endi o'zi yozilmaydi: Kids Mock'ga o'quvchini uning Kids guruhi ustozi ro'yxatga oladi
@@ -1877,7 +1957,7 @@ async function kmSet(t: Teacher, sid: string, code: string, L: string, g?: numbe
     if (!g || !KM_GRADES.includes(g)) return { ok: false, needGrade: true, student: mine.student_name, subject };
     const pi = await parentInfo(sid, mine);
     const { data, error } = await admin.from('crm_mock_registrations').insert({
-      full_name: mine.student_name, phone: pi.phone, student_phone: pi.student, parent_name: pi.name, grade: `${g}-sinf`, session, room: await pickRoom(session),
+      full_name: mine.student_name, phone: pi.phone, student_phone: pi.student, parent_name: pi.name, grade: `${g}-sinf`, session, room: await pickRoom(session, sid),
       source: 'teacher', edu_student_id: sid, teacher: t.full_name, status: KM_PENDING
     }).select(REG_T).single();
     if (error || !data) { console.error('teacher reg insert', error?.message); return { ok: false, error: '⚠️ Saqlab bo‘lmadi, qayta urinib ko‘ring.' }; }
@@ -2130,7 +2210,8 @@ async function mgrSetActing(t: Teacher, tid: string | null) {
 async function mgrPanel(chatId: number, t: Teacher, msgId?: number) {
   const list = await kidsTeacherList();
   const kb: any[] = list.slice(0, 40).map(k => [ib(`${t.acting && t.edu_teacher_id === k.id ? '✅' : '👩‍🏫'} ${k.name} · ${k.groups} guruh`.slice(0, 60), `tmt:${k.id}`)]);
-  if (t.acting) kb.push([ib('🚪 Menejer rejimidan chiqish', 'tmx')]);
+  kb.push([ib('🚪 Xonalarni qayta taqsimlash', 'trm')]);
+  if (t.acting) kb.push([ib('↩️ Menejer rejimidan chiqish', 'tmx')]);
   const app = await miniAppUrl();
   if (app) kb.push([{ text: '📱 Ilovada belgilash', web_app: { url: app + '#teacher' } }]);
   const stats = await kmCatStats(await teacherSession(t));
@@ -2633,11 +2714,15 @@ async function routeCallback(q: any) {
     if (tt) { await send(tt.chat_id, `✅ <b>${esc(tt.full_name)}</b>, siz ustoz sifatida tasdiqlandingiz!`, { reply_markup: MENU }); await teacherHome(tt.chat_id, tt as Teacher); }
     return void send(chatId, `✅ Ustoz tasdiqlandi: ${esc(bt?.full_name || data.slice(3))}`);
   }
-  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx'].includes(data)) {
+  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok'].includes(data)) {
     const t = await getActor(q.from?.id);
     if (!t || t.status !== 'active') return void send(chatId, '⛔ Avval “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.', { reply_markup: MENU });
     const mid = q.message?.message_id as number | undefined;
     // 👔 Menejer: ustoz tanlash / rejimdan chiqish
+    if (data === 'trm' || data === 'trmok') {
+      if (!t.mgr) return;
+      return data === 'trm' ? kmRoomPreview(chatId, t, mid) : kmRoomApply(chatId, t, mid);
+    }
     if (data === 'tmg' || data === 'tmx' || data.startsWith('tmt:')) {
       if (!t.mgr) return;
       if (data === 'tmg') return mgrPanel(chatId, t, mid);
