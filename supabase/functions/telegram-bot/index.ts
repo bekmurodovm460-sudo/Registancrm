@@ -551,6 +551,7 @@ async function kmRegStatus(chatId: number, t: Teacher, id: number, cancel: boole
   if (!cancel && (!r.room || r.room === NAV || c.act.filter(x => x.room === r.room).length >= roomCap(c.rooms, r.room))) patch.room = await pickRoom(c.session, r.edu_student_id);
   const { error } = await admin.from('crm_mock_registrations').update(patch).eq('id', id);
   if (error) return kmRegCard(chatId, t, id, msgId, '⚠️ Saqlanmadi: ' + esc(error.message));
+  if (cancel) await cancelNote(t, r);
   await kmRegCard(chatId, t, id, msgId, cancel ? '❌ Bekor qilindi (CRM’da “Bekor”, ota-onaga xabar ketmaydi).' : `↩️ Tiklandi · 🚪 ${esc(String(patch.room || r.room))}`);
 }
 async function kmCancelAsk(chatId: number, t: Teacher, id: number, msgId?: number) {
@@ -578,7 +579,7 @@ async function kmCancelled(chatId: number, t: Teacher, page: number, msgId?: num
   await sendOrEdit(chatId, msgId, `❌ <b>Bekor qilinganlar</b> (${rs.length}) · ${esc(c.session)}\nTiklash uchun tanlang:`, { inline_keyboard: kb });
 }
 // 🗑 Arizani butunlay o'chirish: menejer — istalganini, Kids ustozi — faqat o'z Kids guruhidagi o'quvchinikini (2-fan ustozi emas)
-async function canDeleteReg(t: Teacher, reg: any) {
+async function canManageReg(t: Teacher, reg: any) {
   if (t.mgr) return true;
   if (!reg?.edu_student_id || !t.edu_teacher_id) return false;
   await loadKidsTeachers();
@@ -587,14 +588,33 @@ async function canDeleteReg(t: Teacher, reg: any) {
 async function kmDeleteAsk(chatId: number, t: Teacher, id: number, yes: string, no: string, msgId?: number) {
   const { data: r } = await admin.from('crm_mock_registrations').select('id,full_name,room,session,edu_student_id').eq('id', id).maybeSingle();
   if (!r) return sendOrEdit(chatId, msgId, 'Ariza topilmadi (allaqachon o‘chirilgan bo‘lishi mumkin).', { inline_keyboard: [[ib('⬅️ Orqaga', no)]] });
-  if (!(await canDeleteReg(t, r))) return sendOrEdit(chatId, msgId, '⛔ Arizani faqat o‘quvchining Kids guruhi ustozi yoki menejer o‘chiradi.', { inline_keyboard: [[ib('⬅️ Orqaga', no)]] });
+  if (!(await canManageReg(t, r))) return sendOrEdit(chatId, msgId, '⛔ Arizani faqat o‘quvchining Kids guruhi ustozi yoki menejer o‘chiradi.', { inline_keyboard: [[ib('⬅️ Orqaga', no)]] });
   await sendOrEdit(chatId, msgId, `🗑 <b>${esc(r.full_name)}</b> (KM-${r.id}, ${esc(r.room)}, ${esc(r.session)}) arizasi <b>bazadan butunlay o‘chirilsinmi?</b>\nQaytarib bo‘lmaydi. Faqat vaqtincha chiqarish kerak bo‘lsa — “Bekor” qiling.`,
     { inline_keyboard: [[ib('🗑 Ha, o‘chirish', yes), ib('⬅️ Yo‘q', no)]] });
+}
+// ❌ Ustoz (yoki menejer) arizani bekor qiladi — CRM'da "Bekor", qayta belgilansa yangi ariza ochiladi
+async function kmCancelAskT(chatId: number, t: Teacher, id: number, msgId?: number) {
+  const { data: r } = await admin.from('crm_mock_registrations').select('id,full_name,room,session,status,edu_student_id').eq('id', id).maybeSingle();
+  const back = { inline_keyboard: [[ib('⬅️ Ro‘yxat', 'tm:u:0')]] };
+  if (!r || r.status === 'Bekor') return sendOrEdit(chatId, msgId, 'Ariza topilmadi yoki allaqachon bekor qilingan.', back);
+  if (!(await canManageReg(t, r))) return sendOrEdit(chatId, msgId, '⛔ Arizani faqat o‘quvchining Kids guruhi ustozi yoki menejer bekor qiladi.', back);
+  await sendOrEdit(chatId, msgId, `❌ <b>${esc(r.full_name)}</b> (KM-${r.id}, ${esc(r.room)}) arizasi <b>bekor qilinsinmi?</b>\nCRM’da “Bekor” bo‘ladi. Keyin qayta belgilasangiz — yangi ariza ochiladi.`,
+    { inline_keyboard: [[ib('✅ Ha, bekor qilish', `tcxy:${id}`), ib('⬅️ Yo‘q', 'tm:u:0')]] });
+}
+const cancelNote = (t: Teacher, r: any) => notifyAdmin(`❌ Kids Mock arizasi bekor qilindi: <b>${esc(r.full_name)}</b> · KM-${r.id} · ${esc(r.room)} · ${esc(r.session)}\n👤 ${esc(t.mgr ? `${t.mgr} (menejer)` : t.full_name)}`);
+async function kmRegCancel(t: Teacher, id: number): Promise<{ ok: boolean; text: string }> {
+  const { data: r } = await admin.from('crm_mock_registrations').select('id,full_name,room,session,status,edu_student_id').eq('id', id).maybeSingle();
+  if (!r || r.status === 'Bekor') return { ok: false, text: 'Ariza topilmadi yoki allaqachon bekor qilingan.' };
+  if (!(await canManageReg(t, r))) return { ok: false, text: '⛔ Arizani faqat o‘quvchining Kids guruhi ustozi yoki menejer bekor qiladi.' };
+  const { error } = await admin.from('crm_mock_registrations').update({ status: 'Bekor' }).eq('id', id);
+  if (error) return { ok: false, text: '⚠️ Saqlanmadi: ' + esc(error.message) };
+  await cancelNote(t, r);
+  return { ok: true, text: `❌ <b>${esc(r.full_name)}</b> (KM-${id}) arizasi bekor qilindi.` };
 }
 async function kmRegDelete(t: Teacher, id: number): Promise<{ ok: boolean; text: string }> {
   const { data: r } = await admin.from('crm_mock_registrations').select('id,full_name,room,session,edu_student_id').eq('id', id).maybeSingle();
   if (!r) return { ok: false, text: 'Ariza topilmadi (allaqachon o‘chirilgan bo‘lishi mumkin).' };
-  if (!(await canDeleteReg(t, r))) return { ok: false, text: '⛔ Arizani faqat o‘quvchining Kids guruhi ustozi yoki menejer o‘chiradi.' };
+  if (!(await canManageReg(t, r))) return { ok: false, text: '⛔ Arizani faqat o‘quvchining Kids guruhi ustozi yoki menejer o‘chiradi.' };
   const { data: res } = await admin.from('crm_mock_students').select('id').eq('data->>regId', String(id)).limit(1);
   if (res?.length) return { ok: false, text: `⚠️ KM-${id} ning imtihon natijasi kiritilgan — o‘chirib bo‘lmaydi. Kerak bo‘lsa “Bekor” qiling.` };
   const { error } = await admin.from('crm_mock_registrations').delete().eq('id', id);
@@ -2487,7 +2507,7 @@ async function teacherPick(chatId: number, t: Teacher, sid: string, code: string
   }
   const gs = g ? `:${g}` : '';
   await sendOrEdit(chatId, msgId, head + '\nKids Mock darajasini tanlang 👇', {
-    inline_keyboard: [[ib('🟢 Oson', `tl:${sid}:${code}:O${gs}`), ib('🔴 Qiyin', `tl:${sid}:${code}:Q${gs}`)], ...(reg ? [[ib('🗑 Arizani o‘chirish', `tdl:${reg.id}`)]] : []), [ib('⬅️ Ro‘yxat', 'tm:u:0')]]
+    inline_keyboard: [[ib('🟢 Oson', `tl:${sid}:${code}:O${gs}`), ib('🔴 Qiyin', `tl:${sid}:${code}:Q${gs}`)], ...(reg ? [[ib('❌ Bekor qilish', `tcx:${reg.id}`), ib('🗑 O‘chirish', `tdl:${reg.id}`)]] : []), [ib('⬅️ Ro‘yxat', 'tm:u:0')]]
   });
 }
 
@@ -2893,7 +2913,7 @@ async function routeCallback(q: any) {
     if (tt) { await send(tt.chat_id, `✅ <b>${esc(tt.full_name)}</b>, siz ustoz sifatida tasdiqlandingiz!`, { reply_markup: MENU }); await teacherHome(tt.chat_id, tt as Teacher); }
     return void send(chatId, `✅ Ustoz tasdiqlandi: ${esc(bt?.full_name || data.slice(3))}`);
   }
-  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trdel:|trdely:|tdl:|tdly:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trd'].includes(data)) {
+  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trd'].includes(data)) {
     const t = await getActor(q.from?.id);
     if (!t || t.status !== 'active') return void send(chatId, '⛔ Avval “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.', { reply_markup: MENU });
     const mid = q.message?.message_id as number | undefined;
@@ -2915,6 +2935,8 @@ async function routeCallback(q: any) {
       if (k === 'trdel') return kmDeleteAsk(chatId, t, Number(a), `trdely:${a}`, `tre:${a}`, mid);
       if (k === 'trdely') { const r = await kmRegDelete(t, Number(a)); return sendOrEdit(chatId, mid, r.text, { inline_keyboard: [[ib('📋 Xonalar', 'trl')]] }); }
     }
+    if (data.startsWith('tcx:')) return kmCancelAskT(chatId, t, Number(data.slice(4)), mid);
+    if (data.startsWith('tcxy:')) { const r = await kmRegCancel(t, Number(data.slice(5))); return sendOrEdit(chatId, mid, r.text, { inline_keyboard: [[ib('⬅️ Ro‘yxat', 'tm:a:0'), ib('🏠 Panel', 'tm:h')]] }); }
     if (data.startsWith('tdl:')) return kmDeleteAsk(chatId, t, Number(data.slice(4)), `tdly:${data.slice(4)}`, 'tm:u:0', mid);
     if (data.startsWith('tdly:')) { const r = await kmRegDelete(t, Number(data.slice(5))); return sendOrEdit(chatId, mid, r.text, { inline_keyboard: [[ib('⬅️ Ro‘yxat', 'tm:a:0'), ib('🏠 Panel', 'tm:h')]] }); }
     if (data === 'tmg' || data === 'tmx' || data.startsWith('tmt:')) {
