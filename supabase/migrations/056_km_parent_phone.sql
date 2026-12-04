@@ -9,8 +9,8 @@ with src as (
          case when length(regexp_replace(coalesce(s.phone, ''), '\D', '', 'g')) >= 9
               then '+998' || right(regexp_replace(s.phone, '\D', '', 'g'), 9) end as sp,
          (select '+998' || right(regexp_replace(p, '\D', '', 'g'), 9)
-            from unnest(array[s.data->'parent'->>'motherPhoneNumber', s.data->'parent'->>'fatherPhoneNumber']) p
-           where length(regexp_replace(coalesce(p, ''), '\D', '', 'g')) >= 9 limit 1) as pp,
+            from unnest(array[s.data->'parent'->>'motherPhoneNumber', s.data->'parent'->>'fatherPhoneNumber']) with ordinality as u(p, o)
+           where length(regexp_replace(coalesce(p, ''), '\D', '', 'g')) >= 9 order by o limit 1) as pp,
          coalesce(nullif(trim(s.data->'parent'->>'motherName'), ''), nullif(trim(s.data->'parent'->>'fatherName'), '')) as pn
     from public.crm_mock_registrations r
     join public.crm_edu_students s on s.id = r.edu_student_id
