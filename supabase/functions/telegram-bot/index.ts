@@ -11,6 +11,7 @@ import { admin, getSecret, getSetting, ownerAdminChat, tg, webhookSecret } from 
 import { readSheet, rgbaToGray, gradeAnswers } from '../_shared/omr.js';
 import { cardPng, money, PRIZES, promoCode } from '../_shared/card.ts';
 import * as XLSX from 'npm:xlsx@0.18.5';
+import { catOfGrades, keyFromRows, keyPreview, KM_TEST_CATS, parseKey, pickKmTest } from '../_shared/kmtest.ts';
 import { analyze, computeScore, nameKey, classKey, regIdOf, FIELDS, matchKey, matchStudent } from '../_shared/evalbee.js';
 import { parseRoster, crmSchool, groupRoster } from '../_shared/roster.ts';
 
@@ -173,9 +174,8 @@ async function pickMockReg(chatId: number, regId: number) {
   if (!reg) return void send(chatId, 'Ariza topilmadi.', { reply_markup: SUB1 });
   const exact = variantOf(reg.subject1, reg.level, reg.subject2, reg.level2);
   const { data: all } = await admin.from('crm_tests').select('*').eq('active', true).in('variant', [exact, baseVariant(reg.subject1, reg.level)]).order('created_at', { ascending: false });
-  // Aniq variant (2-fan bilan) ustun, bo'lmasa 1-fan+daraja varianti
-  const tests = (all || []).filter(t => t.variant === exact).length ? (all || []).filter(t => t.variant === exact) : (all || []);
-  const test = tests.find(t => !t.session || t.session === reg.session) || tests[0];
+  // Aniq variant (2-fan bilan) ustun, bo'lmasa 1-fan+daraja varianti; sinf kategoriyasi (2-3 / 4-6) mos test ustun
+  const test = pickKmTest(all || [], exact, reg);
   if (!test) return void send(chatId, `⚠️ ${esc(reg.subject1 || 'Matematika')} · ${esc(reg.level || 'Oson')} + ${esc(reg.subject2 || 'Ingliz tili')} (${esc(reg.level2 || 'Oson')}) varianti uchun faol test hali kiritilmagan. Administratorga murojaat qiling.`, { reply_markup: SUB1 });
   await setSession(chatId, 'check_photo', { test: test.code, name: reg.full_name, regId: reg.id, room: reg.room, subject1: reg.subject1, level: reg.level, subject2: reg.subject2, level2: reg.level2, teacher: reg.teacher });
   await send(chatId, `🧒 <b>${esc(reg.full_name)}</b>\n${esc(reg.subject1 || 'Matematika')} (${esc(reg.level || 'Oson')}) + ${esc(reg.subject2 || 'Ingliz tili')} (${esc(reg.level2 || 'Oson')}) · ${test.num_questions} savol\n\n📸 Endi to‘ldirilgan <b>javoblar varaqasi</b> rasmini yuboring.`, {
@@ -438,6 +438,237 @@ async function kmRoomApply(chatId: number, t: Teacher, msgId?: number) {
   const p = await applyRoomPlan(await teacherSession(t), t.mgr || t.full_name);
   await sendOrEdit(chatId, msgId, `✅ ${p.ok} ta o‘quvchi yangi xonaga ko‘chirildi.\n📨 Botdagi ota-onalarga xabar: ${p.sent} ta (qolganlari botda emas — eslatmada yangi xona boradi).\n🔁 Guruhdosh juftliklar: ${p.before} → ${p.after}`, { inline_keyboard: [[ib('📋 Xonalar', 'trl'), ib('⬅️ Panel', 'tmg')]] });
 }
+// ---------------------------------------------------------
+// 📝 Kids Mock testlari (menejer): PDF test + javob kaliti botda yuklanadi → bot va mini app shu kalit bilan tekshiradi
+// ---------------------------------------------------------
+const KT_S1: [string, string][] = [['MAT', 'Matematika'], ['RUS', 'Rus tili']];
+const KT_S2: Record<string, [string, string][]> = { MAT: [['ENG', 'Ingliz tili'], ['RUS', 'Rus tili']], RUS: [['ENG', 'Ingliz tili'], ['MAT', 'Matematika']] };
+const KT_L: [string, string][] = [['OSON', 'Oson'], ['QIYIN', 'Qiyin']];
+// Variantlar (CRM'dagi MOCK_VARIANTS bilan bir xil): "MAT-OSON" (2-fan har qanday) va "MAT-OSON+ENG-QIYIN"
+const KT_VARIANTS: [string, string][] = (() => {
+  const out: [string, string][] = [];
+  KT_S1.forEach(([c1, n1]) => KT_L.forEach(([l1, ln1]) => {
+    out.push([`${c1}-${l1}`, `${n1} ${ln1} (2-fan har qanday)`]);
+    KT_S2[c1].forEach(([c2, n2]) => KT_L.forEach(([l2, ln2]) => out.push([`${c1}-${l1}+${c2}-${l2}`, `${n1} ${ln1} + ${n2} ${ln2}`])));
+  }));
+  return out;
+})();
+const ktVarLabel = (v: string) => KT_VARIANTS.find(x => x[0] === v)?.[1] || v;
+const KT_TEST_COLS = 'code,title,num_questions,num_options,q1_count,w1,w2,variant,session,grades,files,answer_key,active,created_at';
+const ktBack = (code?: string) => ({ inline_keyboard: [[ib('⬅️ Testlar', 'tt'), ...(code ? [ib('📝 Test', `tt:${code}`)] : [])]] });
+
+async function ktList(chatId: number, t: Teacher, msgId?: number) {
+  const session = await teacherSession(t);
+  const { data } = await admin.from('crm_tests').select(KT_TEST_COLS).eq('active', true).eq('kind', 'mock').not('variant', 'is', null).order('created_at', { ascending: false }).limit(80);
+  const list = ((data || []) as any[]).filter(x => !x.session || x.session === session);
+  const kb: any[] = list.slice(0, 40).map(x => [ib(`${KM_TEST_CATS[catOfGrades(x.grades)].short === 'ALL' ? '🎓' : KM_TEST_CATS[catOfGrades(x.grades)].label} · ${ktVarLabel(x.variant)} · ${x.num_questions}${(x.files || []).length ? ' · 📎' : ''}`.slice(0, 64), `tt:${x.code}`)]);
+  kb.push([ib('➕ Yangi test yuklash', 'tn')]);
+  kb.push([ib('📋 Ro‘yxat va xonalar', 'trl'), ib('⬅️ Panel', 'tmg')]);
+  await sendOrEdit(chatId, msgId, `📝 <b>Kids Mock testlari</b> · ${esc(session)}\nFaol: <b>${list.length}</b>\n\nYangi test: kategoriya → variant → PDF test → javoblar kaliti. Saqlangach bot va ilova natijani shu kalit bilan tekshiradi.`, { inline_keyboard: kb });
+}
+async function ktNewCat(chatId: number, msgId?: number) {
+  await sendOrEdit(chatId, msgId, '📝 <b>Yangi test</b> · 1/4\nQaysi sinflar uchun?', { inline_keyboard: [
+    ...Object.entries(KM_TEST_CATS).map(([k, c]) => [ib(`🎓 ${c.label}`, `tnc:${k}`)]), [ib('⬅️ Testlar', 'tt')]] });
+}
+async function ktNewVariant(chatId: number, cat: string, msgId?: number) {
+  if (!KM_TEST_CATS[cat]) return ktNewCat(chatId, msgId);
+  await sendOrEdit(chatId, msgId, `📝 <b>Yangi test</b> · 2/4 · ${KM_TEST_CATS[cat].label}\nVariantni tanlang (1-fan · daraja + 2-fan · daraja):`, { inline_keyboard: [
+    ...KT_VARIANTS.map(([, l], i) => [ib(l, `tnv:${cat}:${i}`)]), [ib('⬅️ Orqaga', 'tn')]] });
+}
+async function ktNewTemplate(chatId: number, cat: string, vi: number, msgId?: number) {
+  const v = KT_VARIANTS[vi];
+  if (!KM_TEST_CATS[cat] || !v) return ktNewCat(chatId, msgId);
+  await sendOrEdit(chatId, msgId, `📝 <b>Yangi test</b> · 3/4 · ${KM_TEST_CATS[cat].label} · ${esc(v[1])}\nSavollar soni va ball:`, { inline_keyboard: [
+    [ib('✅ 80 savol: 1–40 × 1.5, 41–80 × 1', `tnt:${cat}:${vi}:std`)], [ib('✏️ Boshqa (o‘zim yozaman)', `tnt:${cat}:${vi}:cus`)], [ib('⬅️ Orqaga', `tnc:${cat}`)]] });
+}
+const ktCode = (cat: string, v: string) => { const d = new Date(Date.now() + 5 * 3600_000); return `KM-${KM_TEST_CATS[cat].short}-${v}-${String(d.getUTCFullYear()).slice(2)}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`; };
+async function ktStartFiles(chatId: number, data: Record<string, any>, msgId?: number) {
+  await setSession(chatId, 'kt_pdf', data);
+  await sendOrEdit(chatId, msgId, `📎 <b>${data.edit ? 'Fayl qo‘shish' : 'Yangi test · 4/4'}</b>${data.title ? ` · ${esc(data.title)}` : ''}\n${data.n} savol${data.q1 ? ` (1–${data.q1} × ${data.w1}, ${data.q1 + 1}–${data.n} × ${data.w2})` : ''}\n\n📄 Test faylini (PDF yoki rasm) yuboring — bir nechta bo‘lishi mumkin.\nKeyin “➡️ Javoblar kaliti” ni bosing.`,
+    { inline_keyboard: [[ib(data.edit ? '✅ Tayyor' : '➡️ Javoblar kaliti', data.edit ? `tt:${data.code}` : 'ktn')], [ib('❌ Bekor', 'tt')]] });
+}
+async function ktAskKey(chatId: number, data: Record<string, any>, msgId?: number) {
+  await setSession(chatId, 'kt_key', data);
+  await sendOrEdit(chatId, msgId, `🔑 <b>Javoblar kaliti</b> · ${data.n} savol${(data.files || []).length ? ` · 📎 ${(data.files || []).length} fayl` : ''}\n\nQuyidagilardan birini yuboring:\n• matn: <code>ABCDA BCDAB …</code> yoki <code>1A 2C 3B …</code>\n• to‘g‘ri javoblar belgilangan <b>javoblar varaqasi rasmi</b>\n• <b>Excel</b> (raqam + javob ustunlari)\n• javoblar yozilgan <b>PDF</b>`,
+    { inline_keyboard: [[ib('❌ Bekor', 'tt')]] });
+}
+async function ktUpload(code: string, bytes: Uint8Array, name: string, type: string, fileId: string) {
+  const safe = name.normalize('NFKD').replace(/[^\w.\-]+/g, '_').slice(-80) || 'fayl';
+  const path = `${code}/${Date.now()}-${safe}`;
+  const { error } = await admin.storage.from('crm-tests').upload(path, bytes, { contentType: type || undefined, upsert: false });
+  if (error) throw new Error(error.message);
+  return { path, name, size: bytes.length, type, at: new Date().toISOString(), tg: fileId };
+}
+// Kalit varaq rasmi → OMR bilan o'qish
+async function ktKeyFromPhoto(fileId: string, n: number, opts: number) {
+  const bytes = await downloadTelegramFile(fileId);
+  const img = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 256 });
+  const res = readSheet({ gray: rgbaToGray(img.data, img.width, img.height), width: img.width, height: img.height }, { numQuestions: n, numOptions: opts });
+  if (!res.ok) return { error: String(res.error || 'Varaq o‘qilmadi') };
+  const a = String(res.answers || '');
+  const key = a.split('').map(c => /[A-E]/.test(c) ? c : '-').join('');
+  return { key, missing: key.split('').map((c, i) => c === '-' ? i + 1 : 0).filter(Boolean), doubles: a.split('').map((c, i) => c === '*' ? i + 1 : 0).filter(Boolean) };
+}
+async function ktPdfText(bytes: Uint8Array) {
+  const { extractText, getDocumentProxy } = await import('npm:unpdf@1.9.1');
+  const pdf = await getDocumentProxy(bytes);
+  const { text } = await extractText(pdf, { mergePages: true });
+  return Array.isArray(text) ? text.join('\n') : String(text || '');
+}
+async function ktShowKey(chatId: number, data: Record<string, any>, key: string, missing: number[], extra = '') {
+  const full = !missing.length;
+  await setSession(chatId, 'kt_key', { ...data, key: full ? key : null, partial: full ? null : key });
+  const miss = missing.length ? `\n⚠️ Topilmagan savollar (${missing.length}): ${missing.slice(0, 30).join(', ')}${missing.length > 30 ? '…' : ''}` : '';
+  await send(chatId, `🔑 <b>Kalit</b> · ${data.n} savol${extra}\n<pre>${esc(keyPreview(key))}</pre>${miss}\n\n${full ? 'Tekshiring — to‘g‘ri bo‘lsa saqlang.' : 'Kalit to‘liq emas — qayta yuboring yoki faqat yetishmaganlarini yozing, masalan: <code>17B 25C</code>'}`,
+    { reply_markup: { inline_keyboard: [...(full ? [[ib(data.edit ? '✅ Kalitni saqlash' : '✅ Saqlash va faollashtirish', 'kts')]] : []), [ib('❌ Bekor', 'tt')]] } });
+}
+// kt_* qadamlaridagi xabarlar: fayl / kalit / shablon
+async function ktMessage(chatId: number, m: any, s: Session, raw: string) {
+  const t = await getActor(m.from?.id);
+  if (!t?.mgr) { await setSession(chatId, null); return void send(chatId, '⛔ Testlarni faqat menejer yuklaydi.', { reply_markup: MENU }); }
+  const d = s.data;
+  const doc = m.document;
+  const photo = m.photo?.length ? m.photo[m.photo.length - 1] : null;
+  if (s.step === 'kt_cus') {
+    const nums = (raw.match(/\d+(?:[.,]\d+)?/g) || []).map(x => Number(x.replace(',', '.')));
+    const [n, q1 = 0, w1 = 1, w2 = 1] = nums;
+    if (!n || n < 5 || n > 100 || q1 < 0 || q1 >= n) return void send(chatId, '✏️ Masalan: <code>60 30</code> — 60 savol, 1-bo‘lim 30 ta. Ball bilan: <code>80 40 1.5 1</code>. Bo‘lim bo‘lmasa: <code>50</code>.');
+    return ktStartFiles(chatId, { ...d, n, q1, w1: q1 ? w1 : 1, w2: q1 ? w2 : 1 });
+  }
+  if (s.step === 'kt_pdf') {
+    const f = doc && /pdf|image|word|officedocument/.test(doc.mime_type || '') ? { id: doc.file_id, name: doc.file_name || 'test.pdf', type: doc.mime_type || '', size: doc.file_size || 0 }
+      : photo ? { id: photo.file_id, name: `test-${Date.now()}.jpg`, type: 'image/jpeg', size: photo.file_size || 0 } : null;
+    if (!f) return void send(chatId, '📄 PDF yoki rasm yuboring. Tugatgach “➡️ Javoblar kaliti” ni bosing.', { reply_markup: { inline_keyboard: [[ib(d.edit ? '✅ Tayyor' : '➡️ Javoblar kaliti', d.edit ? `tt:${d.code}` : 'ktn')]] } });
+    if (f.size > 20_000_000) return void send(chatId, '⚠️ Fayl 20 MB dan katta — Telegram bot yuklab ololmaydi. CRM orqali yuklang.');
+    let entry;
+    try { entry = await ktUpload(d.code, await downloadTelegramFile(f.id), f.name, f.type, f.id); }
+    catch (e) { console.error('kt upload', e); return void send(chatId, '⚠️ Fayl saqlanmadi: ' + esc(String((e as Error).message || e))); }
+    if (d.edit) {
+      const { data: row } = await admin.from('crm_tests').select('files').eq('code', d.code).maybeSingle();
+      await admin.from('crm_tests').update({ files: [...((row?.files as any[]) || []), entry] }).eq('code', d.code);
+    }
+    const files = [...(d.files || []), entry];
+    await setSession(chatId, 'kt_pdf', { ...d, files });
+    return void send(chatId, `✅ Saqlandi: 📎 ${esc(f.name)} (${files.length} ta fayl)`, { reply_markup: { inline_keyboard: [[ib(d.edit ? '✅ Tayyor' : '➡️ Javoblar kaliti', d.edit ? `tt:${d.code}` : 'ktn')]] } });
+  }
+  // kt_key
+  const n = Number(d.n) || 80;
+  try {
+    if (photo || (doc && /^image\//.test(doc.mime_type || ''))) {
+      await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'typing' });
+      const r = await ktKeyFromPhoto((photo || doc).file_id, n, Number(d.opts) || 4);
+      if ('error' in r) return void send(chatId, `⚠️ ${esc(r.error)}\nVaraqni tekis, to‘liq suratga oling yoki kalitni matn bilan yuboring.`);
+      return ktShowKey(chatId, d, r.key, r.missing, ` · 📸 rasmdan${r.doubles.length ? `\n⚠️ Ikki belgili: ${r.doubles.join(', ')}` : ''}`);
+    }
+    if (doc && /\.(xlsx|xls|csv)$/i.test(doc.file_name || '')) {
+      const wb = XLSX.read(await downloadTelegramFile(doc.file_id), { type: 'array' });
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' }) as unknown[][];
+      const r = keyFromRows(rows, n);
+      return ktShowKey(chatId, d, r.key, r.missing, ' · 📊 Excel’dan');
+    }
+    if (doc && (/pdf/.test(doc.mime_type || '') || /\.pdf$/i.test(doc.file_name || ''))) {
+      const r = parseKey(await ktPdfText(await downloadTelegramFile(doc.file_id)), n);
+      return ktShowKey(chatId, d, r.key, r.missing, ' · 📄 PDF’dan');
+    }
+  } catch (e) {
+    console.error('kt key', e);
+    return void send(chatId, '⚠️ Faylni o‘qib bo‘lmadi. Kalitni matn bilan yuboring: <code>1A 2C 3B …</code>');
+  }
+  if (!raw) return void send(chatId, '🔑 Kalitni matn, rasm, Excel yoki PDF ko‘rinishida yuboring.');
+  const r = parseKey(raw, n);
+  // Avvalgi to'liq bo'lmagan kalitni tuzatish: "17B 25C" — faqat yetishmaganlar yuboriladi
+  if (d.partial && r.missing.length && String(d.partial).length === n) {
+    const key = String(d.partial).split('').map((c, i) => r.key[i] !== '-' ? r.key[i] : c).join('');
+    return ktShowKey(chatId, d, key, key.split('').map((c, i) => c === '-' ? i + 1 : 0).filter(Boolean), ' · ✏️ tuzatildi');
+  }
+  return ktShowKey(chatId, d, r.key, r.missing);
+}
+async function ktSave(chatId: number, t: Teacher, msgId?: number) {
+  const s = await getSession(chatId);
+  const d = s.data;
+  if (s.step !== 'kt_key' || !d.key || String(d.key).length !== Number(d.n)) return ktList(chatId, t, msgId);
+  if (d.edit) {
+    const { error } = await admin.from('crm_tests').update({ answer_key: d.key }).eq('code', d.code);
+    await setSession(chatId, null);
+    if (error) return sendOrEdit(chatId, msgId, '⚠️ Saqlanmadi: ' + esc(error.message), ktBack(d.code));
+    await notifyAdmin(`🔑 Kids Mock test kaliti yangilandi: <b>${esc(d.code)}</b> · ${esc(t.mgr || t.full_name)}`);
+    return ktCard(chatId, t, d.code, msgId, '✅ Kalit yangilandi.');
+  }
+  const session = await teacherSession(t);
+  const cat = KM_TEST_CATS[d.cat] || KM_TEST_CATS.all;
+  const title = `Kids Mock · ${cat.label} · ${ktVarLabel(d.v)}`;
+  const row = { code: d.code, title, kind: 'mock', num_questions: d.n, num_options: Number(d.opts) || 4, answer_key: d.key, q1_count: d.q1 || 0, w1: d.w1 || 1, w2: d.w2 || 1,
+    variant: d.v, session, grades: cat.grades, files: d.files || [], active: true };
+  const { error } = await admin.from('crm_tests').upsert(row);
+  if (error) return sendOrEdit(chatId, msgId, '⚠️ Saqlanmadi: ' + esc(error.message), ktBack());
+  // Shu sessiya + variant + kategoriyadagi eski faol testlar nofaol
+  const { data: old } = await admin.from('crm_tests').select('code,grades,session').eq('active', true).eq('kind', 'mock').eq('variant', d.v).neq('code', d.code);
+  const off = ((old || []) as any[]).filter(o => catOfGrades(o.grades) === d.cat && (!o.session || o.session === session)).map(o => o.code);
+  if (off.length) await admin.from('crm_tests').update({ active: false }).in('code', off);
+  await setSession(chatId, null);
+  await notifyAdmin(`📝 Kids Mock testi yuklandi: <b>${esc(title)}</b>\n${d.n} savol · 📎 ${(d.files || []).length} fayl · ${esc(session)}${off.length ? `\n⏸ Eski test nofaol: ${off.map(esc).join(', ')}` : ''}\n👤 ${esc(t.mgr || t.full_name)}`);
+  return ktCard(chatId, t, d.code, msgId, `✅ Saqlandi va faollashtirildi. Endi bot va ilova shu kalit bilan tekshiradi.${off.length ? `\n⏸ Eski test nofaol qilindi: ${off.map(esc).join(', ')}` : ''}`);
+}
+async function ktCard(chatId: number, t: Teacher, code: string, msgId?: number, note = '') {
+  const { data: x } = await admin.from('crm_tests').select(KT_TEST_COLS).eq('code', code).maybeSingle();
+  if (!x) return ktList(chatId, t, msgId);
+  const files = (x.files || []) as any[];
+  const kb: any[] = [];
+  if (files.length) kb.push([ib(`📎 Fayllarni olish (${files.length})`, `ttf:${code}`)]);
+  kb.push([ib('🔑 Kalitni almashtirish', `ttk:${code}`), ib('📎 Fayl qo‘shish', `ttp:${code}`)]);
+  if (x.active) kb.push([ib('⏸ Nofaol qilish', `ttx:${code}`)]);
+  kb.push([ib('⬅️ Testlar', 'tt')]);
+  await sendOrEdit(chatId, msgId,
+    `${note ? note + '\n\n' : ''}📝 <b>${esc(x.title)}</b>\n🔖 <code>${esc(code)}</code> · ${x.active ? '🟢 faol' : '⏸ nofaol'} · ${esc(x.session || 'har qanday sessiya')}\n` +
+    `🎓 ${KM_TEST_CATS[catOfGrades(x.grades)].label} · ${esc(ktVarLabel(x.variant || ''))}\n❓ ${x.num_questions} savol${x.q1_count ? ` (1–${x.q1_count} × ${x.w1}, ${x.q1_count + 1}–${x.num_questions} × ${x.w2})` : ''} · 📎 ${files.length} fayl\n` +
+    `<pre>${esc(keyPreview(String(x.answer_key || '')))}</pre>`, { inline_keyboard: kb });
+}
+async function ktSendFiles(chatId: number, code: string) {
+  const { data: x } = await admin.from('crm_tests').select('files,title').eq('code', code).maybeSingle();
+  for (const f of ((x?.files || []) as any[]).slice(0, 10)) {
+    let r = f.tg ? await tg(await token(), 'sendDocument', { chat_id: chatId, document: f.tg, caption: `📎 ${f.name}` }) : null;
+    if (!r?.ok) {
+      const { data: u } = await admin.storage.from('crm-tests').createSignedUrl(f.path, 600, { download: f.name });
+      if (u?.signedUrl) r = await tg(await token(), 'sendDocument', { chat_id: chatId, document: u.signedUrl, caption: `📎 ${f.name}` });
+      if (!r?.ok) await send(chatId, `⚠️ ${esc(f.name)} yuborilmadi.`);
+    }
+  }
+}
+async function ktCallback(chatId: number, t: Teacher, data: string, mid?: number) {
+  const [k, a, b, c] = data.split(':');
+  const code = data.slice(k.length + 1);
+  if (k === 'tt' && !a) { await setSession(chatId, null); return ktList(chatId, t, mid); }
+  if (k === 'tt') return ktCard(chatId, t, code, mid);
+  if (k === 'tn') return ktNewCat(chatId, mid);
+  if (k === 'tnc') return ktNewVariant(chatId, a, mid);
+  if (k === 'tnv') return ktNewTemplate(chatId, a, Number(b), mid);
+  if (k === 'tnt') {
+    const v = KT_VARIANTS[Number(b)];
+    if (!KM_TEST_CATS[a] || !v) return ktNewCat(chatId, mid);
+    const base = { cat: a, v: v[0], code: ktCode(a, v[0]), title: `${KM_TEST_CATS[a].label} · ${v[1]}`, opts: 4, files: [] };
+    if (c === 'cus') {
+      await setSession(chatId, 'kt_cus', base);
+      return sendOrEdit(chatId, mid, '✏️ Savollar sonini yozing: <code>60 30</code> — 60 savol, 1-bo‘lim 30 ta.\nBall bilan: <code>80 40 1.5 1</code>. Bo‘lim bo‘lmasa: <code>50</code>.', { inline_keyboard: [[ib('❌ Bekor', 'tt')]] });
+    }
+    return ktStartFiles(chatId, { ...base, n: 80, q1: 40, w1: 1.5, w2: 1 }, mid);
+  }
+  if (k === 'ktn') { const s = await getSession(chatId); if (s.step !== 'kt_pdf' || !s.data.code) return ktList(chatId, t, mid); return ktAskKey(chatId, s.data, mid); }
+  if (k === 'kts') return ktSave(chatId, t, mid);
+  if (k === 'ttf') return ktSendFiles(chatId, code);
+  if (k === 'ttk' || k === 'ttp') {
+    const { data: x } = await admin.from('crm_tests').select('code,title,num_questions,num_options,files').eq('code', code).maybeSingle();
+    if (!x) return ktList(chatId, t, mid);
+    const d = { edit: true, code, title: x.title, n: x.num_questions, opts: x.num_options, files: [] };
+    return k === 'ttk' ? ktAskKey(chatId, d, mid) : ktStartFiles(chatId, d, mid);
+  }
+  if (k === 'ttx') return sendOrEdit(chatId, mid, `⏸ <code>${esc(code)}</code> testi nofaol qilinsinmi?\nBot va ilova bu kalit bilan tekshirmay qo‘yadi (natijalar saqlanib qoladi).`, { inline_keyboard: [[ib('✅ Ha', `ttxy:${code}`), ib('⬅️ Yo‘q', `tt:${code}`)]] });
+  if (k === 'ttxy') {
+    await admin.from('crm_tests').update({ active: false }).eq('code', code);
+    await notifyAdmin(`⏸ Kids Mock testi nofaol qilindi: <b>${esc(code)}</b> · ${esc(t.mgr || t.full_name)}`);
+    return ktCard(chatId, t, code, mid, '⏸ Nofaol qilindi.');
+  }
+}
+
 // 📋 Menejer: ro'yxat va xonalar (botda) — xona bo'yicha ko'rish, ko'chirish, bekor/tiklash, dublikatlar
 const NAV = 'Navbatda';
 async function roomsCtx(t: Teacher) {
@@ -485,7 +716,7 @@ async function kmRooms(chatId: number, t: Teacher, msgId?: number) {
   if (dups.length) kb.push([ib(`👯 Dublikatlar (${dups.length})`, 'trd')]);
   if (bek) kb.push([ib(`❌ Bekor qilinganlar (${bek})`, 'trb:0')]);
   kb.push([ib('🔀 Guruh bo‘yicha qayta taqsimlash', 'trm')]);
-  kb.push([ib('⬅️ Panel', 'tmg')]);
+  kb.push([ib('📝 Testlar', 'tt'), ib('⬅️ Panel', 'tmg')]);
   const seats = c.rooms.reduce((a, r) => a + (Number(r.capacity) || 30), 0);
   await sendOrEdit(chatId, msgId,
     `📋 <b>Ro‘yxat va xonalar</b> · ${esc(c.session)}\n👥 Faol: <b>${c.act.length}</b> · o‘rinlar: <b>${seats}</b>${c.act.length > seats ? ' ⚠️ o‘rin yetmaydi' : ''}${bek ? ` · ❌ bekor: ${bek}` : ''}\n` +
@@ -1772,7 +2003,7 @@ async function sendHome(chatId: number, firstName = '', userId?: number) {
   // Nazoratchi/ustozlar uchun: Excel ro'yxatni CRM'ga yuklash (ota-onalarga ko'rinmaydi)
   if (pr?.role === 'maktab') rows.unshift([ib('🏫 Maktab profili', 'sp:home')]);
   else if (pr) rows.push([ib('📥 Excel yuklash (CRM’ga ro‘yxat)', 'xl:start')], [ib('↩️ Excel importni bekor qilish', 'bu:list')], [ib('📸 Tadbir rasmlari', 'se:new'), ib('📝 O‘zlashtirish ballari', 'sm:new')]);
-  if (te?.mgr) rows.unshift([ib('🧒 Kids Mock: ro‘yxatga olish (menejer)', te.acting ? 'tm:h' : 'tmg')], [ib('📋 Kids Mock: ro‘yxat va xonalar', 'trl')]);
+  if (te?.mgr) rows.unshift([ib('🧒 Kids Mock: ro‘yxatga olish (menejer)', te.acting ? 'tm:h' : 'tmg')], [ib('📋 Kids Mock: ro‘yxat va xonalar', 'trl')], [ib('📝 Kids Mock testlari (yuklash)', 'tt')]);
   else if (te?.status === 'active') rows.unshift([ib('👩‍🏫 Kids Mock: o‘quvchilarim', 'tm:h')]);
   if (app) rows.push([{ text: '📱 Ilovani ochish', web_app: { url: app } }]);
   const caption = '<b>Registan LC</b> — you belong here! 🧡\n\n' +
@@ -2409,7 +2640,7 @@ async function mgrSetActing(t: Teacher, tid: string | null) {
 async function mgrPanel(chatId: number, t: Teacher, msgId?: number) {
   const list = await kidsTeacherList();
   const kb: any[] = list.slice(0, 40).map(k => [ib(`${t.acting && t.edu_teacher_id === k.id ? '✅' : '👩‍🏫'} ${k.name} · ${k.groups} guruh`.slice(0, 60), `tmt:${k.id}`)]);
-  kb.push([ib('📋 Ro‘yxat va xonalar', 'trl')]);
+  kb.push([ib('📋 Ro‘yxat va xonalar', 'trl'), ib('📝 Testlar', 'tt')]);
   if (t.acting) kb.push([ib('↩️ Menejer rejimidan chiqish', 'tmx')]);
   const app = await miniAppUrl();
   if (app) kb.push([{ text: '📱 Ilovada belgilash', web_app: { url: app + '#teacher' } }]);
@@ -2676,9 +2907,10 @@ async function onMessage(m: any) {
   if (text === M_TEACHER || text === '/ustoz') return startTeacher(chatId, m.from?.id);
   if (text === '/admin') return void send(chatId, `🛠 Edutizim boshqaruvi alohida botga ko‘chirildi (CRM → 🤖 Telegram Bot → “Edutizim boti”).\nTelegram ID’ingiz: <code>${m.from?.id}</code>`, { reply_markup: MENU });
 
-  if (isSheetFile(m.document)) { const s0 = await getSession(chatId); if (s0.step === 'sm_scores') return masteryFile(chatId, m, s0); return handleEvalbeeFile(chatId, m); }
-
   const s = await getSession(chatId);
+  if (s.step?.startsWith('kt_')) return ktMessage(chatId, m, s, raw);
+  if (isSheetFile(m.document)) { if (s.step === 'sm_scores') return masteryFile(chatId, m, s); return handleEvalbeeFile(chatId, m); }
+
   if (s.step === 'km_parent') {
     const t = await getActor(m.from?.id);
     if (!t || t.status !== 'active') { await setSession(chatId, null); return void send(chatId, '⛔ Ruxsat yo‘q.', { reply_markup: MENU }); }
@@ -2913,11 +3145,15 @@ async function routeCallback(q: any) {
     if (tt) { await send(tt.chat_id, `✅ <b>${esc(tt.full_name)}</b>, siz ustoz sifatida tasdiqlandingiz!`, { reply_markup: MENU }); await teacherHome(tt.chat_id, tt as Teacher); }
     return void send(chatId, `✅ Ustoz tasdiqlandi: ${esc(bt?.full_name || data.slice(3))}`);
   }
-  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trd'].includes(data)) {
+  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trd', 'tt', 'tn', 'ktn', 'kts'].includes(data)) {
     const t = await getActor(q.from?.id);
     if (!t || t.status !== 'active') return void send(chatId, '⛔ Avval “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.', { reply_markup: MENU });
     const mid = q.message?.message_id as number | undefined;
     // 👔 Menejer: ustoz tanlash / rejimdan chiqish
+    if (/^(tt[a-z]*|tn[a-z]*|kt[a-z]+)(:|$)/.test(data)) {
+      if (!t.mgr) return;
+      return ktCallback(chatId, t, data, mid);
+    }
     if (/^tr[a-z]*(:|$)/.test(data)) {
       if (!t.mgr) return;
       const [k, a, b] = data.split(':');
