@@ -87,12 +87,15 @@ Deno.serve(async req => {
           admin.from('crm_edu_bot_users').select('role,employee_id').eq('tg_id', chatId).maybeSingle()]);
         // Markaz botida tasdiqlangan ustoz ham (birinchi ochilishda imtihon botida avtomatik ulanadi)
         const staffTeacher = !teacherRow.data && !!staffRow.data?.employee_id && !['pending', 'blocked', 'finance', 'media'].includes(staffRow.data.role);
+        // Menejerlar (bot adminlari, Markaz botidagi top/senior/director) ham Kids Mock'ga ro'yxatga oladi
+        const owners = (await getSetting<any[]>('botAdmins', [])) || [];
+        const manager = ['top', 'senior', 'director'].includes(String(staffRow.data?.role || '')) || owners.map(Number).includes(chatId);
         return json({
           ok: true,
           user: { id: user.id, first_name: user.first_name, username: user.username },
           sessions,
           tests: all.filter(t => !t.variant && t.kind !== 'school'),
-          teacher: teacherRow.data?.status === 'active' || staffTeacher,
+          teacher: teacherRow.data?.status === 'active' || staffTeacher || manager,
           proctor: proctor ? { id: proctor.id, name: proctor.full_name, role: proctor.role, school: proctor.school_id } : null,
           mockTests: all.filter(t => t.variant).map(t => ({ code: t.code, variant: t.variant, session: t.session, num_questions: t.num_questions, num_options: t.num_options })),
           keys: keys.data || [],
@@ -119,11 +122,16 @@ Deno.serve(async req => {
       // ---------- Kids Mock: ustoz bo'limi (imtihon botining ichki API'si orqali) ----------
       case 'tHome':
       case 'tSet':
-      case 'tSecond': {
-        const op = body.action === 'tHome' ? 'home' : body.action === 'tSet' ? 'set' : 'second';
+      case 'tSecond':
+      case 'tAsk':
+      case 'tAskAll':
+      case 'tBulk':
+      case 'tMgr':
+      case 'tMgrExit': {
+        const op = ({ tHome: 'home', tSet: 'set', tSecond: 'second', tAsk: 'ask', tAskAll: 'askAll', tBulk: 'bulk', tMgr: 'mgr', tMgrExit: 'mgrExit' } as Record<string, string>)[body.action];
         const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/telegram-bot`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') },
-          body: JSON.stringify({ internal: 'km', op, tgId: chatId, sid: body.sid, code: body.code, L: body.L, g: body.g, regId: body.regId })
+          body: JSON.stringify({ internal: 'km', op, tgId: chatId, sid: body.sid, code: body.code, L: body.L, g: body.g, regId: body.regId, tid: body.tid })
         });
         const out = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
         if (out?.error === 'not_teacher') return json({ ok: false, notTeacher: true, error: 'Avval botdagi “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.' });

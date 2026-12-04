@@ -242,7 +242,10 @@
     <section id="v-teacher" class="space-y-4 hidden">
       <div class="card p-5 space-y-2">
         <div class="text-lg font-black">👩‍🏫 Kids Mock — o‘quvchilarim</div>
+        <div id="t-mgr" class="hidden space-y-1"><div class="text-xs font-extrabold muted">👔 Menejer: qaysi ustoz ro‘yxati?</div><select id="t-mgr-sel" class="inp"></select></div>
         <div id="t-head" class="text-xs muted">⏳ Yuklanmoqda…</div>
+        <div id="t-tools" class="grid gap-2"></div>
+        <div id="t-note" class="hidden text-sm p-3 rounded-2xl whitespace-pre-line" style="background:var(--soft)"></div>
         <div class="grid grid-cols-2 gap-2 pt-1">
           <button type="button" class="chip on" data-tf="u">⬜ Belgilanmagan</button>
           <button type="button" class="chip" data-tf="a">👥 Hammasi</button>
@@ -844,78 +847,173 @@
     };
 
     // ---------- 👩‍🏫 USTOZ (Kids Mock ro'yxati va darajalar) ----------
+    // Qatorda: sinf chipi (taklif) + 🟢/🔴 — bir bosishda saqlanadi, faqat shu qator yangilanadi
     let tData = null, tFilter = 'u';
     const lvI = l => (l === 'Qiyin' ? '🔴' : '🟢');
     const SUBJ = { MAT: '📐 Matematika', RUS: '🇷🇺 Rus tili', ENG: '🇬🇧 Ingliz tili' };
+    const askConfirm = msg => new Promise(res => { try { if (tg?.showConfirm) return tg.showConfirm(msg, ok => res(!!ok)); } catch (e) {} res(window.confirm(msg)); });
+    const gOf = x => x._g || (x.reg?.grade ? parseInt(x.reg.grade, 10) : x.gradeSuggest) || 0;
+    const othersMsg = r => (r.others || []).map(o => `${o.subject}: ${o.teacher} ${o.connected ? (o.asked ? '· 📨 so‘rov yuborilgan' : '· botda ✅') : '· botga ulanmagan ❌'}`).join('\n');
+    function tNote(msg) { $('t-note').textContent = msg || ''; $('t-note').classList.toggle('hidden', !msg); }
     async function loadTeacher() {
       $('t-head').textContent = '⏳ Yuklanmoqda…';
-      const r = await api('tHome');
-      if (!r.ok) { $('t-head').textContent = r.error || 'Xatolik'; $('t-list').innerHTML = ''; return; }
+      applyHome(await api('tHome'));
+    }
+    function applyHome(r) {
+      if (!r.ok) { $('t-head').textContent = r.error || 'Xatolik'; $('t-list').innerHTML = ''; $('t-tools').innerHTML = ''; return; }
       tData = r;
+      $('t-mgr').classList.toggle('hidden', !r.mgr);
+      if (r.mgr) $('t-mgr-sel').innerHTML = `<option value="">— Ustozni tanlang —</option>` +
+        r.mgr.teachers.map(t => `<option value="${esc(t.id)}"${t.id === r.mgr.actingId ? ' selected' : ''}>${esc(t.name)} · ${t.groups} guruh</option>`).join('');
+      updateHead();
+      renderTeacher();
+    }
+    function updateHead() {
+      const r = tData;
+      if (r.mgr && !r.mgr.actingId && !r.rows.length) { $('t-head').innerHTML = `👔 <b>${esc(r.mgr.name)}</b> — ustozni tanlang, uning Kids o‘quvchilari chiqadi. Daraja “${esc(r.mgr.name)} (menejer)” nomidan saqlanadi.`; $('t-tools').innerHTML = ''; return; }
       const done = r.rows.filter(x => x.mark).length, crm = new Set(r.rows.filter(x => x.reg?.inCrm).map(x => x.sid)).size;
       $('t-head').innerHTML = `<b>${esc(r.teacher)}</b> · 🗓 ${esc(r.session)}<br>👥 ${r.rows.length} · ✅ ${done} belgilangan · 📥 ${crm} CRM’da` +
-        (r.rows.length ? '' : '<br>Kids Mock’ga faqat <b>Kids</b> guruhlari ustozlari ro‘yxatga oladi — nomida “Kids” bo‘lgan aktiv guruhingiz topilmadi.');
-      renderTeacher();
+        (r.rows.length ? '<br>🟢/🔴 — bir bosishda saqlash · sinf chipi — sinfni almashtirish' : '<br>Kids Mock’ga faqat <b>Kids</b> guruhlari ustozlari ro‘yxatga oladi — nomida “Kids” bo‘lgan aktiv guruh topilmadi.');
+      const bulkN = r.rows.filter(x => !x.mark && gOf(x)).length;
+      $('t-tools').innerHTML = (bulkN > 1 ? `<div class="grid grid-cols-2 gap-2"><button class="chip" data-bulk="O">🟢 Qolganlar — hammasi Oson (${bulkN})</button><button class="chip" data-bulk="Q">🔴 Hammasi Qiyin</button></div>` : '') +
+        (r.pending ? `<button class="chip on" data-askall>📨 2-fan ustozlariga yuborish (${r.pending})</button>` : '');
+    }
+    $('t-mgr-sel').onchange = async e => {
+      haptic(); tNote('');
+      $('t-head').textContent = '⏳ Yuklanmoqda…'; $('t-list').innerHTML = '';
+      applyHome(await api(e.target.value ? 'tMgr' : 'tMgrExit', { tid: e.target.value }));
+    };
+    $('t-tools').onclick = async e => {
+      const bb = e.target.closest('[data-bulk]'), aa = e.target.closest('[data-askall]');
+      if (bb) {
+        const L = bb.dataset.bulk, n = tData.rows.filter(x => !x.mark && gOf(x)).length;
+        if (!(await askConfirm(`${Math.min(40, n)} ta o‘quvchiga ${L === 'Q' ? '🔴 Qiyin' : '🟢 Oson'} qo‘yilsinmi? (sinf — taklif bo‘yicha)`))) return;
+        haptic(); bb.textContent = '⏳';
+        const r = await api('tBulk', { L });
+        if (!r.ok) { haptic('err'); tNote(r.error); return updateHead(); }
+        haptic('ok');
+        tNote(`✅ ${r.saved} ta belgilandi.` + (r.left ? `\n⏭ Yana ${r.left} ta — qayta bosing.` : '') + (r.noGrade.length ? `\n❓ Sinf kerak: ${r.noGrade.join(', ')}` : '') + (r.errs.length ? `\n⚠️ Saqlanmadi: ${r.errs.join(', ')}` : '') + '\n\nEndi “📨 2-fan ustozlariga yuborish” ni bosing.');
+        return loadTeacher();
+      }
+      if (aa) {
+        haptic(); aa.textContent = '⏳';
+        const r = await api('tAskAll');
+        if (!r.ok) { haptic('err'); tNote(r.error); return updateHead(); }
+        haptic('ok');
+        tNote((r.students ? `📨 ${r.students} o‘quvchi bo‘yicha so‘rov yuborildi:\n${r.teachers.join('\n')}` : 'ℹ️ Yuboriladigan so‘rov qolmadi.') + (r.missing.length ? `\n\n⚠️ 2-fan ustozi botda yo‘q (o‘zingiz belgilang): ${r.missing.join(', ')}` : ''));
+        return loadTeacher();
+      }
+    };
+    function rowHtml(x, i) {
+      const g = gOf(x);
+      const right = x.mark && !x._busy
+        ? `<span class="pill shrink-0">${x.reg?.inCrm ? '✓ CRM' : '⏳ 2-fan'}</span>`
+        : `<button class="chip px-2 shrink-0" data-g="${i}">${g ? g + '-s' : '❓ sinf'}</button>
+           <button class="chip px-3 shrink-0${x._busy && x.mark === 'Oson' ? ' on' : ''}" data-q="${i}" data-l="O">🟢</button>
+           <button class="chip px-3 shrink-0${x._busy && x.mark === 'Qiyin' ? ' on' : ''}" data-q="${i}" data-l="Q">🔴</button>`;
+      return `<div class="card p-3 space-y-2">
+        <div class="flex items-center gap-2">
+          <button class="min-w-0 flex-1 text-left" data-ti="${i}"><b class="block truncate">${x.mark ? lvI(x.mark) : '⬜'} ${esc(x.name)}</b>
+            <span class="block text-xs muted truncate">${esc(SUBJ[x.code] || x.subject)} · ${esc(x.group)}${x.reg?.grade ? ' · ' + esc(x.reg.grade) : ''}</span></button>
+          ${right}
+        </div>
+        ${x._msg ? `<div class="text-xs p-2 rounded-xl whitespace-pre-line" style="background:var(--soft)">${esc(x._msg)}</div>` : ''}
+        ${x._canAsk ? `<button class="chip on w-full" data-ask="${i}">📨 Ustozga yuborish</button>` : ''}
+        ${x._second ? x._second.codes.map(c => `<div class="grid grid-cols-3 gap-2 items-center"><div class="text-xs font-bold">${esc(SUBJ[c])}</div><button class="chip" data-s2="${c}" data-i="${i}" data-l="O">🟢 Oson</button><button class="chip" data-s2="${c}" data-i="${i}" data-l="Q">🔴 Qiyin</button></div>`).join('') : ''}
+      </div>`;
     }
     function renderTeacher() {
       if (!tData) return;
       const q = $('t-q').value.trim().toLowerCase();
-      const rows = tData.rows.filter(x => (tFilter === 'a' || !x.mark) && (!q || x.name.toLowerCase().includes(q)));
-      $('t-list').innerHTML = rows.length ? rows.map(x => `<button class="card w-full text-left p-3 flex items-center justify-between gap-2" data-ti="${tData.rows.indexOf(x)}">
-          <span class="min-w-0"><b class="block truncate">${x.mark ? lvI(x.mark) : '⬜'} ${esc(x.name)}</b>
-          <span class="block text-xs muted truncate">${esc(SUBJ[x.code] || x.subject)} · ${esc(x.group)}${x.reg?.grade ? ' · ' + esc(x.reg.grade) : ''}</span></span>
-          <span class="pill shrink-0">${x.reg ? (x.reg.inCrm ? '✓ CRM' : '⏳ kutilmoqda') : 'yangi'}</span></button>`).join('')
-        : `<div class="card p-5 text-center muted text-sm">${tFilter === 'u' ? '🎉 Hamma o‘quvchiga daraja belgilangan' : 'O‘quvchi topilmadi'}</div>`;
+      const idx = tData.rows.map((x, i) => i).filter(i => { const x = tData.rows[i]; return (tFilter === 'a' || !x.mark || x._keep) && (!q || x.name.toLowerCase().includes(q)); });
+      $('t-list').innerHTML = idx.length ? idx.map(i => rowHtml(tData.rows[i], i)).join('')
+        : `<div class="card p-5 text-center muted text-sm">${tData.mgr && !tData.mgr.actingId ? '👆 Ustozni tanlang' : tFilter === 'u' ? '🎉 Hamma o‘quvchiga daraja belgilangan' : 'O‘quvchi topilmadi'}</div>`;
+    }
+    // Server javobini qatorga qo'llash (butun ro'yxat qayta yuklanmaydi)
+    function applyResult(x, r) {
+      tData.rows.forEach(y => { if (y.sid === x.sid) y.reg = r.reg; });
+      if (r.level) x.mark = r.level;
+      x._keep = true;
+      x._msg = r.done ? '🎉 Ikkala fan belgilandi — ariza CRM’ga tushdi' : othersMsg(r) || '⏳ 2-fan darajasi kutilmoqda';
+      x._canAsk = !!r.canAsk;
+      x._second = r.second ? { ...r.second, regId: r.regId } : null;
+      tData.pending = tData.rows.length ? new Set(tData.rows.filter(y => y.reg && y.mark && !y.reg.inCrm && !(y.reg.asked || []).length).map(y => y.reg.id)).size : 0;
+      updateHead(); renderTeacher();
+    }
+    async function quick(i, L) {
+      const x = tData.rows[i], g = gOf(x);
+      if (!x.reg && !g) return openGrade(i, L);
+      const prev = x.mark;
+      x.mark = L === 'Q' ? 'Qiyin' : 'Oson'; x._busy = true; x._keep = true; renderTeacher(); haptic();
+      const r = await api('tSet', { sid: x.sid, code: x.code, L, g: x.reg ? undefined : g });
+      x._busy = false;
+      if (!r.ok) { x.mark = prev; haptic('err'); if (r.needGrade) return openGrade(i, L); x._msg = r.error; return renderTeacher(); }
+      haptic('ok'); applyResult(x, r);
+    }
+    function openGrade(i, L) {
+      const x = tData.rows[i];
+      $('t-sheet-body').innerHTML = `<div class="flex items-start justify-between gap-2"><div><div class="font-black text-lg">${esc(x.name)}</div><div class="text-xs muted">${esc(x.group)}</div></div><button class="text-2xl leading-none px-2" data-close>×</button></div>
+        <div class="text-xs font-extrabold muted">Nechanchi sinfda o‘qiydi?${x.gradeSuggest ? ` (⭐ taklif: ${x.gradeSuggest}-sinf)` : ''}</div>
+        <div class="grid grid-cols-3 gap-2">${tData.grades.map(n => `<button class="chip${n === gOf(x) ? ' on' : ''}" data-tg="${n}">${n === x.gradeSuggest ? '⭐ ' : ''}${n}-sinf</button>`).join('')}</div>`;
+      $('t-sheet').classList.remove('hidden');
+      $('t-sheet-body').onclick = e => {
+        if (e.target.closest('[data-close]')) return closeSheet();
+        const gb = e.target.closest('[data-tg]'); if (!gb) return;
+        haptic(); x._g = Number(gb.dataset.tg); closeSheet();
+        if (L) quick(i, L); else renderTeacher();
+      };
     }
     document.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => {
       haptic(); tFilter = b.dataset.tf;
+      tData?.rows.forEach(x => { x._keep = false; });
       document.querySelectorAll('[data-tf]').forEach(x => x.classList.toggle('on', x === b));
       renderTeacher();
     });
     $('t-q').oninput = renderTeacher;
     const closeSheet = () => $('t-sheet').classList.add('hidden');
     $('t-sheet').onclick = e => { if (e.target.id === 't-sheet') closeSheet(); };
-    // second: { slot, codes, regId } — ikkinchi fanni ustozning o'zi tanlashi kerak bo'lsa
-    function openStudent(x, grade = 0, msg = '', second = null) {
-      const needGrade = !x.reg && !grade;
-      const g = x.reg?.grade || (grade ? grade + '-sinf' : '');
-      let html = `<div class="flex items-start justify-between gap-2"><div><div class="font-black text-lg">${esc(x.name)}</div>
+    // Batafsil karta (ism bosilganda)
+    function openStudent(i) {
+      const x = tData.rows[i];
+      $('t-sheet-body').innerHTML = `<div class="flex items-start justify-between gap-2"><div><div class="font-black text-lg">${esc(x.name)}</div>
         <div class="text-xs muted">${esc(x.group)}${x.phone ? ' · ' + esc(x.phone) : ''}</div></div><button class="text-2xl leading-none px-2" data-close>×</button></div>
-        <div class="text-sm">${esc(SUBJ[x.code] || x.subject)}${g ? ' · 🏫 ' + esc(g) : ''}</div>
-        ${x.reg ? `<div class="text-xs p-3 rounded-2xl" style="background:var(--soft)">${esc(x.reg.label)}<br>🔖 KM-${x.reg.id} · 🚪 ${esc(x.reg.room)} · ${x.reg.inCrm ? '✓ CRM’da' : '⏳ boshqa fan darajasi kutilmoqda'}</div>` : ''}`;
-      if (msg) html += `<div class="text-sm p-3 rounded-2xl whitespace-pre-line" style="background:var(--soft)">${esc(msg)}</div>`;
-      if (needGrade) {
-        html += `<div class="text-xs font-extrabold muted">Nechanchi sinfda o‘qiydi?</div><div class="grid grid-cols-3 gap-2">${tData.grades.map(n => `<button class="chip" data-tg="${n}">${n}-sinf</button>`).join('')}</div>`;
-      } else if (!msg) {
-        html += `<div class="text-xs font-extrabold muted">Kids Mock darajasi — ${esc(x.subject)}${x.mark ? ` (hozir ${lvI(x.mark)} ${esc(x.mark)})` : ''}</div>
-          <div class="grid grid-cols-2 gap-2"><button class="chip" data-tl="O">🟢 Oson</button><button class="chip" data-tl="Q">🔴 Qiyin</button></div>`;
-      }
-      if (second) html += `<div class="text-xs font-extrabold muted">${second.slot}-fan: markazda o‘qimaydi yoki ustozi botda yo‘q — fan va darajani o‘zingiz tanlang</div>` +
-        second.codes.map(c => `<div class="grid grid-cols-3 gap-2 items-center"><div class="text-sm font-bold">${esc(SUBJ[c])}</div><button class="chip" data-s2="${c}" data-l="O">🟢 Oson</button><button class="chip" data-s2="${c}" data-l="Q">🔴 Qiyin</button></div>`).join('');
-      $('t-sheet-body').innerHTML = html;
+        <div class="text-sm">${esc(SUBJ[x.code] || x.subject)}${x.reg?.grade ? ' · 🏫 ' + esc(x.reg.grade) : gOf(x) ? ' · 🏫 ' + gOf(x) + '-sinf (taklif)' : ''}</div>
+        ${x.reg ? `<div class="text-xs p-3 rounded-2xl" style="background:var(--soft)">${esc(x.reg.label)}<br>🔖 KM-${x.reg.id} · 🚪 ${esc(x.reg.room)} · ${x.reg.inCrm ? '✓ CRM’da' : '⏳ boshqa fan darajasi kutilmoqda'}</div>` : ''}
+        ${x.reg ? '' : `<button class="chip w-full" data-gg>🏫 Sinfni tanlash</button>`}
+        <div class="text-xs font-extrabold muted">Kids Mock darajasi — ${esc(x.subject)}${x.mark ? ` (hozir ${lvI(x.mark)} ${esc(x.mark)})` : ''}</div>
+        <div class="grid grid-cols-2 gap-2"><button class="chip" data-tl="O">🟢 Oson</button><button class="chip" data-tl="Q">🔴 Qiyin</button></div>
+        ${x.reg?.second && x.mark ? `<button class="chip w-full" data-sec>✍️ 2-fanni o‘zim belgilayman</button>` : ''}`;
       $('t-sheet').classList.remove('hidden');
-      $('t-sheet-body').onclick = async e => {
+      $('t-sheet-body').onclick = e => {
         if (e.target.closest('[data-close]')) return closeSheet();
-        const gb = e.target.closest('[data-tg]');
-        if (gb) { haptic(); return openStudent(x, Number(gb.dataset.tg)); }
-        const lb = e.target.closest('[data-tl]'), sb = e.target.closest('[data-s2]');
-        if (!lb && !sb) return;
-        haptic();
-        (lb || sb).textContent = '⏳';
-        const r = lb ? await api('tSet', { sid: x.sid, code: x.code, L: lb.dataset.tl, g: grade || undefined })
-                     : await api('tSecond', { regId: second.regId, code: sb.dataset.s2, L: sb.dataset.l });
-        if (!r.ok) { haptic('err'); if (r.needGrade) return openStudent({ ...x, reg: null }); return openStudent(x, grade, r.error || 'Xatolik'); }
-        haptic('ok');
-        await loadTeacher();
-        const fresh = tData.rows.find(y => y.sid === x.sid && y.code === x.code) || x;
-        openStudent(fresh, grade, r.text, r.second ? { ...r.second, regId: r.regId } : null);
+        if (e.target.closest('[data-gg]')) return openGrade(i);
+        if (e.target.closest('[data-sec]')) { closeSheet(); x._second = { ...x.reg.second, regId: x.reg.id }; x._keep = true; return renderTeacher(); }
+        const lb = e.target.closest('[data-tl]'); if (!lb) return;
+        closeSheet(); quick(i, lb.dataset.tl);
       };
     }
-    $('t-list').onclick = e => {
-      const b = e.target.closest('[data-ti]'); if (!b) return;
-      haptic();
-      const x = tData.rows[Number(b.dataset.ti)];
-      openStudent(x, 0, '', x.reg?.second && x.mark ? { ...x.reg.second, regId: x.reg.id } : null);
+    $('t-list').onclick = async e => {
+      const t = e.target;
+      const qb = t.closest('[data-q]'); if (qb) return quick(Number(qb.dataset.q), qb.dataset.l);
+      const gb = t.closest('[data-g]'); if (gb) { haptic(); return openGrade(Number(gb.dataset.g)); }
+      const ab = t.closest('[data-ask]');
+      if (ab) {
+        const x = tData.rows[Number(ab.dataset.ask)];
+        haptic(); ab.textContent = '⏳ Yuborilmoqda…';
+        const r = await api('tAsk', { regId: x.reg.id });
+        if (!r.ok) { haptic('err'); x._msg = r.error; return renderTeacher(); }
+        haptic('ok'); applyResult(x, { ...r, level: null, canAsk: false });
+        x._msg = '📨 Ustozga yuborildi ✅\n' + x._msg; return renderTeacher();
+      }
+      const sb = t.closest('[data-s2]');
+      if (sb) {
+        const x = tData.rows[Number(sb.dataset.i)];
+        haptic(); sb.textContent = '⏳';
+        const r = await api('tSecond', { regId: x._second.regId, code: sb.dataset.s2, L: sb.dataset.l });
+        if (!r.ok) { haptic('err'); x._msg = r.error; return renderTeacher(); }
+        haptic('ok'); return applyResult(x, { ...r, level: null });
+      }
+      const ob = t.closest('[data-ti]'); if (ob) { haptic(); openStudent(Number(ob.dataset.ti)); }
     };
 
     // ---------- Boshlash ----------
