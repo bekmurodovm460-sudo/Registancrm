@@ -27,7 +27,7 @@ const dayMon = d => `${d.getDate()}-${OY[d.getMonth()]}`;
 function toast(msg, ok = true) {
   const t = $('toast');
   t.textContent = (ok ? '✅ ' : '⚠️ ') + msg;
-  t.style.background = ok ? '#1f2a37' : '#be123c';
+  t.style.background = ok ? 'linear-gradient(135deg,#4f46e5,#7c3aed)' : 'linear-gradient(135deg,#ff6b6b,#e11d48)';
   t.classList.remove('opacity-0', 'translate-y-4');
   clearTimeout(t._h);
   t._h = setTimeout(() => t.classList.add('opacity-0', 'translate-y-4'), 3200);
@@ -71,13 +71,40 @@ $('a-btn').onclick = async () => {
   $('a-msg').textContent = '';
   if (!email || password.length < 6) { $('a-msg').textContent = 'Email va kamida 6 belgili parol kiriting'; return; }
   const r = signUp
-    ? await sb.auth.signUp({ email, password, options: { data: { app: 'ka', full_name: $('a-name').value.trim() || email.split('@')[0] }, emailRedirectTo: location.origin + location.pathname } })
+    ? await sb.auth.signUp({ email, password, options: { data: { app: 'ka', full_name: $('a-name').value.trim() || email.split('@')[0] }, emailRedirectTo: window.Capacitor?.isNativePlatform?.() ? undefined : location.origin + location.pathname } })
     : await sb.auth.signInWithPassword({ email, password });
   if (r.error) { $('a-msg').textContent = r.error.message; return; }
   if (signUp && !r.data.session) { $('a-msg').style.color = '#059669'; $('a-msg').textContent = 'Emailingizga tasdiqlash xati yuborildi.'; return; }
   boot();
 };
-window.logout = async () => { await sb.auth.signOut(); location.reload(); };
+// 📲 Parolsiz kirish: botdagi bir martalik kod → sessiya
+async function codeLogin(code) {
+  $('a-msg').style.color = ''; $('a-msg').textContent = '';
+  const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.length < 8) { $('a-msg').textContent = 'Botdan kelgan 8 belgili kodni kiriting'; return; }
+  $('c-btn').disabled = true; $('c-btn').textContent = '⏳ Tekshirilmoqda…';
+  try {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/ka-admin`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY }, body: JSON.stringify({ action: 'code_login', code: clean }) });
+    const r = await res.json().catch(() => ({ ok: false, error: 'Tarmoq xatosi' }));
+    if (!r.ok) throw new Error(r.error || 'Kirib bo‘lmadi');
+    const { error } = await sb.auth.setSession({ access_token: r.access_token, refresh_token: r.refresh_token });
+    if (error) throw error;
+    if (location.hash.startsWith('#kod=')) history.replaceState(null, '', location.pathname + location.search);
+    boot();
+  } catch (e) { $('a-msg').textContent = e.message || String(e); }
+  finally { $('c-btn').disabled = false; $('c-btn').textContent = 'Kod bilan kirish'; }
+}
+$('c-btn').onclick = () => codeLogin($('c-code').value);
+$('c-code').addEventListener('keydown', e => { if (e.key === 'Enter') codeLogin($('c-code').value); });
+$('c-code').addEventListener('input', e => {
+  const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  e.target.value = v.length > 4 ? `${v.slice(0, 4)}-${v.slice(4)}` : v;
+});
+// Botdagi “🌐 Brauzerda ochish” havolasi: #kod=XXXXXXXX
+if (location.hash.startsWith('#kod=')) { const k = location.hash.slice(5); setTimeout(() => { $('c-code').value = k; codeLogin(k); }, 50); }
+
+window.logout = async () => {
+  if (window.KA_DEMO) return window.stopDemo(); await sb.auth.signOut(); location.reload(); };
 
 async function boot() {
   const { data: { session } } = await sb.auth.getSession();
@@ -95,7 +122,7 @@ async function boot() {
   $('app').classList.remove('hidden');
   await loadSettings();
   buildNav();
-  const v = location.hash.slice(1);
+  const v = location.hash.startsWith('#kod=') ? '' : location.hash.slice(1);
   go(NAV.some(n => n.id === v && n.roles.includes(role())) ? v : 'home');
   if (new URLSearchParams(location.search).get('go') === 'new' && is('admin', 'moderator')) setTimeout(() => newLesson(), 400);
   subscribe();
@@ -129,14 +156,27 @@ const NAV = [
   { id: 'profile', icon: '🔗', label: 'Profil va bot', roles: ['admin', 'moderator', 'kassir'] }
 ];
 let badges = {};
+// Telefon uchun pastki menyu (rolga qarab)
+const TABS = {
+  host: [['home', '🏠', 'Bosh'], ['lessons', '📅', 'Darslar'], ['courses', '🎓', 'Arizalar'], ['groups', '👥', 'Guruhlar']],
+  kassir: [['home', '🏠', 'Bosh'], ['courses', '🎓', 'Arizalar'], ['kassa', '💳', 'Kassa'], ['members', '👤', 'A’zolar']]
+};
 function buildNav() {
   $('nav').innerHTML = NAV.filter(n => n.roles.includes(role())).map(n => n.sep ? `<div class="nav-sep">${n.sep}</div>` : `
-    <button onclick="go('${n.id}')" id="nav-${n.id}" class="nav-item w-full text-left px-3 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
-      <span>${n.icon}</span><span class="flex-1">${n.label}</span>
-      ${n.badge && badges[n.badge] ? `<span class="badge bg-rose-500 text-white">${badges[n.badge]}</span>` : ''}
+    <button onclick="go('${n.id}')" id="nav-${n.id}" class="nav-item w-full text-left px-2.5 py-2 rounded-2xl text-sm font-semibold flex items-center gap-3">
+      <span class="nav-ico">${n.icon}</span><span class="flex-1">${n.label}</span>
+      ${n.badge && badges[n.badge] ? `<span class="badge bg-rose-500 text-white shadow">${badges[n.badge]}</span>` : ''}
     </button>`).join('');
   $(`nav-${S.view}`)?.classList.add('active');
+  const tabs = is('kassir') ? TABS.kassir : TABS.host;
+  $('tabbar').innerHTML = tabs.map(([id, i, l]) => `<button class="${S.view === id ? 'on' : ''}" onclick="go('${id}')"><span>${i}</span><span>${l}</span></button>`).join('') +
+    `<button onclick="toggleNav()"><span>☰</span><span>Menyu</span></button>`;
 }
+window.toggleNav = () => {
+  const open = $('nav').classList.toggle('hidden') === false;
+  $('side-foot').classList.toggle('hidden', !open);
+  if (open) scrollTo({ top: 0, behavior: 'smooth' });
+};
 async function refreshBadges() {
   const { data } = await sb.rpc('ka_dashboard');
   if (data) { badges = data; buildNav(); }
@@ -147,7 +187,8 @@ window.go = v => {
   location.hash = v;
   document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
   $(`nav-${v}`)?.classList.add('active');
-  if (window.innerWidth < 1024) $('nav').classList.add('hidden');
+  if (window.innerWidth < 1024) { $('nav').classList.add('hidden'); $('side-foot').classList.add('hidden'); scrollTo({ top: 0 }); }
+  document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('on', (b.getAttribute('onclick') || '').includes(`'${v}'`)));
   if (chatSub && v !== 'groups') { sb.removeChannel(chatSub); chatSub = null; }
   render();
 };
@@ -311,7 +352,23 @@ VIEWS.courses = async () => {
   $('view').innerHTML = page('Kurs arizalari', 'Laylo Pardayeva kitobxonlik tayyorlov kurslari — botdagi “🎓 Tayyorlov kurslari” orqali (20–30 yosh)', `
     <select class="inp w-44" onchange="setFilter('crs', this.value)"><option value="all">Hammasi</option>${COURSE_ST.map(x => `<option ${x === F.crs ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <button class="btn btn-soft" onclick="exportCourses()">📥 Excel</button>`) + `
-    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>№</th><th>F.I.Sh.</th><th>Tug‘ilgan yil</th><th>Telefon</th><th>Shahar/tuman</th><th>Format</th><th>Vaqt</th><th>Holat</th><th>Sana</th></tr></thead><tbody>
+    <div class="sm:hidden space-y-3">${S.cache.courseRegs.map(r => `
+      <div class="card py-4">
+        <div class="flex items-start gap-3">
+          <div class="w-11 h-11 rounded-2xl g-violet text-white grid place-items-center font-black flex-none">${esc((r.full_name || '?').trim()[0] || '?')}</div>
+          <div class="flex-1 min-w-0">
+            <div class="font-black truncate">${esc(r.full_name)}</div>
+            <div class="text-xs text-slate-500">${r.birth_year || ''}${r.city ? ' · ' + esc(r.city) : ''}</div>
+            <div class="flex flex-wrap gap-1 mt-2"><span class="badge bg-violet-100 text-violet-700">${esc(r.format || '')}</span><span class="badge bg-amber-100 text-amber-800">🕒 ${esc(r.time_slot || '')}</span></div>
+          </div>
+          <span class="text-[10px] text-slate-400 whitespace-nowrap">${dayMon(new Date(r.created_at))}</span>
+        </div>
+        <div class="flex items-center gap-2 mt-3">
+          ${r.phone ? `<a href="tel:${esc(r.phone)}" class="btn btn-green btn-sm">📞 ${esc(r.phone)}</a>` : ''}
+          <select class="inp py-1.5 flex-1 ${badge(r.status)}" onchange="setCourseStatus(${r.id}, this.value)">${COURSE_ST.map(x => `<option ${x === r.status ? 'selected' : ''}>${x}</option>`).join('')}</select>
+        </div>
+      </div>`).join('') || '<div class="card text-center text-slate-400 py-8">Hali ariza yo‘q</div>'}</div>
+    <div class="card overflow-x-auto hidden sm:block"><table class="tbl"><thead><tr><th>№</th><th>F.I.Sh.</th><th>Tug‘ilgan yil</th><th>Telefon</th><th>Shahar/tuman</th><th>Format</th><th>Vaqt</th><th>Holat</th><th>Sana</th></tr></thead><tbody>
     ${S.cache.courseRegs.map(r => `<tr>
       <td class="font-mono text-slate-400">${r.id}</td><td class="font-bold">${esc(r.full_name)}</td><td>${r.birth_year || ''}</td>
       <td class="font-mono text-xs">${esc(r.phone || '')}</td><td>${esc(r.city || '')}</td><td>${esc(r.format || '')}</td><td>${esc(r.time_slot || '')}</td>
@@ -773,13 +830,9 @@ async function meetFn(action, body = {}) {
   return data;
 }
 // Oyna bosish paytida darhol ochiladi (aks holda brauzer popup'ni bloklaydi), manzil keyin beriladi
-const preOpen = () => { try { return window.open('', 'ka-meet'); } catch (e) { return null; } };
+const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+const preOpen = () => { if (NATIVE) return null; try { return window.open('', 'ka-meet'); } catch (e) { return null; } };
 function openRoom(join, w) {
-  if (join.fallback) { // JaaS hali ulanmagan: bepul Jitsi yangi oynada
-    if (w) w.location.href = join.url; else location.href = join.url;
-    toast('Dars bepul Jitsi’da ochildi. Ilova ichidagi video va avtomatik davomat uchun ⚙️ Sozlamalar → 🎥 Video’ni ulang.');
-    return;
-  }
   try { localStorage.setItem('ka-meet-join', JSON.stringify(join)); } catch (e) { /* */ }
   if (w) w.location.href = 'meet.html'; else location.href = 'meet.html';
 }
@@ -852,12 +905,12 @@ function lessonRow(m, compact = false) {
   const start = new Date(m.starts_at), end = start.getTime() + m.duration_min * 60000, now = Date.now();
   const live = m.status === 'live', ended = m.status === 'ended' || end < now - 3600000;
   const soon = !live && !ended && start.getTime() - now < 15 * 60000;
-  return `<div class="flex items-center gap-3 p-3 rounded-2xl ${live ? 'bg-rose-50 border border-rose-200' : 'bg-white border border-[#ebe3d2]'}">
+  return `<div class="flex items-center gap-3 p-3 rounded-2xl transition hover:shadow-md ${live ? 'bg-gradient-to-r from-rose-50 to-orange-50 border border-rose-200' : 'bg-white/90 border border-violet-100'}">
     <div class="w-16 text-center flex-none"><div class="text-lg font-black leading-none">${hm(start)}</div><div class="text-[10px] text-slate-500">${dayMon(start)}</div></div>
     <div class="flex-1 min-w-0"><div class="font-bold truncate">${live ? '<span class="live-dot mr-1"></span>' : ''}${esc(m.title)}</div>
       <div class="text-xs text-slate-500 truncate">${esc(m.group?.name || 'Guruhsiz')} · ${m.duration_min} daq.${m.lobby ? ' · 🚪' : ''}${m.record ? ' · ⏺' : ''}${ended ? ' · yakunlangan' : ''}</div></div>
     <div class="flex gap-1 flex-none">
-      ${!ended ? `<button class="btn btn-sm ${live || soon ? 'btn-red' : 'btn-green'}" onclick="startLesson(${m.id})">${live ? '● Qaytish' : '▶ Boshlash'}</button>` : ''}
+      ${!ended ? `<button class="btn btn-sm ${live || soon ? 'btn-red' : 'btn-green'}" onclick="startLesson(${m.id})" title="${live ? 'Qaytish' : 'Boshlash'}">${live ? '●' : '▶'}<span class="hidden sm:inline">${live ? ' Qaytish' : ' Boshlash'}</span></button>` : ''}
       <button class="btn btn-sm btn-soft" title="Davomat" onclick="attendance(${m.id})">📋</button>
       ${!compact && !ended && !live ? `<button class="btn btn-sm btn-soft" title="Tahrirlash" onclick="scheduleLesson(${m.id})">✏️</button>` : ''}
     </div></div>`;
@@ -882,31 +935,31 @@ VIEWS.home = async () => {
     <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
       <div class="xl:col-span-3 space-y-6">
         <div>
-          <div class="text-sm text-slate-500">${hello},</div>
+          <div class="text-sm font-bold text-orange-500">${hello} 👋</div>
           <h1 class="font-serif text-3xl font-black">${esc((S.me.full_name || '').split(' ')[0] || 'Ustoz')}</h1>
         </div>
         ${host ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <button class="tile bg-[#e5484d]" onclick="newLesson()"><div class="text-3xl">🎥</div><div class="font-black mt-6">Yangi dars</div><div class="text-xs opacity-80">darhol boshlash</div></button>
-          <button class="tile bg-[#1f6feb]" onclick="scheduleLesson()"><div class="text-3xl">📅</div><div class="font-black mt-6">Rejalashtirish</div><div class="text-xs opacity-80">guruhga dars</div></button>
-          <button class="tile bg-[#b8892d]" onclick="go('groups')"><div class="text-3xl">👥</div><div class="font-black mt-6">Guruhlar</div><div class="text-xs opacity-80">chat va a’zolar</div></button>
-          <button class="tile bg-[#1f2a37]" onclick="go('courses')"><div class="text-3xl">🎓</div><div class="font-black mt-6">Arizalar</div><div class="text-xs opacity-80">${(regs || []).length} ta yangi</div></button>
+          <button class="tile g-coral" onclick="newLesson()"><span class="t-ico">🎥</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Yangi dars</div><div class="text-xs opacity-85">darhol boshlash</div></span></button>
+          <button class="tile g-blue" onclick="scheduleLesson()"><span class="t-ico">📅</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Rejalashtirish</div><div class="text-xs opacity-85">guruhga dars</div></span></button>
+          <button class="tile g-gold" onclick="go('groups')"><span class="t-ico">👥</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Guruhlar</div><div class="text-xs opacity-85">chat va a’zolar</div></span></button>
+          <button class="tile g-violet" onclick="go('courses')"><span class="t-ico">🎓</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Arizalar</div><div class="text-xs opacity-85">${(regs || []).length} ta yangi</div></span></button>
         </div>` : `<div class="grid grid-cols-2 gap-3">
-          <button class="tile bg-[#1f2a37]" onclick="go('courses')"><div class="text-3xl">🎓</div><div class="font-black mt-6">Kurs arizalari</div></button>
-          <button class="tile bg-[#b8892d]" onclick="go('kassa')"><div class="text-3xl">💳</div><div class="font-black mt-6">Kassa</div></button>
+          <button class="tile g-violet" onclick="go('courses')"><span class="t-ico">🎓</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Kurs arizalari</div><div class="text-xs opacity-85">yangi arizalar</div></span></button>
+          <button class="tile g-mint" onclick="go('kassa')"><span class="t-ico">💳</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Kassa</div><div class="text-xs opacity-85">to‘lovlar</div></span></button>
         </div>`}
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          ${[['👤', 'A’zolar', d?.members ?? 0], ['🎓', 'Yangi arizalar', (regs || []).length], ['📚', 'Kitoblar', d?.books ?? 0], ['📅', 'Kelgusi darslar', d?.meetings_next ?? 0]].map(([i, l, v]) => `<div class="card py-4"><div class="text-xs font-bold text-slate-500">${i} ${l}</div><div class="text-2xl font-black">${v}</div></div>`).join('')}
+          ${[['👤', 'A’zolar', d?.members ?? 0, '#ffe4e6'], ['🎓', 'Yangi arizalar', (regs || []).length, '#ede9fe'], ['📚', 'Kitoblar', d?.books ?? 0, '#fef3c7'], ['📅', 'Kelgusi darslar', d?.meetings_next ?? 0, '#d1fae5']].map(([i, l, v, bg]) => `<div class="card py-4 stat"><span class="s-ico" style="background:${bg}">${i}</span><div><div class="text-2xl font-black leading-none">${v}</div><div class="text-[11px] font-bold text-slate-500 mt-1">${l}</div></div></div>`).join('')}
         </div>
-        ${(regs || []).length ? `<div class="card"><div class="flex items-center justify-between mb-2"><h3 class="font-black">🎓 Yangi kurs arizalari</h3><button class="text-xs font-bold text-gold-600" onclick="go('courses')">Hammasi →</button></div>
+        ${(regs || []).length ? `<div class="card"><div class="flex items-center justify-between mb-2"><h3 class="font-black">🎓 Yangi kurs arizalari</h3><button class="text-xs font-bold text-violet-600" onclick="go('courses')">Hammasi →</button></div>
           ${(regs || []).map(r => `<div class="flex flex-wrap items-center gap-x-2 text-sm py-1.5 border-b border-slate-100"><b class="flex-1 min-w-0 truncate">${esc(r.full_name)}</b><span class="text-xs text-slate-500">${esc(r.format || '')} · ${esc(r.time_slot || '')}</span><span class="text-xs text-slate-400">${dayMon(new Date(r.created_at))}</span></div>`).join('')}</div>` : ''}
       </div>
       <div class="xl:col-span-2 space-y-4">
-        <div class="rounded-3xl p-6 text-white" style="background:linear-gradient(135deg,#1f2a37,#0f141c)">
-          <div class="text-5xl font-black tracking-tight" id="home-clock"></div>
-          <div class="text-sm opacity-70 mt-1" id="home-date"></div>
+        <div class="tile g-night" style="min-height:140px">
+          <span class="t-txt"><div class="text-xs font-bold opacity-70">🕒 Hozir</div><div class="text-5xl font-black tracking-tight mt-1" id="home-clock"></div>
+          <div class="text-sm opacity-80 mt-1" id="home-date"></div></span>
         </div>
         ${host ? `<div class="card">
-          <div class="flex items-center justify-between mb-3"><h3 class="font-black">Bugungi darslar</h3><button class="text-xs font-bold text-gold-600" onclick="go('lessons')">Jadval →</button></div>
+          <div class="flex items-center justify-between mb-3"><h3 class="font-black">Bugungi darslar</h3><button class="text-xs font-bold text-violet-600" onclick="go('lessons')">Jadval →</button></div>
           <div class="space-y-2">${today.map(m => lessonRow(m, true)).join('') || '<div class="text-sm text-slate-400 py-4 text-center">Bugun dars yo‘q. “📅 Rejalashtirish” bilan qo‘shing.</div>'}</div>
           ${later.length ? `<h4 class="font-black text-sm mt-4 mb-2 text-slate-500">Keyingi kunlar</h4><div class="space-y-2">${later.map(m => lessonRow(m, true)).join('')}</div>` : ''}
         </div>` : ''}
@@ -933,9 +986,9 @@ VIEWS.lessons = async () => {
     <button class="btn btn-gold" onclick="scheduleLesson()">＋ Rejalashtirish</button><button class="btn btn-red" onclick="newLesson()">🎥 Yangi dars</button>`) + `
     <div class="grid grid-cols-1 md:grid-cols-7 gap-2">
       ${days.map((d, i) => { const isToday = d.toDateString() === new Date().toDateString(); const ms = (meets || []).filter(m => new Date(m.starts_at).toDateString() === d.toDateString()); return `
-        <div class="rounded-2xl ${isToday ? 'bg-gold-50 border-2 border-gold-500' : 'bg-white border border-[#ebe3d2]'} p-2 min-h-[120px] md:min-h-[360px]">
+        <div class="rounded-3xl ${isToday ? 'bg-gradient-to-b from-violet-50 to-orange-50 border-2 border-violet-400 shadow-lg' : 'bg-white/80 border border-white'} p-2 min-h-[120px] md:min-h-[360px] backdrop-blur">
           <div class="flex items-baseline gap-1 mb-2 px-1"><span class="text-xs font-black text-slate-500">${names[i]}</span><span class="text-lg font-black">${d.getDate()}</span></div>
-          <div class="space-y-1.5">${ms.map(m => `<button onclick="lessonCard(${m.id})" class="w-full text-left rounded-xl px-2 py-1.5 text-xs ${m.status === 'live' ? 'bg-rose-500 text-white' : m.status === 'ended' ? 'bg-slate-100 text-slate-500' : 'bg-[#1f2a37] text-white'}">
+          <div class="space-y-1.5">${ms.map(m => `<button onclick="lessonCard(${m.id})" class="w-full text-left rounded-2xl px-2.5 py-2 text-xs shadow-sm transition hover:-translate-y-0.5 ${m.status === 'live' ? 'g-coral text-white' : m.status === 'ended' ? 'bg-slate-100 text-slate-500' : 'g-violet text-white'}">
             <div class="font-black">${hm(new Date(m.starts_at))}${m.status === 'live' ? ' ●' : ''}</div><div class="truncate">${esc(m.title)}</div><div class="opacity-70 truncate">${esc(m.group?.name || '')}${cnt[m.id] ? ` · 👤${cnt[m.id]}` : ''}</div></button>`).join('')}</div>
         </div>`; }).join('')}
     </div>`;
@@ -963,7 +1016,7 @@ window.attendance = async id => {
     <p class="text-sm text-slate-500 mb-3">${esc(m.title)} · ${esc(m.group?.name || 'Guruhsiz')} · ${fmt(m.starts_at)}</p>
     ${total ? `<div class="flex gap-2 mb-3 text-sm"><span class="badge bg-emerald-100 text-emerald-700">Keldi: ${came.size}/${total}</span><span class="badge bg-rose-100 text-rose-700">Kelmadi: ${absent.length}</span><span class="badge bg-gold-100 text-gold-700">${total ? Math.round(came.size / total * 100) : 0}%</span></div>` : ''}
     <table class="tbl"><thead><tr><th>Ism</th><th>Kirdi</th><th>Darsda</th><th>Kirishlar</th><th>Holat</th></tr></thead><tbody>
-    ${(rows || []).map(r => `<tr><td class="font-bold">${r.staff_id ? '🎓 ' : ''}${esc(r.name)}</td><td class="text-xs">${hm(new Date(r.joined_at))}</td><td>${mins(r.seconds)}</td><td>${r.joins}</td><td>${r.left_at ? '<span class="text-slate-400">chiqdi</span>' : '<span class="text-emerald-600 font-bold">● darsda</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="text-slate-400 text-center py-4">Hali hech kim kirmagan</td></tr>'}
+    ${(rows || []).map(r => `<tr><td class="font-bold">${r.staff_id ? '🎓 ' : ''}${esc(r.name)}</td><td class="text-xs">${hm(new Date(r.joined_at))}</td><td>${r.seconds ? mins(r.seconds) : '<span class="text-slate-400">—</span>'}</td><td>${r.joins}</td><td>${r.left_at ? '<span class="text-slate-400">chiqdi</span>' : '<span class="text-emerald-600 font-bold">● darsda</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="text-slate-400 text-center py-4">Hali hech kim kirmagan</td></tr>'}
     ${absent.map(a => `<tr class="bg-rose-50/50"><td class="font-bold text-rose-700">${esc(a.full_name)}</td><td colspan="3" class="text-xs text-slate-500">${esc(a.phone || '')}</td><td class="text-rose-600 font-bold">kelmadi</td></tr>`).join('')}
     </tbody></table>
     <div class="mt-3"><button class="btn btn-soft" onclick="exportAttendance()">📥 Excel</button></div>`);
@@ -1163,7 +1216,8 @@ VIEWS.settings = async () => {
         <button class="btn btn-gold" onclick="saveRules()">💾 Saqlash</button>
       </div>
       <div class="card space-y-3 xl:col-span-2" id="jaas-card">
-        <h3 class="font-black">🎥 Video-darslar — 8x8 Jitsi as a Service (JaaS)</h3>
+        <h3 class="font-black">🎥 Video-darslar — 8x8 JaaS <span class="badge bg-slate-100 text-slate-600 align-middle">ixtiyoriy</span></h3>
+        <p class="text-xs text-slate-600">Hozir darslar <b>bepul Jitsi Meet</b>’da ochiladi: kim va qachon kirgani davomatga yoziladi. 8x8 ulansa, video ilova ichida ochiladi, darsda o‘tirilgan vaqt, kutish xonasi va yozib olish qo‘shiladi.</p>
         <div class="text-sm" id="jaas-status">⏳ tekshirilmoqda…</div>
         <ol class="text-xs text-slate-600 list-decimal pl-5 space-y-1">
           <li><a class="text-sky-600" href="https://jaas.8x8.vc" target="_blank" rel="noopener">jaas.8x8.vc</a> da bepul hisob oching (Dev / Free tarif).</li>

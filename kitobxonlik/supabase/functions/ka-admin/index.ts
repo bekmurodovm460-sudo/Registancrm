@@ -4,8 +4,8 @@
 //  meeting_notify · broadcast · resend_cert · cron
 // =========================================================
 import {
-  admin, ACADEMY, callerStaff, cors, DEFAULT_MEMBERSHIP, esc, fmtDate, getSecret, getSetting, json, meetButton,
-  Membership, money, send, sleep, SUPABASE_URL, tg, webhookSecret
+  admin, ACADEMY, callerStaff, cors, DEFAULT_MEMBERSHIP, esc, fmtDate, getSecret, getSetting, json, meetButton, notifyStaff,
+  Membership, money, send, sha256Hex, sleep, SUPABASE_URL, tg, webhookSecret
 } from '../_shared/common.ts';
 import { gradeReview, publishContest, sendCertificate } from '../_shared/academy.ts';
 
@@ -41,8 +41,45 @@ async function announceMeeting(meetingId: number, reminder: boolean) {
   return n;
 }
 
+const BOT_COMMANDS = [
+  { command: 'start', description: 'Bosh menyu' },
+  { command: 'audio', description: '🎧 Audio kitoblar' },
+  { command: 'pdf', description: '📄 PDF kitoblar' },
+  { command: 'nizom', description: '📜 Tanlov nizomi' },
+  { command: 'royxat', description: '📋 Tanlov kitoblari ro‘yxati' },
+  { command: 'kurs', description: '🎓 Tayyorlov kurslariga ro‘yxat' },
+  { command: 'testlar', description: 'Kitob testlari' },
+  { command: 'tanlovlar', description: 'Yakuniy tanlovlar' },
+  { command: 'natijalar', description: 'Natijalarim va sertifikatlar' },
+  { command: 'kirish', description: '📱 Ilovaga kirish kodi (xodimlar)' },
+  { command: 'yordam', description: 'Yordam' }
+];
+
+/** Qo'riqchi: bot webhook'i boshqa joyga (masalan bot konstruktoriga) o'zgartirilsa — qaytarib tiklash va ogohlantirish */
+async function guardWebhook() {
+  const token = await getSecret('telegram_bot_token');
+  if (!token) return 'no-token';
+  const expected = `${SUPABASE_URL}/functions/v1/ka-bot`;
+  const info = await tg('getWebhookInfo', {}, token);
+  if (!info.ok) {
+    console.error('guard: getWebhookInfo', info.description);
+    return info.error_code === 401 ? 'token-invalid' : 'error';
+  }
+  const url = String(info.result?.url || '');
+  if (url === expected) return 'ok';
+  const wh = await tg('setWebhook', { url: expected, secret_token: await webhookSecret(token), allowed_updates: ['message', 'callback_query'] }, token);
+  await tg('setMyCommands', { commands: BOT_COMMANDS }, token).catch(() => {});
+  await tg('setChatMenuButton', { menu_button: { type: 'commands' } }, token).catch(() => {});
+  const { data: last } = await admin.from('ka_settings').select('value').eq('key', 'webhookGuard').maybeSingle();
+  const hits = Number((last?.value as any)?.hits || 0) + 1;
+  await admin.from('ka_settings').upsert({ key: 'webhookGuard', value: { hits, lastUrl: url || '(o‘chirilgan)', at: new Date().toISOString() } });
+  await notifyStaff(`🛡 <b>Bot qo‘riqchisi</b>\n\nBot webhook’i boshqa joyga o‘zgartirilgan edi:\n<code>${esc(url || 'o‘chirilgan')}</code>\n\n${wh.ok ? '✅ Qaytarib tiklandi, bot ishlayapti.' : '⚠️ Tiklab bo‘lmadi: ' + esc(wh.description || '')}\n\nAgar buni siz qilmagan bo‘lsangiz, bot tokeni begonalarda bo‘lishi mumkin: @BotFather → /revoke → yangi tokenni Claude’ga yuboring. Tokenni bot konstruktorlariga ulamang.`, ['admin']);
+  return wh.ok ? 'restored' : 'restore-failed';
+}
+
 async function runCron() {
-  const out: Record<string, number> = { reminders: 0, contests: 0, expiring: 0 };
+  const out: Record<string, any> = { reminders: 0, contests: 0, expiring: 0 };
+  try { out.guard = await guardWebhook(); } catch (e) { console.error('guard', e); out.guard = 'error'; }
   // 1) 30 daqiqa ichida boshlanadigan uchrashuvlar
   const soon = new Date(Date.now() + 30 * 60000).toISOString();
   const { data: meets } = await admin.from('ka_meetings').select('id').eq('reminded', false).lte('starts_at', soon).gte('starts_at', new Date(Date.now() - 10 * 60000).toISOString());
@@ -78,6 +115,56 @@ async function runCron() {
   return out;
 }
 
+// ---------------------------------------------------------
+// Parolsiz kirish (Telegram kodi)
+// ---------------------------------------------------------
+async function codeLogin(raw: string) {
+  const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const since = new Date(Date.now() - 10 * 60000).toISOString();
+  const { count: fails } = await admin.from('ka_login_fails').select('id', { count: 'exact', head: true }).gte('created_at', since);
+  if ((fails || 0) > 30) return json({ ok: false, error: 'Juda ko‘p noto‘g‘ri urinish. 10 daqiqadan so‘ng qayta urinib ko‘ring.' }, 429);
+  const fail = async (msg: string) => { await admin.from('ka_login_fails').insert({}); return json({ ok: false, error: msg }, 401); };
+  if (code.length < 6) return fail('Kodni to‘liq kiriting');
+
+  const { data: row } = await admin.from('ka_login_codes').select('*').eq('code_hash', await sha256Hex(code)).maybeSingle();
+  if (!row || row.used_at || new Date(row.expires_at).getTime() < Date.now()) return fail('Kod noto‘g‘ri yoki eskirgan. Botdan yangisini oling.');
+  // Bir martalik: faqat birinchi so'rov ishlatadi
+  const { data: used } = await admin.from('ka_login_codes').update({ used_at: new Date().toISOString() }).eq('code_hash', row.code_hash).is('used_at', null).select('code_hash');
+  if (!used?.length) return fail('Kod allaqachon ishlatilgan');
+
+  const tgId = Number(row.tg_user_id);
+  let { data: st } = await admin.from('ka_staff').select('id,role,full_name').eq('tg_user_id', tgId).maybeSingle();
+  if (!st) {
+    // Bot admini (/admin KOD) — ilova hisobini avtomatik ochamiz
+    const { data: ba } = await admin.from('ka_bot_admins').select('*').eq('tg_user_id', tgId).maybeSingle();
+    if (!ba) return json({ ok: false, error: 'Siz ilova xodimi emassiz' }, 403);
+    const email = `tg${tgId}@kitobxonlik.app`;
+    let userId: string | null = null;
+    const { data: created, error: ce } = await admin.auth.admin.createUser({
+      email, email_confirm: true, user_metadata: { app: 'ka', full_name: ba.full_name || 'Admin', tg_user_id: tgId }
+    });
+    if (created?.user) userId = created.user.id;
+    else {
+      // Oldin yaratilgan bo'lsa — topamiz
+      const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+      userId = list?.users?.find(u => u.email === email)?.id || null;
+      if (!userId) throw ce || new Error('user');
+    }
+    await admin.from('ka_staff').upsert({ id: userId, email, full_name: ba.full_name || 'Admin', role: 'admin', tg_user_id: tgId });
+    st = { id: userId, role: 'admin', full_name: ba.full_name || 'Admin' };
+  }
+  if (st.role === 'pending') return json({ ok: false, error: 'Hisobingiz hali tasdiqlanmagan' }, 403);
+
+  const { data: u } = await admin.auth.admin.getUserById(st.id);
+  const email = u?.user?.email;
+  if (!email) return json({ ok: false, error: 'Hisob topilmadi' }, 404);
+  const { data: link, error: le } = await admin.auth.admin.generateLink({ type: 'magiclink', email });
+  if (le || !link?.properties?.hashed_token) throw le || new Error('link');
+  const { data: ses, error: ve } = await admin.auth.verifyOtp({ type: 'magiclink', token_hash: link.properties.hashed_token });
+  if (ve || !ses?.session) throw ve || new Error('session');
+  return json({ ok: true, access_token: ses.session.access_token, refresh_token: ses.session.refresh_token, name: st.full_name, role: st.role });
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ ok: false, error: 'POST kerak' }, 405);
@@ -89,6 +176,11 @@ Deno.serve(async req => {
     const secret = await getSecret('cron_secret');
     if (!secret || req.headers.get('x-cron-secret') !== secret) return json({ ok: false, error: 'forbidden' }, 403);
     try { return json({ ok: true, ...(await runCron()) }); } catch (e) { console.error(e); return json({ ok: false, error: String(e) }, 500); }
+  }
+
+  // Parolsiz kirish: botdagi bir martalik kod → Supabase sessiyasi
+  if (action === 'code_login') {
+    try { return await codeLogin(String(body.code || '')); } catch (e) { console.error('code_login', e); return json({ ok: false, error: 'Kirishda xatolik, qayta urinib ko‘ring' }, 500); }
   }
 
   const staff = await callerStaff(req);
@@ -105,21 +197,7 @@ Deno.serve(async req => {
       case 'setup': {
         const url = `${SUPABASE_URL}/functions/v1/ka-bot`;
         const wh = await tg('setWebhook', { url, secret_token: await webhookSecret(token), allowed_updates: ['message', 'callback_query'], drop_pending_updates: true });
-        const commands = [
-          { command: 'start', description: 'Bosh menyu' },
-          { command: 'audio', description: '🎧 Audio kitoblar' },
-          { command: 'pdf', description: '📄 PDF kitoblar' },
-          { command: 'kurs', description: '🎓 Tayyorlov kurslariga ro‘yxat' },
-          { command: 'kitoblar', description: 'Kitoblar: PDF, audio, qo‘llanma' },
-          { command: 'testlar', description: 'Kitob testlari' },
-          { command: 'guruhlar', description: 'Guruhlarim va uchrashuvlar' },
-          { command: 'tanlovlar', description: 'Yakuniy tanlovlar' },
-          { command: 'natijalar', description: 'Natijalarim va sertifikatlar' },
-          { command: 'reyting', description: 'Kitobxonlar reytingi' },
-          { command: 'azolik', description: 'A’zolik va to‘lov' },
-          { command: 'yordam', description: 'Yordam' },
-          { command: 'cancel', description: 'Bekor qilish' }
-        ];
+        const commands = BOT_COMMANDS;
         const cmd = await tg('setMyCommands', { commands });
         await tg('setMyDescription', { description: `${ACADEMY}: kitob o‘qing, test topshiring, audio taqriz yuboring va sertifikat oling. Kitobxonlik guruhlari, onlayn uchrashuvlar va tanlovlar.` }).catch(() => {});
         await tg('setMyShortDescription', { short_description: `📚 ${ACADEMY}` }).catch(() => {});

@@ -1,0 +1,81 @@
+# Kitobxonlik Akademiyasi — Android (Capacitor 7, API 35)
+#  • ANDROID_KEYSTORE_B64 secret bo'lsa: imzolangan release APK + AAB (Google Play uchun)
+#  • bo'lmasa: sinov (debug) APK
+# Natija: Actions artefakti va GitHub Release (yuklab olish havolasi).
+name: Android APK (Kitobxonlik Akademiyasi)
+
+on:
+  push:
+    paths:
+      - 'web/kitobxonlik/**'
+      - 'kitobxonlik/android-app/**'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kitobxonlik/android-app
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Capacitor
+        run: |
+          npm ci --no-audit --no-fund
+          npm run sync
+      - name: Imzo kaliti (GitHub Secrets)
+        if: env.HAS_KEY == 'true'
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/akademiya.p12"
+          echo "KA_KEYSTORE_PATH=$RUNNER_TEMP/akademiya.p12" >> "$GITHUB_ENV"
+          echo "KA_KEYSTORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "KA_KEY_ALIAS=akademiya" >> "$GITHUB_ENV"
+      - name: Yig'ish (imzolangan release APK + AAB)
+        if: env.HAS_KEY == 'true'
+        working-directory: kitobxonlik/android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Kitobxonlik-Akademiyasi.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/Kitobxonlik-Akademiyasi-GooglePlay.aab"
+      - name: Yig'ish (sinov APK — kalit sozlanmagan)
+        if: env.HAS_KEY != 'true'
+        working-directory: kitobxonlik/android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Kitobxonlik-Akademiyasi.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kitobxonlik-Akademiyasi-android
+          path: |
+            Kitobxonlik-Akademiyasi.apk
+            Kitobxonlik-Akademiyasi-GooglePlay.aab
+          if-no-files-found: ignore
+      - name: Release (yuklab olish havolasi)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v${{ github.run_number }}
+          name: Kitobxonlik Akademiyasi — Android ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          fail_on_unmatched_files: false
+          files: |
+            Kitobxonlik-Akademiyasi.apk
+            Kitobxonlik-Akademiyasi-GooglePlay.aab
+          body: |
+            Laylo Pardayeva Kitobxonlik Akademiyasi — Android ilova (video-darslar + CRM).
+            ${{ env.HAS_KEY == 'true' && 'Imzolangan release: APK — telefonga o‘rnatish, AAB — Google Play Console’ga yuklash.' || 'Sinov (debug) APK. Oldingi versiya o‘rnatilgan bo‘lsa, avval o‘chiring.' }}
+            O'rnatish: APK'ni yuklab oling → oching → "Noma'lum manbalardan o'rnatish"ga ruxsat bering.
