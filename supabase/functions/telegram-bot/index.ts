@@ -395,14 +395,36 @@ async function kmRoomPlan(session: string) {
     roomStateAdd(st, to!, gOf(r));
     if (to !== r.room) moves.push({ id: r.id, name: r.full_name, from: r.room, to: to!, chat_id: r.chat_id || null });
   }
-  return { session, total: regs.length, rooms, load: st.load, before: samePairs(before), after: samePairs(st), moves, overflow };
+  // CRM uchun: 2+ o'quvchili guruhlar xonalar bo'yicha (avval / keyin)
+  const multi = Object.keys(size).filter(g => size[g] > 1);
+  const names = new Map<string, string>();
+  for (let i = 0; i < multi.length; i += 150) {
+    const { data: gd } = await admin.from('crm_edu_groups').select('id,name').in('id', multi.slice(i, i + 150));
+    ((gd || []) as any[]).forEach(g => names.set(String(g.id), String(g.name || g.id)));
+  }
+  const perRoom = (x: RoomState, g: string) => Object.fromEntries(Object.entries(x.groups).map(([r, m]) => [r, m[g] || 0]).filter(([, n]) => n));
+  const groups = multi.sort((a, b) => size[b] - size[a]).map(g => ({ id: g, name: names.get(g) || g, total: size[g], before: perRoom(before, g), after: perRoom(st, g) }));
+  return { session, total: regs.length, rooms, load: st.load, before: samePairs(before), after: samePairs(st), moves, overflow, groups };
+}
+// Rejani qo'llash: xonalarni yangilash + botdagi ota-onalarga "Xona o'zgardi"
+async function applyRoomPlan(session: string, by: string) {
+  const p = await kmRoomPlan(session);
+  let ok = 0, sent = 0;
+  for (const m of p.moves) {
+    const { error } = await admin.from('crm_mock_registrations').update({ room: m.to }).eq('id', m.id);
+    if (error) { console.error('room move', error.message); continue; }
+    ok++;
+    if (m.chat_id) { const r = await send(m.chat_id, `🚪 <b>Xona o‘zgardi</b>\n👤 ${esc(m.name)} · Kids Mock (${esc(p.session)})\nYangi xona: <b>${esc(m.to)}</b> (avval ${esc(m.from)})\n🔖 KM-${m.id}`).catch(() => null); if (r?.ok) sent++; }
+  }
+  await notifyAdmin(`🚪 Kids Mock xonalari qayta taqsimlandi (${esc(p.session)}): ${ok} ta ko‘chirildi · guruhdosh juftliklar ${p.before} → ${p.after} · ${esc(by)}`);
+  return { ...p, ok, sent };
 }
 async function kmRoomPreview(chatId: number, t: Teacher, msgId?: number) {
   const p = await kmRoomPlan(await teacherSession(t));
   const cap = p.rooms.reduce((a, r) => a + (Number(r.capacity) || 30), 0);
   const kb: any[] = [];
   if (p.moves.length) kb.push([ib(`✅ Ko‘chirish (${p.moves.length} ta) + ota-onalarga xabar`, 'trmok')]);
-  kb.push([ib('⬅️ Panel', 'tmg')]);
+  kb.push([ib('⬅️ Xonalar', 'trl')]);
   await sendOrEdit(chatId, msgId,
     `🚪 <b>Xonalarni qayta taqsimlash</b> · ${esc(p.session)}\n` +
     `Bitta guruhda o‘qiydigan bolalar xonalarga teng bo‘linadi.\n\n` +
@@ -413,16 +435,146 @@ async function kmRoomPreview(chatId: number, t: Teacher, msgId?: number) {
     { inline_keyboard: kb });
 }
 async function kmRoomApply(chatId: number, t: Teacher, msgId?: number) {
-  const p = await kmRoomPlan(await teacherSession(t));
-  let ok = 0, sent = 0;
-  for (const m of p.moves) {
-    const { error } = await admin.from('crm_mock_registrations').update({ room: m.to }).eq('id', m.id);
-    if (error) { console.error('room move', error.message); continue; }
-    ok++;
-    if (m.chat_id) { const r = await send(m.chat_id, `🚪 <b>Xona o‘zgardi</b>\n👤 ${esc(m.name)} · Kids Mock (${esc(p.session)})\nYangi xona: <b>${esc(m.to)}</b> (avval ${esc(m.from)})\n🔖 KM-${m.id}`).catch(() => null); if (r?.ok) sent++; }
+  const p = await applyRoomPlan(await teacherSession(t), t.mgr || t.full_name);
+  await sendOrEdit(chatId, msgId, `✅ ${p.ok} ta o‘quvchi yangi xonaga ko‘chirildi.\n📨 Botdagi ota-onalarga xabar: ${p.sent} ta (qolganlari botda emas — eslatmada yangi xona boradi).\n🔁 Guruhdosh juftliklar: ${p.before} → ${p.after}`, { inline_keyboard: [[ib('📋 Xonalar', 'trl'), ib('⬅️ Panel', 'tmg')]] });
+}
+// 📋 Menejer: ro'yxat va xonalar (botda) — xona bo'yicha ko'rish, ko'chirish, bekor/tiklash, dublikatlar
+const NAV = 'Navbatda';
+async function roomsCtx(t: Teacher) {
+  const session = await teacherSession(t);
+  const rooms = await getSetting<Room[]>('mockRooms', DEF_ROOMS);
+  const { data } = await admin.from('crm_mock_registrations').select('id,full_name,grade,room,status,edu_student_id,chat_id,phone,parent_name,subject1,level,subject2,level2,teacher')
+    .eq('session', session).neq('status', 'Daraja kutilmoqda').order('full_name');
+  const all = (data || []) as any[];
+  const act = all.filter(r => r.status !== 'Bekor');
+  const gm = await studentGroups(act.map(r => r.edu_student_id));
+  const names = [...rooms.map(r => r.name), NAV];
+  return { session, rooms, names, all, act, gm };
+}
+const regGroups = (gm: Map<string, string[]>, r: any) => gm.get(String(r.edu_student_id)) || [];
+// Xonasida guruhdoshi bor o'quvchilar
+function roomConflicts(act: any[], gm: Map<string, string[]>) {
+  const cnt: Record<string, number> = {};
+  act.forEach(r => regGroups(gm, r).forEach(g => { const k = r.room + '|' + g; cnt[k] = (cnt[k] || 0) + 1; }));
+  return new Set(act.filter(r => regGroups(gm, r).some(g => cnt[r.room + '|' + g] > 1)).map(r => r.id));
+}
+// Ikki marta yozilganlar: bir xil Edutizim o'quvchisi yoki bir xil ism
+function regDups(act: any[]) {
+  const key = (r: any) => r.edu_student_id ? 'e' + r.edu_student_id : 'n' + String(r.full_name || '').toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-zа-яё0-9]/gi, '');
+  const m = new Map<string, any[]>();
+  act.forEach(r => { const k = key(r); m.set(k, [...(m.get(k) || []), r]); });
+  return [...m.values()].filter(x => x.length > 1).map(x => x.sort((a, b) => a.id - b.id));
+}
+const roomCap = (rooms: Room[], n: string) => Number(rooms.find(r => r.name === n)?.capacity) || 30;
+const shortName = (s: string, n = 28) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1) + '…' : x; };
+const pager = (pg: number, pages: number, cb: (p: number) => string) => pages > 1
+  ? [[...(pg > 0 ? [ib('⬅️', cb(pg - 1))] : []), ib(`${pg + 1}/${pages}`, cb(pg)), ...(pg < pages - 1 ? [ib('➡️', cb(pg + 1))] : [])]] : [];
+async function kmRooms(chatId: number, t: Teacher, msgId?: number) {
+  const c = await roomsCtx(t);
+  const conf = roomConflicts(c.act, c.gm);
+  const dups = regDups(c.act);
+  const inRoom = (n: string) => c.act.filter(r => (r.room || NAV) === n);
+  const kb: any[] = [];
+  c.names.forEach((n, i) => {
+    const rs = inRoom(n);
+    if (n === NAV && !rs.length) return;
+    const k = rs.filter(r => conf.has(r.id)).length;
+    kb.push([ib(`🚪 ${n}: ${rs.length}${n === NAV ? '' : '/' + roomCap(c.rooms, n)}${k ? ` · ⚠️${k}` : ''}`, `trr:${i}:0`)]);
+  });
+  const bek = c.all.filter(r => r.status === 'Bekor').length;
+  if (dups.length) kb.push([ib(`👯 Dublikatlar (${dups.length})`, 'trd')]);
+  if (bek) kb.push([ib(`❌ Bekor qilinganlar (${bek})`, 'trb:0')]);
+  kb.push([ib('🔀 Guruh bo‘yicha qayta taqsimlash', 'trm')]);
+  kb.push([ib('⬅️ Panel', 'tmg')]);
+  const seats = c.rooms.reduce((a, r) => a + (Number(r.capacity) || 30), 0);
+  await sendOrEdit(chatId, msgId,
+    `📋 <b>Ro‘yxat va xonalar</b> · ${esc(c.session)}\n👥 Faol: <b>${c.act.length}</b> · o‘rinlar: <b>${seats}</b>${c.act.length > seats ? ' ⚠️ o‘rin yetmaydi' : ''}${bek ? ` · ❌ bekor: ${bek}` : ''}\n` +
+    `⚠️ — xonasida guruhdoshi bor o‘quvchilar soni${dups.length ? `\n👯 Ikki marta yozilganlar: <b>${dups.length}</b>` : ''}\n\nXonani tanlang: o‘quvchini bosib boshqa xonaga ko‘chirish yoki bekor qilish mumkin.`,
+    { inline_keyboard: kb });
+}
+async function kmRoomView(chatId: number, t: Teacher, idx: number, page: number, msgId?: number) {
+  const c = await roomsCtx(t);
+  const name = c.names[idx];
+  if (!name) return kmRooms(chatId, t, msgId);
+  const conf = roomConflicts(c.act, c.gm);
+  const rs = c.act.filter(r => (r.room || NAV) === name);
+  const PS = 20, pages = Math.max(1, Math.ceil(rs.length / PS)), pg = Math.min(Math.max(0, page), pages - 1);
+  const kb: any[] = rs.slice(pg * PS, pg * PS + PS).map(r => [ib(`${conf.has(r.id) ? '⚠️ ' : ''}${shortName(r.full_name)} · ${String(r.grade || '').replace('-sinf', '')}`, `tre:${r.id}`)]);
+  kb.push(...pager(pg, pages, p => `trr:${idx}:${p}`));
+  kb.push([ib('⬅️ Xonalar', 'trl')]);
+  const k = rs.filter(r => conf.has(r.id)).length;
+  await sendOrEdit(chatId, msgId, `🚪 <b>${esc(name)}</b> · ${rs.length}${name === NAV ? '' : '/' + roomCap(c.rooms, name)} · ${esc(c.session)}\n${k ? `⚠️ ${k} ta o‘quvchining shu xonada guruhdoshi bor\n` : '✅ Guruhdoshlar alohida\n'}O‘quvchini tanlang:`, { inline_keyboard: kb });
+}
+async function kmRegCard(chatId: number, t: Teacher, id: number, msgId?: number, note = '') {
+  const c = await roomsCtx(t);
+  const r = c.all.find(x => x.id === id);
+  if (!r) return kmRooms(chatId, t, msgId);
+  const my = regGroups(c.gm, r);
+  const mates = r.status === 'Bekor' ? [] : c.act.filter(x => x.id !== r.id && x.room === r.room && regGroups(c.gm, x).some(g => my.includes(g)));
+  const idx = Math.max(0, c.names.indexOf(r.room || NAV));
+  const kb: any[] = [];
+  if (r.status !== 'Bekor') {
+    const opts = c.names.map((n, i) => ({ n, i })).filter(o => o.n !== (r.room || NAV));
+    for (let i = 0; i < opts.length; i += 3) kb.push(opts.slice(i, i + 3).map(o => ib(`➡️ ${o.n}`, `trv:${r.id}:${o.i}`)));
+    kb.push([ib('❌ Bekor qilish', `trx:${r.id}`)]);
+  } else kb.push([ib('↩️ Tiklash', `tru:${r.id}`)]);
+  kb.push([ib(`⬅️ ${r.status === 'Bekor' ? 'Bekorlar' : (r.room || NAV)}`, r.status === 'Bekor' ? 'trb:0' : `trr:${idx}:0`), ib('📋 Xonalar', 'trl')]);
+  const lv = (s: string, l: string) => s ? `${esc(s)} · <b>${esc(l || '—')}</b>` : '—';
+  await sendOrEdit(chatId, msgId,
+    `${note ? note + '\n\n' : ''}👤 <b>${esc(r.full_name)}</b> · KM-${r.id}\n🎓 ${esc(r.grade || '—')} · 🚪 <b>${esc(r.room || NAV)}</b> · ${esc(r.status)}\n` +
+    `📚 ${lv(r.subject1, r.level)} + ${lv(r.subject2, r.level2)}\n👩‍🏫 ${esc(r.teacher || '—')}\n👨‍👩‍👧 ${esc(r.parent_name || '')} ${esc(r.phone || 'raqam yo‘q')}${r.chat_id ? ' · 🤖 botda' : ''}` +
+    (mates.length ? `\n\n⚠️ Shu xonadagi guruhdoshlari (${mates.length}): ${mates.slice(0, 8).map(m => esc(shortName(m.full_name, 22))).join(', ')}` : ''),
+    { inline_keyboard: kb });
+}
+async function kmRegMove(chatId: number, t: Teacher, id: number, idx: number, msgId?: number) {
+  const c = await roomsCtx(t);
+  const r = c.act.find(x => x.id === id), to = c.names[idx];
+  if (!r || !to) return kmRooms(chatId, t, msgId);
+  if (to !== NAV) {
+    const cap = roomCap(c.rooms, to), n = c.act.filter(x => x.room === to).length;
+    if (n >= cap) return kmRegCard(chatId, t, id, msgId, `⚠️ ${esc(to)} to‘la (${n}/${cap}). Boshqa xonani tanlang yoki CRM’da sig‘imni oshiring.`);
   }
-  await notifyAdmin(`🚪 Kids Mock xonalari qayta taqsimlandi (${esc(p.session)}): ${ok} ta ko‘chirildi · guruhdosh juftliklar ${p.before} → ${p.after} · ${esc(t.mgr || t.full_name)}`);
-  await sendOrEdit(chatId, msgId, `✅ ${ok} ta o‘quvchi yangi xonaga ko‘chirildi.\n📨 Botdagi ota-onalarga xabar: ${sent} ta (qolganlari botda emas — eslatmada yangi xona boradi).\n🔁 Guruhdosh juftliklar: ${p.before} → ${p.after}`, { inline_keyboard: [[ib('⬅️ Panel', 'tmg')]] });
+  const from = r.room || NAV;
+  const { error } = await admin.from('crm_mock_registrations').update({ room: to }).eq('id', id);
+  if (error) return kmRegCard(chatId, t, id, msgId, '⚠️ Saqlanmadi: ' + esc(error.message));
+  let sent = false;
+  if (r.chat_id && to !== NAV) sent = !!(await send(r.chat_id, `🚪 <b>Xona o‘zgardi</b>\n👤 ${esc(r.full_name)} · Kids Mock (${esc(c.session)})\nYangi xona: <b>${esc(to)}</b> (avval ${esc(from)})\n🔖 KM-${r.id}`).catch(() => null))?.ok;
+  await kmRegCard(chatId, t, id, msgId, `✅ ${esc(from)} → <b>${esc(to)}</b>${sent ? ' · ota-onaga xabar ketdi' : ''}`);
+}
+async function kmRegStatus(chatId: number, t: Teacher, id: number, cancel: boolean, msgId?: number) {
+  const c = await roomsCtx(t);
+  const r = c.all.find(x => x.id === id);
+  if (!r) return kmRooms(chatId, t, msgId);
+  const patch: Record<string, unknown> = { status: cancel ? 'Bekor' : 'Yangi' };
+  // Tiklanganda eski xona to'lib qolgan bo'lsa — guruh bo'yicha eng mos xona
+  if (!cancel && (!r.room || r.room === NAV || c.act.filter(x => x.room === r.room).length >= roomCap(c.rooms, r.room))) patch.room = await pickRoom(c.session, r.edu_student_id);
+  const { error } = await admin.from('crm_mock_registrations').update(patch).eq('id', id);
+  if (error) return kmRegCard(chatId, t, id, msgId, '⚠️ Saqlanmadi: ' + esc(error.message));
+  await kmRegCard(chatId, t, id, msgId, cancel ? '❌ Bekor qilindi (CRM’da “Bekor”, ota-onaga xabar ketmaydi).' : `↩️ Tiklandi · 🚪 ${esc(String(patch.room || r.room))}`);
+}
+async function kmCancelAsk(chatId: number, t: Teacher, id: number, msgId?: number) {
+  const { data: r } = await admin.from('crm_mock_registrations').select('id,full_name,room').eq('id', id).maybeSingle();
+  if (!r) return kmRooms(chatId, t, msgId);
+  await sendOrEdit(chatId, msgId, `❌ <b>${esc(r.full_name)}</b> (KM-${r.id}, ${esc(r.room)}) arizasi bekor qilinsinmi?`, { inline_keyboard: [[ib('✅ Ha, bekor qilish', `trxy:${id}`), ib('⬅️ Yo‘q', `tre:${id}`)]] });
+}
+async function kmDups(chatId: number, t: Teacher, msgId?: number) {
+  const c = await roomsCtx(t);
+  const d = regDups(c.act).slice(0, 15);
+  const kb: any[] = [];
+  d.forEach(g => g.slice(1).forEach(r => kb.push([ib(`❌ ${shortName(r.full_name, 22)} · KM-${r.id} (${r.room})`, `trx:${r.id}`)])));
+  kb.push([ib('⬅️ Xonalar', 'trl')]);
+  await sendOrEdit(chatId, msgId, d.length
+    ? `👯 <b>Ikki marta yozilganlar</b> · ${esc(c.session)}\n\n${d.map(g => `• ${esc(g[0].full_name)}: ${g.map(r => `KM-${r.id} (${esc(r.room)})`).join(', ')}`).join('\n')}\n\nOrtiqchasini bekor qilish uchun bosing (birinchi ariza qoladi):`
+    : '✅ Dublikat yo‘q.', { inline_keyboard: kb });
+}
+async function kmCancelled(chatId: number, t: Teacher, page: number, msgId?: number) {
+  const c = await roomsCtx(t);
+  const rs = c.all.filter(r => r.status === 'Bekor');
+  const PS = 20, pages = Math.max(1, Math.ceil(rs.length / PS)), pg = Math.min(Math.max(0, page), pages - 1);
+  const kb: any[] = rs.slice(pg * PS, pg * PS + PS).map(r => [ib(`${shortName(r.full_name)} · KM-${r.id}`, `tre:${r.id}`)]);
+  kb.push(...pager(pg, pages, p => `trb:${p}`));
+  kb.push([ib('⬅️ Xonalar', 'trl')]);
+  await sendOrEdit(chatId, msgId, `❌ <b>Bekor qilinganlar</b> (${rs.length}) · ${esc(c.session)}\nTiklash uchun tanlang:`, { inline_keyboard: kb });
 }
 
 // Ota-onalar endi o'zi yozilmaydi: Kids Mock'ga o'quvchini uning Kids guruhi ustozi ro'yxatga oladi
@@ -2210,7 +2362,7 @@ async function mgrSetActing(t: Teacher, tid: string | null) {
 async function mgrPanel(chatId: number, t: Teacher, msgId?: number) {
   const list = await kidsTeacherList();
   const kb: any[] = list.slice(0, 40).map(k => [ib(`${t.acting && t.edu_teacher_id === k.id ? '✅' : '👩‍🏫'} ${k.name} · ${k.groups} guruh`.slice(0, 60), `tmt:${k.id}`)]);
-  kb.push([ib('🚪 Xonalarni qayta taqsimlash', 'trm')]);
+  kb.push([ib('📋 Ro‘yxat va xonalar', 'trl')]);
   if (t.acting) kb.push([ib('↩️ Menejer rejimidan chiqish', 'tmx')]);
   const app = await miniAppUrl();
   if (app) kb.push([{ text: '📱 Ilovada belgilash', web_app: { url: app + '#teacher' } }]);
@@ -2714,14 +2866,25 @@ async function routeCallback(q: any) {
     if (tt) { await send(tt.chat_id, `✅ <b>${esc(tt.full_name)}</b>, siz ustoz sifatida tasdiqlandingiz!`, { reply_markup: MENU }); await teacherHome(tt.chat_id, tt as Teacher); }
     return void send(chatId, `✅ Ustoz tasdiqlandi: ${esc(bt?.full_name || data.slice(3))}`);
   }
-  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok'].includes(data)) {
+  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trd'].includes(data)) {
     const t = await getActor(q.from?.id);
     if (!t || t.status !== 'active') return void send(chatId, '⛔ Avval “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.', { reply_markup: MENU });
     const mid = q.message?.message_id as number | undefined;
     // 👔 Menejer: ustoz tanlash / rejimdan chiqish
-    if (data === 'trm' || data === 'trmok') {
+    if (/^tr[a-z]*(:|$)/.test(data)) {
       if (!t.mgr) return;
-      return data === 'trm' ? kmRoomPreview(chatId, t, mid) : kmRoomApply(chatId, t, mid);
+      const [k, a, b] = data.split(':');
+      if (k === 'trm') return kmRoomPreview(chatId, t, mid);
+      if (k === 'trmok') return kmRoomApply(chatId, t, mid);
+      if (k === 'trl') return kmRooms(chatId, t, mid);
+      if (k === 'trr') return kmRoomView(chatId, t, Number(a), Number(b) || 0, mid);
+      if (k === 'tre') return kmRegCard(chatId, t, Number(a), mid);
+      if (k === 'trv') return kmRegMove(chatId, t, Number(a), Number(b), mid);
+      if (k === 'trx') return kmCancelAsk(chatId, t, Number(a), mid);
+      if (k === 'trxy') return kmRegStatus(chatId, t, Number(a), true, mid);
+      if (k === 'tru') return kmRegStatus(chatId, t, Number(a), false, mid);
+      if (k === 'trd') return kmDups(chatId, t, mid);
+      if (k === 'trb') return kmCancelled(chatId, t, Number(a) || 0, mid);
     }
     if (data === 'tmg' || data === 'tmx' || data.startsWith('tmt:')) {
       if (!t.mgr) return;
@@ -2897,7 +3060,10 @@ Deno.serve(async req => {
   if (cron) {
     if (cron !== await getSecret('cron_secret')) return new Response('forbidden', { status: 403 });
     const body = await req.json().catch(() => ({}));
-    const out = body.internal === 'km' ? await kmInternal(body).catch(e => ({ ok: false, error: String((e as Error).message || e) })) : { ok: false, error: 'unknown' };
+    const fail = (e: unknown) => ({ ok: false, error: String((e as Error).message || e) });
+    const out = body.internal === 'km' ? await kmInternal(body).catch(fail)
+      : body.internal === 'rooms' && body.session ? await (body.op === 'apply' ? applyRoomPlan(String(body.session), String(body.by || 'CRM')) : kmRoomPlan(String(body.session))).then(r => ({ ok: true, ...r })).catch(fail)
+      : { ok: false, error: 'unknown' };
     return new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json' } });
   }
   const t = await token();
