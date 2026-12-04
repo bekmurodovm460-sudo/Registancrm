@@ -2027,7 +2027,10 @@ async function kmManager(tg: number) {
   const [owners, { data: u }] = await Promise.all([getSetting<any[]>('botAdmins', []), admin.from('crm_edu_bot_users').select('role,full_name').eq('tg_id', tg).maybeSingle()]);
   const top = ['top', 'senior', 'director'].includes(String(u?.role || ''));
   if (!top && !(owners || []).map(Number).includes(Number(tg))) return null;
-  return String(u?.full_name || 'Admin');
+  if (u?.full_name) return String(u.full_name);
+  // Markaz botida yo'q bot admini — ismi nazoratchilar ro'yxatidan
+  const { data: pr } = await admin.from('crm_proctors').select('full_name').eq('tg_user_id', tg).eq('active', true).limit(1).maybeSingle();
+  return String(pr?.full_name || 'Admin');
 }
 async function getActor(tg?: number): Promise<Teacher | null> {
   if (!tg) return null;
