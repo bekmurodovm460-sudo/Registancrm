@@ -10,6 +10,17 @@ import { admin, getSecret, tg, webhookSecret } from '../_shared/common.ts';
 import { PDFDocument } from 'npm:pdf-lib@1.17.1';
 import { unzipSync } from 'npm:fflate@0.8.2';
 
+// Sirlarni 30 soniya xotirada saqlaymiz (har xabarda bazaga bormaslik uchun)
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
+const _sc = new Map<string, { v: string; t: number }>();
+const secret = async (k: string): Promise<string> => {
+  const c = _sc.get(k);
+  if (c && Date.now() - c.t < 30000) return c.v;
+  const v = await getSecret(k);
+  _sc.set(k, { v, t: Date.now() });
+  return v;
+};
+
 const esc = (s: string) => String(s || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
 const COPIES = [1, 2, 5, 10, 15, 20, 25, 30];
 const isImg = (r: any) => r.kind === 'photo' || (r.kind === 'document' && /\.(jpe?g|png)$/i.test(r.file_name || ''));
@@ -34,6 +45,34 @@ async function twoUp(bytes: Uint8Array): Promise<Uint8Array> {
 }
 
 // Rasm -> A4 PDF
+// "1-3, 5, 8-10" -> [1,2,3,5,8,9,10]; xato bo'lsa null
+function parseRange(str: string, total: number): number[] | null {
+  const out: number[] = [];
+  for (const part of String(str).replace(/[–—]/g, '-').split(/[,\s]+/).filter(Boolean)) {
+    const m = part.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) return null;
+    const a = +m[1], b = m[2] ? +m[2] : a;
+    if (a < 1 || b < a || b > total) return null;
+    for (let i = a; i <= b; i++) out.push(i);
+  }
+  return out.length ? out : null;
+}
+
+// tanlangan betlar (ixtiyoriy) + 2-up (ixtiyoriy)
+async function buildPdf(bytes: Uint8Array, range: string | null, layout: number): Promise<Uint8Array> {
+  let out = bytes;
+  if (range) {
+    const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const list = parseRange(range, src.getPageCount());
+    if (list) {
+      const d = await PDFDocument.create();
+      for (const p of await d.copyPages(src, list.map(n => n - 1))) d.addPage(p);
+      out = await d.save();
+    }
+  }
+  return layout === 2 ? await twoUp(out) : out;
+}
+
 async function toPdf(bytes: Uint8Array, png: boolean): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const img = png ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
@@ -100,16 +139,22 @@ const layoutKb = (id: number) => ({
 });
 
 // nusxa soni tanlangach: PDF bo'lsa chop etish usulini so'raydi, aks holda to'g'ri printerga
+const rangeKb = (id: number) => ({
+  inline_keyboard: [[{ text: '📄 Hammasi', callback_data: `g:${id}:a` }, { text: '✍️ Betlarni tanlash', callback_data: `g:${id}:s` }]]
+});
+const askLayout = (t: string, r: any) =>
+  tg(t, 'sendMessage', { chat_id: r.chat_id, text: `📑 #${r.id}: qanday chiqarilsin?`, reply_markup: layoutKb(r.id) });
+
 async function afterCopies(t: string, r: any, n: number) {
   if (isPdf(r)) {
     await admin.from('crm_print_requests').update({ copies: n, note: r.note === '__ask__' ? '' : r.note }).eq('id', r.id);
-    return tg(t, 'sendMessage', { chat_id: r.chat_id, text: `📄 #${r.id}: ${n} nusxa. Qanday chiqarilsin?`, reply_markup: layoutKb(r.id) });
+    return tg(t, 'sendMessage', { chat_id: r.chat_id, text: `📄 #${r.id}: ${n} nusxa. Qaysi betlar chop etilsin?`, reply_markup: rangeKb(r.id) });
   }
   return finalize(t, r, n);
 }
 
 async function printerChat(): Promise<string> {
-  return await getSecret('printer_chat_id');
+  return await secret('printer_chat_id');
 }
 
 async function teacherName(chatId: number, from: any): Promise<string> {
@@ -129,7 +174,7 @@ const copiesKb = (id: number, pdfBtn = false) => ({
 async function sendToPrinter(t: string, r: any) {
   const pc = await printerChat();
   if (!pc) return false;
-  const cap = `🖨 <b>Chop etish #${r.id}</b>\n👩‍🏫 ${esc(r.teacher)}\n📄 Nusxa: <b>${r.copies}</b>` + (r.sheets != null ? `\n🧾 Jami: ${r.sheets} varaq` : '') + (r.layout === 2 ? '\n📑 1 varaqqa 2 bet yonma-yon' : '') + (r.note ? `\n📝 ${esc(r.note)}` : '');
+  const cap = `🖨 <b>Chop etish #${r.id}</b>\n👩‍🏫 ${esc(r.teacher)}\n📄 Nusxa: <b>${r.copies}</b>` + (r.page_range ? `\n🔢 Betlar: ${esc(r.page_range)}` : '') + (r.layout === 2 ? '\n📑 1 varaqqa 2 bet yonma-yon' : '') + (r.note ? `\n📝 ${esc(r.note)}` : '');
   const reply_markup = { inline_keyboard: [[{ text: '✅ Tayyor', callback_data: `d:${r.id}` }]] };
   let res: any;
   if (r.kind === 'photo') res = await tg(t, 'sendPhoto', { chat_id: pc, photo: r.file_id, caption: cap, parse_mode: 'HTML', reply_markup });
@@ -139,16 +184,23 @@ async function sendToPrinter(t: string, r: any) {
 }
 
 async function finalize(t: string, r: any, copies: number) {
-  const pages = await countPages(t, r);
-  const sheets = sheetsOf(pages, copies, r.layout || 1);
-  await admin.from('crm_print_requests').update({ copies, pages, sheets, status: 'sent', sent_at: new Date().toISOString() }).eq('id', r.id);
-  r.copies = copies; r.pages = pages; r.sheets = sheets;
-  const ok = await sendToPrinter(t, r);
+  r.copies = copies;
+  const [, ok] = await Promise.all([
+    admin.from('crm_print_requests').update({ copies, status: 'sent', sent_at: new Date().toISOString() }).eq('id', r.id),
+    sendToPrinter(t, r)
+  ]);
   await tg(t, 'sendMessage', {
     chat_id: r.chat_id,
-    text: ok ? `✅ #${r.id} printerga yuborildi (${copies} nusxa). Tayyor bo‘lganda xabar beraman.`
+    text: ok ? `✅ #${r.id} printerga yuborildi (${copies} nusxa${r.layout === 2 ? ', 1 varaqqa 2 bet' : ''}). Tayyor bo‘lganda xabar beraman.`
              : `⚠️ #${r.id} saqlandi, lekin printer xodimi hali botga ulanmagan. Administratorga ayting.`
   });
+  // varaq hisobi javobni kutdirmasdan, orqa fonda
+  const bg = (async () => {
+    let pages = await countPages(t, r);
+    if (pages && r.page_range) pages = parseRange(r.page_range, pages)?.length ?? pages;
+    await admin.from('crm_print_requests').update({ pages, sheets: sheetsOf(pages, copies, r.layout || 1) }).eq('id', r.id);
+  })().catch(e => console.error('stat', e));
+  try { EdgeRuntime?.waitUntil(bg); } catch { /* */ }
 }
 
 async function handleMessage(t: string, m: any) {
@@ -158,14 +210,17 @@ async function handleMessage(t: string, m: any) {
 
   // printer xodimini ulash
   if (text.startsWith('/printer')) {
-    const pin = await getSecret('printer_pin');
+    const pin = await secret('printer_pin');
     if (!pin || text.split(/\s+/)[1] !== pin) return tg(t, 'sendMessage', { chat_id: chatId, text: '❌ PIN noto‘g‘ri.' });
     await admin.from('crm_secrets').upsert({ key: 'printer_chat_id', value: String(chatId) });
+    _sc.delete('printer_chat_id');
     return tg(t, 'sendMessage', { chat_id: chatId, text: '✅ Bu chat printer sifatida ulandi. Endi chop etish so‘rovlari shu yerga keladi.' });
   }
 
   // "Boshqa son" kutilyaptimi?
-  const { data: wait } = await admin.from('crm_print_requests').select('*').eq('chat_id', chatId).eq('status', 'draft').is('copies', null).eq('note', '__ask__').maybeSingle();
+  const { data: wait } = /^\d{1,3}$/.test(text)
+    ? await admin.from('crm_print_requests').select('*').eq('chat_id', chatId).eq('status', 'draft').is('copies', null).eq('note', '__ask__').maybeSingle()
+    : { data: null };
   if (wait && /^\d{1,3}$/.test(text) && +text > 0) {
     const { data: r } = await admin.from('crm_print_requests').select('*').eq('id', wait.id).single();
     await admin.from('crm_print_requests').update({ note: '' }).eq('id', wait.id);
@@ -174,6 +229,16 @@ async function handleMessage(t: string, m: any) {
 
   // Guruhda: har bir xabarga javob beriladi, ustoz nomi Telegram profilidan olinadi
   const isGroup = m.chat.type === 'group' || m.chat.type === 'supergroup';
+  if (/^[\d\s,\-–]+$/.test(text) && !wait) {
+    const { data: rq } = await admin.from('crm_print_requests').select('*').eq('chat_id', chatId).eq('status', 'draft').eq('ask', 'range').order('id', { ascending: false }).limit(1).maybeSingle();
+    if (rq) {
+      const total = await countPages(t, rq);
+      const list = total ? parseRange(text, total) : null;
+      if (!list) return tg(t, 'sendMessage', { chat_id: chatId, text: `❌ Noto‘g‘ri. Betlarni shunday yozing: 1-3, 5, 8-10${total ? ` (jami ${total} bet)` : ''}` });
+      await admin.from('crm_print_requests').update({ page_range: text.replace(/\s+/g, ''), ask: null }).eq('id', rq.id);
+      return askLayout(t, rq);
+    }
+  }
   // 📊 /hisobot — printer chatida: kim qancha varaq ishlatgan; /mening — o'z sarfingiz
   if (text.startsWith('/hisobot')) {
     if (String(chatId) !== await printerChat()) return tg(t, 'sendMessage', { chat_id: chatId, text: 'Hisobot faqat printer guruhida ko‘rsatiladi.' });
@@ -231,6 +296,16 @@ async function handleCallback(t: string, q: any) {
       return tg(t, 'sendDocument', fd);
     } catch (e) { console.error('toPdf', e); return tg(t, 'sendMessage', { chat_id: chatId, text: '⚠️ PDF qilib bo‘lmadi (rasm JPG yoki PNG bo‘lishi kerak).' }); }
   }
+  if (act === 'g' && r.status === 'draft' && chatId === r.chat_id) {
+    await Promise.all([tg(t, 'editMessageReplyMarkup', { chat_id: chatId, message_id: mid, reply_markup: { inline_keyboard: [] } }), done()]);
+    if (nS === 'a') {
+      await admin.from('crm_print_requests').update({ page_range: null, ask: null }).eq('id', id);
+      return askLayout(t, r);
+    }
+    await admin.from('crm_print_requests').update({ ask: 'range' }).eq('id', id);
+    const total = await countPages(t, r);
+    return tg(t, 'sendMessage', { chat_id: chatId, text: `✍️ Qaysi betlar kerak? Masalan: <code>1-3, 5, 8-10</code>${total ? `\nJami ${total} bet.` : ''}`, parse_mode: 'HTML' });
+  }
   if (act === 'c' && r.status === 'draft' && chatId === r.chat_id) {
     const n = +nS;
     if (!n) {
@@ -238,15 +313,12 @@ async function handleCallback(t: string, q: any) {
       await done();
       return tg(t, 'sendMessage', { chat_id: chatId, text: 'Nusxa sonini raqam bilan yozing (masalan: 12).' });
     }
-    await tg(t, 'editMessageReplyMarkup', { chat_id: chatId, message_id: mid, reply_markup: { inline_keyboard: [] } });
-    await done();
+    await Promise.all([tg(t, 'editMessageReplyMarkup', { chat_id: chatId, message_id: mid, reply_markup: { inline_keyboard: [] } }), done()]);
     return afterCopies(t, r, n);
   }
   if (act === 'l' && r.status === 'draft' && chatId === r.chat_id && r.copies) {
     const lay = +nS === 2 ? 2 : 1;
-    await admin.from('crm_print_requests').update({ layout: lay }).eq('id', id);
-    await tg(t, 'editMessageReplyMarkup', { chat_id: chatId, message_id: mid, reply_markup: { inline_keyboard: [] } });
-    await done();
+    await Promise.all([admin.from('crm_print_requests').update({ layout: lay }).eq('id', id), tg(t, 'editMessageReplyMarkup', { chat_id: chatId, message_id: mid, reply_markup: { inline_keyboard: [] } }), done()]);
     return finalize(t, { ...r, layout: lay }, r.copies);
   }
   if (act === 'x' && r.status === 'draft' && chatId === r.chat_id) {
@@ -264,12 +336,12 @@ async function handleCallback(t: string, q: any) {
 }
 
 Deno.serve(async req => {
-  const t = await getSecret('printer_bot_token');
+  const t = await secret('printer_bot_token');
   if (!t) return new Response('no token', { status: 503 });
   const url = new URL(req.url);
   // bir martalik ulash: GET ?setup=<printer_pin>
   if (req.method === 'GET') {
-    const pin = await getSecret('printer_pin');
+    const pin = await secret('printer_pin');
     if (!pin || url.searchParams.get('setup') !== pin) return new Response('forbidden', { status: 403 });
     const r = await tg(t, 'setWebhook', { url: url.origin + url.pathname, secret_token: await webhookSecret(t), allowed_updates: ['message', 'callback_query'] });
     return new Response(JSON.stringify(r));
@@ -277,7 +349,7 @@ Deno.serve(async req => {
   // Printer kompyuteridagi agent (printer-agent/agent.py): x-agent-key = crm_secrets.printer_agent_key
   const ak = req.headers.get('x-agent-key');
   if (ak) {
-    const key = await getSecret('printer_agent_key');
+    const key = await secret('printer_agent_key');
     if (!key || ak !== key) return new Response('forbidden', { status: 403 });
     const b = await req.json().catch(() => ({}));
     if (b.action === 'next') {
@@ -295,10 +367,12 @@ Deno.serve(async req => {
       const path = f?.result?.file_path;
       if (!path) return new Response('no file', { status: 404 });
       const r = await fetch(`https://api.telegram.org/file/bot${t}/${path}`);
-      const { data: lj } = await admin.from('crm_print_requests').select('layout').eq('id', b.id).maybeSingle();
-      if (lj?.layout === 2 && /\.pdf$/i.test(path)) {
-        try { return new Response(await twoUp(new Uint8Array(await r.arrayBuffer())), { headers: { 'Content-Type': 'application/octet-stream', 'x-file-path': path } }); }
-        catch (e) { console.error('twoUp', e); return new Response('2-up xato', { status: 500 }); }
+      const { data: lj } = await admin.from('crm_print_requests').select('layout,page_range').eq('id', b.id).maybeSingle();
+      if ((lj?.layout === 2 || lj?.page_range) && /\.pdf$/i.test(path)) {
+        const raw = new Uint8Array(await r.arrayBuffer());
+        let outBytes = raw;
+        try { outBytes = await buildPdf(raw, lj.page_range, lj.layout); } catch (e) { console.error('buildPdf', e); }
+        return new Response(outBytes, { headers: { 'Content-Type': 'application/octet-stream', 'x-file-path': path } });
       }
       return new Response(r.body, { headers: { 'Content-Type': 'application/octet-stream', 'x-file-path': path } });
     }

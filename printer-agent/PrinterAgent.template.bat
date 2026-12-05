@@ -49,14 +49,14 @@ function PrintJob($job) {
   if (-not $ext) { $ext = '.jpg' }
   $final = [IO.Path]::ChangeExtension($tmp, $ext); Move-Item $tmp $final -Force
   if ($ext -match '^\.(jpg|jpeg|png|bmp|gif)$') { PrintImage $final $copies }
-  else { for ($i = 0; $i -lt $copies; $i++) { Start-Process -FilePath $final -Verb Print -WindowStyle Hidden; Start-Sleep 5 } }
+  else { for ($i = 0; $i -lt $copies; $i++) { Start-Process -FilePath $final -Verb Print -WindowStyle Hidden; Start-Sleep 3 } }
 }
 
 Write-Host 'Printer agenti ishlayapti. Oynani yopmang.'
 while ($true) {
   try {
     $job = ((Call @{ action = 'next' }).Content | ConvertFrom-Json).job
-    if (-not $job) { Start-Sleep 5; continue }
+    if (-not $job) { Start-Sleep 2; continue }
     try { PrintJob $job; Call @{ action = 'done'; id = $job.id } | Out-Null; Write-Host "chop etildi #$($job.id)" }
     catch { Write-Host "xato #$($job.id): $_"; Call @{ action = 'fail'; id = $job.id } | Out-Null; Start-Sleep 30 }
   } catch { Write-Host "ulanish xatosi: $_"; Start-Sleep 15 }
