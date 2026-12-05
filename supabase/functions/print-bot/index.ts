@@ -190,6 +190,21 @@ async function printerChat(): Promise<string> {
   return await secret('printer_chat_id');
 }
 
+// Faqat printer guruhi a'zolari foydalana oladi (natija 5 daqiqa eslab qolinadi)
+const _mem = new Map<number, { ok: boolean; t: number }>();
+async function allowed(t: string, uid?: number): Promise<boolean> {
+  const pc = await printerChat();
+  if (!pc) return true; // printer guruhi hali ulanmagan — sozlash bosqichi
+  if (!uid) return false;
+  const c = _mem.get(uid);
+  if (c && Date.now() - c.t < 300000) return c.ok;
+  const r = await tg(t, 'getChatMember', { chat_id: pc, user_id: uid });
+  const st = r?.result?.status;
+  const ok = !!r?.ok && (['creator', 'administrator', 'member'].includes(st) || (st === 'restricted' && !!r.result.is_member));
+  _mem.set(uid, { ok, t: Date.now() });
+  return ok;
+}
+
 async function teacherName(chatId: number, from: any): Promise<string> {
   const { data } = await admin.from('crm_secrets').select('value').eq('key', 'printer_teacher_' + chatId).maybeSingle();
   return (data?.value as string) || '';
@@ -248,6 +263,11 @@ async function handleMessage(t: string, m: any) {
     await admin.from('crm_secrets').upsert({ key: 'printer_chat_id', value: String(chatId) });
     _sc.delete('printer_chat_id');
     return tg(t, 'sendMessage', { chat_id: chatId, text: '✅ Bu chat printer sifatida ulandi. Endi chop etish so‘rovlari shu yerga keladi.' });
+  }
+
+  if (!(await allowed(t, m.from?.id))) {
+    if (m.chat.type === 'private') return tg(t, 'sendMessage', { chat_id: chatId, text: '⛔ Kechirasiz, bot faqat printer guruhi a‘zolari uchun. Administratorga murojaat qiling.' });
+    return;
   }
 
   // "Boshqa son" kutilyaptimi?
@@ -311,6 +331,7 @@ async function handleCallback(t: string, q: any) {
   const id = +idS;
   const { data: r } = await admin.from('crm_print_requests').select('*').eq('id', id).maybeSingle();
   const done = (text = '') => tg(t, 'answerCallbackQuery', { callback_query_id: q.id, text });
+  if (!(await allowed(t, q.from?.id))) return done('Ruxsat yo‘q');
   if (!r) return done('Topilmadi');
   const chatId = q.message?.chat?.id;
   const mid = q.message?.message_id;
