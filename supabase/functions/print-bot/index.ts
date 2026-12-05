@@ -30,7 +30,8 @@ const isStaff = async (chat: number | string) => String(chat) === await printerC
 async function staffTargets() { const pc = await printerChat(); return pc ? [pc] : await adminIds(); }
 const ADMIN_HELP = '\n\n🛠 <b>Admin</b>\n/stat — bugungi statistika\n/users — foydalanuvchilar va tasdiq\n/agent — Windows agentni yuklab olish';
 
-type User = { chat_id: number; full_name: string; username: string | null; status: string; step: string | null; step_data: any };
+// out — javob yoziladigan chat (ustozlar guruhi), reply — guruhdagi xabarga javob
+type User = { chat_id: number; full_name: string; username: string | null; status: string; step: string | null; step_data: any; out?: number; reply?: number };
 async function getUser(chat: number): Promise<User | null> {
   const { data } = await admin.from('crm_print_users').select('*').eq('chat_id', chat).maybeSingle();
   return data as User | null;
@@ -65,7 +66,7 @@ const tri = (v: string, cur: boolean) => v === 'yes' ? true : v === 'no' ? false
 const sheets = (r: any) => r.pages && r.copies ? Math.ceil(r.pages / (r.duplex ? 2 : 1)) * r.copies : null;
 function cardText(r: any) {
   const name = r.title || r.file_name || (r.kind === 'photo' ? 'Rasm' : 'Fayl');
-  const lines = [`🖨 <b>So‘rov #${r.id}</b>`, `📄 ${esc(name)}${r.pages ? ` · ${r.pages} sahifa` : ''}`];
+  const lines = [`🖨 <b>So‘rov #${r.id}</b>${r.chat_id < 0 ? ` · 👩‍🏫 ${esc(r.teacher)}` : ''}`, `📄 ${esc(name)}${r.pages ? ` · ${r.pages} sahifa` : ''}`];
   if (r.ai_note) lines.push(`🔎 ${esc(r.ai_note)}`);
   lines.push(`📑 Nusxa: <b>${r.copies || '—'}</b> · ${r.duplex ? '↔️ ikki tomonlama' : '▫️ bir tomonlama'} · ${r.color ? '🎨 rangli' : '⚫ oq-qora'}`);
   const s = sheets(r);
@@ -85,6 +86,7 @@ function cardKb(r: any) {
   return { inline_keyboard: rows };
 }
 async function showCard(chat: number, r: any, mid?: number) { await sendOrEdit(chat, mid, cardText(r), cardKb(r)); }
+const who = (r: any) => r.chat_id < 0 ? `${esc(r.teacher)}, ` : '';
 const getReq = async (id: number) => (await admin.from('crm_print_requests').select('*').eq('id', id).maybeSingle()).data as any;
 
 // ---------- Printerga yuborish ----------
@@ -126,13 +128,13 @@ function captionGuess(c: string): Partial<FileCheck> {
   return { copies: n ? Number(n[1]) : 0, duplex: /ikki\s*tomon|orqa|duplex/i.test(c) ? 'yes' : /bir\s*tomon/i.test(c) ? 'no' : 'unknown', color: /rangli/i.test(c) ? 'yes' : /oq[- ]?qora/i.test(c) ? 'no' : 'unknown' };
 }
 async function handleFile(u: User, m: any) {
-  const chat = u.chat_id;
+  const chat = u.out ?? u.chat_id;
   const ext = extOf(m);
   const size = m.photo?.length ? m.photo[m.photo.length - 1].file_size : m.document?.file_size;
   if (!OK_EXT.includes(ext)) return send(chat, `⚠️ Bu turdagi fayl chop etilmaydi (<code>.${esc(ext || '?')}</code>).\nPDF, Word, Excel, PowerPoint yoki rasm yuboring.`);
   if (size && size > MAX_BYTES) return send(chat, '⚠️ Fayl juda katta (20 MB dan ortiq). PDF qilib siqib yuboring yoki bo‘lib yuboring.');
   const caption = String(m.caption || '').trim();
-  const wait = await send(chat, '⏳ Fayl tekshirilmoqda…');
+  const wait = await send(chat, '⏳ Fayl tekshirilmoqda…', u.reply ? { reply_to_message_id: u.reply, allow_sending_without_reply: true } : {});
   let fileId = m.photo?.length ? m.photo[m.photo.length - 1].file_id : m.document.file_id;
   let fileName: string | null = m.document?.file_name || null;
   let kind = m.photo?.length ? 'photo' : 'document';
@@ -152,7 +154,7 @@ async function handleFile(u: User, m: any) {
   }
   const note = [chk.summary, chk.readable === false ? '⚠️ o‘qilishi qiyin bo‘lishi mumkin' : '', ...(chk.issues || []).map(x => '⚠️ ' + x)].filter(Boolean).join(' · ').slice(0, 600);
   const { data: r, error } = await admin.from('crm_print_requests').insert({
-    chat_id: chat, teacher: u.full_name, kind, file_id: fileId, file_name: fileName, note: caption.slice(0, 500), source: 'file',
+    chat_id: chat, user_id: u.chat_id, teacher: u.full_name, kind, file_id: fileId, file_name: fileName, note: caption.slice(0, 500), source: 'file',
     pages, copies: chk.copies && chk.copies > 0 && chk.copies <= 500 ? chk.copies : null,
     duplex: tri(chk.duplex || 'unknown', false), color: tri(chk.color || 'unknown', false), title: chk.title || null, ai_note: note || null,
   }).select('*').single();
@@ -162,14 +164,14 @@ async function handleFile(u: User, m: any) {
 
 // ---------- Matn (AI) ----------
 async function makeMaterial(u: User, request: string, intent: { copies: number; duplex: string; color: string }, waitMid?: number) {
-  const chat = u.chat_id;
+  const chat = u.out ?? u.chat_id;
   let mat: Material;
   try { mat = await writeMaterial(request); }
   catch (e) { console.error('material', String(e)); return sendOrEdit(chat, waitMid, '⚠️ Materialni tayyorlab bo‘lmadi. Birozdan so‘ng qayta urinib ko‘ring yoki tayyor faylni yuboring.', { inline_keyboard: [] }); }
   return deliverMaterial(u, mat, request, intent, waitMid);
 }
 async function deliverMaterial(u: User, mat: Material, request: string, intent: { copies: number; duplex: string; color: string }, waitMid?: number, oldId?: number) {
-  const chat = u.chat_id;
+  const chat = u.out ?? u.chat_id;
   const pdf = await materialPdf(mat);
   const pages = await pageCount(pdf, 'pdf');
   const n = countMaterial(mat);
@@ -177,27 +179,29 @@ async function deliverMaterial(u: User, mat: Material, request: string, intent: 
   if (!fid) return send(chat, '⚠️ PDF yuborilmadi. Qayta urinib ko‘ring.');
   if (mat.answer_key) {
     const key = await answerKeyPdf(mat);
-    await uploadPdf(chat, key, fileSafe(mat.title + '_javoblar'), '🔑 Javoblar kaliti — faqat siz uchun (chop etilmaydi)');
+    // Guruhda — javoblar ustozning shaxsiy chatiga (bot bilan yozishmagan bo'lsa, guruhga)
+    const cap = '🔑 Javoblar kaliti — faqat siz uchun (chop etilmaydi)';
+    if (chat === u.chat_id || !await uploadPdf(u.chat_id, key, fileSafe(mat.title + '_javoblar'), cap)) await uploadPdf(chat, key, fileSafe(mat.title + '_javoblar'), cap + (chat !== u.chat_id ? `\n👩‍🏫 ${esc(u.full_name)}` : ''));
   }
   const row = { file_id: fid, file_name: fileSafe(mat.title), kind: 'document', pages, title: mat.title, material: mat, ai_note: `AI tayyorladi: ${n} ta savol` };
   let r: any;
   if (oldId) r = (await admin.from('crm_print_requests').update(row).eq('id', oldId).select('*').single()).data;
   else r = (await admin.from('crm_print_requests').insert({
-    ...row, chat_id: chat, teacher: u.full_name, note: request.slice(0, 1000), source: 'ai',
+    ...row, chat_id: chat, user_id: u.chat_id, teacher: u.full_name, note: request.slice(0, 1000), source: 'ai',
     copies: intent.copies > 0 && intent.copies <= 500 ? intent.copies : null, duplex: tri(intent.duplex, false), color: tri(intent.color, false),
   }).select('*').single()).data;
   if (waitMid) await edit(chat, waitMid, '✅ Tayyor! Pastdagi PDF’ni ko‘rib chiqing.').catch(() => {});
   if (r) await showCard(chat, r);
 }
 async function handleText(u: User, text: string) {
-  const chat = u.chat_id;
+  const chat = u.out ?? u.chat_id;
   let it;
   try { it = await understand(text, u.full_name); }
   catch (e) {
     console.error('intent', String(e));
     return send(chat, '🤖 AI hozir javob bermayapti. Chop etish uchun faylni (PDF, Word, rasm) yuboring — oddiy rejimda ishlayman.');
   }
-  if (it.action === 'status') return statusMsg(chat);
+  if (it.action === 'status') return statusMsg(chat, u.chat_id);
   if (it.action === 'chat') return send(chat, esc(it.reply || 'Fayl yuboring yoki nima tayyorlash kerakligini yozing.'));
   if (it.action === 'print_text') {
     const body = it.print_body || text;
@@ -205,7 +209,7 @@ async function handleText(u: User, text: string) {
     const fid = await uploadPdf(chat, pdf, fileSafe(it.print_title || 'matn'), '📄 Chop etish uchun tayyorlandi');
     if (!fid) return send(chat, '⚠️ PDF yuborilmadi.');
     const { data: r } = await admin.from('crm_print_requests').insert({
-      chat_id: chat, teacher: u.full_name, kind: 'document', file_id: fid, file_name: fileSafe(it.print_title || 'matn'), source: 'text', note: body.slice(0, 500),
+      chat_id: chat, user_id: u.chat_id, teacher: u.full_name, kind: 'document', file_id: fid, file_name: fileSafe(it.print_title || 'matn'), source: 'text', note: body.slice(0, 500),
       title: it.print_title || 'Matn', pages: await pageCount(pdf, 'pdf'), copies: it.copies > 0 && it.copies <= 500 ? it.copies : null, duplex: tri(it.duplex, false), color: tri(it.color, false),
     }).select('*').single();
     return r && showCard(chat, r);
@@ -214,8 +218,10 @@ async function handleText(u: User, text: string) {
   const w = await send(chat, `⏳ ${esc(it.reply || 'Tayyorlayapman…')}\n<i>Odatda 20–60 soniya oladi.</i>`);
   return makeMaterial(u, it.material_request || text, it, w?.result?.message_id);
 }
-async function statusMsg(chat: number) {
-  const { data } = await admin.from('crm_print_requests').select('id,title,file_name,kind,status,copies,created_at').eq('chat_id', chat).neq('status', 'draft').order('id', { ascending: false }).limit(5);
+async function statusMsg(chat: number, userId?: number) {
+  let qy = admin.from('crm_print_requests').select('id,title,file_name,kind,status,copies,created_at').eq('chat_id', chat).neq('status', 'draft');
+  if (userId && userId !== chat) qy = qy.eq('user_id', userId);
+  const { data } = await qy.order('id', { ascending: false }).limit(5);
   const st: Record<string, string> = { sent: '⏳ navbatda', printing: '🖨 chop etilmoqda', done: '✅ tayyor', failed: '⚠️ xato', saved: '📥 saqlangan' };
   const online = await agentOnline();
   await send(chat, `🖨 Printer: ${online ? '🟢 onlayn' : '🔴 oflayn (xodim qo‘lda chop etadi)'}\n\n${(data || []).map((r: any) => `#${r.id} · ${esc(r.title || r.file_name || r.kind)} · ${r.copies || '—'} nusxa · ${st[r.status] || r.status}`).join('\n') || 'Hali so‘rov yo‘q.'}`);
@@ -276,8 +282,9 @@ async function notifyApprove(u: { chat_id: number; full_name: string; username?:
 const HELP = '🖨 <b>Nima qila olaman</b>\n• 📎 Fayl yuboring (PDF, Word, Excel, rasm) — tekshirib, chop etaman. Izohga “25 ta, ikki tomonlama” deb yozsangiz bo‘ladi.\n• ✍️ Yozing: <i>“5-sinfga kasrlardan 20 ta test, 2 variant”</i> — varaqni o‘zim tayyorlab, PDF qilib beraman.\n• 📄 Matn yozib “shuni chiqarib ber” desangiz — chop etaman.\n• “So‘rovlarim” — holatini aytaman.';
 async function handleMessage(m: any) {
   const chat = m.chat.id as number;
-  if (m.chat.type !== 'private' && !String(m.text || '').startsWith('/')) return;
   const text = String(m.text || '').trim();
+  const group = m.chat.type !== 'private';
+  if (group && !text.startsWith('/') && !(await teacherGroups()).includes(String(chat))) return;
   if (text.startsWith('/printer')) {
     const pin = await getSecret('printer_pin');
     if (!pin || text.split(/\s+/)[1] !== pin) return send(chat, '❌ PIN noto‘g‘ri.');
@@ -285,7 +292,11 @@ async function handleMessage(m: any) {
     return send(chat, '✅ Bu chat printer sifatida ulandi. Chop etish so‘rovlari va yangi foydalanuvchilar tasdig‘i shu yerga keladi.\n\n/agent — Windows agentni yuklab olish\n/stat · /users');
   }
   if (String(chat) === await printerChat() && text.startsWith('/')) return printerCommand(chat, text);
-  if (m.chat.type !== 'private') return;
+  if (group) {
+    if (text.startsWith('/') && await groupCommand(m, text)) return;
+    if ((await teacherGroups()).includes(String(chat))) return handleGroup(m);
+    return;
+  }
   const adm = await isAdmin(chat);
   if (adm && /^\/(stat|users|agent)(@\w+)?(\s|$)/.test(text)) return printerCommand(chat, text);
   let u = await getUser(chat);
@@ -309,26 +320,84 @@ async function handleMessage(m: any) {
   if (text === '/start' || text === '/help' || text === '/yordam') { await setStep(chat, null); return send(chat, `👋 ${esc(u.full_name)}!\n\n${HELP}${adm ? ADMIN_HELP : ''}`); }
   if (text === '/status' || /^so.?rovlarim$/i.test(text)) return statusMsg(chat);
   if (m.voice || m.audio || m.video_note) return send(chat, '🎤 Ovozli xabarni hozircha tushunmayman — iltimos, matn bilan yozing.');
-  // Kutilayotgan javob: nusxa soni yoki qayta yozish izohi
-  if (u.step === 'copies' && /^\d{1,3}$/.test(text) && +text > 0) {
-    await setStep(chat, null);
-    const { data: r } = await admin.from('crm_print_requests').update({ copies: +text }).eq('id', u.step_data?.id).eq('chat_id', chat).eq('status', 'draft').select('*').single();
-    return r ? showCard(chat, r) : send(chat, 'So‘rov topilmadi.');
-  }
-  if (u.step === 'redo' && text && !text.startsWith('/')) {
-    await setStep(chat, null);
-    const r = await getReq(Number(u.step_data?.id));
-    if (!r || r.chat_id !== chat || r.status !== 'draft' || !r.material) return send(chat, 'So‘rov topilmadi.');
-    const w = await send(chat, '⏳ Qayta yozyapman…');
-    try {
-      const mat = await writeMaterial(r.note, text.slice(0, 1000), r.material);
-      return deliverMaterial(u, mat, r.note, { copies: r.copies || 0, duplex: r.duplex ? 'yes' : 'no', color: r.color ? 'yes' : 'no' }, w?.result?.message_id, r.id);
-    } catch (e) { console.error('redo', String(e)); return send(chat, '⚠️ Qayta yozib bo‘lmadi. Birozdan so‘ng urinib ko‘ring.'); }
-  }
+  if (await handleStep(u, text)) return;
   if (u.step) await setStep(chat, null);
   if (m.photo?.length || m.document) return handleFile(u, m);
   if (!text || text.startsWith('/')) return send(chat, HELP);
   return handleText(u, text);
+}
+
+// Kutilayotgan javob: nusxa soni yoki qayta yozish izohi. true — xabar shu yerda ishlandi.
+async function handleStep(u: User, text: string): Promise<boolean> {
+  const chat = u.out ?? u.chat_id;
+  if (u.step === 'copies' && /^\d{1,3}$/.test(text) && +text > 0) {
+    await setStep(u.chat_id, null);
+    const { data: r } = await admin.from('crm_print_requests').update({ copies: +text }).eq('id', u.step_data?.id).eq('chat_id', chat).eq('status', 'draft').select('*').maybeSingle();
+    if (r) await showCard(chat, r); else await send(chat, 'So‘rov topilmadi.');
+    return true;
+  }
+  if (u.step === 'redo' && text && !text.startsWith('/')) {
+    await setStep(u.chat_id, null);
+    const r = await getReq(Number(u.step_data?.id));
+    if (!r || r.chat_id !== chat || r.status !== 'draft' || !r.material) { await send(chat, 'So‘rov topilmadi.'); return true; }
+    const w = await send(chat, '⏳ Qayta yozyapman…');
+    try {
+      const mat = await writeMaterial(r.note, text.slice(0, 1000), r.material);
+      await deliverMaterial(u, mat, r.note, { copies: r.copies || 0, duplex: r.duplex ? 'yes' : 'no', color: r.color ? 'yes' : 'no' }, w?.result?.message_id, r.id);
+    } catch (e) { console.error('redo', String(e)); await send(chat, '⚠️ Qayta yozib bo‘lmadi. Birozdan so‘ng urinib ko‘ring.'); }
+    return true;
+  }
+  return false;
+}
+
+// ---------- Ustozlar guruhi ----------
+const teacherGroups = async () => ((await getSetting<unknown[]>('printTeacherGroups', [])) || []).map(String);
+let BOT: { id: number; username: string } | null = null;
+async function me() { if (!BOT) { const r = await tg(T, 'getMe', {}); BOT = { id: r?.result?.id || 0, username: String(r?.result?.username || '') }; } return BOT; }
+const GROUP_HELP = '🖨 <b>Chop etish — ustozlar guruhi</b>\n• 📎 Faylni shu guruhga tashlang (izohga “25 ta, ikki tomonlama” deb yozsangiz bo‘ladi) — tekshirib, karta chiqaraman. Tugmalarni faqat fayl egasi bosa oladi.\n• ✍️ Material kerak bo‘lsa, botni belgilab yozing: <i>“@BOT 5-sinfga kasrlardan 20 ta test”</i> yoki bot xabariga javob (reply) qiling.\n• Javoblar kaliti shaxsiy chatga boradi — buning uchun botga bir marta /start bosing.';
+async function groupCommand(m: any, text: string) {
+  const chat = m.chat.id as number;
+  const cmd = text.split(/\s+/)[0].split('@')[0];
+  if (cmd !== '/ustozlar') return false;
+  if (!await isAdmin(m.from?.id)) { await send(chat, '⛔ Bu buyruq faqat print-bot adminlari uchun.'); return true; }
+  const off = /\b(off|o‘chir|o'chir|ochir)\b/i.test(text);
+  const list = new Set(await teacherGroups());
+  off ? list.delete(String(chat)) : list.add(String(chat));
+  await admin.from('crm_settings').upsert({ key: 'printTeacherGroups', value: [...list] });
+  if (off) { await send(chat, '🔕 Bu guruh ustozlar guruhi ro‘yxatidan olindi.'); return true; }
+  const b = await me();
+  const cm = await tg(T, 'getChatMember', { chat_id: chat, user_id: b.id });
+  const isAdm = ['administrator', 'creator'].includes(cm?.result?.status);
+  await send(chat, `✅ Bu guruh <b>ustozlar guruhi</b> sifatida ulandi. Guruh a’zolari fayl tashlab chop ettira oladi.\n\n${GROUP_HELP.replace('@BOT', '@' + b.username)}${isAdm ? '' : '\n\n⚠️ Botni guruhda <b>admin</b> qiling — aks holda Telegram unga guruhdagi fayllarni ko‘rsatmaydi.'}`);
+  return true;
+}
+async function handleGroup(m: any) {
+  const chat = m.chat.id as number;
+  const from = m.from;
+  if (!from || from.is_bot) return;
+  const raw = String(m.text || m.caption || '').trim();
+  const isFile = !!(m.photo?.length || m.document);
+  const b = await me();
+  const mention = b.username && raw.toLowerCase().includes('@' + b.username.toLowerCase());
+  const replyToBot = m.reply_to_message?.from?.id === b.id;
+  let u = await getUser(from.id);
+  const name = [from.first_name, from.last_name].filter(Boolean).join(' ').slice(0, 60) || 'Ustoz';
+  if (u?.status === 'blocked') { if (isFile || mention || replyToBot) await send(chat, `⛔ ${esc(u.full_name)}, sizga chop etishga ruxsat berilmagan.`, { reply_to_message_id: m.message_id, allow_sending_without_reply: true }); return; }
+  // Ustozlar guruhi a'zolari — avtomatik ruxsat (guruhga kimni qo'shishni admin boshqaradi)
+  if (!u || u.status !== 'active') {
+    if (!isFile && !mention && !replyToBot && !u?.step) return;
+    const { data } = await admin.from('crm_print_users').upsert({ chat_id: from.id, full_name: u?.full_name || name, username: from.username || null, status: 'active', approved_by: 'guruh', updated_at: new Date().toISOString() }).select('*').single();
+    u = data as User;
+  }
+  const gu: User = { ...u!, out: chat, reply: m.message_id };
+  const text = String(m.text || '').trim();
+  if (!isFile && text && u!.step && await handleStep(gu, text)) return;
+  if (isFile) { if (u!.step) await setStep(from.id, null); return handleFile(gu, m); }
+  if (!mention && !replyToBot) return;
+  const q = text.replace(new RegExp('@' + b.username, 'ig'), '').trim();
+  if (!q || /^\/(start|help|yordam)/.test(q)) return send(chat, GROUP_HELP.replace('@BOT', '@' + b.username));
+  if (/^so.?rovlarim$/i.test(q) || q.startsWith('/status')) return statusMsg(chat, from.id);
+  return handleText(gu, q);
 }
 
 async function handleCallback(q: any) {
@@ -357,15 +426,18 @@ async function handleCallback(q: any) {
     if (!await isStaff(chat) || !['sent', 'printing', 'failed'].includes(r.status)) return done();
     await admin.from('crm_print_requests').update({ status: 'done', done_at: new Date().toISOString() }).eq('id', id);
     await tg(T, 'editMessageReplyMarkup', { chat_id: chat, message_id: mid, reply_markup: { inline_keyboard: [[ib('✅ Tayyor (xabar berildi)', 'n')]] } });
-    await send(r.chat_id, `✅ #${id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.`);
+    await send(r.chat_id, `${who(r)}✅ #${id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.`);
     return done('Ustozga xabar berildi');
   }
   if (chat !== r.chat_id) return done();
+  // Guruhda — faqat so'rov egasi (yoki admin)
+  if (r.user_id && Number(r.user_id) !== q.from?.id && !await isAdmin(q.from?.id)) return done('Bu boshqa ustozning so‘rovi');
+  const uid = Number(r.user_id) || chat;
   if (r.status !== 'draft') { await done('Bu so‘rov allaqachon yuborilgan'); return; }
   await done();
   if (act === 'c') {
     const n = Number(b);
-    if (!n) { await admin.from('crm_print_users').update({ step: 'copies', step_data: { id } }).eq('chat_id', chat); return send(chat, 'Nusxa sonini raqam bilan yozing (masalan: 12).'); }
+    if (!n) { await admin.from('crm_print_users').update({ step: 'copies', step_data: { id } }).eq('chat_id', uid); return send(chat, `${who(r)}nusxa sonini raqam bilan yozing (masalan: 12).`); }
     const { data: r2 } = await admin.from('crm_print_requests').update({ copies: n }).eq('id', id).select('*').single();
     return showCard(chat, r2, mid);
   }
@@ -378,7 +450,7 @@ async function handleCallback(q: any) {
   if (act === 'p') return finalize(chat, r, mid);
   if (act === 'x') { await admin.from('crm_print_requests').delete().eq('id', id).eq('status', 'draft'); return edit(chat, mid, `❌ #${id} bekor qilindi.`); }
   if (act === 's') { await admin.from('crm_print_requests').update({ status: 'saved' }).eq('id', id); return edit(chat, mid, `📥 #${id} saqlab qo‘yildi. PDF yuqorida — kerak bo‘lsa qayta yuborib chop etishingiz mumkin.`); }
-  if (act === 'r') { await admin.from('crm_print_users').update({ step: 'redo', step_data: { id } }).eq('chat_id', chat); return send(chat, '🔄 Nimani o‘zgartiray? Masalan: <i>“osonroq qil”, “savollarni 30 ta qil”, “javob variantlarini olib tashla”</i>'); }
+  if (act === 'r') { await admin.from('crm_print_users').update({ step: 'redo', step_data: { id } }).eq('chat_id', uid); return send(chat, `${who(r)}🔄 ` + 'Nimani o‘zgartiray? Masalan: <i>“osonroq qil”, “savollarni 30 ta qil”, “javob variantlarini olib tashla”</i>'); }
 }
 
 // ---------- Windows agent API ----------
@@ -409,9 +481,9 @@ async function agentApi(b: any) {
     const ok = b.action === 'done';
     const err = String(b.error || '').slice(0, 300);
     await admin.from('crm_print_requests').update({ status: ok ? 'done' : 'failed', done_at: ok ? new Date().toISOString() : null, error: ok ? null : err }).eq('id', r.id);
-    if (ok) await send(r.chat_id, `✅ #${r.id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.`);
+    if (ok) await send(r.chat_id, `${who(r)}✅ #${r.id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.`);
     else {
-      await send(r.chat_id, `⚠️ #${r.id} avtomatik chop etilmadi. Printer xodimiga xabar berildi.`);
+      await send(r.chat_id, `${who(r)}⚠️ #${r.id} avtomatik chop etilmadi. Printer xodimiga xabar berildi.`);
       for (const pc of await staffTargets()) await send(pc, `⚠️ <b>#${r.id}</b> agent chop eta olmadi: <code>${esc(err || 'noma’lum xato')}</code>\nYuqoridagi fayldan qo‘lda chop eting va “✅ Tayyor” ni bosing.`, { reply_markup: { inline_keyboard: [[ib('✅ Tayyor', `d:${r.id}`)]] } });
     }
     return Response.json({ ok: true });
