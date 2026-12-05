@@ -89,6 +89,54 @@ function Convert-PdfToDocx($src) {
   throw "PDF ni Word ga aylantirib bo'lmadi (MS Word 2013+ yoki LibreOffice kerak)"
 }
 
+# ---- Printer holati (qog'oz, toner, tiqilish, o'chiq) ----
+$StateMap = @{ 3 = 'low_paper'; 4 = 'no_paper'; 5 = 'low_toner'; 6 = 'no_toner'; 7 = 'door_open'; 8 = 'jammed'; 9 = 'offline'; 10 = 'service'; 11 = 'output_full' }
+function Get-TargetPrinter {
+  try { return Get-CimInstance Win32_Printer -ErrorAction Stop | Where-Object { if ($Printer) { $_.Name -eq $Printer } else { $_.Default } } | Select-Object -First 1 } catch { return $null }
+}
+function Get-PrinterState {
+  $p = Get-TargetPrinter
+  if (-not $p) { return @{ state = 'offline'; printer = $Printer } }
+  $s = 'ok'
+  $d = [int]$p.DetectedErrorState
+  if ($StateMap.ContainsKey($d)) { $s = $StateMap[$d] }
+  elseif ($p.WorkOffline -or [int]$p.PrinterStatus -eq 7) { $s = 'offline' }
+  if ($s -eq 'ok') {
+    foreach ($j in @(Get-CimInstance Win32_PrintJob -ErrorAction SilentlyContinue | Where-Object { $_.Name -like ($p.Name + ',*') })) {
+      $js = [string]$j.JobStatus
+      if ($js -match 'Paper ?Out') { $s = 'no_paper' } elseif ($js -match 'Offline') { $s = 'offline' } elseif ($js -match 'Error|Blocked|Intervention') { $s = 'error' }
+    }
+  }
+  return @{ state = $s; printer = [string]$p.Name }
+}
+$script:LastStateAt = [datetime]::MinValue
+function Send-State($st) {
+  try { [void](Api @{ action = 'state'; state = $st.state; printer = $st.printer }); $script:LastStateAt = Get-Date } catch {}
+}
+function Check-State { if (((Get-Date) - $script:LastStateAt).TotalSeconds -ge 60) { Send-State (Get-PrinterState) } }
+
+# Varaqlar haqiqatan chiqquncha kutish (Windows navbatidan ketguncha)
+function Wait-Queue($job, $since) {
+  $p = Get-TargetPrinter
+  if (-not $p) { return }
+  $deadline = (Get-Date).AddMinutes(30)
+  $warned = $false
+  while ((Get-Date) -lt $deadline) {
+    $jobs = @(Get-CimInstance Win32_PrintJob -ErrorAction SilentlyContinue | Where-Object { $_.Name -like ($p.Name + ',*') -and $_.TimeSubmitted -ge $since })
+    if ($jobs.Count -eq 0) { return }
+    $st = Get-PrinterState
+    if (-not $warned -and $st.state -notin @('ok', 'low_paper', 'low_toner')) {
+      $warned = $true
+      Log ("#{0} printerda kutmoqda: {1}" -f $job.id, $st.state)
+      try { [void](Api @{ action = 'stuck'; id = $job.id; state = $st.state }) } catch {}
+      Send-State $st
+    }
+    try { [void](Api @{ action = 'heartbeat' }) } catch {}
+    Start-Sleep -Seconds 10
+  }
+  throw 'Printer 30 daqiqada chop etib bermadi (navbatda turib qoldi)'
+}
+
 function Print-File($path, $job) {
   if (-not $Sumatra) { $script:Sumatra = Find-Sumatra }
   if (-not $Sumatra) { throw 'SumatraPDF topilmadi' }
@@ -135,13 +183,17 @@ function Do-Job($job) {
       if ((Test-Path $st) -and (Get-Item $st).Length -gt 0) { $file = $st }
     } catch { Log ("Raqam qo'yib bo'lmadi: " + $_.Exception.Message) }
   }
+  $since = (Get-Date).AddSeconds(-5)
   Print-File $file $job
+  Wait-Queue $job $since
+  Send-State (Get-PrinterState)
 }
 
 Log "Agent ishga tushdi. Printer: $(if ($Printer) { $Printer } else { 'asosiy (default)' })"
 $fails = 0
 while ($true) {
   try {
+    Check-State
     $r = Api @{ action = 'next'; v = 2 }
     $fails = 0
     if ($r.job) {

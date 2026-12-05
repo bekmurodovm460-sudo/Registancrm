@@ -39,6 +39,19 @@ async function getUser(chat: number): Promise<User | null> {
 }
 const setStep = (chat: number, step: string | null, step_data: any = null) => admin.from('crm_print_users').update({ step, step_data, updated_at: new Date().toISOString() }).eq('chat_id', chat);
 
+// Printer holati (agent har daqiqada yuboradi)
+const PSTATE: Record<string, string> = {
+  ok: '✅ Printer ishlayapti', low_paper: '📄 Qog‘oz kam qoldi', no_paper: '📄 Qog‘oz tugadi', low_toner: '🎨 Toner (siyoh) kam qoldi', no_toner: '🎨 Toner (siyoh) tugagan',
+  door_open: '🚪 Printer qopqog‘i ochiq', jammed: '⚠️ Qog‘oz tiqilib qoldi', offline: '🔌 Printer o‘chiq yoki ulanmagan', service: '🛠 Printer xizmat ko‘rsatishni so‘rayapti', output_full: '📥 Chiqish lotogi to‘lgan', error: '⚠️ Printerda xato',
+};
+const WARN_ONLY = ['ok', 'low_paper', 'low_toner'];
+async function printerState(): Promise<{ state: string; printer?: string; at?: number }> {
+  try { return JSON.parse(await getSecret('printer_state') || '{}'); } catch { return { state: '' }; }
+}
+async function stateLine() {
+  const ps = await printerState();
+  return ps.state && PSTATE[ps.state] && Date.now() - (ps.at || 0) < 15 * 60_000 ? PSTATE[ps.state] : '';
+}
 async function agentOnline() {
   const seen = Number(await getSecret('printer_agent_seen')) || 0;
   return Date.now() - seen < 180_000;
@@ -149,7 +162,7 @@ async function finalize(chat: number, r: any, mid?: number) {
   if (!upd?.length) return;
   const ok = await sendToPrinter(r);
   const online = await agentOnline();
-  const txt = `${cardText(r).split('\n\n')[0]}\n\n${ok || online ? `✅ Printerga yuborildi.${online ? ' Avtomatik chop etiladi.' : ' Printer xodimi chop etadi.'} Varaq burchagida <b>#${r.id}</b> raqami bo‘ladi. Tayyor bo‘lganda xabar beraman.` : '⚠️ Saqlandi, lekin printer hali ulanmagan. Administratorga ayting.'}`;
+  const txt = `${cardText(r).split('\n\n')[0]}\n\n${ok || online ? `✅ Printerga yuborildi.${online ? ' Avtomatik chop etiladi.' : ' Printer xodimi chop etadi.'} Varaq burchagida <b>#${r.id}</b> raqami bo‘ladi. Tayyor bo‘lganda xabar beraman.` : '⚠️ Saqlandi, lekin printer hali ulanmagan. Administratorga ayting.'}${await (async () => { const ps = await printerState(); return online && ps.state && !WARN_ONLY.includes(ps.state) && PSTATE[ps.state] ? `\n\n⚠️ Hozir printerda: ${PSTATE[ps.state]} — chop etish kechikishi mumkin.` : ''; })()}`;
   await sendOrEdit(chat, mid, txt, { inline_keyboard: [] });
 }
 
@@ -280,7 +293,7 @@ async function printerCommand(chat: number, text: string) {
     const done = rs.filter(r => r.status === 'done');
     const sh = done.reduce((a, r) => a + (sheets(r) || 0), 0);
     const { count: active } = await admin.from('crm_print_users').select('chat_id', { count: 'exact', head: true }).eq('status', 'active');
-    return send(chat, `📊 <b>Bugun</b>\n✅ Chop etildi: ${done.length} ta (${sh} varaq)\n⏳ Navbatda: ${rs.filter(r => r.status === 'sent' || r.status === 'printing').length}\n⚠️ Xato: ${rs.filter(r => r.status === 'failed').length}\n👩‍🏫 Faol foydalanuvchilar: ${active ?? 0}\n🖨 Agent: ${await agentOnline() ? '🟢 onlayn' : '🔴 oflayn'}`);
+    return send(chat, `📊 <b>Bugun</b>\n✅ Chop etildi: ${done.length} ta (${sh} varaq)\n⏳ Navbatda: ${rs.filter(r => r.status === 'sent' || r.status === 'printing').length}\n⚠️ Xato: ${rs.filter(r => r.status === 'failed').length}\n👩‍🏫 Faol foydalanuvchilar: ${active ?? 0}\n🖨 Agent: ${await agentOnline() ? '🟢 onlayn' : '🔴 oflayn'}${await agentOnline() && await stateLine() ? `\n${await stateLine()}` : ''}`);
   }
   if (cmd === '/users') {
     const { data } = await admin.from('crm_print_users').select('chat_id,full_name,username,status').in('status', ['pending', 'active']).order('created_at');
@@ -504,6 +517,24 @@ async function handleCallback(q: any) {
 async function agentApi(b: any) {
   if (b.action === 'heartbeat' || b.action === 'next') await admin.from('crm_secrets').upsert({ key: 'printer_agent_seen', value: String(Date.now()) });
   if (b.action === 'heartbeat') return Response.json({ ok: true });
+  if (b.action === 'state') {
+    const state = PSTATE[String(b.state)] ? String(b.state) : 'error';
+    const prev = await printerState();
+    await admin.from('crm_secrets').upsert({ key: 'printer_state', value: JSON.stringify({ state, printer: String(b.printer || '').slice(0, 80), at: Date.now() }) });
+    // Faqat holat o'zgarganda xabar (ok ↔ muammo); birinchi "ok" — jim
+    if (prev.state !== state && !(state === 'ok' && (!prev.state || WARN_ONLY.includes(prev.state)))) {
+      const txt = state === 'ok' ? '✅ <b>Printer yana ishlayapti.</b>' : `🖨 <b>${PSTATE[state]}</b>${b.printer ? ` · ${esc(String(b.printer).slice(0, 60))}` : ''}\nPrinterni tekshiring.`;
+      for (const id of await staffTargets()) await send(id, txt).catch(() => {});
+    }
+    return Response.json({ ok: true });
+  }
+  if (b.action === 'stuck') {
+    const r = await getReq(Number(b.id));
+    if (!r || r.status !== 'printing' || String(r.error || '').startsWith('stuck')) return Response.json({ ok: false });
+    await admin.from('crm_print_requests').update({ error: 'stuck:' + String(b.state || '') }).eq('id', r.id);
+    await send(r.chat_id, `${who(r)}⏳ #${r.id} printerda kutib turibdi: ${PSTATE[String(b.state)] || 'printerda muammo'}. Xodim hal qilgach, o‘zi chiqadi.`);
+    return Response.json({ ok: true });
+  }
   if (b.action === 'next') {
     // v2 agent aylantirishni ham biladi; eski agentga faqat chop etish
     const { data: jobs } = await admin.from('crm_print_requests').select('*').in('status', Number(b.v) >= 2 ? ['sent', 'convert'] : ['sent']).order('id').limit(1);
