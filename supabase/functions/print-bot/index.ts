@@ -8,6 +8,7 @@
 // =========================================================
 import { admin, getSecret, tg, webhookSecret } from '../_shared/common.ts';
 import { PDFDocument } from 'npm:pdf-lib@1.17.1';
+import { unzipSync } from 'npm:fflate@0.8.2';
 
 const esc = (s: string) => String(s || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
 const COPIES = [1, 2, 5, 10, 15, 20, 25, 30];
@@ -41,6 +42,57 @@ async function toPdf(bytes: Uint8Array, png: boolean): Promise<Uint8Array> {
   const w = img.width * sc, h = img.height * sc;
   doc.addPage([W, H]).drawImage(img, { x: (W - w) / 2, y: (H - h) / 2, width: w, height: h });
   return await doc.save();
+}
+
+// Bet sonini aniqlash: PDF (to'liq), Word (docProps/app.xml), rasm/matn = 1; bilmasak null
+async function countPages(t: string, r: any): Promise<number | null> {
+  if (r.kind === 'text' || isImg(r)) return 1;
+  try {
+    const f = await tg(t, 'getFile', { file_id: r.file_id });
+    const path = f?.result?.file_path;
+    if (!path) return null;
+    const bytes = new Uint8Array(await (await fetch(`https://api.telegram.org/file/bot${t}/${path}`)).arrayBuffer());
+    const name = (r.file_name || path).toLowerCase();
+    if (name.endsWith('.pdf')) return (await PDFDocument.load(bytes, { ignoreEncryption: true })).getPageCount();
+    if (/\.(docx|pptx)$/.test(name)) {
+      const app = unzipSync(bytes, { filter: f => f.name === 'docProps/app.xml' })['docProps/app.xml'];
+      const xml = new TextDecoder().decode(app || new Uint8Array());
+      const m = xml.match(/<(Pages|Slides)>(\d+)<\/\1>/);
+      return m ? +m[2] : null;
+    }
+  } catch (e) { console.error('countPages', e); }
+  return null;
+}
+const sheetsOf = (pages: number | null, copies: number, layout: number) =>
+  pages == null ? null : (layout === 2 ? Math.ceil(pages / 2) : pages) * copies;
+
+// Tashkent (UTC+5) bo'yicha kun/oy boshi
+function periodStart(kind: 'day' | 'month'): string {
+  const d = new Date(Date.now() + 5 * 3600e3);
+  const u = kind === 'day' ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) : Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  return new Date(u - 5 * 3600e3).toISOString();
+}
+
+async function usage(since: string, teacher?: string) {
+  let q = admin.from('crm_print_requests').select('teacher,copies,pages,sheets').in('status', ['sent', 'printing', 'done']).gte('sent_at', since);
+  if (teacher) q = q.eq('teacher', teacher);
+  const { data } = await q;
+  const by = new Map<string, { sheets: number; jobs: number; unknown: number }>();
+  for (const r of data || []) {
+    const e = by.get(r.teacher) || { sheets: 0, jobs: 0, unknown: 0 };
+    e.jobs++; if (r.sheets == null) e.unknown++; else e.sheets += r.sheets;
+    by.set(r.teacher, e);
+  }
+  return [...by.entries()].sort((a, b) => b[1].sheets - a[1].sheets);
+}
+
+const fmt = (rows: [string, { sheets: number; jobs: number; unknown: number }][]) =>
+  rows.length ? rows.map(([n, e], i) => `${i + 1}. ${esc(n)} — <b>${e.sheets}</b> varaq (${e.jobs} so‘rov${e.unknown ? `, ${e.unknown} tasida bet soni noma‘lum` : ''})`).join('\n') : 'Ma‘lumot yo‘q';
+
+async function reportText(): Promise<string> {
+  const [day, month] = await Promise.all([usage(periodStart('day')), usage(periodStart('month'))]);
+  const sum = (r: any[]) => r.reduce((a, [, e]) => a + e.sheets, 0);
+  return `📊 <b>Bugun</b> — jami <b>${sum(day)}</b> varaq\n${fmt(day)}\n\n📅 <b>Shu oy</b> — jami <b>${sum(month)}</b> varaq\n${fmt(month)}`;
 }
 
 const layoutKb = (id: number) => ({
@@ -77,7 +129,7 @@ const copiesKb = (id: number, pdfBtn = false) => ({
 async function sendToPrinter(t: string, r: any) {
   const pc = await printerChat();
   if (!pc) return false;
-  const cap = `🖨 <b>Chop etish #${r.id}</b>\n👩‍🏫 ${esc(r.teacher)}\n📄 Nusxa: <b>${r.copies}</b>` + (r.layout === 2 ? '\n📑 1 varaqqa 2 bet yonma-yon' : '') + (r.note ? `\n📝 ${esc(r.note)}` : '');
+  const cap = `🖨 <b>Chop etish #${r.id}</b>\n👩‍🏫 ${esc(r.teacher)}\n📄 Nusxa: <b>${r.copies}</b>` + (r.sheets != null ? `\n🧾 Jami: ${r.sheets} varaq` : '') + (r.layout === 2 ? '\n📑 1 varaqqa 2 bet yonma-yon' : '') + (r.note ? `\n📝 ${esc(r.note)}` : '');
   const reply_markup = { inline_keyboard: [[{ text: '✅ Tayyor', callback_data: `d:${r.id}` }]] };
   let res: any;
   if (r.kind === 'photo') res = await tg(t, 'sendPhoto', { chat_id: pc, photo: r.file_id, caption: cap, parse_mode: 'HTML', reply_markup });
@@ -87,8 +139,10 @@ async function sendToPrinter(t: string, r: any) {
 }
 
 async function finalize(t: string, r: any, copies: number) {
-  await admin.from('crm_print_requests').update({ copies, status: 'sent', sent_at: new Date().toISOString() }).eq('id', r.id);
-  r.copies = copies;
+  const pages = await countPages(t, r);
+  const sheets = sheetsOf(pages, copies, r.layout || 1);
+  await admin.from('crm_print_requests').update({ copies, pages, sheets, status: 'sent', sent_at: new Date().toISOString() }).eq('id', r.id);
+  r.copies = copies; r.pages = pages; r.sheets = sheets;
   const ok = await sendToPrinter(t, r);
   await tg(t, 'sendMessage', {
     chat_id: r.chat_id,
@@ -120,6 +174,16 @@ async function handleMessage(t: string, m: any) {
 
   // Guruhda: har bir xabarga javob beriladi, ustoz nomi Telegram profilidan olinadi
   const isGroup = m.chat.type === 'group' || m.chat.type === 'supergroup';
+  // 📊 /hisobot — printer chatida: kim qancha varaq ishlatgan; /mening — o'z sarfingiz
+  if (text.startsWith('/hisobot')) {
+    if (String(chatId) !== await printerChat()) return tg(t, 'sendMessage', { chat_id: chatId, text: 'Hisobot faqat printer guruhida ko‘rsatiladi.' });
+    return tg(t, 'sendMessage', { chat_id: chatId, text: await reportText(), parse_mode: 'HTML' });
+  }
+  if (text.startsWith('/mening')) {
+    const me = isGroup ? from : await teacherName(chatId, m.from);
+    const [d, mo] = await Promise.all([usage(periodStart('day'), me), usage(periodStart('month'), me)]);
+    return tg(t, 'sendMessage', { chat_id: chatId, text: `📊 ${esc(me || 'Siz')}\nBugun: <b>${d[0]?.[1].sheets || 0}</b> varaq\nShu oy: <b>${mo[0]?.[1].sheets || 0}</b> varaq`, parse_mode: 'HTML' });
+  }
   if (isGroup && text.startsWith('/')) return;
   const name = isGroup ? from : await teacherName(chatId, m.from);
   if (!isGroup && (text === '/start' || !name)) {
