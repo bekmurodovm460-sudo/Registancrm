@@ -1,0 +1,8 @@
+TELEFON AGENTI — o'rnatish (Windows)
+1) install.bat ni ikki marta bosing (Python, ffmpeg, adb o'rnatiladi). Oyna yopilgach ->
+2) install2.bat ni bosing (kutubxonalar).
+3) Telefon: Sozlamalar > Telefon haqida > "Build raqami" 7 marta bosing > Dasturchi parametrlari > USB debugging yoqing. USB bilan ulang, "Ruxsat" bosing.
+4) Gemini kalit (bepul): https://aistudio.google.com/apikey
+5) run.bat ni bosing > kalit, telefon, topshiriqni yozing > "Qo'ng'iroq qilish". Suhbatdosh ko'targach "Ko'tardi" tugmasi.
+Telefonni kompyuter mikrofoni va karnayi yoniga qo'ying.
+Mac/Linux: ./install.sh, keyin python3 gui.py

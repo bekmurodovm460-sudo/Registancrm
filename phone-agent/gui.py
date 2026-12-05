@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Telefon agenti — oddiy oyna (agent.py ni ishga tushiradi)."""
+import json, os, subprocess, sys, threading, tkinter as tk
+from tkinter import scrolledtext, messagebox
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CFG = os.path.join(HERE, "config.json")
+proc = None
+
+root = tk.Tk()
+root.title("📞 Telefon agenti")
+cfg = json.load(open(CFG, encoding="utf-8")) if os.path.exists(CFG) else {}
+fields = {}
+for i, (k, label) in enumerate([("key", "Gemini API kaliti"), ("phone", "Telefon (+998...)"), ("name", "Ism (ixtiyoriy)"), ("goal", "Topshiriq (agent nima haqida gaplashsin)")]):
+    tk.Label(root, text=label).grid(row=i, column=0, sticky="w", padx=6, pady=3)
+    e = tk.Entry(root, width=60, show="*" if k == "key" else "")
+    e.insert(0, cfg.get(k, "") if k != "phone" else "")
+    e.grid(row=i, column=1, padx=6, pady=3)
+    fields[k] = e
+log = scrolledtext.ScrolledText(root, width=80, height=18, state="disabled")
+log.grid(row=6, column=0, columnspan=2, padx=6, pady=6)
+
+
+def put(s):
+    log.config(state="normal"); log.insert("end", s); log.see("end"); log.config(state="disabled")
+
+
+def reader():
+    for line in proc.stdout:
+        root.after(0, put, line)
+    root.after(0, put, "— tugadi —\n")
+    root.after(0, lambda: btn_start.config(state="normal"))
+
+
+def start():
+    global proc
+    v = {k: e.get().strip() for k, e in fields.items()}
+    if not (v["key"] and v["phone"] and v["goal"]):
+        return messagebox.showwarning("Diqqat", "Kalit, telefon va topshiriqni kiriting")
+    json.dump({"key": v["key"], "name": v["name"], "goal": v["goal"]}, open(CFG, "w", encoding="utf-8"), ensure_ascii=False)
+    env = {**os.environ, "GEMINI_API_KEY": v["key"], "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    cmd = [sys.executable, "-u", os.path.join(HERE, "agent.py"), v["phone"], v["goal"], "--name", v["name"], "--log", os.path.join(HERE, "calls.jsonl")]
+    try:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", env=env, cwd=HERE)
+    except Exception as ex:
+        return messagebox.showerror("Xato", str(ex))
+    btn_start.config(state="disabled")
+    threading.Thread(target=reader, daemon=True).start()
+
+
+def picked():
+    if proc and proc.poll() is None:
+        proc.stdin.write("\n"); proc.stdin.flush()
+
+
+def stop():
+    if proc and proc.poll() is None:
+        proc.terminate()
+        subprocess.run(["adb", "shell", "input", "keyevent", "KEYCODE_ENDCALL"])
+
+
+bar = tk.Frame(root); bar.grid(row=5, column=0, columnspan=2, pady=4)
+btn_start = tk.Button(bar, text="📞 Qo'ng'iroq qilish", command=start); btn_start.pack(side="left", padx=4)
+tk.Button(bar, text="✅ Ko'tardi (karnayni yoq)", command=picked).pack(side="left", padx=4)
+tk.Button(bar, text="⛔ To'xtatish", command=stop).pack(side="left", padx=4)
+root.mainloop()
