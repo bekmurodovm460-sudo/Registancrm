@@ -167,6 +167,36 @@ async function reportText(): Promise<string> {
   return `📊 <b>Bugun</b> — jami <b>${sum(day)}</b> varaq\n${fmt(day)}\n\n📅 <b>Shu oy</b> — jami <b>${sum(month)}</b> varaq\n${fmt(month)}`;
 }
 
+// Agent signali (har ~20 soniyada bir yoziladi) va holat hisoboti
+let _seenW = 0;
+async function markSeen() {
+  if (Date.now() - _seenW < 20000) return;
+  _seenW = Date.now();
+  await admin.from('crm_secrets').upsert({ key: 'printer_agent_seen', value: String(Date.now()) });
+}
+
+async function statusText(): Promise<string> {
+  const [pc, seenRow, queue, day] = await Promise.all([
+    printerChat(),
+    admin.from('crm_secrets').select('value').eq('key', 'printer_agent_seen').maybeSingle(),
+    admin.from('crm_print_requests').select('status').in('status', ['sent', 'printing']),
+    usage(periodStart('day'))
+  ]);
+  const seen = +(seenRow.data?.value || 0);
+  const ago = seen ? Math.round((Date.now() - seen) / 1000) : null;
+  const online = ago != null && ago < 60;
+  const q = queue.data || [];
+  const waiting = q.filter(x => x.status === 'sent').length, printing = q.filter(x => x.status === 'printing').length;
+  const jobs = day.reduce((a, [, e]) => a + e.jobs, 0), sheets = day.reduce((a, [, e]) => a + e.sheets, 0);
+  return `🤖 <b>Bot holati</b>\n\n` +
+    `✅ Bot: ishlayapti\n` +
+    `${pc ? '✅' : '❌'} Printer guruhi: ${pc ? 'ulangan' : 'ulanmagan (/printer PIN)'}\n` +
+    `${online ? '✅' : '❌'} Printer kompyuteri (agent): ${online ? `onlayn (${ago} soniya oldin)` : ago == null ? 'hech qachon ulanmagan' : `OFLAYN (oxirgi signal ${ago < 3600 ? Math.round(ago / 60) + ' daqiqa' : Math.round(ago / 3600) + ' soat'} oldin)`}\n\n` +
+    `⏳ Navbatda: <b>${waiting}</b> · 🖨 Chop etilmoqda: <b>${printing}</b>\n` +
+    `📅 Bugun: <b>${jobs}</b> so‘rov, <b>${sheets}</b> varaq` +
+    (!online && waiting ? '\n\n⚠️ Agent o‘chiq: so‘rovlar kompyuter yoqilguncha kutadi.' : '');
+}
+
 const layoutKb = (id: number) => ({
   inline_keyboard: [[{ text: '📄 1 bet = 1 varaq', callback_data: `l:${id}:1` }, { text: '📑 1 varaqqa 2 bet', callback_data: `l:${id}:2` }], [{ text: '📖 Kitobcha (A5, ikki tomonlama)', callback_data: `l:${id}:3` }]]
 });
@@ -191,6 +221,7 @@ async function printerChat(): Promise<string> {
 }
 
 // Faqat printer guruhi a'zolari foydalana oladi (natija 5 daqiqa eslab qolinadi)
+let _cmdSet = false;
 const _mem = new Map<number, { ok: boolean; t: number }>();
 async function allowed(t: string, uid?: number): Promise<boolean> {
   const pc = await printerChat();
@@ -293,6 +324,7 @@ async function handleMessage(t: string, m: any) {
     }
   }
   // 📊 /hisobot — printer chatida: kim qancha varaq ishlatgan; /mening — o'z sarfingiz
+  if (text.startsWith('/holat')) return tg(t, 'sendMessage', { chat_id: chatId, text: await statusText(), parse_mode: 'HTML' });
   if (text.startsWith('/hisobot')) {
     if (String(chatId) !== await printerChat()) return tg(t, 'sendMessage', { chat_id: chatId, text: 'Hisobot faqat printer guruhida ko‘rsatiladi.' });
     return tg(t, 'sendMessage', { chat_id: chatId, text: await reportText(), parse_mode: 'HTML' });
@@ -393,6 +425,16 @@ Deno.serve(async req => {
   const t = await secret('printer_bot_token');
   if (!t) return new Response('no token', { status: 503 });
   const url = new URL(req.url);
+  if (!_cmdSet) {
+    // Telegram "Menu" tugmasidagi buyruqlar ro'yxati
+    _cmdSet = true;
+    tg(t, 'setMyCommands', { commands: [
+      { command: 'holat', description: '🤖 Bot va printer holatini tekshirish' },
+      { command: 'mening', description: '📊 Mening varaq sarfim' },
+      { command: 'hisobot', description: '📈 Hisobot (printer guruhida)' },
+      { command: 'start', description: '👋 Boshlash' }
+    ] }).catch(() => {});
+  }
   // bir martalik ulash: GET ?setup=<printer_pin>
   if (req.method === 'GET') {
     const pin = await secret('printer_pin');
@@ -407,6 +449,7 @@ Deno.serve(async req => {
     if (!key || ak !== key) return new Response('forbidden', { status: 403 });
     const b = await req.json().catch(() => ({}));
     if (b.action === 'next') {
+      await markSeen();
       const { data: jobs } = await admin.from('crm_print_requests').select('*').eq('status', 'sent').order('id').limit(1);
       const j = jobs?.[0];
       if (!j) return Response.json({ job: null });
