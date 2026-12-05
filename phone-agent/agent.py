@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""📞 Bepul AI qo'ng'iroq agenti (Android telefon + SIM + noutbuk).
+
+Telefon `adb` orqali qo'ng'iroq qiladi va karnayni yoqadi. Noutbuk mikrofoni suhbatdoshni eshitadi,
+karnayi telefon mikrofoniga gapiradi. Hammasi bepul xizmatlar:
+  eshitish  — Google Web Speech (uz-UZ)      · miya — Gemini API (bepul limit)      · ovoz — edge-tts (uz-UZ)
+
+Ishlatish:  GEMINI_API_KEY=... python agent.py +998901234567 "Farzandingiz ertaga darsga keladimi, so'rang" --name "Ali ota-onasi"
+"""
+import argparse, asyncio, io, json, os, subprocess, sys, tempfile, time, wave
+import numpy as np, requests, sounddevice as sd, speech_recognition as sr, edge_tts
+
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
+VOICE = os.environ.get("TTS_VOICE", "uz-UZ-MadinaNeural")
+LANG = os.environ.get("STT_LANG", "uz-UZ")
+RATE = 16000
+SILENCE_RMS = float(os.environ.get("MIC_THRESHOLD", "500"))  # shovqin darajasi; kerak bo'lsa sozlang
+MAX_TURNS = 12
+
+
+def adb(*a):
+    return subprocess.run(["adb", *a], capture_output=True, text=True).stdout
+
+
+def dial(phone):
+    adb("shell", "am", "start", "-a", "android.intent.action.CALL", "-d", f"tel:{phone}")
+
+
+def speaker_on():
+    # Ko'p telefonlarda ishlaydi; ishlamasa qo'ng'iroq oynasidagi karnay tugmasini qo'lda bosing
+    adb("shell", "input", "keyevent", "KEYCODE_VOLUME_UP")
+    adb("shell", "cmd", "audio", "set-speakerphone-on", "true")
+
+
+def hangup():
+    adb("shell", "input", "keyevent", "KEYCODE_ENDCALL")
+
+
+def call_active():
+    return "mCallState=2" in adb("shell", "dumpsys", "telephony.registry")
+
+
+def speak(text):
+    print("🤖", text)
+    path = tempfile.mktemp(suffix=".mp3")
+    asyncio.run(edge_tts.Communicate(text, VOICE).save(path))
+    subprocess.run(["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", path])
+    os.unlink(path)
+
+
+def listen(max_wait=10, max_len=15):
+    """Gap boshlanishini kutadi (max_wait s), jim bo'lganda to'xtaydi. Matn yoki '' qaytaradi."""
+    frames, started, quiet, t0 = [], False, 0, time.time()
+    with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=int(RATE * 0.1)) as st:
+        while True:
+            block, _ = st.read(int(RATE * 0.1))
+            loud = np.sqrt(np.mean(block.astype(np.float32) ** 2)) > SILENCE_RMS
+            if loud:
+                started, quiet = True, 0
+            elif started:
+                quiet += 1
+            if started:
+                frames.append(block.copy())
+            if started and quiet >= 8:  # 0.8 s jimlik — gap tugadi
+                break
+            if not started and time.time() - t0 > max_wait:
+                return ""
+            if started and time.time() - t0 > max_wait + max_len:
+                break
+    pcm = np.concatenate(frames).tobytes()
+    try:
+        return sr.Recognizer().recognize_google(sr.AudioData(pcm, RATE, 2), language=LANG)
+    except (sr.UnknownValueError, sr.RequestError):
+        return ""
+
+
+def system_prompt(a):
+    return f"""Siz "{a.org}" nomidan telefonda gaplashayotgan muloyim yordamchisiz. O'ZBEK tilida (lotin) gaplashing.
+Suhbatdosh: {a.name or "noma'lum"}. Topshiriq: {a.goal}
+
+Qoidalar: javob OVOZ bilan o'qiladi — 1-2 qisqa gap, emoji/belgi/ro'yxat yo'q, raqamlarni so'z bilan yozing.
+Faqat topshiriq doirasida gapiring, bilmasangiz o'ylab topmang ("operatorimiz aniqlab qo'ng'iroq qiladi" deng).
+Narx va va'da bermang. Robot ekanligingiz so'ralsa: "Men sun'iy intellekt yordamchisiman".
+Maqsadga erishilsa, rad etilsa yoki gaplashib bo'lmasa — xayrlashing va javobingiz OXIRIGA alohida so'z qo'shing:
+[YAKUN:success] yoki [YAKUN:callback] (operator qayta qo'ng'iroq qilsin) yoki [YAKUN:refused]."""
+
+
+def gemini(a, history):
+    key = os.environ["GEMINI_API_KEY"]
+    contents = [{"role": "user", "parts": [{"text": "(qo'ng'iroq boshlandi)"}]}]
+    for who, t in history:
+        role = "model" if who == "agent" else "user"
+        if contents[-1]["role"] == role:
+            contents[-1]["parts"][0]["text"] += " " + t
+        else:
+            contents.append({"role": role, "parts": [{"text": t}]})
+    r = requests.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={key}",
+        json={"systemInstruction": {"parts": [{"text": system_prompt(a)}]}, "contents": contents,
+              "generationConfig": {"maxOutputTokens": 200, "temperature": 0.4}}, timeout=30)
+    r.raise_for_status()
+    return r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("phone")
+    ap.add_argument("goal")
+    ap.add_argument("--name", default="")
+    ap.add_argument("--org", default="Registan o'quv markazi")
+    ap.add_argument("--log", default="calls.jsonl")
+    a = ap.parse_args()
+    if "GEMINI_API_KEY" not in os.environ:
+        sys.exit("GEMINI_API_KEY o'rnatilmagan (https://aistudio.google.com/apikey — bepul)")
+
+    history, outcome = [], "unclear"
+    print("📞 Qo'ng'iroq:", a.phone)
+    dial(a.phone)
+    input("Suhbatdosh javob berganda ENTER bosing (karnay avtomatik yoqiladi)… ")
+    speaker_on()
+    for _ in range(MAX_TURNS):
+        reply = gemini(a, history)
+        end = None
+        if "[YAKUN:" in reply:
+            reply, end = reply.split("[YAKUN:")[0].strip(), reply.split("[YAKUN:")[1].split("]")[0].strip()
+        history.append(("agent", reply))
+        speak(reply)
+        if end:
+            outcome = end
+            break
+        heard, silent = "", 0
+        while not heard and silent < 2:
+            heard = listen()
+            silent += 0 if heard else 1
+        if not heard:
+            outcome = "no_reply"
+            break
+        print("👤", heard)
+        history.append(("user", heard))
+    hangup()
+    with open(a.log, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"ts": time.strftime("%F %T"), "phone": a.phone, "name": a.name, "goal": a.goal,
+                            "outcome": outcome, "transcript": history}, ensure_ascii=False) + "\n")
+    print("✅ Natija:", outcome, "→", a.log)
+
+
+if __name__ == "__main__":
+    main()

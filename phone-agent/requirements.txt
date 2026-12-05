@@ -1,0 +1,5 @@
+requests
+SpeechRecognition
+sounddevice
+numpy
+edge-tts
