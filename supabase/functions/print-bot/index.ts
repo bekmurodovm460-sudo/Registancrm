@@ -170,7 +170,7 @@ async function reportText(): Promise<string> {
 // Agent signali (har ~20 soniyada bir yoziladi) va holat hisoboti
 let _seenW = 0;
 async function markSeen() {
-  if (Date.now() - _seenW < 20000) return;
+  if (Date.now() - _seenW < 10000) return;
   _seenW = Date.now();
   await admin.from('crm_secrets').upsert({ key: 'printer_agent_seen', value: String(Date.now()) });
 }
