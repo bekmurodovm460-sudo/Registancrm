@@ -45,6 +45,13 @@ function SetDuplex($on) {
   } catch { Write-Host "duplex sozlanmadi: $_" }
 }
 
+function HasDuplex {
+  try {
+    $p = if ($printer) { $printer } else { DefaultPrinter }
+    return [bool](Get-PrintConfiguration -PrinterName $p).DuplexingMode -and ((Get-CimInstance Win32_Printer -Filter ("Name='" + $p.Replace("'","''") + "'")).Capabilities -contains 3)
+  } catch { return $false }
+}
+
 function PrintFile($path, $times, $duplex) {
   if ($duplex) { SetDuplex $true }
   try {
@@ -112,7 +119,7 @@ function PrintJob($job) {
     for ($i = 0; $i -lt $copies; $i++) { if ($printer) { Get-Content $tmp | Out-Printer -Name $printer } else { Get-Content $tmp | Out-Printer } }
     return
   }
-  if ($job.layout -eq 4) { PrintManualDuplex $job; return }
+  if ($job.layout -eq 4) { if (HasDuplex) { Write-Host 'Printer ikki tomonlama: avtomatik'; $job.layout = 3 } else { PrintManualDuplex $job; return } }
   $tmp = Join-Path $env:TEMP "print_$($job.id).bin"
   $r = Call @{ action = 'file'; id = $job.id } $tmp
   $ext = [IO.Path]::GetExtension([string]$r.Headers['x-file-path'])
