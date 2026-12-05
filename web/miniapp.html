@@ -500,7 +500,7 @@
         const read = readSheet(img, { numQuestions: t.num_questions, numOptions: t.num_options });
         if (!read.ok) { $('c-err').textContent = read.error; haptic('err'); return; }
         const r = await api('check', t.reg
-          ? { regId: t.reg.id, answers: read.answers }
+          ? { regId: t.reg.id, answers: read.answers, sheetId: read.sheetId ?? null }
           : { code: t.code, school: $('c-school').value, cls, name: $('c-name').value.trim(), answers: read.answers });
         if (!r.ok) { $('c-err').textContent = r.error; haptic('err'); return; }
         haptic('ok');

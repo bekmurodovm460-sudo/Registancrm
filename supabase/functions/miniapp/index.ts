@@ -5,8 +5,8 @@
 // Javob kaliti mijozga yuborilmaydi (faqat e'lon qilinganlari) — baholash shu yerda.
 // =========================================================
 import { admin, cors, getSecret, getSetting, json, tg } from '../_shared/common.ts';
-import { pickKmTest } from '../_shared/kmtest.ts';
-import { gradeAnswers } from '../_shared/omr.js';
+import { catOfGrades, pickKmTest } from '../_shared/kmtest.ts';
+import { gradeAnswers, SHEET_IDS } from '../_shared/omr.js';
 
 const enc = new TextEncoder();
 async function hmac(key: Uint8Array, msg: string) {
@@ -192,6 +192,14 @@ Deno.serve(async req => {
           test = pickKmTest(ts || [], variantOf(r.subject1, r.level, r.subject2, r.level2), r);
           if (!test) return json({ ok: false, error: `${r.subject1 || 'Matematika'} · ${r.level || 'Oson'} + ${r.subject2 || 'Ingliz tili'} (${r.level2 || 'Oson'}) varianti uchun faol test hali kiritilmagan` });
           body.name = r.full_name;
+          // 🔖 Titulda varaq ID o'qilgan bo'lsa — daraja shu ID bo'yicha (ariza darajasidan ustun)
+          const sv = body.sheetId != null ? (SHEET_IDS as any)[Number(body.sheetId)] : null;
+          if (sv) {
+            const { data: byId } = await admin.from('crm_tests').select('*').eq('active', true).eq('kind', 'mock').in('variant', [`MAT-${sv.level}+ENG-${sv.level}`, `MAT-${sv.level}`]).order('created_at', { ascending: false });
+            const fit = (byId || []).filter((t: any) => { const c = catOfGrades(t.grades); return c === sv.cat || c === 'all'; });
+            const hit = fit.find((t: any) => String(t.variant).includes('+')) || fit[0];
+            if (hit) test = hit;
+          }
         } else {
           const { data: t } = await admin.from('crm_tests').select('*').eq('code', String(body.code || '')).eq('active', true).maybeSingle();
           if (t?.kind === 'school') return json({ ok: false, error: 'Maktab testlari faqat nazoratchilar bo‘limida' }, 403);
