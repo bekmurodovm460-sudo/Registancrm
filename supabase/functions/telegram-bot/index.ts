@@ -1050,6 +1050,7 @@ async function kmRooms(chatId: number, t: Teacher, msgId?: number) {
   if (dups.length) kb.push([ib(`👯 Dublikatlar (${dups.length})`, 'trd')]);
   if (bek) kb.push([ib(`❌ Bekor qilinganlar (${bek})`, 'trb:0')]);
   kb.push([ib(`📄 Yakuniy ro‘yxat (keladi: ${yes})`, 'trf')]);
+  kb.push([ib('📦 Test va titul fayllari', 'trtf')]);
   kb.push([ib('🔀 Guruh bo‘yicha qayta taqsimlash', 'trm')]);
   kb.push([ib('🔄 Raqamlarni Edutizim’dan yangilash', 'trph')]);
   kb.push([ib('📝 Testlar', 'tt'), ib('📱 SMS', 'tsm')], [ib('🖥 CRM', 'trk'), ib('⬅️ Panel', 'tmg')]);
@@ -1369,6 +1370,35 @@ async function kmFinalList(chatId: number, t: Teacher) {
     await tg(await token(), 'sendDocument', fp);
   } catch (e) { console.error('final pdf', String(e)); await send(chatId, '⚠️ PDF tayyorlanmadi, Excel’dan foydalaning.'); }
 }
+// 📦 Kids Mock test va titul PDF'lari: repoda AES-GCM bilan shifrlangan (km-files/), kalit crm_secrets.km_files_key da.
+// Faqat tugmani bosgan menejerga yuboriladi. Versiya: crm_settings.kmFilesRef (commit sha)
+const KM_FILES_REPO = 'https://raw.githubusercontent.com/bekmurodovm460-sudo/Registancrm';
+async function kmSendFiles(chatId: number) {
+  const [ref, hex] = await Promise.all([getSetting<string>('kmFilesRef', ''), getSecret('km_files_key')]);
+  if (!ref || !/^[0-9a-f]{64}$/i.test(hex || '')) return void send(chatId, '⚠️ Test fayllari hali yuklanmagan.');
+  const base = `${KM_FILES_REPO}/${ref}/km-files/`;
+  let list: { name: string; caption: string }[] = [];
+  try { list = await (await fetch(base + 'index.json')).json(); } catch { return void send(chatId, '⚠️ Fayllar ro‘yxati olinmadi, keyinroq urinib ko‘ring.'); }
+  const key = await crypto.subtle.importKey('raw', new Uint8Array(hex.match(/../g)!.map(h => parseInt(h, 16))), 'AES-GCM', false, ['decrypt']);
+  await send(chatId, `📦 <b>Kids Mock test va titul fayllari</b> · ${list.length} ta\n🔒 Imtihondan oldin boshqalarga tarqatmang.\n🖨 Titulni 100% masshtabda chop eting (“Fit to page” o‘chiq).`);
+  let ok = 0;
+  for (const f of list) {
+    try {
+      const r = await fetch(base + encodeURIComponent(f.name) + '.enc');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const buf = new Uint8Array(await r.arrayBuffer());
+      const pdf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12));
+      const fd = new FormData();
+      fd.append('chat_id', String(chatId));
+      fd.append('document', new Blob([new Uint8Array(pdf)], { type: 'application/pdf' }), f.name);
+      fd.append('caption', f.caption);
+      const res = await tg(await token(), 'sendDocument', fd);
+      if (res?.ok) ok++;
+    } catch (e) { console.error('km file', f.name, String(e)); }
+  }
+  if (ok < list.length) await send(chatId, `⚠️ ${list.length - ok} ta fayl yuborilmadi. Qayta bosib ko‘ring.`);
+}
+
 async function kmStaffAsk(chatId: number, t: Teacher, msgId?: number) {
   const session = await teacherSession(t);
   const map = ((await getSetting<Record<string, Record<string, string[]>>>('mockRoomStaff', {})) || {})[session] || {};
@@ -3885,7 +3915,7 @@ async function routeCallback(q: any) {
     if (tt) { await send(tt.chat_id, `✅ <b>${esc(tt.full_name)}</b>, siz ustoz sifatida tasdiqlandingiz!`, { reply_markup: MENU }); await teacherHome(tt.chat_id, tt as Teacher); }
     return void send(chatId, `✅ Ustoz tasdiqlandi: ${esc(bt?.full_name || data.slice(3))}`);
   }
-  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trp:|trlv:|trsk:|tra:|trc:|trn:|trsx:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:|tsmy:|tsmgo:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trf', 'trd', 'trph', 'trk', 'trq', 'trxl', 'trs', 'trsd', 'trst', 'trsp', 'trsr', 'trsn', 'trss', 'trsw', 'trswy', 'tt', 'tn', 'ktn', 'kts', 'tsm', 'tsp'].includes(data)) {
+  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trp:|trlv:|trsk:|tra:|trc:|trn:|trsx:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:|tsmy:|tsmgo:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trf', 'trtf', 'trd', 'trph', 'trk', 'trq', 'trxl', 'trs', 'trsd', 'trst', 'trsp', 'trsr', 'trsn', 'trss', 'trsw', 'trswy', 'tt', 'tn', 'ktn', 'kts', 'tsm', 'tsp'].includes(data)) {
     const t = await getActor(q.from?.id);
     if (!t || t.status !== 'active') return void send(chatId, '⛔ Avval “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.', { reply_markup: MENU });
     const mid = q.message?.message_id as number | undefined;
@@ -3908,6 +3938,7 @@ async function routeCallback(q: any) {
       if (k === 'trm') return kmRoomPreview(chatId, t, mid);
       if (k === 'trmok') return kmRoomApply(chatId, t, mid);
       if (k === 'trl') return kmRooms(chatId, t, mid);
+      if (k === 'trtf') { await tg(await token(), 'answerCallbackQuery', { callback_query_id: q.id, text: 'Yuborilmoqda…' }).catch(() => {}); return kmSendFiles(chatId); }
       if (k === 'trf') { await tg(await token(), 'answerCallbackQuery', { callback_query_id: q.id, text: 'Tayyorlanmoqda…' }).catch(() => {}); return kmFinalList(chatId, t); }
       if (k === 'trr') return kmRoomView(chatId, t, Number(a), Number(b) || 0, mid);
       if (k === 'tre') return kmRegCard(chatId, t, Number(a), mid);
