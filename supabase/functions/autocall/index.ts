@@ -12,7 +12,7 @@
 import { admin, callerRole, cors, getSecret, getSetting, json, tg, SUPABASE_URL } from '../_shared/common.ts';
 
 const TZ = 5 * 3600_000;
-const DEF = { startHour: 9, endHour: 20, concurrency: 5, sundays: false, maxAttempts: 2, retryMin: 120, voice: 'nigora', emotion: '', speed: '0.95', format: 'mp3', dailyLimit: 600 };
+const DEF = { startHour: 9, endHour: 20, concurrency: 5, sundays: false, maxAttempts: 2, retryMin: 120, voice: 'nigora', emotion: '', speed: '0.95', format: 'mp3', dailyLimit: 600, provider: '' };
 export const MENU: Record<string, string> = {
   debt: 'To‘lov qilgan bo‘lsangiz yoki shu hafta to‘lasangiz, birni bosing. Operator bilan gaplashish uchun ikkini bosing. Boshqa qo‘ng‘iroq qilmasligimiz uchun uchni bosing. Qayta eshitish uchun to‘qqizni bosing.',
   absence: 'Farzandingiz keyingi darsga kelsa, birni bosing. Operator bilan gaplashish uchun ikkini bosing. Boshqa qo‘ng‘iroq qilmasligimiz uchun uchni bosing. Qayta eshitish uchun to‘qqizni bosing.',
@@ -138,6 +138,7 @@ async function tick(force = false) {
   const { data: st } = await admin.from('crm_autocalls').select('id,attempts,campaign_id').eq('status', 'calling').lt('called_at', stale);
   for (const r of st || []) await finish(r.id, { status: 'failed', note: 'natija kelmadi' }, c);
   await closeCampaigns();
+  if (c.provider === 'phone') return { ...res, skipped: 'phone' }; // qo'ng'iroqlarni kompyuterdagi telefon agenti oladi (phone-queue)
   if (k.missing.length) return { ...res, skipped: 'keys', missing: k.missing };
   const now = localNow(), h = now.getUTCHours();
   if (!force && (h < c.startHour || h >= c.endHour || (!c.sundays && now.getUTCDay() === 0))) return { ...res, skipped: 'hours' };
@@ -225,7 +226,7 @@ Deno.serve(async req => {
     if (!['admin', 'operator', 'cron'].includes(role)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
     const id = Number(b.id) || 0;
     switch (b.action) {
-      case 'config': { const k = await keys(); return json({ ok: true, ready: !k.missing.length, missing: k.missing, cfg: await cfg() }); }
+      case 'config': { const k = await keys(), c = await cfg(); return json({ ok: true, ready: c.provider === 'phone' || !k.missing.length, missing: c.provider === 'phone' ? [] : k.missing, cfg: c }); }
       case 'create': return json(await create(b));
       case 'start': case 'resume': {
         await admin.from('crm_autocall_campaigns').update({ status: 'running', approved_at: new Date().toISOString() }).eq('id', id).in('status', ['draft', 'paused']);
@@ -242,11 +243,13 @@ Deno.serve(async req => {
       }
       case 'test': {
         const k = await keys();
-        if (k.missing.length) return json({ ok: false, error: 'Kalitlar kiritilmagan: ' + k.missing.join(', ') });
+        const phoneMode = (await cfg()).provider === 'phone';
+        if (!phoneMode && k.missing.length) return json({ ok: false, error: 'Kalitlar kiritilmagan: ' + k.missing.join(', ') });
         const kind = ['debt', 'absence', 'lead'].includes(b.kind) ? b.kind : 'custom';
         const cr = await create({ kind: 'test', title: `🔊 Sinov (${kind}) · ${b.by || ''}`, template: b.text, items: [{ name: b.name || 'Sinov', phone: b.phone, vars: b.vars || {} }], by: b.by, tg: b.tg });
         if (!cr.ok || !cr.id) return json({ ok: false, error: cr.error || 'Raqam noto‘g‘ri' });
         await admin.from('crm_autocall_campaigns').update({ status: 'running', approved_at: new Date().toISOString(), template: b.text }).eq('id', cr.id);
+        if (phoneMode) return json({ ok: true, id: cr.id, queued: true }); // sinov qo'ng'irog'ini telefon agenti oladi
         // Faqat shu sinov qo'ng'irog'i (umumiy navbatga tegilmaydi); menyu tanlangan turdagi
         const { data: row } = await admin.from('crm_autocalls').update({ status: 'calling', attempts: 1, called_at: new Date().toISOString() })
           .eq('campaign_id', cr.id).eq('status', 'queued').select('*').maybeSingle();

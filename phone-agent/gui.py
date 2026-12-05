@@ -11,14 +11,14 @@ root = tk.Tk()
 root.title("📞 Telefon agenti")
 cfg = json.load(open(CFG, encoding="utf-8")) if os.path.exists(CFG) else {}
 fields = {}
-for i, (k, label) in enumerate([("key", "Gemini API kaliti"), ("phone", "Telefon (+998...) yoki ro'yxat fayli"), ("name", "Ism (ixtiyoriy)"), ("goal", "Topshiriq (agent nima haqida gaplashsin)")]):
+for i, (k, label) in enumerate([("key", "Gemini API kaliti"), ("phone", "Telefon (+998...) yoki ro'yxat fayli"), ("name", "Ism (ixtiyoriy)"), ("goal", "Topshiriq (agent nima haqida gaplashsin)"), ("agentkey", "Agent kaliti (botlar navbati uchun)")]):
     tk.Label(root, text=label).grid(row=i, column=0, sticky="w", padx=6, pady=3)
-    e = tk.Entry(root, width=60, show="*" if k == "key" else "")
+    e = tk.Entry(root, width=60, show="*" if k in ("key", "agentkey") else "")
     e.insert(0, cfg.get(k, "") if k != "phone" else "")
     e.grid(row=i, column=1, padx=6, pady=3)
     fields[k] = e
 log = scrolledtext.ScrolledText(root, width=80, height=18, state="disabled")
-log.grid(row=6, column=0, columnspan=2, padx=6, pady=6)
+log.grid(row=7, column=0, columnspan=2, padx=6, pady=6)
 
 
 def put(s):
@@ -32,14 +32,17 @@ def reader():
     root.after(0, lambda: btn_start.config(state="normal"))
 
 
-def start():
+def start(server=False):
     global proc
     v = {k: e.get().strip() for k, e in fields.items()}
-    if not (v["key"] and v["phone"] and v["goal"]):
+    if server and not (v["key"] and v["agentkey"]):
+        return messagebox.showwarning("Diqqat", "Gemini kalit va agent kalitini kiriting")
+    if not server and not (v["key"] and v["phone"] and v["goal"]):
         return messagebox.showwarning("Diqqat", "Kalit, telefon va topshiriqni kiriting")
-    json.dump({"key": v["key"], "name": v["name"], "goal": v["goal"]}, open(CFG, "w", encoding="utf-8"), ensure_ascii=False)
-    env = {**os.environ, "GEMINI_API_KEY": v["key"], "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
-    cmd = [sys.executable, "-u", os.path.join(HERE, "agent.py"), v["phone"], v["goal"], "--name", v["name"], "--log", os.path.join(HERE, "calls.jsonl")]
+    json.dump({"key": v["key"], "name": v["name"], "goal": v["goal"], "agentkey": v["agentkey"]}, open(CFG, "w", encoding="utf-8"), ensure_ascii=False)
+    env = {**os.environ, "GEMINI_API_KEY": v["key"], "PHONE_AGENT_KEY": v["agentkey"], "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    cmd = [sys.executable, "-u", os.path.join(HERE, "agent.py"), "--server"] if server else [sys.executable, "-u", os.path.join(HERE, "agent.py"), v["phone"], v["goal"], "--name", v["name"]]
+    cmd += ["--log", os.path.join(HERE, "calls.jsonl")]
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", env=env, cwd=HERE)
     except Exception as ex:
@@ -66,9 +69,10 @@ def pick_file():
         fields["phone"].delete(0, "end"); fields["phone"].insert(0, p)
 
 
-bar = tk.Frame(root); bar.grid(row=5, column=0, columnspan=2, pady=4)
+bar = tk.Frame(root); bar.grid(row=6, column=0, columnspan=2, pady=4)
 tk.Button(bar, text="📋 Ro'yxat tanlash", command=pick_file).pack(side="left", padx=4)
 btn_start = tk.Button(bar, text="📞 Qo'ng'iroq qilish", command=start); btn_start.pack(side="left", padx=4)
+tk.Button(bar, text="🤖 Botlar navbati", command=lambda: start(True)).pack(side="left", padx=4)
 tk.Button(bar, text="✅ Ko'tardi (karnayni yoq)", command=picked).pack(side="left", padx=4)
 tk.Button(bar, text="⛔ To'xtatish", command=stop).pack(side="left", padx=4)
 root.mainloop()

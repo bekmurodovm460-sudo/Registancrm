@@ -5143,7 +5143,7 @@ async function acView(chatId: number) {
   const head = `🤖 <b>Avto-qo‘ng‘iroq</b> — robot o‘zi qo‘ng‘iroq qiladi, o‘zbekcha gapiradi va javobni (1 · 2 · 3 tugma) CRM’ga yozadi.\n` +
     `1 — to‘layman / keladi · 2 — operator kerak (sizga darhol xabar keladi) · 3 — boshqa qo‘ng‘iroq qilmang.\n\n`;
   if (!c?.ok) return void send(chatId, head + `⚠️ Xizmat javob bermadi: ${esc(c?.error || '')}`);
-  const status = c.ready ? `✅ Ulangan · ${c.cfg.startHour}:00–${c.cfg.endHour}:00 · bir vaqtda ${c.cfg.concurrency} ta` : `⏳ <b>Hali ulanmagan</b> — kalitlar kiritilmagan: ${esc((c.missing || []).join(', '))}\n(ro‘yxat va qoralama tayyorlash mumkin, qo‘ng‘iroq ketmaydi)`;
+  const status = c.cfg?.provider === 'phone' ? `📱 <b>Telefon agenti</b> — qo‘ng‘iroqlarni kompyuterdagi agent (SIM-karta) qiladi; agent yoqilgan bo‘lishi kerak. ${c.cfg.startHour}:00–${c.cfg.endHour}:00` + (role() === 'top' ? `\n🔑 Agent kaliti: <code>${esc(await getSecret('phone_agent_key'))}</code>` : '') : c.ready ? `✅ Ulangan · ${c.cfg.startHour}:00–${c.cfg.endHour}:00 · bir vaqtda ${c.cfg.concurrency} ta` : `⏳ <b>Hali ulanmagan</b> — kalitlar kiritilmagan: ${esc((c.missing || []).join(', '))}\n(ro‘yxat va qoralama tayyorlash mumkin, qo‘ng‘iroq ketmaydi)`;
   const rows: any[] = [
     [ib('💸 Qarzdorlarga', 'aq:new:debt'), ib('🚫 Bugun kelmaganlarga', 'aq:new:absence')],
     [ib('☎️ “Kelmaydi” lidlarga', 'aq:new:lead'), ib('🔊 Menga sinov qo‘ng‘irog‘i', 'aq:me')],

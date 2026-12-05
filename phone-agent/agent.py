@@ -82,7 +82,7 @@ Qoidalar: javob OVOZ bilan o'qiladi — 1-2 qisqa gap, emoji/belgi/ro'yxat yo'q,
 Faqat topshiriq doirasida gapiring, bilmasangiz o'ylab topmang ("operatorimiz aniqlab qo'ng'iroq qiladi" deng).
 Narx va va'da bermang. Robot ekanligingiz so'ralsa: "Men sun'iy intellekt yordamchisiman".
 Maqsadga erishilsa, rad etilsa yoki gaplashib bo'lmasa — xayrlashing va javobingiz OXIRIGA alohida so'z qo'shing:
-[YAKUN:success] yoki [YAKUN:callback] (operator qayta qo'ng'iroq qilsin) yoki [YAKUN:refused]."""
+[YAKUN:success] (maqsadga erishildi/ha) yoki [YAKUN:no] (yo'q/kela olmaydi) yoki [YAKUN:callback] (operator qayta qo'ng'iroq qilsin) yoki [YAKUN:refused] (qo'ng'iroq qilmang)."""
 
 
 def gemini(a, history):
@@ -137,7 +137,51 @@ def run_call(a, phone, name, wait):
         f.write(json.dumps({"ts": time.strftime("%F %T"), "phone": phone, "name": name, "goal": a.goal,
                             "outcome": outcome, "transcript": history}, ensure_ascii=False) + "\n")
     print("✅ Natija:", outcome, "→", a.log)
-    return outcome
+    return outcome, summarize(history)
+
+
+def summarize(history):
+    if not history:
+        return ""
+    try:
+        txt = "\n".join(("Agent: " if w == "agent" else "Ota-ona: ") + t for w, t in history)
+        r = requests.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={os.environ['GEMINI_API_KEY']}",
+            json={"contents": [{"role": "user", "parts": [{"text": "Telefon suhbatini 1 qisqa gapda (o'zbekcha) xulosa qiling:\n" + txt}]}],
+                  "generationConfig": {"maxOutputTokens": 80}}, timeout=30)
+        return r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()[:200]
+    except Exception:
+        return history[-1][1][:200]
+
+
+def server_loop(a):
+    """Botlar navbatini tinglaydi: phone-queue'dan qo'ng'iroq oladi, bajaradi, natijani qaytaradi."""
+    url = os.environ.get("PHONE_QUEUE_URL", "https://bbnakgvgoydahagiwltn.supabase.co/functions/v1/phone-queue")
+    key = os.environ.get("PHONE_AGENT_KEY") or sys.exit("PHONE_AGENT_KEY o'rnatilmagan (markaz boti → Avto-qo'ng'iroq bo'limida ko'rinadi)")
+    hdr = {"x-agent-key": key, "Content-Type": "application/json"}
+    print("🤖 Bot navbati tinglanmoqda… (to'xtatish: Ctrl+C)")
+    while True:
+        try:
+            job = requests.post(url, json={"action": "next"}, headers=hdr, timeout=30).json().get("job")
+        except Exception as e:
+            print("⚠️ Navbat xatosi:", e); time.sleep(30); continue
+        if not job:
+            time.sleep(20); continue
+        a.goal = job["goal"]
+        t0, status, outcome, summary = time.time(), "answered", "unclear", ""
+        try:
+            outcome, summary = run_call(a, job["phone"], job["name"], a.wait)
+            if outcome == "no_reply":
+                status, outcome = "no_answer", ""
+        except Exception as e:
+            status, summary = "failed", str(e)[:150]
+            hangup()
+        try:
+            requests.post(url, json={"action": "result", "id": job["id"], "status": status, "outcome": outcome,
+                                     "summary": summary, "duration": int(time.time() - t0)}, headers=hdr, timeout=30)
+        except Exception as e:
+            print("⚠️ Natija yuborilmadi:", e)
+        time.sleep(a.pause)
 
 
 def load_list(path):
@@ -151,8 +195,9 @@ def load_list(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("phone", help="raqam yoki ro'yxat fayli (.csv/.txt: raqam,ism — har qatorda bittadan)")
-    ap.add_argument("goal")
+    ap.add_argument("phone", nargs="?", default="", help="raqam yoki ro'yxat fayli (.csv/.txt: raqam,ism — har qatorda bittadan)")
+    ap.add_argument("goal", nargs="?", default="")
+    ap.add_argument("--server", action="store_true", help="botlar navbatini tinglash rejimi")
     ap.add_argument("--name", default="")
     ap.add_argument("--org", default="Registan o'quv markazi")
     ap.add_argument("--log", default="calls.jsonl")
@@ -161,6 +206,10 @@ def main():
     a = ap.parse_args()
     if "GEMINI_API_KEY" not in os.environ:
         sys.exit("GEMINI_API_KEY o'rnatilmagan (https://aistudio.google.com/apikey — bepul)")
+    if a.server:
+        return server_loop(a)
+    if not a.phone or not a.goal:
+        sys.exit("Raqam (yoki ro'yxat fayli) va topshiriqni yozing, yoki --server")
     if os.path.isfile(a.phone):
         rows = load_list(a.phone)
         print(f"📋 Ro'yxat: {len(rows)} ta raqam")

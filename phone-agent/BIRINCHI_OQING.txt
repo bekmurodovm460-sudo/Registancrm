@@ -8,3 +8,5 @@ Telefonni kompyuter mikrofoni va karnayi yoniga qo'ying.
 Mac/Linux: ./install.sh, keyin python3 gui.py
 
 KO'P RAQAMGA QO'NG'IROQ: royxat_namuna.csv ga o'xshash fayl tayyorlang (har qatorda: raqam,ism). run.bat da "Ro'yxat tanlash" tugmasini bosing. Agent ketma-ket qo'ng'iroq qiladi (har biri orasida 30 s), avval qilinganlarni o'tkazib yuboradi. Ro'yxat rejimida ENTER kerak emas: tergandan 15 s keyin o'zi gapiradi.
+
+BOTLARDAN QO'NG'IROQ: markaz botida "🤖 Avto-qo'ng'iroq" bo'limini oching, "Agent kaliti"ni nusxalang, run.bat dagi "Agent kaliti" maydoniga qo'ying va "🤖 Botlar navbati" ni bosing. Imtihon botida: /qongiroq. Kompyuter yoqilgan turishi kerak.

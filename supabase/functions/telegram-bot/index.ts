@@ -3157,11 +3157,47 @@ async function teacherSessions(chatId: number, msgId?: number) {
 // ---------------------------------------------------------
 // Update router
 // ---------------------------------------------------------
+
+// ---------------------------------------------------------
+// /qongiroq — Kids Mock: javob bermagan ota-onalarga telefon agenti qo'ng'irog'i (faqat admin chat)
+//   /qongiroq            → qoralama (kim qo'ng'iroq qilinadi)     /qongiroq_boshla <id>  → boshlash
+//   /qongiroq_holat <id> → natija                                  /qongiroq_stop <id>    → to'xtatish
+// Qo'ng'iroqlarni kompyuterdagi `phone-agent` oladi (phone-queue); ota-ona javobi arizaga "Boraman / Bora olmayman" bo'lib yoziladi.
+// ---------------------------------------------------------
+async function acCall(action: string, body: Record<string, unknown> = {}): Promise<any> {
+  const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/autocall`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') }, body: JSON.stringify({ action, ...body }) });
+  return r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+}
+async function kmCallCmd(chatId: number, raw: string) {
+  const adminChat = await getSecret('telegram_admin_chat_id');
+  if (!adminChat || String(chatId) !== String(adminChat).trim()) return void send(chatId, '⛔ /qongiroq faqat admin chatida ishlaydi.');
+  const [cmd, arg] = raw.trim().split(/\s+/);
+  const id = Number(arg) || 0;
+  if (cmd.toLowerCase() === '/qongiroq') {
+    const session = (await mockSessions())[0] || '';
+    const { data } = await admin.from('crm_mock_registrations').select('id,full_name,phone,student_phone,room,session,confirm').eq('session', session).neq('status', 'Bekor').is('confirm', null).limit(2000);
+    const items = (data || []).map((r: any) => ({ name: r.full_name, phone: r.phone || r.student_phone, refKind: 'km', refId: r.id, vars: { sessiya: String(r.session || session).replace(/^\d{4}-\d{2}\s*\(?|\)$/g, ''), xona: r.room || 'belgilanmagan' } }));
+    if (!items.length) return void send(chatId, '✅ Javob bermagan (Boraman / Bora olmayman tanlamagan) ariza yo‘q.');
+    const tpl = 'Assalomu alaykum. Bu Registan o‘quv markazi. Farzandingiz {ism} Kids Mock imtihoniga yozilgan. Imtihon xonasi: {xona}. Imtihonga kela olasizmi?';
+    const r = await acCall('create', { kind: 'custom', title: `🧒 Kids Mock tasdiq · ${session}`, template: tpl, items, by: 'exam-bot' });
+    if (!r?.ok || !r.id) return void send(chatId, `⚠️ Qoralama yaratilmadi: ${esc(r?.error || 'qo‘ng‘iroq qilinadigan raqam qolmadi')}`);
+    return void send(chatId, `🤖 <b>Qoralama #${r.id}</b>\n📞 Qo‘ng‘iroq qilinadi: <b>${r.count}</b> ta (${esc(session)})\n\nBoshlash: <code>/qongiroq_boshla ${r.id}</code>\nBekor qilish: <code>/qongiroq_stop ${r.id}</code>\n\nQo‘ng‘iroqlarni kompyuterdagi telefon agenti qiladi — u yoqilgan bo‘lishi kerak.`);
+  }
+  if (!id) return void send(chatId, 'Kampaniya raqamini yozing: masalan <code>/qongiroq_boshla 12</code>');
+  if (cmd.toLowerCase() === '/qongiroq_boshla') { const r = await acCall('start', { id }); return void send(chatId, r?.ok ? `▶️ Boshlandi #${id}. Natija: <code>/qongiroq_holat ${id}</code>` : `⚠️ ${esc(r?.error || 'xato')}`); }
+  if (cmd.toLowerCase() === '/qongiroq_stop') { const r = await acCall('cancel', { id }); return void send(chatId, r?.ok ? `✖️ Bekor qilindi #${id}` : `⚠️ ${esc(r?.error || 'xato')}`); }
+  const r = await acCall('status', { id });
+  if (!r?.ok) return void send(chatId, 'Kampaniya topilmadi.');
+  const st = r.stats;
+  return void send(chatId, `🤖 <b>${esc(r.campaign.title)}</b> · ${esc(r.campaign.status)}\n📞 Jami: ${st.total} · navbatda: ${st.queued} · gaplashilmoqda: ${st.calling}\n🗣 Javob berdi: <b>${st.answered}</b> · ko‘tarmadi: ${st.no_answer} · band: ${st.busy} · xato: ${st.failed}\n✅ Keladi: <b>${st.d1}</b> · 📞 operator: ${st.d2} · 🚫 qo‘ng‘iroq qilmang: ${st.d3}`);
+}
+
 async function onMessage(m: any) {
   const chatId = m.chat.id as number;
   const raw = (m.text || '').trim();
   // "/natija@BotName" -> "/natija"
   const text = raw.startsWith('/') ? raw.split(/\s+/)[0].split('@')[0].toLowerCase() : raw;
+  if (text.startsWith('/qongiroq')) return kmCallCmd(chatId, raw);
   if (m.chat.type !== 'private') {
     if (text === '/id') await send(chatId, `Chat ID: <code>${chatId}</code>`);
     if (text === '/hisobot') await answerReport(chatId);
