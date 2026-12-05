@@ -41,7 +41,7 @@ function SetDuplex($on) {
 function PrintFile($path, $times, $duplex) {
   if ($duplex) { SetDuplex $true }
   try {
-    for ($i = 0; $i -lt $times; $i++) { Start-Process -FilePath $path -Verb Print -WindowStyle Hidden; Start-Sleep 3 }
+    for ($i = 0; $i -lt $times; $i++) { Start-Process -FilePath $path -Verb Print -WindowStyle Hidden; if ($times -gt 1) { Start-Sleep 3 } }
     if ($duplex) { Start-Sleep 12 }
   } finally { if ($duplex) { SetDuplex $false } }
 }
@@ -60,6 +60,17 @@ function WordToPdf($file) {
   } finally { if ($w) { $w.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($w) } }
 }
 
+function PptToPdf($file) {
+  $a = $null
+  try {
+    $a = New-Object -ComObject PowerPoint.Application
+    $p = $a.Presentations.Open($file, -1, 0, 0)
+    $pdf = [IO.Path]::ChangeExtension($file, 'pdf')
+    $p.SaveAs($pdf, 32); $p.Close()
+    return $pdf
+  } finally { if ($a) { $a.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($a) } }
+}
+
 function PrintJob($job) {
   $copies = [int]$job.copies; if ($copies -lt 1) { $copies = 1 }
   if ($job.kind -eq 'text') {
@@ -75,9 +86,9 @@ function PrintJob($job) {
   $final = [IO.Path]::ChangeExtension($tmp, $ext); Move-Item $tmp $final -Force
   $ext = $ext.ToLower()
   if ($ext -match '^\.(jpg|jpeg|png|bmp|gif)$') { PrintImage $final $copies; return }
-  if ($ext -match '^\.docx?$') {
+  if ($ext -match '^\.(docx?|pptx?)$') {
     $pdf = $null
-    try { $pdf = WordToPdf $final } catch { Write-Host "Word PDF qila olmadi, oddiy usul: $_" }
+    try { $pdf = if ($ext -match 'ppt') { PptToPdf $final } else { WordToPdf $final } } catch { Write-Host "Office PDF qila olmadi, oddiy usul: $_" }
     if ($pdf) {
       $proc = Join-Path $env:TEMP "print_$($job.id)_p.pdf"
       $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($pdf))
@@ -94,7 +105,7 @@ Write-Host 'Printer agenti ishlayapti. Oynani yopmang.'
 while ($true) {
   try {
     $job = ((Call @{ action = 'next' }).Content | ConvertFrom-Json).job
-    if (-not $job) { Start-Sleep 2; continue }
+    if (-not $job) { Start-Sleep 1; continue }
     try { PrintJob $job; Call @{ action = 'done'; id = $job.id } | Out-Null; Write-Host "chop etildi #$($job.id)" }
     catch { Write-Host "xato #$($job.id): $_"; Call @{ action = 'fail'; id = $job.id } | Out-Null; Start-Sleep 30 }
   } catch { Write-Host "ulanish xatosi: $_"; Start-Sleep 15 }

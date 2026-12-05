@@ -25,7 +25,7 @@ const esc = (s: string) => String(s || '').replace(/[&<>]/g, c => ({ '&': '&amp;
 const COPIES = [1, 2, 5, 10, 15, 20, 25, 30];
 const isImg = (r: any) => r.kind === 'photo' || (r.kind === 'document' && /\.(jpe?g|png)$/i.test(r.file_name || ''));
 const isPdf = (r: any) => r.kind === 'document' && /\.pdf$/i.test(r.file_name || '');
-const isWord = (r: any) => r.kind === 'document' && /\.docx?$/i.test(r.file_name || '');
+const isWord = (r: any) => r.kind === 'document' && /\.(docx?|pptx?)$/i.test(r.file_name || '');
 
 // PDF: 1 varaqqa 2 bet yonma-yon (A4 albom)
 async function twoUp(bytes: Uint8Array): Promise<Uint8Array> {
@@ -175,6 +175,33 @@ async function markSeen() {
   await admin.from('crm_secrets').upsert({ key: 'printer_agent_seen', value: String(Date.now()) });
 }
 
+async function agentAgo(): Promise<number | null> {
+  const { data } = await admin.from('crm_secrets').select('value').eq('key', 'printer_agent_seen').maybeSingle();
+  const seen = +(data?.value || 0);
+  return seen ? Math.round((Date.now() - seen) / 1000) : null;
+}
+
+// /excel — shu oy so'rovlari CSV (Excel ochadi)
+async function monthCsv(): Promise<Blob> {
+  const { data } = await admin.from('crm_print_requests').select('id,sent_at,teacher,kind,file_name,copies,page_range,layout,pages,sheets,status').in('status', ['sent', 'printing', 'done']).gte('sent_at', periodStart('month')).order('id');
+  const q = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const head = ['№', 'Sana (UTC+5)', 'Ustoz', 'Turi', 'Fayl', 'Nusxa', 'Betlar', 'Rejim', 'Bet soni', 'Varaq', 'Holat'];
+  const rows = (data || []).map(r => [r.id, new Date(new Date(r.sent_at).getTime() + 5 * 3600e3).toISOString().slice(0, 16).replace('T', ' '), r.teacher, r.kind, r.file_name || '', r.copies, r.page_range || 'hammasi', r.layout === 2 ? '2 bet' : r.layout === 3 ? 'kitobcha' : 'oddiy', r.pages ?? '', r.sheets ?? '', r.status]);
+  return new Blob(['\ufeff' + [head, ...rows].map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv' });
+}
+
+async function queueMessage(t: string, chatId: number) {
+  const { data } = await admin.from('crm_print_requests').select('id,teacher,kind,file_name,copies,status').in('status', ['sent', 'printing']).order('id');
+  if (!data?.length) return tg(t, 'sendMessage', { chat_id: chatId, text: '✅ Navbat bo‘sh.' });
+  for (const r of data) {
+    await tg(t, 'sendMessage', {
+      chat_id: chatId, parse_mode: 'HTML',
+      text: `${r.status === 'printing' ? '🖨 chop etilmoqda' : '⏳ kutmoqda'} · <b>#${r.id}</b> · ${esc(r.teacher)}\n📄 ${esc(r.file_name || r.kind)} · ${r.copies} nusxa`,
+      reply_markup: r.status === 'sent' ? { inline_keyboard: [[{ text: '❌ Bekor qilish', callback_data: `k:${r.id}` }]] } : undefined
+    });
+  }
+}
+
 async function statusText(): Promise<string> {
   const [pc, seenRow, queue, day] = await Promise.all([
     printerChat(),
@@ -274,6 +301,15 @@ async function finalize(t: string, r: any, copies: number) {
              : `⚠️ #${r.id} saqlandi, lekin printer xodimi hali botga ulanmagan. Administratorga ayting.`
   });
   // varaq hisobi javobni kutdirmasdan, orqa fonda
+  if (ok) {
+    const ago = await agentAgo();
+    if (ago == null || ago > 90) {
+      const msg = '⚠️ Printer kompyuteri hozir o‘chiq (agent ishlamayapti). So‘rov navbatda, kompyuter yoqilgach avtomatik chop etiladi.';
+      await tg(t, 'sendMessage', { chat_id: r.chat_id, text: msg });
+      const pc = await printerChat();
+      if (pc && String(r.chat_id) !== pc) await tg(t, 'sendMessage', { chat_id: pc, text: `⚠️ #${r.id} navbatda, lekin agent oflayn. Printer kompyuterini yoqing.` });
+    }
+  }
   const bg = (async () => {
     let pages = await countPages(t, r);
     if (pages && r.page_range) pages = parseRange(r.page_range, pages)?.length ?? pages;
@@ -324,6 +360,15 @@ async function handleMessage(t: string, m: any) {
     }
   }
   // 📊 /hisobot — printer chatida: kim qancha varaq ishlatgan; /mening — o'z sarfingiz
+  if (text.startsWith('/navbat')) return queueMessage(t, chatId);
+  if (text.startsWith('/excel')) {
+    if (String(chatId) !== await printerChat()) return tg(t, 'sendMessage', { chat_id: chatId, text: 'Hisobot fayli faqat printer guruhida beriladi.' });
+    const fd = new FormData();
+    fd.append('chat_id', String(chatId));
+    fd.append('caption', '📊 Shu oy chop etilganlar (Excel ochadi)');
+    fd.append('document', await monthCsv(), `hisobot-${periodStart('month').slice(0, 7)}.csv`);
+    return tg(t, 'sendDocument', fd);
+  }
   if (text.startsWith('/holat')) return tg(t, 'sendMessage', { chat_id: chatId, text: await statusText(), parse_mode: 'HTML' });
   if (text.startsWith('/hisobot')) {
     if (String(chatId) !== await printerChat()) return tg(t, 'sendMessage', { chat_id: chatId, text: 'Hisobot faqat printer guruhida ko‘rsatiladi.' });
@@ -407,6 +452,11 @@ async function handleCallback(t: string, q: any) {
     await Promise.all([admin.from('crm_print_requests').update({ layout: lay }).eq('id', id), tg(t, 'editMessageReplyMarkup', { chat_id: chatId, message_id: mid, reply_markup: { inline_keyboard: [] } }), done()]);
     return finalize(t, { ...r, layout: lay }, r.copies);
   }
+  if (act === 'k' && r.status === 'sent') {
+    await admin.from('crm_print_requests').update({ status: 'cancelled' }).eq('id', id).eq('status', 'sent');
+    await Promise.all([tg(t, 'editMessageText', { chat_id: chatId, message_id: mid, text: `❌ #${id} navbatdan bekor qilindi.` }), tg(t, 'sendMessage', { chat_id: r.chat_id, text: `❌ #${id} so‘rovingiz bekor qilindi.` }), done('Bekor qilindi')]);
+    return;
+  }
   if (act === 'x' && r.status === 'draft' && chatId === r.chat_id) {
     await admin.from('crm_print_requests').delete().eq('id', id);
     await tg(t, 'editMessageText', { chat_id: chatId, message_id: mid, text: `❌ #${id} bekor qilindi.` });
@@ -430,6 +480,8 @@ Deno.serve(async req => {
     _cmdSet = true;
     tg(t, 'setMyCommands', { commands: [
       { command: 'holat', description: '🤖 Bot va printer holatini tekshirish' },
+      { command: 'navbat', description: '⏳ Navbatni ko‘rish / bekor qilish' },
+      { command: 'excel', description: '📥 Oylik hisobot fayli (printer guruhida)' },
       { command: 'mening', description: '📊 Mening varaq sarfim' },
       { command: 'hisobot', description: '📈 Hisobot (printer guruhida)' },
       { command: 'start', description: '👋 Boshlash' }
@@ -450,8 +502,13 @@ Deno.serve(async req => {
     const b = await req.json().catch(() => ({}));
     if (b.action === 'next') {
       await markSeen();
-      const { data: jobs } = await admin.from('crm_print_requests').select('*').eq('status', 'sent').order('id').limit(1);
-      const j = jobs?.[0];
+      // long-poll: yangi so'rov kelguncha ~15 soniya kutadi (so'rov darrov olinadi)
+      let j: any = null;
+      for (let i = 0; i < 15 && !j; i++) {
+        const { data: jobs } = await admin.from('crm_print_requests').select('*').eq('status', 'sent').order('id').limit(1);
+        j = jobs?.[0];
+        if (!j) await new Promise(r => setTimeout(r, 1000));
+      }
       if (!j) return Response.json({ job: null });
       const { data: lock } = await admin.from('crm_print_requests').update({ status: 'printing' }).eq('id', j.id).eq('status', 'sent').select('id');
       if (!lock?.length) return Response.json({ job: null });
