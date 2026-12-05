@@ -2,7 +2,7 @@
 // Ustoz: fayl yoki oddiy so'rov yuboradi → AI tekshiradi/tayyorlaydi → tasdiq → Windows agent avtomatik chop etadi.
 // Printer chati (/printer PIN): yangi foydalanuvchilarni tasdiqlaydi, /stat, /users, /agent.
 import { zipSync, strToU8 } from 'npm:fflate@0.8.2';
-import { admin, getSecret, tg, webhookSecret, SUPABASE_URL } from '../_shared/common.ts';
+import { admin, getSecret, getSetting, tg, webhookSecret, SUPABASE_URL } from '../_shared/common.ts';
 import { materialPdf, answerKeyPdf, textPdf, pageCount, countMaterial, type Material } from '../_shared/printpdf.ts';
 import { understand, writeMaterial, checkFile, type FileCheck } from '../_shared/printai.ts';
 
@@ -22,6 +22,13 @@ async function sendOrEdit(chat: number, mid: number | undefined, text: string, k
   await send(chat, text, { reply_markup: kb });
 }
 const printerChat = async () => (await getSecret('printer_chat_id')).trim();
+// Adminlar (crm_settings.printAdmins): printer chati kabi boshqaradi — tasdiq, /stat, /users, /agent
+const adminIds = async () => [...new Set(((await getSetting<unknown[]>('printAdmins', [])) || []).map(x => String(x).trim()).filter(Boolean))];
+const isAdmin = async (chat: number | string) => (await adminIds()).includes(String(chat));
+const isStaff = async (chat: number | string) => String(chat) === await printerChat() || await isAdmin(chat);
+// Printer xabarlari: printer chati ulangan bo'lsa — o'sha yerga, aks holda adminlarga
+async function staffTargets() { const pc = await printerChat(); return pc ? [pc] : await adminIds(); }
+const ADMIN_HELP = '\n\n🛠 <b>Admin</b>\n/stat — bugungi statistika\n/users — foydalanuvchilar va tasdiq\n/agent — Windows agentni yuklab olish';
 
 type User = { chat_id: number; full_name: string; username: string | null; status: string; step: string | null; step_data: any };
 async function getUser(chat: number): Promise<User | null> {
@@ -82,8 +89,11 @@ const getReq = async (id: number) => (await admin.from('crm_print_requests').sel
 
 // ---------- Printerga yuborish ----------
 async function sendToPrinter(r: any) {
-  const pc = await printerChat();
-  if (!pc) return false;
+  let ok = false;
+  for (const pc of await staffTargets()) if (await sendToPrinterChat(pc, r)) ok = true;
+  return ok;
+}
+async function sendToPrinterChat(pc: string, r: any) {
   const online = await agentOnline();
   const cap = `🖨 <b>Chop etish #${r.id}</b>\n👩‍🏫 ${esc(r.teacher)}\n📄 ${esc(r.title || r.file_name || r.kind)}${r.pages ? ` · ${r.pages} sahifa` : ''}\n📑 Nusxa: <b>${r.copies}</b> · ${r.duplex ? 'ikki tomonlama' : 'bir tomonlama'} · ${r.color ? 'rangli' : 'oq-qora'}${sheets(r) ? `\n🧾 ${sheets(r)} varaq` : ''}${r.note && r.source === 'file' ? `\n📝 ${esc(String(r.note).slice(0, 300))}` : ''}\n${online ? '🤖 Agent avtomatik chop etadi' : '⚠️ Agent oflayn — qo‘lda chop eting'}`;
   const reply_markup = { inline_keyboard: [[ib('✅ Tayyor', `d:${r.id}`)]] };
@@ -253,9 +263,13 @@ async function printerCommand(chat: number, text: string) {
 }
 async function notifyApprove(u: { chat_id: number; full_name: string; username?: string | null }) {
   const pc = await printerChat();
-  if (!pc) return false;
-  const r = await send(pc, `👩‍🏫 <b>Yangi foydalanuvchi</b>\n${esc(u.full_name)}${u.username ? ` · @${esc(u.username)}` : ''}\nChop etishga ruxsat berilsinmi?`, { reply_markup: { inline_keyboard: [[ib('✅ Ruxsat', `ua:${u.chat_id}`), ib('⛔ Rad', `ub:${u.chat_id}`)]] } });
-  return !!r?.ok;
+  const to = [...new Set([pc, ...await adminIds()].filter(Boolean))];
+  let ok = false;
+  for (const id of to) {
+    const r = await send(id, `👩‍🏫 <b>Yangi foydalanuvchi</b>\n${esc(u.full_name)}${u.username ? ` · @${esc(u.username)}` : ''}\nChop etishga ruxsat berilsinmi?`, { reply_markup: { inline_keyboard: [[ib('✅ Ruxsat', `ua:${u.chat_id}`), ib('⛔ Rad', `ub:${u.chat_id}`)]] } });
+    if (r?.ok) ok = true;
+  }
+  return ok;
 }
 
 // ---------- Xabarlar ----------
@@ -272,7 +286,15 @@ async function handleMessage(m: any) {
   }
   if (String(chat) === await printerChat() && text.startsWith('/')) return printerCommand(chat, text);
   if (m.chat.type !== 'private') return;
-  const u = await getUser(chat);
+  const adm = await isAdmin(chat);
+  if (adm && /^\/(stat|users|agent)(@\w+)?(\s|$)/.test(text)) return printerCommand(chat, text);
+  let u = await getUser(chat);
+  // Admin doim faol foydalanuvchi
+  if (adm && u?.status !== 'active') {
+    const name = u?.full_name || [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || 'Admin';
+    const { data } = await admin.from('crm_print_users').upsert({ chat_id: chat, full_name: name, username: m.from?.username || u?.username || null, status: 'active', approved_by: 'admin', updated_at: new Date().toISOString() }).select('*').single();
+    u = data as User;
+  }
   if (!u) {
     if (text && !text.startsWith('/') && text.length >= 3 && !m.contact) {
       const nu = { chat_id: chat, full_name: text.replace(/\s+/g, ' ').slice(0, 60), username: m.from?.username || null, status: 'pending' };
@@ -284,7 +306,7 @@ async function handleMessage(m: any) {
   }
   if (u.status === 'blocked') return send(chat, '⛔ Sizga chop etishga ruxsat berilmagan. Administratorga murojaat qiling.');
   if (u.status === 'pending') return send(chat, '⏳ So‘rovingiz administrator tasdig‘ini kutmoqda.');
-  if (text === '/start' || text === '/help' || text === '/yordam') { await setStep(chat, null); return send(chat, `👋 ${esc(u.full_name)}!\n\n${HELP}`); }
+  if (text === '/start' || text === '/help' || text === '/yordam') { await setStep(chat, null); return send(chat, `👋 ${esc(u.full_name)}!\n\n${HELP}${adm ? ADMIN_HELP : ''}`); }
   if (text === '/status' || /^so.?rovlarim$/i.test(text)) return statusMsg(chat);
   if (m.voice || m.audio || m.video_note) return send(chat, '🎤 Ovozli xabarni hozircha tushunmayman — iltimos, matn bilan yozing.');
   // Kutilayotgan javob: nusxa soni yoki qayta yozish izohi
@@ -317,7 +339,7 @@ async function handleCallback(q: any) {
   const [act, a, b] = data.split(':');
   // Admin: foydalanuvchini tasdiqlash
   if (act === 'ua' || act === 'ub') {
-    if (String(chat) !== await printerChat()) return done('Ruxsat yo‘q');
+    if (!await isStaff(chat)) return done('Ruxsat yo‘q');
     const target = Number(a);
     const status = act === 'ua' ? 'active' : 'blocked';
     const { data: u } = await admin.from('crm_print_users').update({ status, approved_by: q.from?.first_name || 'admin', updated_at: new Date().toISOString() }).eq('chat_id', target).select('*').maybeSingle();
@@ -332,7 +354,7 @@ async function handleCallback(q: any) {
   if (!r) return done('Topilmadi');
   // Printer xodimi: qo'lda "Tayyor"
   if (act === 'd') {
-    if (String(chat) !== await printerChat() || !['sent', 'printing', 'failed'].includes(r.status)) return done();
+    if (!await isStaff(chat) || !['sent', 'printing', 'failed'].includes(r.status)) return done();
     await admin.from('crm_print_requests').update({ status: 'done', done_at: new Date().toISOString() }).eq('id', id);
     await tg(T, 'editMessageReplyMarkup', { chat_id: chat, message_id: mid, reply_markup: { inline_keyboard: [[ib('✅ Tayyor (xabar berildi)', 'n')]] } });
     await send(r.chat_id, `✅ #${id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.`);
@@ -390,8 +412,7 @@ async function agentApi(b: any) {
     if (ok) await send(r.chat_id, `✅ #${r.id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.`);
     else {
       await send(r.chat_id, `⚠️ #${r.id} avtomatik chop etilmadi. Printer xodimiga xabar berildi.`);
-      const pc = await printerChat();
-      if (pc) await send(pc, `⚠️ <b>#${r.id}</b> agent chop eta olmadi: <code>${esc(err || 'noma’lum xato')}</code>\nYuqoridagi fayldan qo‘lda chop eting va “✅ Tayyor” ni bosing.`, { reply_markup: { inline_keyboard: [[ib('✅ Tayyor', `d:${r.id}`)]] } });
+      for (const pc of await staffTargets()) await send(pc, `⚠️ <b>#${r.id}</b> agent chop eta olmadi: <code>${esc(err || 'noma’lum xato')}</code>\nYuqoridagi fayldan qo‘lda chop eting va “✅ Tayyor” ni bosing.`, { reply_markup: { inline_keyboard: [[ib('✅ Tayyor', `d:${r.id}`)]] } });
     }
     return Response.json({ ok: true });
   }
