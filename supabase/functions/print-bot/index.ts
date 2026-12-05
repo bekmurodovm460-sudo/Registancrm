@@ -252,6 +252,19 @@ async function afterCopies(t: string, r: any, n: number) {
   return finalize(t, r, n);
 }
 
+async function speak(t: string, chatId: number | string, text: string) {
+  try {
+    const r = await fetch('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=uz&q=' + encodeURIComponent(text.slice(0, 190)));
+    if (!r.ok) return;
+    const fd = new FormData();
+    fd.append('chat_id', String(chatId));
+    fd.append('title', 'PrinterGlobus');
+    fd.append('audio', new Blob([await r.arrayBuffer()], { type: 'audio/mpeg' }), 'xabar.mp3');
+    await tg(t, 'sendAudio', fd);
+  } catch (e) { console.error('speak', e); }
+}
+const bgRun = (p: Promise<unknown>) => { try { EdgeRuntime?.waitUntil(p); } catch { /* */ } };
+
 async function printerChat(): Promise<string> {
   return await secret('printer_chat_id');
 }
@@ -325,6 +338,21 @@ async function finalize(t: string, r: any, copies: number) {
     await admin.from('crm_print_requests').update({ pages, sheets: sheetsOf(pages, copies, r.layout || 1) }).eq('id', r.id);
   })().catch(e => console.error('stat', e));
   try { EdgeRuntime?.waitUntil(bg); } catch { /* */ }
+}
+
+// 🧠 Izohdan (caption) nusxa soni, betlar va chiqarish usulini o'zi tushunadi
+function smartParse(src: string): { copies?: number; range?: string; layout?: number } {
+  let t = src.toLowerCase().replace(/[‘’`']/g, '');
+  const o: { copies?: number; range?: string; layout?: number } = {};
+  if (/kitobcha|buklet|booklet/.test(t)) o.layout = /qolda|aylantir/.test(t) ? 4 : 3;
+  else if (/yonma-?yon|1\s*varaqqa\s*2|2\s*bet\s*(?:1|bir)\s*varaq|2\s*in\s*1/.test(t)) {
+    o.layout = 2; t = t.replace(/yonma-?yon|1\s*varaqqa\s*2\s*(?:bet)?|2\s*bet\s*(?:1|bir)\s*varaq|2\s*in\s*1/g, ' ');
+  }
+  const c = t.match(/(\d{1,3})\s*(?:ta\s*)?(?:nusxa|dona|kopiya|kopi|copy)/) || t.match(/(?:nusxa|dona)\s*[:=-]?\s*(\d{1,3})/);
+  if (c && +c[1] > 0) o.copies = +c[1];
+  const r = t.match(/(\d+(?:\s*-\s*\d+)?(?:\s*,\s*\d+(?:\s*-\s*\d+)?)*)\s*-?\s*(?:betlar|bet|sahifa)/) || t.match(/(?:betlar|bet|sahifa)\w*\s*[:=-]?\s*(\d+(?:\s*-\s*\d+)?(?:\s*,\s*\d+(?:\s*-\s*\d+)?)*)/);
+  if (r) o.range = r[1].replace(/\s+/g, '');
+  return o;
 }
 
 async function handleMessage(t: string, m: any) {
@@ -409,6 +437,24 @@ async function handleMessage(t: string, m: any) {
   const note = (kind === 'text' ? text : (m.caption || '')).slice(0, 500);
   const { data: r, error } = await admin.from('crm_print_requests').insert({ chat_id: chatId, teacher: name, kind, file_id, file_name, note }).select('id').single();
   if (error || !r) return tg(t, 'sendMessage', { chat_id: chatId, text: '⚠️ Xatolik, qayta urinib ko‘ring.' });
+  const sm = kind === 'text' ? {} as ReturnType<typeof smartParse> : smartParse(note);
+  if (sm.copies) {
+    const doc = kind === 'document' && (isPdf({ kind, file_name }) || isWord({ kind, file_name }));
+    let range: string | null = null;
+    if (sm.range && doc) {
+      const total = await countPages(t, { kind, file_id, file_name });
+      range = total && parseRange(sm.range, total) ? sm.range : null;
+    }
+    const row = { id: r.id, chat_id: chatId, teacher: name, kind, file_id, file_name, note, copies: sm.copies, page_range: range, layout: sm.layout || 1 };
+    await admin.from('crm_print_requests').update({ copies: sm.copies, page_range: range, layout: sm.layout || 1 }).eq('id', r.id);
+    const pre = `🧠 #${r.id}${isGroup ? ' (' + esc(name) + ')' : ''}: ${sm.copies} nusxa${range ? ', betlar ' + range : ''}${sm.layout === 2 ? ', 1 varaqqa 2 bet' : sm.layout === 3 ? ', kitobcha' : sm.layout === 4 ? ', kitobcha (qo‘lda)' : ''} — tushundim.`;
+    await tg(t, 'sendMessage', { chat_id: chatId, text: pre, reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } });
+    if (!doc || sm.layout || range) {
+      if (doc && !sm.layout) return askLayout(t, row);
+      return finalize(t, row, sm.copies);
+    }
+    return tg(t, 'sendMessage', { chat_id: chatId, text: `📄 #${r.id}: ${sm.copies} nusxa. Qaysi betlar chop etilsin?`, reply_markup: rangeKb(r.id) });
+  }
   return tg(t, 'sendMessage', { chat_id: chatId, text: `🖨 So‘rov #${r.id}${isGroup ? ' (' + esc(name) + ')' : ''}. Nechta nusxa kerak?`, reply_markup: copiesKb(r.id, kind === 'photo' || (kind === 'document' && /\.(jpe?g|png)$/i.test(file_name || ''))), reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } });
 }
 
@@ -480,6 +526,7 @@ async function handleCallback(t: string, q: any) {
     await admin.from('crm_print_requests').update({ status: 'done', done_at: new Date().toISOString() }).eq('id', id);
     await tg(t, 'editMessageReplyMarkup', { chat_id: chatId, message_id: mid, reply_markup: { inline_keyboard: [[{ text: '✅ Tayyor (xabar berildi)', callback_data: 'n' }]] } });
     await tg(t, 'sendMessage', { chat_id: r.chat_id, text: `✅ #${id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.` });
+    bgRun(speak(t, r.chat_id, `${r.teacher}, ${id} raqamli so‘rovingiz chop etildi. Printerdan olib ketishingiz mumkin.`));
     return done('Ustozga xabar berildi');
   }
   return done();
@@ -558,6 +605,7 @@ Deno.serve(async req => {
       if (!r || !pc) return Response.json({ ok: false });
       await admin.from('crm_print_requests').update({ ask: 'flip' }).eq('id', b.id);
       await tg(t, 'sendMessage', { chat_id: pc, text: `🔄 <b>#${r.id}</b> (${esc(r.teacher)}): 1-tomon chop etildi.\n\nVaraqlarni <b>daftar varag‘ini aylantirgandek</b> aylantirib, printerga qaytadan qo‘ying (chop etilmagan tomon bosiladigan tomonga qarasin), so‘ng tugmani bosing.`, parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: '✅ Aylantirib qo‘ydim — davom et', callback_data: `f:${r.id}` }]] } });
+      bgRun(speak(t, pc, 'Birinchi tomon chop etildi. Varaqlarni aylantirib, printerga qaytadan qo‘ying va tugmani bosing.'));
       return Response.json({ ok: true });
     }
     if (b.action === 'flipwait') {
@@ -574,6 +622,7 @@ Deno.serve(async req => {
       const ok = b.action === 'done';
       await admin.from('crm_print_requests').update({ status: ok ? 'done' : 'sent', done_at: ok ? new Date().toISOString() : null }).eq('id', r.id);
       if (ok) await tg(t, 'sendMessage', { chat_id: r.chat_id, text: `✅ #${r.id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.` });
+      if (ok) bgRun(speak(t, r.chat_id, `${r.teacher}, ${r.id} raqamli so‘rovingiz chop etildi. Printerdan olib ketishingiz mumkin.`));
       return Response.json({ ok: true });
     }
     return Response.json({ ok: false });
