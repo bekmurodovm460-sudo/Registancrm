@@ -279,6 +279,8 @@ async function notifyApprove(u: { chat_id: number; full_name: string; username?:
 }
 
 // ---------- Xabarlar ----------
+const GREET = '👋 Assalomu alaykum, hurmatli ustoz! Men Registon o‘quv markazining printer yordamchisiman. Sizga qanday yordam bera olaman?';
+const isGreeting = (t: string) => t.length <= 40 && /^(as+alom?u?\s*-?\s*alaykum|as+alom|salom|assalom|ассалом|салом|hello|hi|привет)/i.test(t.trim());
 const HELP = '🖨 <b>Nima qila olaman</b>\n• 📎 Fayl yuboring (PDF, Word, Excel, rasm) — tekshirib, chop etaman. Izohga “25 ta, ikki tomonlama” deb yozsangiz bo‘ladi.\n• ✍️ Yozing: <i>“5-sinfga kasrlardan 20 ta test, 2 variant”</i> — varaqni o‘zim tayyorlab, PDF qilib beraman.\n• 📄 Matn yozib “shuni chiqarib ber” desangiz — chop etaman.\n• “So‘rovlarim” — holatini aytaman.';
 async function handleMessage(m: any) {
   const chat = m.chat.id as number;
@@ -313,17 +315,18 @@ async function handleMessage(m: any) {
       const ok = await notifyApprove(nu);
       return send(chat, `Rahmat, <b>${esc(nu.full_name)}</b>! ${ok ? 'So‘rovingiz administratorga yuborildi — tasdiqlangach xabar beraman.' : 'Administrator hali ulanmagan, unga ayting.'}`);
     }
-    return send(chat, '👋 Assalomu alaykum! Bu — Registan LC chop etish boti.\n\nRo‘yxatdan o‘tish uchun <b>ism-familiyangizni</b> yozing (masalan: <i>Dilfuza Karimova</i>). Administrator tasdiqlagach, chop eta olasiz.');
+    return send(chat, GREET + '\n\nRo‘yxatdan o‘tish uchun <b>ism-familiyangizni</b> yozing (masalan: <i>Dilfuza Karimova</i>). Administrator tasdiqlagach, chop eta olasiz.');
   }
   if (u.status === 'blocked') return send(chat, '⛔ Sizga chop etishga ruxsat berilmagan. Administratorga murojaat qiling.');
   if (u.status === 'pending') return send(chat, '⏳ So‘rovingiz administrator tasdig‘ini kutmoqda.');
-  if (text === '/start' || text === '/help' || text === '/yordam') { await setStep(chat, null); return send(chat, `👋 ${esc(u.full_name)}!\n\n${HELP}${adm ? ADMIN_HELP : ''}`); }
+  if (text === '/start' || text === '/help' || text === '/yordam') { await setStep(chat, null); return send(chat, `${GREET}\n\n${HELP}${adm ? ADMIN_HELP : ''}`); }
   if (text === '/status' || /^so.?rovlarim$/i.test(text)) return statusMsg(chat);
   if (m.voice || m.audio || m.video_note) return send(chat, '🎤 Ovozli xabarni hozircha tushunmayman — iltimos, matn bilan yozing.');
   if (await handleStep(u, text)) return;
   if (u.step) await setStep(chat, null);
   if (m.photo?.length || m.document) return handleFile(u, m);
   if (!text || text.startsWith('/')) return send(chat, HELP);
+  if (isGreeting(text)) return send(chat, `${GREET}\n\n${HELP}`);
   return handleText(u, text);
 }
 
@@ -395,7 +398,7 @@ async function handleGroup(m: any) {
   if (isFile) { if (u!.step) await setStep(from.id, null); return handleFile(gu, m); }
   if (!mention && !replyToBot) return;
   const q = text.replace(new RegExp('@' + b.username, 'ig'), '').trim();
-  if (!q || /^\/(start|help|yordam)/.test(q)) return send(chat, GROUP_HELP.replace('@BOT', '@' + b.username));
+  if (!q || isGreeting(q) || /^\/(start|help|yordam)/.test(q)) return send(chat, `${GREET}\n\n${GROUP_HELP.replace('@BOT', '@' + b.username)}`, { reply_to_message_id: m.message_id, allow_sending_without_reply: true });
   if (/^so.?rovlarim$/i.test(q) || q.startsWith('/status')) return statusMsg(chat, from.id);
   return handleText(gu, q);
 }
