@@ -72,9 +72,11 @@ async function handleMessage(t: string, m: any) {
     return finalize(t, { ...r, note: '' }, +text);
   }
 
-  // ustoz ismi
-  const name = await teacherName(chatId, m.from);
-  if (text === '/start' || !name) {
+  // Guruhda: har bir xabarga javob beriladi, ustoz nomi Telegram profilidan olinadi
+  const isGroup = m.chat.type === 'group' || m.chat.type === 'supergroup';
+  if (isGroup && text.startsWith('/')) return;
+  const name = isGroup ? from : await teacherName(chatId, m.from);
+  if (!isGroup && (text === '/start' || !name)) {
     if (text === '/start' || !text || text.startsWith('/')) {
       return tg(t, 'sendMessage', { chat_id: chatId, text: '👋 Assalomu alaykum! Chop etish kerak bo‘lgan narsani yuboring.\n\nAvval ism-familiyangizni yozing (masalan: <i>Dilfuza Karimova</i>).', parse_mode: 'HTML' });
     }
@@ -93,7 +95,7 @@ async function handleMessage(t: string, m: any) {
   const note = (kind === 'text' ? text : (m.caption || '')).slice(0, 500);
   const { data: r, error } = await admin.from('crm_print_requests').insert({ chat_id: chatId, teacher: name, kind, file_id, file_name, note }).select('id').single();
   if (error || !r) return tg(t, 'sendMessage', { chat_id: chatId, text: '⚠️ Xatolik, qayta urinib ko‘ring.' });
-  return tg(t, 'sendMessage', { chat_id: chatId, text: `🖨 So‘rov #${r.id}. Nechta nusxa kerak?`, reply_markup: copiesKb(r.id) });
+  return tg(t, 'sendMessage', { chat_id: chatId, text: `🖨 So‘rov #${r.id}${isGroup ? ' (' + esc(name) + ')' : ''}. Nechta nusxa kerak?`, reply_markup: copiesKb(r.id), reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } });
 }
 
 async function handleCallback(t: string, q: any) {
