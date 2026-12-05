@@ -1,5 +1,5 @@
 // 🖨 Print-bot: material/matn PDF'lari va fayl sahifalarini sanash
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import { unzipSync, strFromU8 } from 'npm:fflate@0.8.2';
 import { fonts } from './schedule.ts';
@@ -166,5 +166,24 @@ export async function imagePdf(bytes: Uint8Array) {
   const m = 18, s = Math.min((W - 2 * m) / img.width, (H - 2 * m) / img.height);
   const w = img.width * s, h = img.height * s;
   d.addPage([W, H]).drawImage(img, { x: (W - w) / 2, y: (H - h) / 2, width: w, height: h });
+  return await d.save();
+}
+
+/** Har bir sahifaning pastki o'ng burchagiga kichik belgi (masalan "#12") — printerdagi varaqlarni ajratish uchun */
+export async function stampPdf(bytes: Uint8Array, label: string) {
+  const d = await PDFDocument.load(bytes);
+  const f = await d.embedFont(StandardFonts.HelveticaBold);
+  const size = 8, text = label.replace(/[^\x20-\x7E]/g, '');
+  for (const p of d.getPages()) {
+    const b = p.getCropBox();
+    const w = f.widthOfTextAtSize(text, size);
+    const rot = ((p.getRotation().angle % 360) + 360) % 360;
+    // Burilgan sahifada ham ko'rinadigan pastki o'ng burchak
+    const pos = rot === 90 ? { x: b.x + b.width - 16, y: b.y + b.height - 16 - w, r: 90 }
+      : rot === 180 ? { x: b.x + 16 + w, y: b.y + b.height - 16, r: 180 }
+      : rot === 270 ? { x: b.x + 16, y: b.y + 16 + w, r: 270 }
+      : { x: b.x + b.width - 16 - w, y: b.y + 14, r: 0 };
+    p.drawText(text, { x: pos.x, y: pos.y, size, font: f, color: rgb(0.35, 0.35, 0.35), rotate: { type: 'degrees' as any, angle: pos.r } as any });
+  }
   return await d.save();
 }

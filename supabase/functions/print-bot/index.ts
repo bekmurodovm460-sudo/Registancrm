@@ -3,7 +3,7 @@
 // Printer chati (/printer PIN): yangi foydalanuvchilarni tasdiqlaydi, /stat, /users, /agent.
 import { zipSync, strToU8 } from 'npm:fflate@0.8.2';
 import { admin, getSecret, getSetting, tg, webhookSecret, SUPABASE_URL } from '../_shared/common.ts';
-import { materialPdf, answerKeyPdf, textPdf, imagePdf, pageCount, countMaterial, type Material } from '../_shared/printpdf.ts';
+import { materialPdf, answerKeyPdf, textPdf, imagePdf, stampPdf, pageCount, countMaterial, type Material } from '../_shared/printpdf.ts';
 import { understand, writeMaterial, checkFile, type FileCheck } from '../_shared/printai.ts';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
@@ -12,6 +12,7 @@ const OK_EXT = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'doc', 'docx', 'xls', 'xlsx
 const AI_EXT: Record<string, string> = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 const MAX_BYTES = 20 * 1024 * 1024;
 const AGENT_SRC = 'https://raw.githubusercontent.com/bekmurodovm460-sudo/Registancrm/refs/heads/claude/html-site-web-platform-pltyl0/printer-agent/';
+const bin = (u: Uint8Array) => new Uint8Array(u); // Response tanasi uchun (ArrayBuffer turi)
 const ib = (text: string, callback_data: string) => ({ text, callback_data });
 
 let T = '';
@@ -118,6 +119,13 @@ function cardKb(r: any) {
 }
 async function showCard(chat: number, r: any, mid?: number) { await sendOrEdit(chat, mid, cardText(r), cardKb(r)); }
 const who = (r: any) => r.chat_id < 0 ? `${esc(r.teacher)}, ` : '';
+// Chop etildi → ustozlar guruh(lar)iga ham (so'rov shu guruhdan bo'lsa — u yerga allaqachon yozilgan)
+async function notifyGroups(r: any) {
+  for (const g of (await getSetting<unknown[]>('printTeacherGroups', [])) || []) {
+    if (String(g) === String(r.chat_id)) continue;
+    await send(String(g), `🖨 <b>#${r.id}</b> · ${esc(r.teacher)} · ${r.copies || 1} nusxa — chop etildi. Printerdan oling (varaq burchagida #${r.id}).`).catch(() => {});
+  }
+}
 const getReq = async (id: number) => (await admin.from('crm_print_requests').select('*').eq('id', id).maybeSingle()).data as any;
 
 // ---------- Printerga yuborish ----------
@@ -141,7 +149,7 @@ async function finalize(chat: number, r: any, mid?: number) {
   if (!upd?.length) return;
   const ok = await sendToPrinter(r);
   const online = await agentOnline();
-  const txt = `${cardText(r).split('\n\n')[0]}\n\n${ok || online ? `✅ Printerga yuborildi.${online ? ' Avtomatik chop etiladi.' : ' Printer xodimi chop etadi.'} Tayyor bo‘lganda xabar beraman.` : '⚠️ Saqlandi, lekin printer hali ulanmagan. Administratorga ayting.'}`;
+  const txt = `${cardText(r).split('\n\n')[0]}\n\n${ok || online ? `✅ Printerga yuborildi.${online ? ' Avtomatik chop etiladi.' : ' Printer xodimi chop etadi.'} Varaq burchagida <b>#${r.id}</b> raqami bo‘ladi. Tayyor bo‘lganda xabar beraman.` : '⚠️ Saqlandi, lekin printer hali ulanmagan. Administratorga ayting.'}`;
   await sendOrEdit(chat, mid, txt, { inline_keyboard: [] });
 }
 
@@ -463,7 +471,8 @@ async function handleCallback(q: any) {
     if (!await isStaff(chat) || !['sent', 'printing', 'failed'].includes(r.status)) return done();
     await admin.from('crm_print_requests').update({ status: 'done', done_at: new Date().toISOString() }).eq('id', id);
     await tg(T, 'editMessageReplyMarkup', { chat_id: chat, message_id: mid, reply_markup: { inline_keyboard: [[ib('✅ Tayyor (xabar berildi)', 'n')]] } });
-    await send(r.chat_id, `${who(r)}✅ #${id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.`);
+    await send(r.chat_id, `${who(r)}✅ #${id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin — varaq burchagida #${id}.`);
+    await notifyGroups(r);
     return done('Ustozga xabar berildi');
   }
   if (chat !== r.chat_id) return done();
@@ -504,7 +513,9 @@ async function agentApi(b: any) {
     const { data: lock } = await admin.from('crm_print_requests').update({ status: conv ? 'converting' : 'printing' }).eq('id', j.id).eq('status', j.status).select('id');
     if (!lock?.length) return Response.json({ job: null });
     if (conv) { const e = reqExt(j) || 'bin'; return Response.json({ job: { id: j.id, mode: 'convert', to: j.convert_to, name: j.file_name || `fayl_${j.id}.${e}`, ext: e } }); }
-    const ext = j.kind === 'photo' ? 'jpg' : String(j.file_name || '').toLowerCase().split('.').pop() || 'pdf';
+    let ext = j.kind === 'photo' ? 'jpg' : String(j.file_name || '').toLowerCase().split('.').pop() || 'pdf';
+    // v2: rasm → raqamli PDF bo'lib beriladi (file amalida)
+    if (Number(b.v) >= 2 && IMG.includes(ext)) { j.file_name = baseName(j) + '.pdf'; ext = 'pdf'; }
     return Response.json({ job: { id: j.id, mode: 'print', kind: j.kind, name: j.file_name || `print_${j.id}.${ext}`, ext, copies: j.copies || 1, duplex: !!j.duplex, color: !!j.color, pages: j.pages, teacher: j.teacher, title: j.title } });
   }
   if (b.action === 'file') {
@@ -514,6 +525,20 @@ async function agentApi(b: any) {
     const path = f?.result?.file_path;
     if (!path) return new Response('no file', { status: 404 });
     const r = await fetch(`https://api.telegram.org/file/bot${T}/${path}`);
+    // v2 agent, chop etish: PDF va rasmga raqam (#id) qo'yiladi
+    const rq = Number(b.v) >= 2 ? await getReq(Number(b.id)) : null;
+    const e = rq ? reqExt(rq) : '';
+    if (rq?.status === 'printing' && r.ok && (e === 'pdf' || IMG.includes(e))) {
+      const raw = new Uint8Array(await r.arrayBuffer());
+      try {
+        const pdf = IMG.includes(e) ? await imagePdf(raw) : raw;
+        return new Response(bin(await stampPdf(pdf, `#${rq.id}`)), { headers: { 'Content-Type': 'application/pdf', 'x-file-path': path } });
+      } catch (err) {
+        console.error('stamp', String(err));
+        if (IMG.includes(e)) { try { return new Response(bin(await imagePdf(raw)), { headers: { 'Content-Type': 'application/pdf' } }); } catch { /* xom fayl */ } }
+        return new Response(bin(raw), { headers: { 'Content-Type': 'application/octet-stream', 'x-file-path': path } });
+      }
+    }
     return new Response(r.body, { headers: { 'Content-Type': 'application/octet-stream', 'x-file-path': path } });
   }
   if (b.action === 'done' || b.action === 'fail') {
@@ -528,7 +553,7 @@ async function agentApi(b: any) {
     const ok = b.action === 'done';
     const err = String(b.error || '').slice(0, 300);
     await admin.from('crm_print_requests').update({ status: ok ? 'done' : 'failed', done_at: ok ? new Date().toISOString() : null, error: ok ? null : err }).eq('id', r.id);
-    if (ok) await send(r.chat_id, `${who(r)}✅ #${r.id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.`);
+    if (ok) { await send(r.chat_id, `${who(r)}✅ #${r.id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin — varaq burchagida #${r.id}.`); await notifyGroups(r); }
     else {
       await send(r.chat_id, `${who(r)}⚠️ #${r.id} avtomatik chop etilmadi. Printer xodimiga xabar berildi.`);
       for (const pc of await staffTargets()) await send(pc, `⚠️ <b>#${r.id}</b> agent chop eta olmadi: <code>${esc(err || 'noma’lum xato')}</code>\nYuqoridagi fayldan qo‘lda chop eting va “✅ Tayyor” ni bosing.`, { reply_markup: { inline_keyboard: [[ib('✅ Tayyor', `d:${r.id}`)]] } });
@@ -570,6 +595,14 @@ Deno.serve(async req => {
     const key = await getSecret('printer_agent_key');
     if (!key || ak !== key) return new Response('forbidden', { status: 403 });
     if (url.searchParams.get('action') === 'result') return agentResult(url, req);
+    if (url.searchParams.get('action') === 'stamp') {
+      // Agent Office faylni PDF qilgach, raqam qo'yish uchun yuboradi
+      const raw = new Uint8Array(await req.arrayBuffer());
+      const rq = await getReq(Number(url.searchParams.get('id')));
+      if (!rq) return new Response(bin(raw));
+      try { return new Response(bin(await stampPdf(raw, `#${rq.id}`)), { headers: { 'Content-Type': 'application/pdf' } }); }
+      catch (err) { console.error('stamp', String(err)); return new Response(bin(raw)); }
+    }
     return agentApi(await req.json().catch(() => ({})));
   }
   if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await webhookSecret(T)) return new Response('forbidden', { status: 403 });

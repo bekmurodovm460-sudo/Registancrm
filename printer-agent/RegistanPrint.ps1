@@ -108,7 +108,7 @@ function Get-JobFile($job) {
   $safe = ($job.name -replace '[\\/:*?"<>|]', '_')
   if (-not $safe.ToLower().EndsWith('.' + $ext)) { $safe = "$safe.$ext" }
   $file = Join-Path $Work ("{0}_{1}" -f $job.id, $safe)
-  Invoke-WebRequest -Method Post -Uri $Url -Headers $Headers -ContentType 'application/json' -Body (@{ action = 'file'; id = $job.id } | ConvertTo-Json -Compress) -OutFile $file -UseBasicParsing -TimeoutSec 120
+  Invoke-WebRequest -Method Post -Uri $Url -Headers $Headers -ContentType 'application/json' -Body (@{ action = 'file'; id = $job.id; v = 2 } | ConvertTo-Json -Compress) -OutFile $file -UseBasicParsing -TimeoutSec 120
   return $file
 }
 
@@ -126,7 +126,15 @@ function Do-Convert($job) {
 function Do-Job($job) {
   $ext = ([string]$job.ext).ToLower()
   $file = Get-JobFile $job
-  if ($ext -in @('doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx')) { $file = Convert-ToPdf $file $ext }
+  if ($ext -in @('doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx')) {
+    $file = Convert-ToPdf $file $ext
+    # Sahifa burchagiga so'rov raqamini (#id) qo'yish - server bajaradi
+    try {
+      $st = [IO.Path]::ChangeExtension($file, '.st.pdf')
+      Invoke-WebRequest -Method Post -Uri ($Url + '?action=stamp&id=' + $job.id) -Headers $Headers -ContentType 'application/pdf' -InFile $file -OutFile $st -UseBasicParsing -TimeoutSec 120
+      if ((Test-Path $st) -and (Get-Item $st).Length -gt 0) { $file = $st }
+    } catch { Log ("Raqam qo'yib bo'lmadi: " + $_.Exception.Message) }
+  }
   Print-File $file $job
 }
 
