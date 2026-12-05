@@ -14,6 +14,7 @@ import * as XLSX from 'npm:xlsx@0.18.5';
 import { catOfGrades, keyFromRows, keyPreview, KM_TEST_CATS, parseKey, pickKmTest } from '../_shared/kmtest.ts';
 import { analyze, computeScore, nameKey, classKey, regIdOf, FIELDS, matchKey, matchStudent } from '../_shared/evalbee.js';
 import { parseRoster, crmSchool, groupRoster } from '../_shared/roster.ts';
+import { rosterPdf } from '../_shared/listpdf.ts';
 
 // Asosiy bo'limlar
 const BTN_SEC1 = '📚 Maktab imtihonlari javoblari';
@@ -1014,6 +1015,7 @@ async function kmRooms(chatId: number, t: Teacher, msgId?: number) {
   if (c.pend.length) kb.push([ib(`⏳ Daraja kutilmoqda (${c.pend.length})`, 'trp:0')]);
   if (dups.length) kb.push([ib(`👯 Dublikatlar (${dups.length})`, 'trd')]);
   if (bek) kb.push([ib(`❌ Bekor qilinganlar (${bek})`, 'trb:0')]);
+  kb.push([ib(`📄 Yakuniy ro‘yxat (keladi: ${yes})`, 'trf')]);
   kb.push([ib('🔀 Guruh bo‘yicha qayta taqsimlash', 'trm')]);
   kb.push([ib('🔄 Raqamlarni Edutizim’dan yangilash', 'trph')]);
   kb.push([ib('📝 Testlar', 'tt'), ib('📱 SMS', 'tsm')], [ib('🖥 CRM', 'trk'), ib('⬅️ Panel', 'tmg')]);
@@ -1288,6 +1290,50 @@ async function kmNotifyStaff(session: string, by: string) {
   }
   if (sent || failed) await notifyAdmin(`👮 Nazoratchilarga xabar (${esc(session)}): ${sent} ta yuborildi${failed ? `, ⚠️ ${failed} xato` : ''} · ${esc(by)}`);
   return { ok: true, sent, failed, rooms, missing: missing.length };
+}
+// 📄 Yakuniy ro'yxat: "Boraman" deganlar (bekor emas), xonalar bo'yicha — matn + Excel + PDF, faqat bosgan menejerga
+async function kmFinalList(chatId: number, t: Teacher) {
+  const session = await teacherSession(t);
+  const [rooms, sch] = [await getSetting<Room[]>('mockRooms', DEF_ROOMS), ((await getSetting<Record<string, any>>('mockSchedule', {})) || {})[session] || {}];
+  const { data } = await admin.from('crm_mock_registrations').select('id,full_name,grade,room,status,confirm,subject1,level,subject2,level2,phone,student_phone').eq('session', session).neq('status', 'Bekor').eq('confirm', 'Boraman').order('full_name');
+  const regs = (data || []) as any[];
+  const names = [...rooms.map(r => r.name), ...new Set(regs.map(r => r.room || NAV).filter(n => !rooms.some(r => r.name === n)))];
+  const groups = names.map(n => ({ name: n, rows: regs.filter(r => (r.room || NAV) === n) })).filter(g => g.rows.length);
+  const when = `${sch.date ? uzDate(sch.date) : session} · ${sch.time || '09:00'}${sch.place ? ` · ${sch.place}` : ''}`;
+  // 1) Matn (Telegram chegarasi uchun bo'laklab)
+  const parts: string[] = [];
+  let cur = `📄 <b>Yakuniy ro‘yxat</b> · Kids Mock\n📅 ${esc(when)}\n✅ Keladi: <b>${regs.length}</b> ta · ${groups.map(g => `${esc(g.name)}: ${g.rows.length}`).join(' · ') || '—'}\n`;
+  for (const g of groups) {
+    const block = `\n🚪 <b>${esc(g.name)}</b> (${g.rows.length})\n` + g.rows.map((r, i) => `${i + 1}. ${esc(r.full_name)} · ${esc(r.grade || '')} · ${esc(regSubj(r))}${r.status !== KM_OK ? ` · <i>${esc(r.status)}</i>` : ''}`).join('\n') + '\n';
+    if ((cur + block).length > 3800) { parts.push(cur); cur = ''; }
+    cur += block;
+  }
+  if (!regs.length) cur += '\nHozircha “Boraman” degan o‘quvchi yo‘q.';
+  parts.push(cur);
+  for (const x of parts) await send(chatId, x);
+  if (!regs.length) return;
+  const base = `Yakuniy_royxat_${String(sch.date || session).replace(/[^\p{L}\d]+/gu, '_')}`;
+  // 2) Excel: Umumiy + har xona alohida varaq
+  const wb = XLSX.utils.book_new();
+  const all = regs.slice().sort((a, b) => names.indexOf(a.room || NAV) - names.indexOf(b.room || NAV) || String(a.full_name).localeCompare(String(b.full_name)));
+  const ws = XLSX.utils.json_to_sheet(all.map((r, i) => ({ '№': i + 1, 'Xona': r.room || NAV, 'Ariza': `KM-${r.id}`, 'F.I.Sh.': r.full_name, 'Sinf': r.grade || '', '1-fan': r.subject1 || 'Matematika', 'Daraja': r.level || '', '2-fan': r.subject2 || 'Ingliz tili', '2-fan darajasi': r.level2 || '', 'Holat': r.status || '', 'Ota-ona tel.': r.phone || r.student_phone || '' })));
+  ws['!cols'] = [4, 10, 9, 30, 8, 12, 8, 12, 8, 16, 16].map(wch => ({ wch }));
+  XLSX.utils.book_append_sheet(wb, ws, 'Umumiy');
+  groups.forEach(g => XLSX.utils.book_append_sheet(wb, kmRoomXlsx(g.rows), g.name.slice(0, 31).replace(/[\\/?*[\]:]/g, ' ') || 'Xona'));
+  const fx = new FormData();
+  fx.append('chat_id', String(chatId));
+  fx.append('document', new Blob([new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), base + '.xlsx');
+  fx.append('caption', `📊 Yakuniy ro‘yxat · ${regs.length} o‘quvchi · ${groups.length} xona`);
+  await tg(await token(), 'sendDocument', fx);
+  // 3) PDF (chop etish uchun: har xona alohida sahifada, imzo ustuni bilan)
+  try {
+    const pdf = await rosterPdf('Kids Mock — yakuniy ro‘yxat', when, groups.map(g => ({ name: g.name, rows: g.rows.map(r => ({ name: r.full_name, grade: r.grade || '', subjects: regSubj(r) })) })));
+    const fp = new FormData();
+    fp.append('chat_id', String(chatId));
+    fp.append('document', new Blob([new Uint8Array(pdf)], { type: 'application/pdf' }), base + '.pdf');
+    fp.append('caption', '🖨 Chop etish uchun: har xona alohida sahifada');
+    await tg(await token(), 'sendDocument', fp);
+  } catch (e) { console.error('final pdf', String(e)); await send(chatId, '⚠️ PDF tayyorlanmadi, Excel’dan foydalaning.'); }
 }
 async function kmStaffAsk(chatId: number, t: Teacher, msgId?: number) {
   const session = await teacherSession(t);
@@ -3805,7 +3851,7 @@ async function routeCallback(q: any) {
     if (tt) { await send(tt.chat_id, `✅ <b>${esc(tt.full_name)}</b>, siz ustoz sifatida tasdiqlandingiz!`, { reply_markup: MENU }); await teacherHome(tt.chat_id, tt as Teacher); }
     return void send(chatId, `✅ Ustoz tasdiqlandi: ${esc(bt?.full_name || data.slice(3))}`);
   }
-  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trp:|trlv:|trsk:|tra:|trc:|trn:|trsx:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:|tsmy:|tsmgo:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trd', 'trph', 'trk', 'trq', 'trxl', 'trs', 'trsd', 'trst', 'trsp', 'trsr', 'trsn', 'trss', 'trsw', 'trswy', 'tt', 'tn', 'ktn', 'kts', 'tsm', 'tsp'].includes(data)) {
+  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trp:|trlv:|trsk:|tra:|trc:|trn:|trsx:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:|tsmy:|tsmgo:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trf', 'trd', 'trph', 'trk', 'trq', 'trxl', 'trs', 'trsd', 'trst', 'trsp', 'trsr', 'trsn', 'trss', 'trsw', 'trswy', 'tt', 'tn', 'ktn', 'kts', 'tsm', 'tsp'].includes(data)) {
     const t = await getActor(q.from?.id);
     if (!t || t.status !== 'active') return void send(chatId, '⛔ Avval “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.', { reply_markup: MENU });
     const mid = q.message?.message_id as number | undefined;
@@ -3828,6 +3874,7 @@ async function routeCallback(q: any) {
       if (k === 'trm') return kmRoomPreview(chatId, t, mid);
       if (k === 'trmok') return kmRoomApply(chatId, t, mid);
       if (k === 'trl') return kmRooms(chatId, t, mid);
+      if (k === 'trf') { await tg(await token(), 'answerCallbackQuery', { callback_query_id: q.id, text: 'Tayyorlanmoqda…' }).catch(() => {}); return kmFinalList(chatId, t); }
       if (k === 'trr') return kmRoomView(chatId, t, Number(a), Number(b) || 0, mid);
       if (k === 'tre') return kmRegCard(chatId, t, Number(a), mid);
       if (k === 'trv') return kmRegMove(chatId, t, Number(a), Number(b), mid);
