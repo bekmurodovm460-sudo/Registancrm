@@ -102,21 +102,16 @@ def gemini(a, history):
     return r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("phone")
-    ap.add_argument("goal")
-    ap.add_argument("--name", default="")
-    ap.add_argument("--org", default="Registan o'quv markazi")
-    ap.add_argument("--log", default="calls.jsonl")
-    a = ap.parse_args()
-    if "GEMINI_API_KEY" not in os.environ:
-        sys.exit("GEMINI_API_KEY o'rnatilmagan (https://aistudio.google.com/apikey — bepul)")
-
+def run_call(a, phone, name, wait):
+    """Bitta qo'ng'iroq. wait=0 bo'lsa ENTER kutadi, aks holda shuncha soniya kutib boshlaydi."""
+    a.name = name
     history, outcome = [], "unclear"
-    print("📞 Qo'ng'iroq:", a.phone)
-    dial(a.phone)
-    input("Suhbatdosh javob berganda ENTER bosing (karnay avtomatik yoqiladi)… ")
+    print("📞 Qo'ng'iroq:", phone, name)
+    dial(phone)
+    if wait:
+        time.sleep(wait)
+    else:
+        input("Suhbatdosh javob berganda ENTER bosing (karnay avtomatik yoqiladi)… ")
     speaker_on()
     for _ in range(MAX_TURNS):
         reply = gemini(a, history)
@@ -139,9 +134,48 @@ def main():
         history.append(("user", heard))
     hangup()
     with open(a.log, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": time.strftime("%F %T"), "phone": a.phone, "name": a.name, "goal": a.goal,
+        f.write(json.dumps({"ts": time.strftime("%F %T"), "phone": phone, "name": name, "goal": a.goal,
                             "outcome": outcome, "transcript": history}, ensure_ascii=False) + "\n")
     print("✅ Natija:", outcome, "→", a.log)
+    return outcome
+
+
+def load_list(path):
+    rows = []
+    for line in open(path, encoding="utf-8-sig"):
+        parts = [p.strip() for p in line.strip().replace(";", ",").split(",")]
+        if parts and parts[0] and parts[0].lstrip("+").isdigit():
+            rows.append((parts[0], parts[1] if len(parts) > 1 else ""))
+    return rows
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("phone", help="raqam yoki ro'yxat fayli (.csv/.txt: raqam,ism — har qatorda bittadan)")
+    ap.add_argument("goal")
+    ap.add_argument("--name", default="")
+    ap.add_argument("--org", default="Registan o'quv markazi")
+    ap.add_argument("--log", default="calls.jsonl")
+    ap.add_argument("--wait", type=int, default=15, help="ro'yxat rejimida: terishdan keyin gapirishgacha soniya")
+    ap.add_argument("--pause", type=int, default=30, help="ro'yxat rejimida: qo'ng'iroqlar orasidagi tanaffus (s)")
+    a = ap.parse_args()
+    if "GEMINI_API_KEY" not in os.environ:
+        sys.exit("GEMINI_API_KEY o'rnatilmagan (https://aistudio.google.com/apikey — bepul)")
+    if os.path.isfile(a.phone):
+        rows = load_list(a.phone)
+        print(f"📋 Ro'yxat: {len(rows)} ta raqam")
+        done = set()
+        if os.path.exists(a.log):  # avval qo'ng'iroq qilinganlarni o'tkazib yuboramiz
+            done = {json.loads(l)["phone"] for l in open(a.log, encoding="utf-8") if l.strip()}
+        for n, (ph, nm) in enumerate(rows, 1):
+            if ph in done:
+                print("⏭ O'tkazildi (avval qilingan):", ph)
+                continue
+            print(f"--- {n}/{len(rows)} ---")
+            run_call(a, ph, nm, a.wait)
+            time.sleep(a.pause)
+    else:
+        run_call(a, a.phone, a.name, 0)
 
 
 if __name__ == "__main__":

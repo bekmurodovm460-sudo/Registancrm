@@ -6,3 +6,5 @@ TELEFON AGENTI — o'rnatish (Windows)
 5) run.bat ni bosing > kalit, telefon, topshiriqni yozing > "Qo'ng'iroq qilish". Suhbatdosh ko'targach "Ko'tardi" tugmasi.
 Telefonni kompyuter mikrofoni va karnayi yoniga qo'ying.
 Mac/Linux: ./install.sh, keyin python3 gui.py
+
+KO'P RAQAMGA QO'NG'IROQ: royxat_namuna.csv ga o'xshash fayl tayyorlang (har qatorda: raqam,ism). run.bat da "Ro'yxat tanlash" tugmasini bosing. Agent ketma-ket qo'ng'iroq qiladi (har biri orasida 30 s), avval qilinganlarni o'tkazib yuboradi. Ro'yxat rejimida ENTER kerak emas: tergandan 15 s keyin o'zi gapiradi.

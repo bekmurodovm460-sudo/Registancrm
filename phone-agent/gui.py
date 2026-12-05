@@ -11,7 +11,7 @@ root = tk.Tk()
 root.title("📞 Telefon agenti")
 cfg = json.load(open(CFG, encoding="utf-8")) if os.path.exists(CFG) else {}
 fields = {}
-for i, (k, label) in enumerate([("key", "Gemini API kaliti"), ("phone", "Telefon (+998...)"), ("name", "Ism (ixtiyoriy)"), ("goal", "Topshiriq (agent nima haqida gaplashsin)")]):
+for i, (k, label) in enumerate([("key", "Gemini API kaliti"), ("phone", "Telefon (+998...) yoki ro'yxat fayli"), ("name", "Ism (ixtiyoriy)"), ("goal", "Topshiriq (agent nima haqida gaplashsin)")]):
     tk.Label(root, text=label).grid(row=i, column=0, sticky="w", padx=6, pady=3)
     e = tk.Entry(root, width=60, show="*" if k == "key" else "")
     e.insert(0, cfg.get(k, "") if k != "phone" else "")
@@ -59,7 +59,15 @@ def stop():
         subprocess.run(["adb", "shell", "input", "keyevent", "KEYCODE_ENDCALL"])
 
 
+def pick_file():
+    from tkinter import filedialog
+    p = filedialog.askopenfilename(filetypes=[("Ro'yxat", "*.csv *.txt")])
+    if p:
+        fields["phone"].delete(0, "end"); fields["phone"].insert(0, p)
+
+
 bar = tk.Frame(root); bar.grid(row=5, column=0, columnspan=2, pady=4)
+tk.Button(bar, text="📋 Ro'yxat tanlash", command=pick_file).pack(side="left", padx=4)
 btn_start = tk.Button(bar, text="📞 Qo'ng'iroq qilish", command=start); btn_start.pack(side="left", padx=4)
 tk.Button(bar, text="✅ Ko'tardi (karnayni yoq)", command=picked).pack(side="left", padx=4)
 tk.Button(bar, text="⛔ To'xtatish", command=stop).pack(side="left", padx=4)
