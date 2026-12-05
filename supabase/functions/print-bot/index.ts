@@ -11,6 +11,7 @@ import { PDFDocument } from 'npm:pdf-lib@1.17.1';
 
 const esc = (s: string) => String(s || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
 const COPIES = [1, 2, 5, 10, 15, 20, 25, 30];
+const isImg = (r: any) => r.kind === 'photo' || (r.kind === 'document' && /\.(jpe?g|png)$/i.test(r.file_name || ''));
 const isPdf = (r: any) => r.kind === 'document' && /\.pdf$/i.test(r.file_name || '');
 
 // PDF: 1 varaqqa 2 bet yonma-yon (A4 albom)
@@ -29,6 +30,17 @@ async function twoUp(bytes: Uint8Array): Promise<Uint8Array> {
     }
   }
   return await out.save();
+}
+
+// Rasm -> A4 PDF
+async function toPdf(bytes: Uint8Array, png: boolean): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const img = png ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+  const W = 595.28, H = 841.89, M = 20;
+  const sc = Math.min((W - 2 * M) / img.width, (H - 2 * M) / img.height);
+  const w = img.width * sc, h = img.height * sc;
+  doc.addPage([W, H]).drawImage(img, { x: (W - w) / 2, y: (H - h) / 2, width: w, height: h });
+  return await doc.save();
 }
 
 const layoutKb = (id: number) => ({
@@ -53,11 +65,12 @@ async function teacherName(chatId: number, from: any): Promise<string> {
   return (data?.value as string) || '';
 }
 
-const copiesKb = (id: number) => ({
+const copiesKb = (id: number, pdfBtn = false) => ({
   inline_keyboard: [
     COPIES.slice(0, 4).map(n => ({ text: String(n), callback_data: `c:${id}:${n}` })),
     COPIES.slice(4).map(n => ({ text: String(n), callback_data: `c:${id}:${n}` })),
-    [{ text: '✍️ Boshqa son', callback_data: `c:${id}:0` }, { text: '❌ Bekor', callback_data: `x:${id}` }]
+    [{ text: '✍️ Boshqa son', callback_data: `c:${id}:0` }, { text: '❌ Bekor', callback_data: `x:${id}` }],
+    ...(pdfBtn ? [[{ text: '📄 PDF qilib berish', callback_data: `p:${id}` }]] : [])
   ]
 });
 
@@ -128,7 +141,7 @@ async function handleMessage(t: string, m: any) {
   const note = (kind === 'text' ? text : (m.caption || '')).slice(0, 500);
   const { data: r, error } = await admin.from('crm_print_requests').insert({ chat_id: chatId, teacher: name, kind, file_id, file_name, note }).select('id').single();
   if (error || !r) return tg(t, 'sendMessage', { chat_id: chatId, text: '⚠️ Xatolik, qayta urinib ko‘ring.' });
-  return tg(t, 'sendMessage', { chat_id: chatId, text: `🖨 So‘rov #${r.id}${isGroup ? ' (' + esc(name) + ')' : ''}. Nechta nusxa kerak?`, reply_markup: copiesKb(r.id), reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } });
+  return tg(t, 'sendMessage', { chat_id: chatId, text: `🖨 So‘rov #${r.id}${isGroup ? ' (' + esc(name) + ')' : ''}. Nechta nusxa kerak?`, reply_markup: copiesKb(r.id, kind === 'photo' || (kind === 'document' && /\.(jpe?g|png)$/i.test(file_name || ''))), reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } });
 }
 
 async function handleCallback(t: string, q: any) {
@@ -140,6 +153,20 @@ async function handleCallback(t: string, q: any) {
   const chatId = q.message?.chat?.id;
   const mid = q.message?.message_id;
 
+  if (act === 'p' && isImg(r) && chatId === r.chat_id) {
+    await done('PDF tayyorlanmoqda…');
+    try {
+      const f = await tg(t, 'getFile', { file_id: r.file_id });
+      const path = f?.result?.file_path;
+      const bytes = new Uint8Array(await (await fetch(`https://api.telegram.org/file/bot${t}/${path}`)).arrayBuffer());
+      const pdf = await toPdf(bytes, /\.png$/i.test(path));
+      const fd = new FormData();
+      fd.append('chat_id', String(chatId));
+      fd.append('caption', `📄 #${id} rasm PDF holatida`);
+      fd.append('document', new Blob([pdf], { type: 'application/pdf' }), `rasm-${id}.pdf`);
+      return tg(t, 'sendDocument', fd);
+    } catch (e) { console.error('toPdf', e); return tg(t, 'sendMessage', { chat_id: chatId, text: '⚠️ PDF qilib bo‘lmadi (rasm JPG yoki PNG bo‘lishi kerak).' }); }
+  }
   if (act === 'c' && r.status === 'draft' && chatId === r.chat_id) {
     const n = +nS;
     if (!n) {
