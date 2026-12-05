@@ -8,7 +8,7 @@
 import jpeg from 'npm:jpeg-js@0.4.4';
 import { addProctorRequest, approveProctor, rejectProctor, PR_ROLE, schoolsList, olqLine, OLQ_KIND, OLQ_ST } from '../_shared/proctors.ts';
 import { admin, getSecret, getSetting, ownerAdminChat, tg, webhookSecret } from '../_shared/common.ts';
-import { readSheet, rgbaToGray, gradeAnswers, SHEET_IDS } from '../_shared/omr.js';
+import { readSheet, rgbaToGray, gradeAnswers } from '../_shared/omr.js';
 import { cardPng, money, PRIZES, promoCode } from '../_shared/card.ts';
 import * as XLSX from 'npm:xlsx@0.18.5';
 import { catOfGrades, keyFromRows, keyPreview, KM_TEST_CATS, parseKey, pickKmTest } from '../_shared/kmtest.ts';
@@ -237,19 +237,8 @@ async function downloadTelegramFile(fileId: string) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-// 🔖 Kids Mock titulidagi varaq ID → shu sinf toifasi va darajadagi faol test (MAT-X+ENG-X)
-async function testBySheetId(id: number | null | undefined, session?: string | null) {
-  const v = id != null ? (SHEET_IDS as any)[id] : null;
-  if (!v) return null;
-  const { data } = await admin.from('crm_tests').select('*').eq('active', true).eq('kind', 'mock')
-    .in('variant', [`MAT-${v.level}+ENG-${v.level}`, `MAT-${v.level}`]).order('created_at', { ascending: false });
-  const list = (data || []).filter((t: any) => catOfGrades(t.grades) === v.cat || catOfGrades(t.grades) === 'all');
-  const best = list.find((t: any) => t.variant.includes('+') && (!session || !t.session || t.session === session)) || list[0];
-  return best ? { test: best, label: v.label as string } : null;
-}
-
 async function handleSheetPhoto(chatId: number, s: Session, fileId: string) {
-  let { data: test } = await admin.from('crm_tests').select('*').eq('code', s.data.test).maybeSingle();
+  const { data: test } = await admin.from('crm_tests').select('*').eq('code', s.data.test).maybeSingle();
   if (!test) { await setSession(chatId, null); await send(chatId, 'Test topilmadi.', { reply_markup: MENU }); return; }
   await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'typing' });
 
@@ -266,28 +255,6 @@ async function handleSheetPhoto(chatId: number, s: Session, fileId: string) {
   if (!res.ok) {
     await send(chatId, `⚠️ ${esc(res.error)}\n\nQaytadan rasm yuboring yoki ${BTN_CANCEL}.`);
     return;
-  }
-
-  // Kids Mock: titulda varaq ID bo'lsa — daraja shu ID bo'yicha aniqlanadi (ariza darajasidan ustun)
-  let idLine = '';
-  if (test.kind === 'mock' && res.sheetId != null) {
-    const hit = await testBySheetId(res.sheetId, test.session);
-    if (hit) {
-      if (hit.test.num_questions !== test.num_questions) {
-        const img2 = res; // savollar soni boshqacha bo'lsa — qayta o'qiymiz
-        try {
-          const bytes = await downloadTelegramFile(fileId);
-          const img = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 256 });
-          res = readSheet({ gray: rgbaToGray(img.data, img.width, img.height), width: img.width, height: img.height }, { numQuestions: hit.test.num_questions, numOptions: hit.test.num_options });
-        } catch { res = img2; }
-      }
-      if (res.ok) {
-        idLine = `\n🔖 Varaq ID ${res.sheetId}: ${esc(hit.label)}${hit.test.code !== test.code ? ' (test shu ID bo‘yicha tanlandi)' : ''}`;
-        test = hit.test;
-        const lv = (SHEET_IDS as any)[Number(res.sheetId)].level === 'QIYIN' ? 'Qiyin' : 'Oson';
-        if (s.data.regId) { s.data.level = lv; s.data.level2 = lv; }
-      }
-    } else idLine = `\n🔖 Varaq ID ${res.sheetId}: bu toifa uchun faol test topilmadi — ariza bo‘yicha tekshirildi.`;
   }
 
   const g = gradeAnswers(res.answers!, test);
@@ -322,7 +289,7 @@ async function handleSheetPhoto(chatId: number, s: Session, fileId: string) {
     q1_correct: g.q1,
     q2_correct: g.q2,
     score: g.score,
-    details: { wrong: g.wrong, fills: res.fills, rotation: res.rotation, sheetId: res.sheetId ?? null }
+    details: { wrong: g.wrong, fills: res.fills, rotation: res.rotation }
   }).select('id').single();
 
   // Kids Mock testi bo'lsa — natija CRM'dagi Kids Mock ro'yxatiga ham tushadi
@@ -342,7 +309,6 @@ async function handleSheetPhoto(chatId: number, s: Session, fileId: string) {
         score: g.score,
         source: 'telegram-omr',
         testCode: test.code,
-        ...(res.sheetId != null ? { sheetId: res.sheetId } : {}),
         ...(s.data.regId ? { regId: s.data.regId, subject1: s.data.subject1 || 'Matematika', level: s.data.level || 'Oson', subject2: s.data.subject2 || 'Ingliz tili', level2: s.data.level2 || 'Oson', teacher: s.data.teacher || '' } : {})
       }
     });
@@ -356,7 +322,7 @@ async function handleSheetPhoto(chatId: number, s: Session, fileId: string) {
     `To‘g‘ri javoblar: <b>${g.correct} / ${g.total}</b> (${pct}%)\n` +
     (Number(test.q1_count) ? `1-bo‘lim: ${g.q1} · 2-bo‘lim: ${g.q2}\n` : '') +
     `🏆 Ball: <b>${g.score}</b>\n` +
-    crmLine + idLine +
+    crmLine +
     (g.wrong.length ? `\n\n❌ Xatolar (savol: belgilangan → to‘g‘ri):\n${wrongList}${g.wrong.length > 40 ? '\n…' : ''}` : '\n\n🎉 Barcha javoblar to‘g‘ri!'),
     { reply_markup: s.data.proctorId ? { remove_keyboard: true } : SUB1 });
   await notifyAdmin(`📝 OMR: <b>${esc(s.data.name)}</b>${s.data.cls ? ` (${esc(s.data.schoolName)}, ${esc(s.data.cls)})` : ''} · ${esc(test.code)} · ${g.correct}/${g.total} · ${g.score} ball${rec && !rec.matched ? ' · 🆕 yangi o‘quvchi' : ''}${s.data.proctorName ? ` · 👮 ${esc(s.data.proctorName)}` : ''}`);

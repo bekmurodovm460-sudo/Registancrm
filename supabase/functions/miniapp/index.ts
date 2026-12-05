@@ -5,8 +5,8 @@
 // Javob kaliti mijozga yuborilmaydi (faqat e'lon qilinganlari) — baholash shu yerda.
 // =========================================================
 import { admin, cors, getSecret, getSetting, json, tg } from '../_shared/common.ts';
-import { catOfGrades, pickKmTest } from '../_shared/kmtest.ts';
-import { gradeAnswers, SHEET_IDS } from '../_shared/omr.js';
+import { pickKmTest } from '../_shared/kmtest.ts';
+import { gradeAnswers } from '../_shared/omr.js';
 
 const enc = new TextEncoder();
 async function hmac(key: Uint8Array, msg: string) {
@@ -192,14 +192,6 @@ Deno.serve(async req => {
           test = pickKmTest(ts || [], variantOf(r.subject1, r.level, r.subject2, r.level2), r);
           if (!test) return json({ ok: false, error: `${r.subject1 || 'Matematika'} · ${r.level || 'Oson'} + ${r.subject2 || 'Ingliz tili'} (${r.level2 || 'Oson'}) varianti uchun faol test hali kiritilmagan` });
           body.name = r.full_name;
-          // 🔖 Titulda varaq ID o'qilgan bo'lsa — daraja shu ID bo'yicha (ariza darajasidan ustun)
-          const sv = body.sheetId != null ? (SHEET_IDS as any)[Number(body.sheetId)] : null;
-          if (sv) {
-            const { data: byId } = await admin.from('crm_tests').select('*').eq('active', true).eq('kind', 'mock').in('variant', [`MAT-${sv.level}+ENG-${sv.level}`, `MAT-${sv.level}`]).order('created_at', { ascending: false });
-            const fit = (byId || []).filter((t: any) => { const c = catOfGrades(t.grades); return c === sv.cat || c === 'all'; });
-            const hit = fit.find((t: any) => String(t.variant).includes('+')) || fit[0];
-            if (hit) test = hit;
-          }
         } else {
           const { data: t } = await admin.from('crm_tests').select('*').eq('code', String(body.code || '')).eq('active', true).maybeSingle();
           if (t?.kind === 'school') return json({ ok: false, error: 'Maktab testlari faqat nazoratchilar bo‘limida' }, 403);
@@ -264,6 +256,8 @@ Deno.serve(async req => {
       // ================= 🧒 KIDS MOCK NATIJALARINI YUBORISH (ustoz / nazoratchi) =================
       case 'mList':
       case 'mSend':
+      case 'mTest':
+      case 'mScan':
       case 'mSave': {
         const p = await getProctor();
         if (!p) return json({ ok: false, error: 'Bu bo‘lim ustoz va nazoratchilar uchun. Botda “👮 Nazorat” orqali raqamingizni tasdiqlang.' }, 403);
@@ -279,7 +273,7 @@ Deno.serve(async req => {
         const haveReg = new Set(all.map(m => Number(m.regId)).filter(Boolean));
         for (const g of sregs || []) if (!haveReg.has(Number(g.id))) all.push({ id: 700000000 + Number(g.id), fullName: g.full_name, room: g.room, session: g.session, phone: g.phone, regId: g.id, subject1: g.subject1, level: g.level, subject2: g.subject2, level2: g.level2, teacher: g.teacher, q1: 0, q2: 0, score: 0, _new: true });
         const regIds = [...new Set(all.map(m => Number(m.regId)).filter(Boolean))];
-        const { data: regs } = regIds.length ? await admin.from('crm_mock_registrations').select('id,chat_id,full_name,status,subject1,level,subject2,level2').in('id', regIds) : { data: [] as any[] };
+        const { data: regs } = regIds.length ? await admin.from('crm_mock_registrations').select('id,chat_id,full_name,status,subject1,level,subject2,level2,grade,teacher,phone').in('id', regIds) : { data: [] as any[] };
         const regBy = new Map((regs || []).map((r: any) => [Number(r.id), r]));
         const hasScore = (m: any) => (Number(m.q1) || 0) + (Number(m.q2) || 0) > 0 || (Number(m.score) || 0) > 0;
         // O'rinlar: sessiya va xona bo'yicha (bir xil ball — bir xil o'rin)
@@ -291,6 +285,7 @@ Deno.serve(async req => {
           const reg = regBy.get(Number(m.regId));
           return { id: m.id, name: m.fullName, room: m.room || '', q1: Number(m.q1) || 0, q2: Number(m.q2) || 0, score: Number(m.score) || 0,
             subject1: m.subject1 || reg?.subject1 || 'Matematika', level: m.level || reg?.level || '', subject2: m.subject2 || reg?.subject2 || 'Ingliz tili', level2: m.level2 || reg?.level2 || '',
+            grade: m.grade || reg?.grade || '', teacher: m.teacher || reg?.teacher || '', phone: m.phone || reg?.phone || '',
             regId: m.regId || null, chat: reg?.chat_id || null, cancelled: reg?.status === 'Bekor', hasScore: hasScore(m), sentAt: m.resultSentAt || null,
             rank: sessRank.map.get(m.id) || null, rankN: sessRank.n, roomRank: roomRanks.get(m.room || '')?.map.get(m.id) || null, roomN: roomRanks.get(m.room || '')?.n || 0 };
         }).sort((a, b) => b.score - a.score || String(a.name).localeCompare(String(b.name)));
@@ -304,6 +299,36 @@ Deno.serve(async req => {
           `🏆 Umumiy ball: <b>${x.score}</b> / ${maxScore}\n` +
           (x.rank ? `${medal(x.rank)} Imtihonda: <b>${x.rank}-o‘rin</b> (${x.rankN} ta ishtirokchi)${x.roomRank ? `\n🚪 Xonada: ${x.roomRank}-o‘rin (${x.roomN} ta)` : ''}\n` : '') +
           `\n${x.rank && x.rank <= 3 ? '🎉 Tabriklaymiz! Farzandingiz eng yaxshi natija ko‘rsatganlar qatorida!' : '👏 Ishtirokingiz uchun rahmat! Keyingi imtihonda yanada yuqori natija tilaymiz.'}\n\n<i>Registan LC — you belong here! 🧡</i>\nSavollar bo‘lsa: /aloqa`;
+        // 📸 Titul skaneri: o'quvchining arizasidagi fanlar va darajalar bo'yicha test tanlanadi
+        if (body.action === 'mTest' || body.action === 'mScan') {
+          const id = Number(body.id);
+          const m = all.find(x => x.id === id);
+          if (!m) return json({ ok: false, error: 'O‘quvchi topilmadi' }, 404);
+          const { data: reg } = m.regId ? await admin.from('crm_mock_registrations').select('*').eq('id', Number(m.regId)).maybeSingle() : { data: null };
+          if (!reg) return json({ ok: false, error: 'O‘quvchining arizasi topilmadi — natijani ✍️ qo‘lda kiriting' });
+          const exact = variantOf(reg.subject1, reg.level, reg.subject2, reg.level2);
+          const { data: ts } = await admin.from('crm_tests').select('*').eq('active', true).in('variant', [exact, baseVariant(reg.subject1, reg.level)]).order('created_at', { ascending: false });
+          const test: any = pickKmTest(ts || [], exact, reg);
+          const who = `${reg.subject1 || 'Matematika'} (${reg.level || 'Oson'}) + ${reg.subject2 || 'Ingliz tili'} (${reg.level2 || 'Oson'})`;
+          if (!test) return json({ ok: false, error: `${who} uchun faol test (javob kaliti) hali kiritilmagan` });
+          if (body.action === 'mTest') return json({ ok: true, test: { num_questions: test.num_questions, num_options: test.num_options || 4, title: test.title, variant: test.variant }, who });
+          const answers = String(body.answers || '').toUpperCase().replace(/[^A-E*\-]/g, '').slice(0, test.num_questions);
+          if (answers.length !== Number(test.num_questions)) return json({ ok: false, error: 'Varaq to‘liq o‘qilmadi' });
+          const g = gradeAnswers(answers, test);
+          const q1 = Number(test.q1_count) ? g.q1 : g.correct, q2 = Number(test.q1_count) ? g.q2 : 0;
+          const { data: cur } = await admin.from('crm_mock_students').select('data').eq('id', id).maybeSingle();
+          const prev: any = cur?.data || {};
+          const changed = Number(prev.q1) !== q1 || Number(prev.q2) !== q2;
+          const { _new, ...base } = m as any;
+          const dataNew = { ...base, ...prev, id, q1, q2, score: g.score, source: 'miniapp-scan', testCode: test.code, enteredBy: p.full_name, enteredAt: new Date().toISOString(),
+            subject1: reg.subject1 || 'Matematika', level: reg.level || 'Oson', subject2: reg.subject2 || 'Ingliz tili', level2: reg.level2 || 'Oson', ...(changed ? { resultSentAt: null } : {}) };
+          const { error } = await admin.from('crm_mock_students').upsert({ id, data: dataNew });
+          if (error) return json({ ok: false, error: error.message });
+          await admin.from('crm_omr_submissions').insert({ test_code: test.code, source: 'miniapp-proctor-km', chat_id: chatId, student_name: reg.full_name, answers,
+            correct: g.correct, q1_correct: g.q1, q2_correct: g.q2, score: g.score, proctor_id: p.id, mock_student_id: id, details: { wrong: g.wrong, regId: reg.id } });
+          return json({ ok: true, who, q1, q2, score: g.score, correct: g.correct, total: g.total, changed,
+            wrong: g.wrong.map(w => ({ q: w.q, given: w.given, right: w.right })) });
+        }
         if (body.action === 'mSave') {
           const id = Number(body.id);
           const m = all.find(x => x.id === id);

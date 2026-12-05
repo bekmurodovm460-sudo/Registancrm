@@ -581,14 +581,26 @@
       $('pm-list').innerHTML = L.map(x => `
         <div class="flex items-center gap-2 p-3 rounded-2xl" style="border:1.5px solid var(--line)">
           <div class="text-lg w-9 text-center font-black">${pmMedal(x.rank)}</div>
-          <div class="flex-1 min-w-0">
+          <div class="flex-1 min-w-0 cursor-pointer" data-pme="${x.id}">
             <div class="font-extrabold truncate">${esc(x.name)}</div>
             <div class="text-xs muted">${esc(x.room)} · ${x.q1}+${x.q2} → <b>${x.score}</b>/${r.maxScore} · ${pmStatus(x)}</div>
           </div>
+          <button type="button" class="chip px-3" data-pmscan="${x.id}" title="Titulni skanerlash">📸</button>
           <button type="button" class="chip px-3" data-pme="${x.id}" title="Natijani kiritish">✍️</button>
           ${x.hasScore && x.chat && !x.cancelled ? `<button type="button" class="chip px-3" data-pms="${x.id}">${x.sentAt ? '🔁' : '📨'}</button>` : ''}
         </div>
         <div id="pme-${x.id}" class="hidden p-3 rounded-2xl space-y-2" style="background:var(--soft)">
+          <div class="p-3 rounded-2xl space-y-1" style="background:var(--card,#fff);border:1.5px solid var(--line)">
+            <div class="font-black">${esc(x.name)}</div>
+            <div class="text-xs muted">${x.grade ? `🎒 ${esc(x.grade)}-sinf · ` : ''}🚪 ${esc(x.room || '—')}${x.teacher ? ` · 👩‍🏫 ${esc(x.teacher)}` : ''}${x.phone ? ` · 📞 ${esc(x.phone)}` : ''}</div>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <span class="pill">${pmIcon(x.subject1)} ${esc(x.subject1)} · <b>${esc(x.level || '—')}</b></span>
+              <span class="pill">${pmIcon(x.subject2)} ${esc(x.subject2)} · <b>${esc(x.level2 || '—')}</b></span>
+            </div>
+          </div>
+          <button type="button" class="btn" data-pmscan="${x.id}">📸 Titulni skanerlash (${esc(x.subject1)} ${esc(x.level || '')} + ${esc(x.subject2)} ${esc(x.level2 || '')})</button>
+          <div id="pmr-${x.id}" class="text-sm"></div>
+          <div class="text-xs font-extrabold muted pt-1">yoki qo‘lda kiriting:</div>
           <div class="grid grid-cols-2 gap-2">
             <label><span>${esc(x.subject1)}${x.level ? ` (${esc(x.level)})` : ''} · 0–${r.rules.q1}</span><input class="inp" type="number" inputmode="numeric" min="0" max="${r.rules.q1}" data-q1="${x.id}" value="${x.hasScore ? x.q1 : ''}" placeholder="0" /></label>
             <label><span>${esc(x.subject2)}${x.level2 ? ` (${esc(x.level2)})` : ''} · 0–${r.rules.q2}</span><input class="inp" type="number" inputmode="numeric" min="0" max="${r.rules.q2}" data-q2="${x.id}" value="${x.hasScore ? x.q2 : ''}" placeholder="0" /></label>
@@ -600,7 +612,9 @@
       $('pm-send').disabled = !pending;
       $('pm-send').textContent = pending ? `📨 Yuborilmaganlarga yuborish (${pending})` : (s.sent ? '✅ Hammasiga yuborilgan' : 'Yuboriladigan natija yo‘q');
       document.querySelectorAll('[data-pms]').forEach(b => b.onclick = () => pmSend([Number(b.dataset.pms)]));
-      document.querySelectorAll('[data-pme]').forEach(b => b.onclick = () => { haptic(); const box = $('pme-' + b.dataset.pme); box.classList.toggle('hidden'); box.querySelector('input')?.focus(); });
+      document.querySelectorAll('[data-pme]').forEach(b => b.onclick = () => { haptic(); const box = $('pme-' + b.dataset.pme); box.classList.toggle('hidden'); });
+      document.querySelectorAll('[data-pmscan]').forEach(b => b.onclick = () => pmScan(Number(b.dataset.pmscan)));
+      Object.entries(pmLast).forEach(([id, h]) => { const box = $('pme-' + id), o = $('pmr-' + id); if (box && o) { box.classList.remove('hidden'); o.innerHTML = h; } });
       const calc = id => { const a = Number(document.querySelector(`[data-q1="${id}"]`).value) || 0, c = Number(document.querySelector(`[data-q2="${id}"]`).value) || 0; return Math.round((a * r.rules.w1 + c * r.rules.w2) * 10) / 10; };
       document.querySelectorAll('[data-q1],[data-q2]').forEach(inp => inp.oninput = () => { const id = inp.dataset.q1 || inp.dataset.q2; document.querySelector(`[data-sc="${id}"]`).innerHTML = `Jami ball: <b>${calc(id)}</b> / ${r.maxScore}`; });
       document.querySelectorAll('[data-pmsave]').forEach(b => b.onclick = async () => {
@@ -614,6 +628,39 @@
         if (res.ok) pmLoad(); else { b.disabled = false; b.textContent = '💾 Saqlash'; }
       });
     }
+    const pmIcon = n => ({ 'Matematika': '📐', 'Ingliz tili': '🇬🇧', 'Rus tili': '🇷🇺' }[n] || '📘');
+    // 📸 Titulni skanerlash: test o'quvchining arizasidagi daraja bo'yicha (server tanlaydi), javoblar telefonda o'qiladi
+    let pmScanId = null; const pmLast = {};
+    const pmFile = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', capture: 'environment' });
+    pmFile.style.display = 'none'; document.body.appendChild(pmFile);
+    function pmScan(id) {
+      pmScanId = id; haptic();
+      const box = $('pme-' + id); box?.classList.remove('hidden');
+      pmFile.value = ''; pmFile.click();
+    }
+    pmFile.onchange = async () => {
+      const file = pmFile.files[0], id = pmScanId; if (!file || !id) return;
+      const out = $('pmr-' + id), ses = $('pm-session').value;
+      out.innerHTML = '⏳ Test aniqlanmoqda…';
+      try {
+        const t = await api('mTest', { session: ses, id });
+        if (!t.ok) { out.innerHTML = '⚠️ ' + esc(t.error); haptic('err'); return; }
+        out.innerHTML = `⏳ ${esc(t.who)} · varaq o‘qilmoqda…`;
+        const img = await fileToGray(file);
+        const read = readSheet(img, { numQuestions: t.test.num_questions, numOptions: t.test.num_options });
+        if (!read.ok) { out.innerHTML = '⚠️ ' + esc(read.error); haptic('err'); return; }
+        const r = await api('mScan', { session: ses, id, answers: read.answers });
+        if (!r.ok) { out.innerHTML = '⚠️ ' + esc(r.error); haptic('err'); return; }
+        haptic('ok');
+        const wrong = r.wrong.slice(0, 80).map(w => `<span class="key-cell text-xs"><b>${w.q}</b> ${w.given === '-' ? '∅' : w.given === '*' ? '2×' : esc(w.given)}→<b>${esc(w.right)}</b></span>`).join(' ');
+        out.innerHTML = `<div class="p-3 rounded-2xl" style="border:1.5px solid var(--line)"><div class="text-xs muted">${esc(r.who)}</div>
+          <div class="text-2xl font-black" style="color:var(--brand)">${r.score} ball</div>
+          <div class="text-sm">${r.correct}/${r.total} to‘g‘ri · 1-fan: <b>${r.q1}</b> · 2-fan: <b>${r.q2}</b></div>
+          ${wrong ? `<details class="mt-1"><summary class="text-xs font-bold cursor-pointer">❌ Xatolar (${r.wrong.length})</summary><div class="flex flex-wrap gap-1 mt-1">${wrong}</div></details>` : '<div class="text-sm">🎉 Hammasi to‘g‘ri</div>'}
+          <div class="text-xs muted mt-1">✅ Saqlandi${r.changed ? ' · ota-onaga yuborishga tayyor' : ''}</div></div>`;
+        pmLast[id] = out.innerHTML; pmLoad();
+      } catch (e) { out.innerHTML = '⚠️ Rasmni o‘qib bo‘lmadi: ' + esc(e.message); haptic('err'); }
+    };
     function pmConfirm(text) { return new Promise(res => tg?.showConfirm ? tg.showConfirm(text, ok => res(ok)) : res(confirm(text))); }
     async function pmSend(ids) {
       const n = ids ? ids.length : pmData.list.filter(x => x.hasScore && x.chat && !x.sentAt && !x.cancelled).length;

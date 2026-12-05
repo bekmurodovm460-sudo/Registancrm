@@ -16,22 +16,6 @@ export const MARKERS = [
 // Yo'nalish belgisi (faqat yuqori-chap marker yonida)
 export const ORIENT_MARK = { x: 27, y: 14, size: 5 };
 export const LETTERS = ['A', 'B', 'C', 'D', 'E'];
-// Varaq ID (Kids Mock titul): yuqori qatorda 6 ta kichik kvadrat (bo'yalgani = 1, chapdan katta bit).
-// Kodlar 3 bitli va o'zaro 4 bitga farq qiladi — 1 bit xato bo'lsa ham to'g'ri aniqlanadi.
-export const ID_MARKS = { y: 14, x0: 150, pitch: 5.2, size: 3.4, n: 6 };
-export const SHEET_IDS = {
-  25: { cat: 'c23', level: 'OSON', label: '2-3 sinflar · Oson' },
-  42: { cat: 'c23', level: 'QIYIN', label: '2-3 sinflar · Qiyin' },
-  52: { cat: 'c46', level: 'OSON', label: '4-6 sinflar · Oson' },
-  7: { cat: 'c46', level: 'QIYIN', label: '4-6 sinflar · Qiyin' },
-};
-const bitCount = v => { let c = 0; while (v) { c += v & 1; v >>= 1; } return c; };
-// O'qilgan bitlardan eng yaqin ma'lum ID (≤1 bit farq); topilmasa null
-export function decodeSheetId(raw) {
-  let best = null;
-  for (const k of Object.keys(SHEET_IDS)) { const d = bitCount(Number(k) ^ raw); if (d <= 1 && (!best || d < best.d)) best = { id: Number(k), d }; }
-  return best ? best.id : null;
-}
 
 export function getLayout(numQuestions, numOptions = 4) {
   // ≤60 savol: 1–3 ustun (avvalgidek); 61–100 savol: 4 ustun (Kids Mock 80 savol)
@@ -269,7 +253,7 @@ function quadArea(p) {
  * Varaqni o'qish.
  * @param {{gray:Uint8Array,width:number,height:number}} img
  * @param {{numQuestions:number,numOptions?:number}} opts
- * @returns {{ok:boolean,error?:string,answers?:string,fills?:number[][],rotation?:number,threshold?:number,sheetId?:number|null,idRaw?:number,idFills?:number[]}}
+ * @returns {{ok:boolean,error?:string,answers?:string,fills?:number[][],rotation?:number,threshold?:number}}
  */
 export function readSheet(img, opts) {
   const numQuestions = Number(opts.numQuestions);
@@ -343,17 +327,7 @@ export function readSheet(img, opts) {
     else if (second && second[0] >= MARK && second[0] > top[0] * 0.75) answers += '*';
     else answers += LETTERS[top[1]];
   });
-  // Varaq ID belgilari (bo'lsa)
-  let raw = 0;
-  const idFills = [];
-  for (let i = 0; i < ID_MARKS.n; i++) {
-    const x = ID_MARKS.x0 + i * ID_MARKS.pitch;
-    const c = H(x, ID_MARKS.y), e = H(x + ID_MARKS.size / 2, ID_MARKS.y);
-    const f = diskFill(bin, w, h, c.x, c.y, Math.hypot(e.x - c.x, e.y - c.y) * 0.6);
-    idFills.push(Math.round(f * 100) / 100);
-    raw = (raw << 1) | (f >= 0.6 ? 1 : 0);
-  }
-  return { ok: true, answers, fills, rotation: best.rot, threshold: thr, sheetId: decodeSheetId(raw), idRaw: raw, idFills };
+  return { ok: true, answers, fills, rotation: best.rot, threshold: thr };
 }
 
 /** Kalit bilan solishtirish */
