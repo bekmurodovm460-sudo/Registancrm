@@ -1016,6 +1016,7 @@ async function kmRooms(chatId: number, t: Teacher, msgId?: number) {
   if (dups.length) kb.push([ib(`👯 Dublikatlar (${dups.length})`, 'trd')]);
   if (bek) kb.push([ib(`❌ Bekor qilinganlar (${bek})`, 'trb:0')]);
   kb.push([ib(`📄 Yakuniy ro‘yxat (keladi: ${yes})`, 'trf')]);
+  kb.push([ib('🗂 Toifalar: 2–3 · 4–6 (7–8) sinf — darajalar', 'trcat')]);
   kb.push([ib('📦 Test va titul fayllari', 'trtf')]);
   kb.push([ib('🔀 Guruh bo‘yicha qayta taqsimlash', 'trm')]);
   kb.push([ib('🔄 Raqamlarni Edutizim’dan yangilash', 'trph')]);
@@ -1293,6 +1294,41 @@ async function kmNotifyStaff(session: string, by: string) {
   return { ok: true, sent, failed, rooms, missing: missing.length };
 }
 // 📄 Yakuniy ro'yxat: "Boraman" deganlar (bekor emas), xonalar bo'yicha — matn + Excel + PDF, faqat bosgan menejerga
+// 🗂 Toifalar: 2-3 sinf va 4-8 sinf; har birida fan+daraja kombinatsiyalari soni (test nusxalari uchun)
+const KM_CATS = [{ key: 'c23', name: '2–3 sinflar' }, { key: 'c48', name: '4–6 sinflar (7–8 ham)' }];
+const kmCatOf = (g: unknown) => { const n = parseInt(String(g ?? ''), 10); return n >= 4 ? 'c48' : 'c23'; };
+const kmAb = (s: string) => ({ 'Matematika': 'Mat', 'Ingliz tili': 'Ing', 'Rus tili': 'Rus' } as Record<string, string>)[s] || s;
+const kmLv = (l: unknown) => /qiyin/i.test(String(l)) ? '🔴 Qiyin' : /oson/i.test(String(l)) ? '🟢 Oson' : '⚪ —';
+const kmCatCombo = (r: any) => `${kmAb(r.subject1)} ${kmLv(r.level)} + ${kmAb(r.subject2)} ${kmLv(r.level2)}`;
+function kmCatGroups(act: any[]) {
+  const ord = (r: any) => (r.subject1 === 'Rus tili' ? 10 : 0) + (/qiyin/i.test(r.level) ? 2 : 0) + (/qiyin/i.test(r.level2) ? 1 : 0);
+  return KM_CATS.map(c => {
+    const rs = act.filter(r => kmCatOf(r.grade) === c.key);
+    const m = new Map<string, any[]>();
+    rs.slice().sort((a, b) => ord(a) - ord(b)).forEach(r => { const k = kmCatCombo(r); m.set(k, [...(m.get(k) || []), r]); });
+    return { ...c, total: rs.length, combos: [...m.entries()].map(([label, list]) => ({ label, list })) };
+  });
+}
+async function kmCategories(chatId: number, t: Teacher, msgId?: number) {
+  const c = await roomsCtx(t);
+  const G = kmCatGroups(c.act);
+  const kb: any[] = [];
+  let text = `🗂 <b>Toifalar bo‘yicha</b> · ${esc(c.session)}\n👥 Jami: <b>${c.act.length}</b> (bekor va kela olmaydiganlarsiz)\n`;
+  G.forEach((g, gi) => {
+    text += `\n📚 <b>${g.name}</b> — ${g.total} ta\n` + (g.combos.map(x => `   • ${x.label}: <b>${x.list.length}</b>`).join('\n') || '   —');
+    g.combos.forEach((x, xi) => kb.push([ib(`${g.name.split(' ')[0]} · ${x.label} (${x.list.length})`, `trcl:${gi}:${xi}`)]));
+  });
+  text += '\n\nKombinatsiyani bossangiz — o‘quvchilar ro‘yxati (xonasi bilan) chiqadi.';
+  kb.push([ib('🔄 Yangilash', 'trcat'), ib('⬅️ Xonalar', 'trl')]);
+  await sendOrEdit(chatId, msgId, text, { inline_keyboard: kb });
+}
+async function kmCategoryList(chatId: number, t: Teacher, gi: number, xi: number, msgId?: number) {
+  const c = await roomsCtx(t);
+  const g = kmCatGroups(c.act)[gi], x = g?.combos[xi];
+  if (!x) return kmCategories(chatId, t, msgId);
+  const lines = x.list.map((r, i) => `${i + 1}. ${esc(r.full_name)} · ${esc(r.grade || '')} · 🚪 ${esc(r.room || NAV)}`);
+  await sendOrEdit(chatId, msgId, `📚 <b>${g.name}</b>\n${x.label} — <b>${x.list.length}</b> ta\n\n${lines.join('\n')}`.slice(0, 4000), { inline_keyboard: [[ib('⬅️ Toifalar', 'trcat')]] });
+}
 async function kmFinalList(chatId: number, t: Teacher) {
   const session = await teacherSession(t);
   const [rooms, sch] = [await getSetting<Room[]>('mockRooms', DEF_ROOMS), ((await getSetting<Record<string, any>>('mockSchedule', {})) || {})[session] || {}];
@@ -3881,7 +3917,7 @@ async function routeCallback(q: any) {
     if (tt) { await send(tt.chat_id, `✅ <b>${esc(tt.full_name)}</b>, siz ustoz sifatida tasdiqlandingiz!`, { reply_markup: MENU }); await teacherHome(tt.chat_id, tt as Teacher); }
     return void send(chatId, `✅ Ustoz tasdiqlandi: ${esc(bt?.full_name || data.slice(3))}`);
   }
-  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trp:|trlv:|trsk:|tra:|trc:|trn:|trsx:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:|tsmy:|tsmgo:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trf', 'trtf', 'trd', 'trph', 'trk', 'trq', 'trxl', 'trs', 'trsd', 'trst', 'trsp', 'trsr', 'trsn', 'trss', 'trsw', 'trswy', 'tt', 'tn', 'ktn', 'kts', 'tsm', 'tsp'].includes(data)) {
+  if (/^(tm:|tp:|tl:|tgr:|t2:|tss:|tq:|tsd:|tbk:|tbo:|tlg:|tmt:|tpp:|trr:|tre:|trv:|trx:|trxy:|tru:|trb:|trp:|trlv:|trsk:|tra:|trc:|trn:|trsx:|trcl:|trdel:|trdely:|tdl:|tdly:|tcx:|tcxy:|tt:|ttf:|ttk:|ttp:|ttx:|ttxy:|tnc:|tnv:|tnt:|tsmy:|tsmgo:)/.test(data) || ['tse', 'tsa', 'tmg', 'tmx', 'tpx', 'trm', 'trmok', 'trl', 'trf', 'trtf', 'trcat', 'trd', 'trph', 'trk', 'trq', 'trxl', 'trs', 'trsd', 'trst', 'trsp', 'trsr', 'trsn', 'trss', 'trsw', 'trswy', 'tt', 'tn', 'ktn', 'kts', 'tsm', 'tsp'].includes(data)) {
     const t = await getActor(q.from?.id);
     if (!t || t.status !== 'active') return void send(chatId, '⛔ Avval “👩‍🏫 Ustozlar” bo‘limida Edutizim raqamingiz bilan ulaning.', { reply_markup: MENU });
     const mid = q.message?.message_id as number | undefined;
@@ -3904,6 +3940,8 @@ async function routeCallback(q: any) {
       if (k === 'trm') return kmRoomPreview(chatId, t, mid);
       if (k === 'trmok') return kmRoomApply(chatId, t, mid);
       if (k === 'trl') return kmRooms(chatId, t, mid);
+      if (k === 'trcat') return kmCategories(chatId, t, mid);
+      if (k === 'trcl') return kmCategoryList(chatId, t, Number(a), Number(b), mid);
       if (k === 'trtf') { await tg(await token(), 'answerCallbackQuery', { callback_query_id: q.id, text: 'Yuborilmoqda…' }).catch(() => {}); return kmSendFiles(chatId); }
       if (k === 'trf') { await tg(await token(), 'answerCallbackQuery', { callback_query_id: q.id, text: 'Tayyorlanmoqda…' }).catch(() => {}); return kmFinalList(chatId, t); }
       if (k === 'trr') return kmRoomView(chatId, t, Number(a), Number(b) || 0, mid);
