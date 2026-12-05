@@ -122,3 +122,12 @@ Botning chap pastki burchagidagi **📱 Ilova** tugmasi ochadi (`setChatMenuButt
 - **🔑 Javoblar** — faqat e’lon qilingan kalitlar.
 
 Backend: `supabase/functions/miniapp` — har bir so‘rov Telegram `initData` HMAC imzosi bilan tekshiriladi (24 soat); kalit e’lon qilinmaguncha mijozga yuborilmaydi.
+
+## 🖨 Printer boti (@Printerglobus)
+
+Ustozlar rasm/fayl/matn yuboradi → bot nusxa sonini so‘raydi → printer xodimiga yuboradi → xodim «✅ Tayyor» bosadi → ustozga xabar boradi.
+
+1. `supabase functions deploy print-bot --no-verify-jwt`, migratsiya `060_print_requests.sql`.
+2. `crm_secrets` ga qo‘shing: `printer_bot_token` (BotFather tokeni) va `printer_pin` (o‘zingiz o‘ylagan kod).
+3. Webhook: `https://<loyiha>.functions.supabase.co/print-bot?setup=<PIN>` manzilini brauzerda oching.
+4. Printer xodimi botga `/printer <PIN>` yozadi — shu chat printer bo‘ladi.

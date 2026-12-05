@@ -1,0 +1,151 @@
+// =========================================================
+// @Printerglobus — ustozlar chop etish kerak narsani yuboradi,
+// bot nusxa sonini so'raydi va printer xodimiga xabar beradi.
+//  Ustoz: rasm / fayl / matn yuboradi → nusxa soni → "Printerga yuborildi"
+//  Printer xodimi: fayl + ustoz ismi + nusxa soni keladi → ✅ Tayyor → ustozga xabar
+// Sozlash: crm_secrets: printer_bot_token, printer_pin (printer chatni ulash uchun)
+//          printer chat: printer xodimi botga  /printer <PIN>  yozadi
+// =========================================================
+import { admin, getSecret, tg, webhookSecret } from '../_shared/common.ts';
+
+const esc = (s: string) => String(s || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
+const COPIES = [1, 2, 5, 10, 15, 20, 25, 30];
+
+async function printerChat(): Promise<string> {
+  return await getSecret('printer_chat_id');
+}
+
+async function teacherName(chatId: number, from: any): Promise<string> {
+  const { data } = await admin.from('crm_secrets').select('value').eq('key', 'printer_teacher_' + chatId).maybeSingle();
+  return (data?.value as string) || '';
+}
+
+const copiesKb = (id: number) => ({
+  inline_keyboard: [
+    COPIES.slice(0, 4).map(n => ({ text: String(n), callback_data: `c:${id}:${n}` })),
+    COPIES.slice(4).map(n => ({ text: String(n), callback_data: `c:${id}:${n}` })),
+    [{ text: '✍️ Boshqa son', callback_data: `c:${id}:0` }, { text: '❌ Bekor', callback_data: `x:${id}` }]
+  ]
+});
+
+async function sendToPrinter(t: string, r: any) {
+  const pc = await printerChat();
+  if (!pc) return false;
+  const cap = `🖨 <b>Chop etish #${r.id}</b>\n👩‍🏫 ${esc(r.teacher)}\n📄 Nusxa: <b>${r.copies}</b>` + (r.note ? `\n📝 ${esc(r.note)}` : '');
+  const reply_markup = { inline_keyboard: [[{ text: '✅ Tayyor', callback_data: `d:${r.id}` }]] };
+  let res: any;
+  if (r.kind === 'photo') res = await tg(t, 'sendPhoto', { chat_id: pc, photo: r.file_id, caption: cap, parse_mode: 'HTML', reply_markup });
+  else if (r.kind === 'document') res = await tg(t, 'sendDocument', { chat_id: pc, document: r.file_id, caption: cap, parse_mode: 'HTML', reply_markup });
+  else res = await tg(t, 'sendMessage', { chat_id: pc, text: cap, parse_mode: 'HTML', reply_markup });
+  return !!res?.ok;
+}
+
+async function finalize(t: string, r: any, copies: number) {
+  await admin.from('crm_print_requests').update({ copies, status: 'sent', sent_at: new Date().toISOString() }).eq('id', r.id);
+  r.copies = copies;
+  const ok = await sendToPrinter(t, r);
+  await tg(t, 'sendMessage', {
+    chat_id: r.chat_id,
+    text: ok ? `✅ #${r.id} printerga yuborildi (${copies} nusxa). Tayyor bo‘lganda xabar beraman.`
+             : `⚠️ #${r.id} saqlandi, lekin printer xodimi hali botga ulanmagan. Administratorga ayting.`
+  });
+}
+
+async function handleMessage(t: string, m: any) {
+  const chatId = m.chat.id;
+  const text = (m.text || '').trim();
+  const from = [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || m.from?.username || String(chatId);
+
+  // printer xodimini ulash
+  if (text.startsWith('/printer')) {
+    const pin = await getSecret('printer_pin');
+    if (!pin || text.split(/\s+/)[1] !== pin) return tg(t, 'sendMessage', { chat_id: chatId, text: '❌ PIN noto‘g‘ri.' });
+    await admin.from('crm_secrets').upsert({ key: 'printer_chat_id', value: String(chatId) });
+    return tg(t, 'sendMessage', { chat_id: chatId, text: '✅ Bu chat printer sifatida ulandi. Endi chop etish so‘rovlari shu yerga keladi.' });
+  }
+
+  // "Boshqa son" kutilyaptimi?
+  const { data: wait } = await admin.from('crm_print_requests').select('*').eq('chat_id', chatId).eq('status', 'draft').is('copies', null).eq('note', '__ask__').maybeSingle();
+  if (wait && /^\d{1,3}$/.test(text) && +text > 0) {
+    const { data: r } = await admin.from('crm_print_requests').select('*').eq('id', wait.id).single();
+    await admin.from('crm_print_requests').update({ note: '' }).eq('id', wait.id);
+    return finalize(t, { ...r, note: '' }, +text);
+  }
+
+  // ustoz ismi
+  const name = await teacherName(chatId, m.from);
+  if (text === '/start' || !name) {
+    if (text === '/start' || !text || text.startsWith('/')) {
+      return tg(t, 'sendMessage', { chat_id: chatId, text: '👋 Assalomu alaykum! Chop etish kerak bo‘lgan narsani yuboring.\n\nAvval ism-familiyangizni yozing (masalan: <i>Dilfuza Karimova</i>).', parse_mode: 'HTML' });
+    }
+    if (!name) {
+      await admin.from('crm_secrets').upsert({ key: 'printer_teacher_' + chatId, value: text.slice(0, 60) });
+      return tg(t, 'sendMessage', { chat_id: chatId, text: `Rahmat, ${esc(text)}! 📎 Endi rasm, fayl (PDF/Word) yoki matn yuboring — men printerga yetkazaman.` });
+    }
+  }
+  if (!name) return;
+
+  // yangi so'rov: rasm / fayl / matn (izoh = caption)
+  let kind = 'text', file_id: string | null = null, file_name: string | null = null;
+  if (m.photo?.length) { kind = 'photo'; file_id = m.photo[m.photo.length - 1].file_id; }
+  else if (m.document) { kind = 'document'; file_id = m.document.file_id; file_name = m.document.file_name || null; }
+  else if (!text || text.startsWith('/')) return tg(t, 'sendMessage', { chat_id: chatId, text: 'Rasm, fayl yoki matn yuboring.' });
+  const note = (kind === 'text' ? text : (m.caption || '')).slice(0, 500);
+  const { data: r, error } = await admin.from('crm_print_requests').insert({ chat_id: chatId, teacher: name, kind, file_id, file_name, note }).select('id').single();
+  if (error || !r) return tg(t, 'sendMessage', { chat_id: chatId, text: '⚠️ Xatolik, qayta urinib ko‘ring.' });
+  return tg(t, 'sendMessage', { chat_id: chatId, text: `🖨 So‘rov #${r.id}. Nechta nusxa kerak?`, reply_markup: copiesKb(r.id) });
+}
+
+async function handleCallback(t: string, q: any) {
+  const [act, idS, nS] = String(q.data || '').split(':');
+  const id = +idS;
+  const { data: r } = await admin.from('crm_print_requests').select('*').eq('id', id).maybeSingle();
+  const done = (text = '') => tg(t, 'answerCallbackQuery', { callback_query_id: q.id, text });
+  if (!r) return done('Topilmadi');
+  const chatId = q.message?.chat?.id;
+  const mid = q.message?.message_id;
+
+  if (act === 'c' && r.status === 'draft' && chatId === r.chat_id) {
+    const n = +nS;
+    if (!n) {
+      await admin.from('crm_print_requests').update({ note: '__ask__' }).eq('id', id);
+      await done();
+      return tg(t, 'sendMessage', { chat_id: chatId, text: 'Nusxa sonini raqam bilan yozing (masalan: 12).' });
+    }
+    await tg(t, 'editMessageReplyMarkup', { chat_id: chatId, message_id: mid, reply_markup: { inline_keyboard: [] } });
+    await done();
+    return finalize(t, r, n);
+  }
+  if (act === 'x' && r.status === 'draft' && chatId === r.chat_id) {
+    await admin.from('crm_print_requests').delete().eq('id', id);
+    await tg(t, 'editMessageText', { chat_id: chatId, message_id: mid, text: `❌ #${id} bekor qilindi.` });
+    return done();
+  }
+  if (act === 'd' && String(chatId) === await printerChat() && r.status === 'sent') {
+    await admin.from('crm_print_requests').update({ status: 'done', done_at: new Date().toISOString() }).eq('id', id);
+    await tg(t, 'editMessageReplyMarkup', { chat_id: chatId, message_id: mid, reply_markup: { inline_keyboard: [[{ text: '✅ Tayyor (xabar berildi)', callback_data: 'n' }]] } });
+    await tg(t, 'sendMessage', { chat_id: r.chat_id, text: `✅ #${id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.` });
+    return done('Ustozga xabar berildi');
+  }
+  return done();
+}
+
+Deno.serve(async req => {
+  const t = await getSecret('printer_bot_token');
+  if (!t) return new Response('no token', { status: 503 });
+  const url = new URL(req.url);
+  // bir martalik ulash: GET ?setup=<printer_pin>
+  if (req.method === 'GET') {
+    const pin = await getSecret('printer_pin');
+    if (!pin || url.searchParams.get('setup') !== pin) return new Response('forbidden', { status: 403 });
+    const r = await tg(t, 'setWebhook', { url: url.origin + url.pathname, secret_token: await webhookSecret(t), allowed_updates: ['message', 'callback_query'] });
+    return new Response(JSON.stringify(r));
+  }
+  if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await webhookSecret(t)) return new Response('forbidden', { status: 403 });
+  try {
+    const u = await req.json();
+    if (u.message) await handleMessage(t, u.message);
+    else if (u.callback_query) await handleCallback(t, u.callback_query);
+  } catch (e) { console.error('print-bot', e); }
+  return new Response('ok');
+});
