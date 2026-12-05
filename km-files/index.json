@@ -1,7 +1,35 @@
 [
  {
-  "name": "KidsMock_HAMMASI_ismli.pdf",
-  "caption": "👤 Ismli kitobchalar — hammasi bitta faylda: 49 o‘quvchi × 4 bet (1→4-xona, alifbo tartibida). Ikki tomonlama chop eting."
+  "name": "1-xona_1-varaq.pdf",
+  "caption": "👤 1-xona · 1-varaq (1–2 bet, ismli) — 12 o‘quvchi, ikki tomonlama chop eting"
+ },
+ {
+  "name": "1-xona_2-varaq.pdf",
+  "caption": "👤 1-xona · 2-varaq (3-bet + titul, ismli) — 12 o‘quvchi, ikki tomonlama chop eting"
+ },
+ {
+  "name": "2-xona_1-varaq.pdf",
+  "caption": "👤 2-xona · 1-varaq (1–2 bet, ismli) — 13 o‘quvchi, ikki tomonlama chop eting"
+ },
+ {
+  "name": "2-xona_2-varaq.pdf",
+  "caption": "👤 2-xona · 2-varaq (3-bet + titul, ismli) — 13 o‘quvchi, ikki tomonlama chop eting"
+ },
+ {
+  "name": "3-xona_1-varaq.pdf",
+  "caption": "👤 3-xona · 1-varaq (1–2 bet, ismli) — 12 o‘quvchi, ikki tomonlama chop eting"
+ },
+ {
+  "name": "3-xona_2-varaq.pdf",
+  "caption": "👤 3-xona · 2-varaq (3-bet + titul, ismli) — 12 o‘quvchi, ikki tomonlama chop eting"
+ },
+ {
+  "name": "4-xona_1-varaq.pdf",
+  "caption": "👤 4-xona · 1-varaq (1–2 bet, ismli) — 12 o‘quvchi, ikki tomonlama chop eting"
+ },
+ {
+  "name": "4-xona_2-varaq.pdf",
+  "caption": "👤 4-xona · 2-varaq (3-bet + titul, ismli) — 12 o‘quvchi, ikki tomonlama chop eting"
  },
  {
   "name": "Titul_4-6_Ingliz-qiyin_kutilmoqda.pdf",
