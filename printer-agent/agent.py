@@ -4,7 +4,14 @@ Ishga tushirish:  PRINT_URL=https://<loyiha>.functions.supabase.co/print-bot PRI
 Faqat chop etadi (boshqa buyruq bajarmaydi). Ixtiyoriy: PRINTER=<printer nomi> (Linux/Mac)."""
 import os, subprocess, sys, tempfile, time, urllib.request, json
 
-URL = os.environ["PRINT_URL"]; KEY = os.environ["PRINT_KEY"]; PRINTER = os.environ.get("PRINTER", "")
+# Sozlama: agent.py yonidagi config.json (url, key, printer) yoki PRINT_URL / PRINT_KEY / PRINTER muhit o'zgaruvchilari
+_cfg = {}
+_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+if os.path.exists(_p):
+    _cfg = json.load(open(_p, encoding="utf-8-sig"))
+URL = os.environ.get("PRINT_URL") or _cfg.get("url"); KEY = os.environ.get("PRINT_KEY") or _cfg.get("key"); PRINTER = os.environ.get("PRINTER") or _cfg.get("printer", "")
+if not URL or not KEY:
+    sys.exit("config.json topilmadi yoki url/key bo'sh. config.example.json ni config.json qilib nusxalang va to'ldiring.")
 
 def call(body):
     req = urllib.request.Request(URL, json.dumps(body).encode(), {"x-agent-key": KEY, "Content-Type": "application/json"})
