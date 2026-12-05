@@ -1,39 +1,35 @@
 [
  {
   "name": "1-xona_1-varaq.pdf",
-  "caption": "👤 1-xona · 1-varaq (1–2 bet, ismli) — 12 o‘quvchi, ikki tomonlama chop eting"
+  "caption": "👤 1-xona · 1-varaq (1–2 bet, ismli) — 15 o‘quvchi, ikki tomonlama chop eting"
  },
  {
   "name": "1-xona_2-varaq.pdf",
-  "caption": "👤 1-xona · 2-varaq (3-bet + titul, ismli) — 12 o‘quvchi, ikki tomonlama chop eting"
+  "caption": "👤 1-xona · 2-varaq (3-bet + titul, ismli) — 15 o‘quvchi, ikki tomonlama chop eting"
  },
  {
   "name": "2-xona_1-varaq.pdf",
-  "caption": "👤 2-xona · 1-varaq (1–2 bet, ismli) — 13 o‘quvchi, ikki tomonlama chop eting"
+  "caption": "👤 2-xona · 1-varaq (1–2 bet, ismli) — 16 o‘quvchi, ikki tomonlama chop eting"
  },
  {
   "name": "2-xona_2-varaq.pdf",
-  "caption": "👤 2-xona · 2-varaq (3-bet + titul, ismli) — 13 o‘quvchi, ikki tomonlama chop eting"
+  "caption": "👤 2-xona · 2-varaq (3-bet + titul, ismli) — 16 o‘quvchi, ikki tomonlama chop eting"
  },
  {
   "name": "3-xona_1-varaq.pdf",
-  "caption": "👤 3-xona · 1-varaq (1–2 bet, ismli) — 12 o‘quvchi, ikki tomonlama chop eting"
+  "caption": "👤 3-xona · 1-varaq (1–2 bet, ismli) — 15 o‘quvchi, ikki tomonlama chop eting"
  },
  {
   "name": "3-xona_2-varaq.pdf",
-  "caption": "👤 3-xona · 2-varaq (3-bet + titul, ismli) — 12 o‘quvchi, ikki tomonlama chop eting"
+  "caption": "👤 3-xona · 2-varaq (3-bet + titul, ismli) — 15 o‘quvchi, ikki tomonlama chop eting"
  },
  {
   "name": "4-xona_1-varaq.pdf",
-  "caption": "👤 4-xona · 1-varaq (1–2 bet, ismli) — 12 o‘quvchi, ikki tomonlama chop eting"
+  "caption": "👤 4-xona · 1-varaq (1–2 bet, ismli) — 15 o‘quvchi, ikki tomonlama chop eting"
  },
  {
   "name": "4-xona_2-varaq.pdf",
-  "caption": "👤 4-xona · 2-varaq (3-bet + titul, ismli) — 12 o‘quvchi, ikki tomonlama chop eting"
- },
- {
-  "name": "Titul_4-6_Ingliz-qiyin_kutilmoqda.pdf",
-  "caption": "⏳ 4-6 sinf Ingliz tili qiyin — 12 ta ismli titul (test fayli kutilmoqda)"
+  "caption": "👤 4-xona · 2-varaq (3-bet + titul, ismli) — 15 o‘quvchi, ikki tomonlama chop eting"
  },
  {
   "name": "KidsMock_2-3_Mat-Oson_Ing-Oson.pdf",
@@ -74,5 +70,13 @@
  {
   "name": "KidsMock_4-6_Rus_Mat-Qiyin.pdf",
   "caption": "📘 4-6 sinf · Rus tili + Matematika Qiyin · 4 bet (titul ichida)"
+ },
+ {
+  "name": "KidsMock_4-6_Mat-Oson_Ing-Qiyin.pdf",
+  "caption": "📘 4-6 sinf · Matematika Oson + Ingliz tili Qiyin · 4 bet (titul ichida)"
+ },
+ {
+  "name": "KidsMock_4-6_Mat-Qiyin_Ing-Qiyin.pdf",
+  "caption": "📘 4-6 sinf · Matematika Qiyin + Ingliz tili Qiyin · 4 bet (titul ichida)"
  }
 ]
