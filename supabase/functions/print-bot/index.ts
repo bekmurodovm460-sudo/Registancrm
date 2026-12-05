@@ -3,7 +3,7 @@
 // Printer chati (/printer PIN): yangi foydalanuvchilarni tasdiqlaydi, /stat, /users, /agent.
 import { zipSync, strToU8 } from 'npm:fflate@0.8.2';
 import { admin, getSecret, getSetting, tg, webhookSecret, SUPABASE_URL } from '../_shared/common.ts';
-import { materialPdf, answerKeyPdf, textPdf, pageCount, countMaterial, type Material } from '../_shared/printpdf.ts';
+import { materialPdf, answerKeyPdf, textPdf, imagePdf, pageCount, countMaterial, type Material } from '../_shared/printpdf.ts';
 import { understand, writeMaterial, checkFile, type FileCheck } from '../_shared/printai.ts';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
@@ -64,6 +64,35 @@ const tri = (v: string, cur: boolean) => v === 'yes' ? true : v === 'no' ? false
 
 // ---------- So'rov kartasi ----------
 const sheets = (r: any) => r.pages && r.copies ? Math.ceil(r.pages / (r.duplex ? 2 : 1)) * r.copies : null;
+// ---------- Aylantirish ----------
+const reqExt = (r: any) => r.kind === 'photo' ? 'jpg' : (String(r.file_name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '');
+const IMG = ['jpg', 'jpeg', 'png'], OFFICE = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'];
+function convTarget(r: any): 'pdf' | 'docx' | null {
+  if (r.source === 'convert' || !r.file_id) return null;
+  const e = reqExt(r);
+  return IMG.includes(e) || OFFICE.includes(e) ? 'pdf' : e === 'pdf' ? 'docx' : null;
+}
+const baseName = (r: any) => String(r.file_name || r.title || 'fayl').replace(/\.[a-z0-9]+$/i, '').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || 'fayl';
+async function startConvert(r: any) {
+  const to = convTarget(r);
+  if (!to) return send(r.chat_id, 'Bu faylni aylantirib bo‘lmaydi.');
+  const e = reqExt(r);
+  if (IMG.includes(e)) {
+    const bytes = await downloadFile(r.file_id).catch(() => null);
+    let pdf: Uint8Array | null = null;
+    try { pdf = bytes ? await imagePdf(bytes) : null; } catch (err) { console.error('imagePdf', String(err)); }
+    if (!pdf) return send(r.chat_id, `${who(r)}⚠️ Rasmni PDF qilib bo‘lmadi. JPG yoki PNG yuboring.`);
+    const fid = await uploadPdf(r.chat_id, pdf, baseName(r) + '.pdf', `${who(r)}📄 PDF tayyor`);
+    return fid ? undefined : send(r.chat_id, '⚠️ PDF yuborilmadi.');
+  }
+  const { data: open } = await admin.from('crm_print_requests').select('id').eq('source', 'convert').eq('file_id', r.file_id).eq('convert_to', to).in('status', ['convert', 'converting']).limit(1);
+  if (open?.length) return send(r.chat_id, `${who(r)}⏳ Bu fayl allaqachon tayyorlanmoqda.`);
+  await admin.from('crm_print_requests').insert({ chat_id: r.chat_id, user_id: r.user_id || r.chat_id, teacher: r.teacher, kind: 'document', file_id: r.file_id, file_name: r.file_name, source: 'convert', status: 'convert', convert_to: to, title: `${baseName(r)} → ${to === 'pdf' ? 'PDF' : 'Word'}` });
+  const online = await agentOnline();
+  return send(r.chat_id, `${who(r)}⏳ ${to === 'pdf' ? 'PDF' : 'Word'} fayl tayyorlanmoqda…${online ? ' Odatda 1 daqiqa ichida yuboraman.' : '\n🔴 Printer kompyuteri hozir o‘chiq — yoqilishi bilan tayyorlab yuboraman.'}`);
+}
+const WANT_PDF = /pdf\s*(qil|ga|ko‘rinish|korinish)|pdfga|pdf\s*formatga/i, WANT_DOC = /word\s*(qil|ga)|wordga|docx|vord/i;
+
 function cardText(r: any) {
   const name = r.title || r.file_name || (r.kind === 'photo' ? 'Rasm' : 'Fayl');
   const lines = [`🖨 <b>So‘rov #${r.id}</b>${r.chat_id < 0 ? ` · 👩‍🏫 ${esc(r.teacher)}` : ''}`, `📄 ${esc(name)}${r.pages ? ` · ${r.pages} sahifa` : ''}`];
@@ -82,6 +111,8 @@ function cardKb(r: any) {
   }
   rows.push([ib(r.copies ? '🔢 Nusxa' : '✍️ Boshqa son', r.copies ? `n:${r.id}` : `c:${r.id}:0`), ib(r.duplex ? '▫️ Bir tomonlama' : '↔️ Ikki tomonlama', `u:${r.id}`), ib(r.color ? '⚫ Oq-qora' : '🎨 Rangli', `k:${r.id}`)]);
   if (r.source === 'ai') rows.push([ib('🔄 Qayta yozish', `r:${r.id}`), ib('📥 Faqat saqlab qo‘yish', `s:${r.id}`)]);
+  const cv = convTarget(r);
+  if (cv) rows.push([ib(cv === 'pdf' ? '📄 PDF qilish' : '📝 Word qilish', `v:${r.id}`)]);
   rows.push([ib('❌ Bekor', `x:${r.id}`)]);
   return { inline_keyboard: rows };
 }
@@ -160,6 +191,9 @@ async function handleFile(u: User, m: any) {
   }).select('*').single();
   if (error || !r) return send(chat, '⚠️ Xatolik, qayta urinib ko‘ring.');
   await showCard(chat, r, wait?.result?.message_id);
+  // Izohda “pdf qil” / “wordga” — darhol aylantirish
+  const cv = convTarget(r);
+  if (cv && (cv === 'pdf' ? WANT_PDF : WANT_DOC).test(caption)) await startConvert(r);
 }
 
 // ---------- Matn (AI) ----------
@@ -222,7 +256,7 @@ async function statusMsg(chat: number, userId?: number) {
   let qy = admin.from('crm_print_requests').select('id,title,file_name,kind,status,copies,created_at').eq('chat_id', chat).neq('status', 'draft');
   if (userId && userId !== chat) qy = qy.eq('user_id', userId);
   const { data } = await qy.order('id', { ascending: false }).limit(5);
-  const st: Record<string, string> = { sent: '⏳ navbatda', printing: '🖨 chop etilmoqda', done: '✅ tayyor', failed: '⚠️ xato', saved: '📥 saqlangan' };
+  const st: Record<string, string> = { convert: '⏳ aylantirish navbatda', converting: '🔄 aylantirilmoqda', converted: '✅ aylantirildi', sent: '⏳ navbatda', printing: '🖨 chop etilmoqda', done: '✅ tayyor', failed: '⚠️ xato', saved: '📥 saqlangan' };
   const online = await agentOnline();
   await send(chat, `🖨 Printer: ${online ? '🟢 onlayn' : '🔴 oflayn (xodim qo‘lda chop etadi)'}\n\n${(data || []).map((r: any) => `#${r.id} · ${esc(r.title || r.file_name || r.kind)} · ${r.copies || '—'} nusxa · ${st[r.status] || r.status}`).join('\n') || 'Hali so‘rov yo‘q.'}`);
 }
@@ -436,6 +470,7 @@ async function handleCallback(q: any) {
   // Guruhda — faqat so'rov egasi (yoki admin)
   if (r.user_id && Number(r.user_id) !== q.from?.id && !await isAdmin(q.from?.id)) return done('Bu boshqa ustozning so‘rovi');
   const uid = Number(r.user_id) || chat;
+  if (act === 'v') { await done('Tayyorlanmoqda…'); return startConvert(r); }
   if (r.status !== 'draft') { await done('Bu so‘rov allaqachon yuborilgan'); return; }
   await done();
   if (act === 'c') {
@@ -461,13 +496,16 @@ async function agentApi(b: any) {
   if (b.action === 'heartbeat' || b.action === 'next') await admin.from('crm_secrets').upsert({ key: 'printer_agent_seen', value: String(Date.now()) });
   if (b.action === 'heartbeat') return Response.json({ ok: true });
   if (b.action === 'next') {
-    const { data: jobs } = await admin.from('crm_print_requests').select('*').eq('status', 'sent').order('id').limit(1);
+    // v2 agent aylantirishni ham biladi; eski agentga faqat chop etish
+    const { data: jobs } = await admin.from('crm_print_requests').select('*').in('status', Number(b.v) >= 2 ? ['sent', 'convert'] : ['sent']).order('id').limit(1);
     const j = (jobs || [])[0] as any;
     if (!j) return Response.json({ job: null });
-    const { data: lock } = await admin.from('crm_print_requests').update({ status: 'printing' }).eq('id', j.id).eq('status', 'sent').select('id');
+    const conv = j.status === 'convert';
+    const { data: lock } = await admin.from('crm_print_requests').update({ status: conv ? 'converting' : 'printing' }).eq('id', j.id).eq('status', j.status).select('id');
     if (!lock?.length) return Response.json({ job: null });
+    if (conv) { const e = reqExt(j) || 'bin'; return Response.json({ job: { id: j.id, mode: 'convert', to: j.convert_to, name: j.file_name || `fayl_${j.id}.${e}`, ext: e } }); }
     const ext = j.kind === 'photo' ? 'jpg' : String(j.file_name || '').toLowerCase().split('.').pop() || 'pdf';
-    return Response.json({ job: { id: j.id, kind: j.kind, name: j.file_name || `print_${j.id}.${ext}`, ext, copies: j.copies || 1, duplex: !!j.duplex, color: !!j.color, pages: j.pages, teacher: j.teacher, title: j.title } });
+    return Response.json({ job: { id: j.id, mode: 'print', kind: j.kind, name: j.file_name || `print_${j.id}.${ext}`, ext, copies: j.copies || 1, duplex: !!j.duplex, color: !!j.color, pages: j.pages, teacher: j.teacher, title: j.title } });
   }
   if (b.action === 'file') {
     const { data: j } = await admin.from('crm_print_requests').select('file_id').eq('id', b.id).maybeSingle();
@@ -480,6 +518,12 @@ async function agentApi(b: any) {
   }
   if (b.action === 'done' || b.action === 'fail') {
     const r = await getReq(Number(b.id));
+    if (r?.status === 'converting' && b.action === 'fail') {
+      const err = String(b.error || '').slice(0, 300);
+      await admin.from('crm_print_requests').update({ status: 'failed', error: err }).eq('id', r.id);
+      await send(r.chat_id, `${who(r)}⚠️ Faylni ${r.convert_to === 'pdf' ? 'PDF' : 'Word'} qilib bo‘lmadi: <code>${esc(err || 'noma’lum xato')}</code>`);
+      return Response.json({ ok: true });
+    }
     if (!r || r.status !== 'printing') return Response.json({ ok: false });
     const ok = b.action === 'done';
     const err = String(b.error || '').slice(0, 300);
@@ -492,6 +536,23 @@ async function agentApi(b: any) {
     return Response.json({ ok: true });
   }
   return Response.json({ ok: false });
+}
+
+// Agent aylantirgan faylni qaytaradi (xom baytlar) → ustozga yuboriladi
+async function agentResult(url: URL, req: Request) {
+  const r = await getReq(Number(url.searchParams.get('id')));
+  const ext = String(url.searchParams.get('ext') || '').toLowerCase();
+  if (!r || r.status !== 'converting' || !['pdf', 'docx'].includes(ext)) return Response.json({ ok: false });
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (!bytes.length || bytes.length > 49 * 1024 * 1024) return Response.json({ ok: false, error: 'size' });
+  const form = new FormData();
+  form.append('chat_id', String(r.chat_id));
+  form.append('document', new Blob([bytes], { type: ext === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), `${baseName(r)}.${ext}`);
+  form.append('caption', `${who(r)}${ext === 'pdf' ? '📄 PDF' : '📝 Word'} tayyor`);
+  form.append('parse_mode', 'HTML');
+  const s = await tg(T, 'sendDocument', form);
+  await admin.from('crm_print_requests').update({ status: s?.ok ? 'converted' : 'failed', done_at: new Date().toISOString(), error: s?.ok ? null : 'telegram' }).eq('id', r.id);
+  return Response.json({ ok: !!s?.ok });
 }
 
 Deno.serve(async req => {
@@ -508,6 +569,7 @@ Deno.serve(async req => {
   if (ak) {
     const key = await getSecret('printer_agent_key');
     if (!key || ak !== key) return new Response('forbidden', { status: 403 });
+    if (url.searchParams.get('action') === 'result') return agentResult(url, req);
     return agentApi(await req.json().catch(() => ({})));
   }
   if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await webhookSecret(T)) return new Response('forbidden', { status: 403 });

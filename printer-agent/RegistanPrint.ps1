@@ -1,6 +1,7 @@
 # Registan LC - Print agent (Windows, PowerShell 5+)
 # Botdan (@Printerglobus) navbatdagi faylni oladi va printerga avtomatik chiqaradi.
 # PDF va rasm: SumatraPDF. Word/Excel/PowerPoint: avval PDF ga aylantiriladi (MS Office yoki LibreOffice), keyin SumatraPDF.
+# Aylantirish (v2): Word/Excel/PowerPoint -> PDF, PDF -> Word; natija botga qaytariladi.
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -68,6 +69,26 @@ function Convert-ToPdf($src, $ext) {
   throw "Word/Excel/PowerPoint faylini PDF ga aylantirib bo'lmadi (MS Office yoki LibreOffice kerak)"
 }
 
+# PDF -> Word (MS Word 2013+ yoki LibreOffice)
+function Convert-PdfToDocx($src) {
+  $out = [IO.Path]::ChangeExtension($src, '.docx')
+  try {
+    foreach ($v in @('16.0', '15.0')) {
+      $k = "HKCU:\Software\Microsoft\Office\$v\Word\Options"
+      if (Test-Path $k) { New-ItemProperty -Path $k -Name 'DisableConvertPdfWarning' -Value 1 -PropertyType DWord -Force | Out-Null }
+    }
+    $w = New-Object -ComObject Word.Application; $w.Visible = $false; $w.DisplayAlerts = 0
+    try { $d = $w.Documents.Open($src, $false, $true); $d.SaveAs([ref]$out, [ref]16); $d.Close([ref]$false) } finally { $w.Quit(); Release-Com $w }
+  } catch { Log ("MS Word bilan PDF ochib bo'lmadi: " + $_.Exception.Message) }
+  if (Test-Path $out) { return $out }
+  $so = Find-Soffice
+  if ($so) {
+    & $so --headless --infilter=writer_pdf_import --convert-to docx --outdir (Split-Path -Parent $src) $src | Out-Null
+    if (Test-Path $out) { return $out }
+  }
+  throw "PDF ni Word ga aylantirib bo'lmadi (MS Word 2013+ yoki LibreOffice kerak)"
+}
+
 function Print-File($path, $job) {
   if (-not $Sumatra) { $script:Sumatra = Find-Sumatra }
   if (-not $Sumatra) { throw 'SumatraPDF topilmadi' }
@@ -82,12 +103,29 @@ function Print-File($path, $job) {
   if ($p.ExitCode -ne 0) { throw "SumatraPDF xato kodi: $($p.ExitCode)" }
 }
 
-function Do-Job($job) {
+function Get-JobFile($job) {
   $ext = ([string]$job.ext).ToLower()
   $safe = ($job.name -replace '[\\/:*?"<>|]', '_')
   if (-not $safe.ToLower().EndsWith('.' + $ext)) { $safe = "$safe.$ext" }
   $file = Join-Path $Work ("{0}_{1}" -f $job.id, $safe)
   Invoke-WebRequest -Method Post -Uri $Url -Headers $Headers -ContentType 'application/json' -Body (@{ action = 'file'; id = $job.id } | ConvertTo-Json -Compress) -OutFile $file -UseBasicParsing -TimeoutSec 120
+  return $file
+}
+
+function Do-Convert($job) {
+  $ext = ([string]$job.ext).ToLower()
+  $file = Get-JobFile $job
+  if ($job.to -eq 'pdf') { $out = Convert-ToPdf $file $ext }
+  elseif ($job.to -eq 'docx') { $out = Convert-PdfToDocx $file }
+  else { throw "Noma'lum format: $($job.to)" }
+  $u = $Url + '?action=result&id=' + $job.id + '&ext=' + $job.to
+  $r = Invoke-RestMethod -Method Post -Uri $u -Headers $Headers -ContentType 'application/octet-stream' -InFile $out -TimeoutSec 180
+  if (-not $r.ok) { throw 'Natijani botga yuborib bo''lmadi' }
+}
+
+function Do-Job($job) {
+  $ext = ([string]$job.ext).ToLower()
+  $file = Get-JobFile $job
   if ($ext -in @('doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx')) { $file = Convert-ToPdf $file $ext }
   Print-File $file $job
 }
@@ -96,10 +134,20 @@ Log "Agent ishga tushdi. Printer: $(if ($Printer) { $Printer } else { 'asosiy (d
 $fails = 0
 while ($true) {
   try {
-    $r = Api @{ action = 'next' }
+    $r = Api @{ action = 'next'; v = 2 }
     $fails = 0
     if ($r.job) {
       $job = $r.job
+      if ($job.mode -eq 'convert') {
+        Log ("#{0} {1} -> {2} aylantirilmoqda" -f $job.id, $job.name, $job.to)
+        try { Do-Convert $job; Log ("#{0} aylantirildi" -f $job.id) }
+        catch {
+          $err = $_.Exception.Message
+          Log ("#{0} XATO: {1}" -f $job.id, $err)
+          try { [void](Api @{ action = 'fail'; id = $job.id; error = $err }) } catch {}
+        }
+        continue
+      }
       Log ("#{0} {1} - {2} nusxa, {3}" -f $job.id, $job.name, $job.copies, $(if ($job.duplex) { 'ikki tomonlama' } else { 'bir tomonlama' }))
       try {
         Do-Job $job

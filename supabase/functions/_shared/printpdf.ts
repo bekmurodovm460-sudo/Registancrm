@@ -155,3 +155,16 @@ export async function pageCount(bytes: Uint8Array, ext: string): Promise<number 
   } catch (_) { /* buzilgan fayl */ }
   return null;
 }
+
+/** Rasm (JPG/PNG) → bitta A4 sahifali PDF (rasm sahifaga sig'diriladi, yotiq rasm — yotiq sahifa) */
+export async function imagePdf(bytes: Uint8Array) {
+  const d = await PDFDocument.create();
+  const png = bytes[0] === 0x89 && bytes[1] === 0x50;
+  const img = png ? await d.embedPng(bytes) : await d.embedJpg(bytes);
+  const land = img.width > img.height;
+  const [W, H] = land ? [841.89, 595.28] : [595.28, 841.89];
+  const m = 18, s = Math.min((W - 2 * m) / img.width, (H - 2 * m) / img.height);
+  const w = img.width * s, h = img.height * s;
+  d.addPage([W, H]).drawImage(img, { x: (W - w) / 2, y: (H - h) / 2, width: w, height: h });
+  return await d.save();
+}
