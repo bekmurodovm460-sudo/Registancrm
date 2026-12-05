@@ -355,6 +355,39 @@ function smartParse(src: string): { copies?: number; range?: string; layout?: nu
   return o;
 }
 
+// 💬 Bot o'zi gaplashadi (Claude). Kalit: crm_secrets.anthropic_key
+let _botUser = '';
+async function botUsername(t: string) {
+  if (!_botUser) _botUser = (await tg(t, 'getMe', {}))?.result?.username || '';
+  return _botUser;
+}
+async function aiChat(t: string, m: any, name: string, text: string): Promise<boolean> {
+  const key = await secret('anthropic_key');
+  if (!key) return false;
+  const isGroup = m.chat.type !== 'private';
+  const un = await botUsername(t);
+  const addressed = !isGroup || m.reply_to_message?.from?.is_bot || (un && text.toLowerCase().includes('@' + un.toLowerCase())) || /^bot\b/i.test(text);
+  if (!addressed) return false;
+  const q = text.replace(new RegExp('@' + un, 'ig'), '').trim();
+  const [day, mo, queue, ago] = await Promise.all([usage(periodStart('day'), name), usage(periodStart('month'), name), admin.from('crm_print_requests').select('status').in('status', ['sent', 'printing']), agentAgo()]);
+  const sys = `Sen "PrinterGlobus" botisan — o‘quv markazi ustozlariga printerda chop etishda yordam beradigan samimiy yordamchi. O‘zbek tilida (lotin) qisqa, iliq va aniq javob ber (1-4 gap). Emoji kam ishlat.
+Bot imkoniyatlari: ustoz rasm, PDF, Word, PowerPoint yoki matn yuboradi; bot nusxa soni, betlar va chiqarish usulini (oddiy, 1 varaqqa 2 bet, kitobcha) so‘raydi va printerga yuboradi. Izohga "10 nusxa, 3-5 betlar, kitobcha" deb yozilsa o‘zi tushunadi. Matnni chop etish uchun xabarni "chop: ..." deb boshlash kerak. Buyruqlar: /holat, /navbat, /mening, /hisobot, /excel (printer guruhida).
+Hozirgi holat: foydalanuvchi ${name}; bugun ${day[0]?.[1].sheets || 0} varaq, shu oy ${mo[0]?.[1].sheets || 0} varaq ishlatgan; navbatda ${(queue.data || []).length} ta so‘rov; printer kompyuteri ${ago != null && ago < 60 ? 'onlayn' : 'oflayn'}.
+Bilmagan narsani o‘ylab topma; printer bilan bog‘liq bo‘lmagan savolga ham qisqa va xushmuomala javob ber.`;
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 400, system: sys, messages: [{ role: 'user', content: q.slice(0, 1000) }] })
+    });
+    const j = await r.json();
+    const out = j?.content?.[0]?.text;
+    if (!out) { console.error('aiChat', JSON.stringify(j).slice(0, 300)); return false; }
+    await tg(t, 'sendMessage', { chat_id: m.chat.id, text: out, reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } });
+    return true;
+  } catch (e) { console.error('aiChat', e); return false; }
+}
+
 async function handleMessage(t: string, m: any) {
   const chatId = m.chat.id;
   const text = (m.text || '').trim();
@@ -428,13 +461,20 @@ async function handleMessage(t: string, m: any) {
     }
   }
   if (!name) return;
+  let ptext = text;
+  if (!m.photo && !m.document && text) {
+    const mm = text.match(/^(?:chop|print)\s*:\s*([\s\S]+)/i);
+    if (mm) { ptext = mm[1].trim(); m.text = ptext; }
+    else if (await aiChat(t, m, name, text)) return;
+  }
+  const text2 = ptext;
 
   // yangi so'rov: rasm / fayl / matn (izoh = caption)
   let kind = 'text', file_id: string | null = null, file_name: string | null = null;
   if (m.photo?.length) { kind = 'photo'; file_id = m.photo[m.photo.length - 1].file_id; }
   else if (m.document) { kind = 'document'; file_id = m.document.file_id; file_name = m.document.file_name || null; }
-  else if (!text || text.startsWith('/')) return tg(t, 'sendMessage', { chat_id: chatId, text: 'Rasm, fayl yoki matn yuboring.' });
-  const note = (kind === 'text' ? text : (m.caption || '')).slice(0, 500);
+  else if (!text2 || text2.startsWith('/')) return tg(t, 'sendMessage', { chat_id: chatId, text: 'Rasm, fayl yoki matn yuboring.' });
+  const note = (kind === 'text' ? text2 : (m.caption || '')).slice(0, 500);
   const { data: r, error } = await admin.from('crm_print_requests').insert({ chat_id: chatId, teacher: name, kind, file_id, file_name, note }).select('id').single();
   if (error || !r) return tg(t, 'sendMessage', { chat_id: chatId, text: '⚠️ Xatolik, qayta urinib ko‘ring.' });
   const sm = kind === 'text' ? {} as ReturnType<typeof smartParse> : smartParse(note);
