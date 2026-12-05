@@ -29,6 +29,37 @@ function PrintImage($file, $copies) {
   $pd.Print(); $script:img.Dispose()
 }
 
+function DefaultPrinter { (Get-CimInstance Win32_Printer | Where-Object { $_.Default }).Name }
+function SetDuplex($on) {
+  try {
+    $p = if ($printer) { $printer } else { DefaultPrinter }
+    if ($on) { $script:oldDuplex = (Get-PrintConfiguration -PrinterName $p).DuplexingMode; Set-PrintConfiguration -PrinterName $p -DuplexingMode TwoSidedShortEdge }
+    elseif ($script:oldDuplex) { Set-PrintConfiguration -PrinterName $p -DuplexingMode $script:oldDuplex; $script:oldDuplex = $null }
+  } catch { Write-Host "duplex sozlanmadi: $_" }
+}
+
+function PrintFile($path, $times, $duplex) {
+  if ($duplex) { SetDuplex $true }
+  try {
+    for ($i = 0; $i -lt $times; $i++) { Start-Process -FilePath $path -Verb Print -WindowStyle Hidden; Start-Sleep 3 }
+    if ($duplex) { Start-Sleep 12 }
+  } finally { if ($duplex) { SetDuplex $false } }
+}
+
+# Word -> PDF (kompyuterda Microsoft Word bo'lsa)
+function WordToPdf($file) {
+  $w = $null
+  try {
+    $w = New-Object -ComObject Word.Application
+    $w.Visible = $false; $w.DisplayAlerts = 0
+    $d = $w.Documents.Open($file, $false, $true)
+    $pdf = [IO.Path]::ChangeExtension($file, 'pdf')
+    $d.ExportAsFixedFormat($pdf, 17)
+    $d.Close($false)
+    return $pdf
+  } finally { if ($w) { $w.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($w) } }
+}
+
 function PrintJob($job) {
   $copies = [int]$job.copies; if ($copies -lt 1) { $copies = 1 }
   if ($job.kind -eq 'text') {
@@ -42,8 +73,21 @@ function PrintJob($job) {
   if ($job.name) { $ext = [IO.Path]::GetExtension($job.name) }
   if (-not $ext) { $ext = '.jpg' }
   $final = [IO.Path]::ChangeExtension($tmp, $ext); Move-Item $tmp $final -Force
-  if ($ext -match '^\.(jpg|jpeg|png|bmp|gif)$') { PrintImage $final $copies }
-  else { for ($i = 0; $i -lt $copies; $i++) { Start-Process -FilePath $final -Verb Print -WindowStyle Hidden; Start-Sleep 3 } }
+  $ext = $ext.ToLower()
+  if ($ext -match '^\.(jpg|jpeg|png|bmp|gif)$') { PrintImage $final $copies; return }
+  if ($ext -match '^\.docx?$') {
+    $pdf = $null
+    try { $pdf = WordToPdf $final } catch { Write-Host "Word PDF qila olmadi, oddiy usul: $_" }
+    if ($pdf) {
+      $proc = Join-Path $env:TEMP "print_$($job.id)_p.pdf"
+      $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($pdf))
+      Call @{ action = 'process'; id = $job.id; pdf = $b64 } $proc | Out-Null
+      PrintFile $proc 1 ($job.layout -eq 3)
+      return
+    }
+    PrintFile $final $copies $false; return
+  }
+  PrintFile $final $copies ($job.layout -eq 3 -and $ext -eq '.pdf')
 }
 
 Write-Host 'Printer agenti ishlayapti. Oynani yopmang.'

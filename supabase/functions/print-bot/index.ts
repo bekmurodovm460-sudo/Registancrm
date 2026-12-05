@@ -25,6 +25,7 @@ const esc = (s: string) => String(s || '').replace(/[&<>]/g, c => ({ '&': '&amp;
 const COPIES = [1, 2, 5, 10, 15, 20, 25, 30];
 const isImg = (r: any) => r.kind === 'photo' || (r.kind === 'document' && /\.(jpe?g|png)$/i.test(r.file_name || ''));
 const isPdf = (r: any) => r.kind === 'document' && /\.pdf$/i.test(r.file_name || '');
+const isWord = (r: any) => r.kind === 'document' && /\.docx?$/i.test(r.file_name || '');
 
 // PDF: 1 varaqqa 2 bet yonma-yon (A4 albom)
 async function twoUp(bytes: Uint8Array): Promise<Uint8Array> {
@@ -46,6 +47,28 @@ async function twoUp(bytes: Uint8Array): Promise<Uint8Array> {
 
 // Rasm -> A4 PDF
 // "1-3, 5, 8-10" -> [1,2,3,5,8,9,10]; xato bo'lsa null
+// 📖 Kitobcha: A4 albom varaqning ikki tomoniga 2 tadan bet (A5), ikki tomonlama (qisqa tomondan aylantiriladi)
+async function booklet(bytes: Uint8Array): Promise<Uint8Array> {
+  const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const out = await PDFDocument.create();
+  const total = src.getPageCount();
+  const n = Math.ceil(total / 4) * 4;
+  const emb = await out.embedPages(src.getPages());
+  const W = 841.89, H = 595.28, cw = W / 2;
+  const put = (pg: any, idx: number, k: number) => {
+    if (idx >= total) return;
+    const p = emb[idx];
+    const sc = Math.min(cw / p.width, H / p.height);
+    const w = p.width * sc, h = p.height * sc;
+    pg.drawPage(p, { x: k * cw + (cw - w) / 2, y: (H - h) / 2, width: w, height: h });
+  };
+  for (let s = 0; s < n / 4; s++) {
+    const front = out.addPage([W, H]); put(front, n - 1 - 2 * s, 0); put(front, 2 * s, 1);
+    const back = out.addPage([W, H]); put(back, 2 * s + 1, 0); put(back, n - 2 - 2 * s, 1);
+  }
+  return await out.save();
+}
+
 function parseRange(str: string, total: number): number[] | null {
   const out: number[] = [];
   for (const part of String(str).replace(/[–—]/g, '-').split(/[,\s]+/).filter(Boolean)) {
@@ -71,6 +94,7 @@ async function buildPdf(bytes: Uint8Array, range: string | null, layout: number,
     }
   }
   if (layout === 2) out = await twoUp(out);
+  else if (layout === 3) out = await booklet(out);
   if (copies > 1) {
     // barcha nusxalar bitta faylda: printerga bir marta, birdan yuboriladi
     const src = await PDFDocument.load(out, { ignoreEncryption: true });
@@ -112,7 +136,7 @@ async function countPages(t: string, r: any): Promise<number | null> {
   return null;
 }
 const sheetsOf = (pages: number | null, copies: number, layout: number) =>
-  pages == null ? null : (layout === 2 ? Math.ceil(pages / 2) : pages) * copies;
+  pages == null ? null : (layout === 2 ? Math.ceil(pages / 2) : layout === 3 ? Math.ceil(pages / 4) : pages) * copies;
 
 // Tashkent (UTC+5) bo'yicha kun/oy boshi
 function periodStart(kind: 'day' | 'month'): string {
@@ -144,7 +168,7 @@ async function reportText(): Promise<string> {
 }
 
 const layoutKb = (id: number) => ({
-  inline_keyboard: [[{ text: '📄 1 bet = 1 varaq', callback_data: `l:${id}:1` }, { text: '📑 1 varaqqa 2 bet', callback_data: `l:${id}:2` }]]
+  inline_keyboard: [[{ text: '📄 1 bet = 1 varaq', callback_data: `l:${id}:1` }, { text: '📑 1 varaqqa 2 bet', callback_data: `l:${id}:2` }], [{ text: '📖 Kitobcha (A5, ikki tomonlama)', callback_data: `l:${id}:3` }]]
 });
 
 // nusxa soni tanlangach: PDF bo'lsa chop etish usulini so'raydi, aks holda to'g'ri printerga
@@ -155,7 +179,7 @@ const askLayout = (t: string, r: any) =>
   tg(t, 'sendMessage', { chat_id: r.chat_id, text: `📑 #${r.id}: qanday chiqarilsin?`, reply_markup: layoutKb(r.id) });
 
 async function afterCopies(t: string, r: any, n: number) {
-  if (isPdf(r)) {
+  if (isPdf(r) || isWord(r)) {
     await admin.from('crm_print_requests').update({ copies: n, note: r.note === '__ask__' ? '' : r.note }).eq('id', r.id);
     return tg(t, 'sendMessage', { chat_id: r.chat_id, text: `📄 #${r.id}: ${n} nusxa. Qaysi betlar chop etilsin?`, reply_markup: rangeKb(r.id) });
   }
@@ -183,7 +207,7 @@ const copiesKb = (id: number, pdfBtn = false) => ({
 async function sendToPrinter(t: string, r: any) {
   const pc = await printerChat();
   if (!pc) return false;
-  const cap = `🖨 <b>Chop etish #${r.id}</b>\n👩‍🏫 ${esc(r.teacher)}\n📄 Nusxa: <b>${r.copies}</b>` + (r.page_range ? `\n🔢 Betlar: ${esc(r.page_range)}` : '') + (r.layout === 2 ? '\n📑 1 varaqqa 2 bet yonma-yon' : '') + (r.note ? `\n📝 ${esc(r.note)}` : '');
+  const cap = `🖨 <b>Chop etish #${r.id}</b>\n👩‍🏫 ${esc(r.teacher)}\n📄 Nusxa: <b>${r.copies}</b>` + (r.page_range ? `\n🔢 Betlar: ${esc(r.page_range)}` : '') + (r.layout === 2 ? '\n📑 1 varaqqa 2 bet yonma-yon' : r.layout === 3 ? '\n📖 Kitobcha (A5, ikki tomonlama)' : '') + (r.note ? `\n📝 ${esc(r.note)}` : '');
   const reply_markup = { inline_keyboard: [[{ text: '✅ Tayyor', callback_data: `d:${r.id}` }]] };
   let res: any;
   if (r.kind === 'photo') res = await tg(t, 'sendPhoto', { chat_id: pc, photo: r.file_id, caption: cap, parse_mode: 'HTML', reply_markup });
@@ -200,7 +224,7 @@ async function finalize(t: string, r: any, copies: number) {
   ]);
   await tg(t, 'sendMessage', {
     chat_id: r.chat_id,
-    text: ok ? `✅ #${r.id} printerga yuborildi (${copies} nusxa${r.layout === 2 ? ', 1 varaqqa 2 bet' : ''}). Tayyor bo‘lganda xabar beraman.`
+    text: ok ? `✅ #${r.id} printerga yuborildi (${copies} nusxa${r.layout === 2 ? ', 1 varaqqa 2 bet' : r.layout === 3 ? ', kitobcha' : ''}). Tayyor bo‘lganda xabar beraman.`
              : `⚠️ #${r.id} saqlandi, lekin printer xodimi hali botga ulanmagan. Administratorga ayting.`
   });
   // varaq hisobi javobni kutdirmasdan, orqa fonda
@@ -326,7 +350,7 @@ async function handleCallback(t: string, q: any) {
     return afterCopies(t, r, n);
   }
   if (act === 'l' && r.status === 'draft' && chatId === r.chat_id && r.copies) {
-    const lay = +nS === 2 ? 2 : 1;
+    const lay = [1, 2, 3].includes(+nS) ? +nS : 1;
     await Promise.all([admin.from('crm_print_requests').update({ layout: lay }).eq('id', id), tg(t, 'editMessageReplyMarkup', { chat_id: chatId, message_id: mid, reply_markup: { inline_keyboard: [] } }), done()]);
     return finalize(t, { ...r, layout: lay }, r.copies);
   }
@@ -377,13 +401,21 @@ Deno.serve(async req => {
       if (!path) return new Response('no file', { status: 404 });
       const r = await fetch(`https://api.telegram.org/file/bot${t}/${path}`);
       const { data: lj } = await admin.from('crm_print_requests').select('layout,page_range,copies').eq('id', b.id).maybeSingle();
-      if ((lj?.layout === 2 || lj?.page_range || (lj?.copies || 1) > 1) && /\.pdf$/i.test(path)) {
+      if ((lj?.layout >= 2 || lj?.page_range || (lj?.copies || 1) > 1) && /\.pdf$/i.test(path)) {
         const raw = new Uint8Array(await r.arrayBuffer());
         let outBytes = raw;
         try { outBytes = await buildPdf(raw, lj.page_range, lj.layout, lj.copies || 1); } catch (e) { console.error('buildPdf', e); }
         return new Response(outBytes, { headers: { 'Content-Type': 'application/octet-stream', 'x-file-path': path } });
       }
       return new Response(r.body, { headers: { 'Content-Type': 'application/octet-stream', 'x-file-path': path } });
+    }
+    if (b.action === 'process') {
+      // agent Word'ni PDF qilib yuboradi: betlar, 2-up/kitobcha va nusxalar server tomonda qo'llanadi
+      const { data: lj } = await admin.from('crm_print_requests').select('layout,page_range,copies').eq('id', b.id).maybeSingle();
+      if (!lj || !b.pdf) return new Response('bad', { status: 400 });
+      const raw = Uint8Array.from(atob(b.pdf), c => c.charCodeAt(0));
+      const outBytes = await buildPdf(raw, lj.page_range, lj.layout, lj.copies || 1);
+      return new Response(outBytes, { headers: { 'Content-Type': 'application/octet-stream' } });
     }
     if (b.action === 'done' || b.action === 'fail') {
       const { data: r } = await admin.from('crm_print_requests').select('*').eq('id', b.id).maybeSingle();
