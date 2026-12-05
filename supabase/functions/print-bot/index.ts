@@ -59,7 +59,7 @@ function parseRange(str: string, total: number): number[] | null {
 }
 
 // tanlangan betlar (ixtiyoriy) + 2-up (ixtiyoriy)
-async function buildPdf(bytes: Uint8Array, range: string | null, layout: number): Promise<Uint8Array> {
+async function buildPdf(bytes: Uint8Array, range: string | null, layout: number, copies = 1): Promise<Uint8Array> {
   let out = bytes;
   if (range) {
     const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
@@ -70,7 +70,16 @@ async function buildPdf(bytes: Uint8Array, range: string | null, layout: number)
       out = await d.save();
     }
   }
-  return layout === 2 ? await twoUp(out) : out;
+  if (layout === 2) out = await twoUp(out);
+  if (copies > 1) {
+    // barcha nusxalar bitta faylda: printerga bir marta, birdan yuboriladi
+    const src = await PDFDocument.load(out, { ignoreEncryption: true });
+    const d = await PDFDocument.create();
+    const idx = src.getPageIndices();
+    for (let c = 0; c < copies; c++) for (const p of await d.copyPages(src, idx)) d.addPage(p);
+    out = await d.save();
+  }
+  return out;
 }
 
 async function toPdf(bytes: Uint8Array, png: boolean): Promise<Uint8Array> {
@@ -358,7 +367,7 @@ Deno.serve(async req => {
       if (!j) return Response.json({ job: null });
       const { data: lock } = await admin.from('crm_print_requests').update({ status: 'printing' }).eq('id', j.id).eq('status', 'sent').select('id');
       if (!lock?.length) return Response.json({ job: null });
-      return Response.json({ job: { id: j.id, kind: j.kind, name: j.file_name, layout: j.layout, copies: j.copies, teacher: j.teacher, note: j.note } });
+      return Response.json({ job: { id: j.id, kind: j.kind, name: j.file_name, layout: j.layout, copies: /\.pdf$/i.test(j.file_name || '') ? 1 : j.copies, teacher: j.teacher, note: j.note } });
     }
     if (b.action === 'file') {
       const { data: j } = await admin.from('crm_print_requests').select('file_id').eq('id', b.id).maybeSingle();
@@ -367,11 +376,11 @@ Deno.serve(async req => {
       const path = f?.result?.file_path;
       if (!path) return new Response('no file', { status: 404 });
       const r = await fetch(`https://api.telegram.org/file/bot${t}/${path}`);
-      const { data: lj } = await admin.from('crm_print_requests').select('layout,page_range').eq('id', b.id).maybeSingle();
-      if ((lj?.layout === 2 || lj?.page_range) && /\.pdf$/i.test(path)) {
+      const { data: lj } = await admin.from('crm_print_requests').select('layout,page_range,copies').eq('id', b.id).maybeSingle();
+      if ((lj?.layout === 2 || lj?.page_range || (lj?.copies || 1) > 1) && /\.pdf$/i.test(path)) {
         const raw = new Uint8Array(await r.arrayBuffer());
         let outBytes = raw;
-        try { outBytes = await buildPdf(raw, lj.page_range, lj.layout); } catch (e) { console.error('buildPdf', e); }
+        try { outBytes = await buildPdf(raw, lj.page_range, lj.layout, lj.copies || 1); } catch (e) { console.error('buildPdf', e); }
         return new Response(outBytes, { headers: { 'Content-Type': 'application/octet-stream', 'x-file-path': path } });
       }
       return new Response(r.body, { headers: { 'Content-Type': 'application/octet-stream', 'x-file-path': path } });

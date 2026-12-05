@@ -7,7 +7,7 @@ goto loop
 exit /b
 #PSSTART
 # Printer agenti (Windows PowerShell, Python kerak emas). Sozlama: config.json (url, key, printer)
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName System.Drawing
 $url = '__URL__'; $key = '__KEY__'; $printer = ''
