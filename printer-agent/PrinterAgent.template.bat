@@ -78,6 +78,33 @@ function PptToPdf($file) {
   } finally { if ($a) { $a.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($a) } }
 }
 
+# Qo'lda ikki tomonlama kitobcha: 1-tomon -> foydalanuvchi aylantiradi (botdagi tugma) -> 2-tomon
+function PrintManualDuplex($job) {
+  $raw = Join-Path $env:TEMP "print_$($job.id).raw"
+  $r = Call @{ action = 'file'; id = $job.id; part = 'raw' } $raw
+  $ext = [IO.Path]::GetExtension([string]$r.Headers['x-file-path'])
+  if ($job.name) { $ext = [IO.Path]::GetExtension($job.name) }
+  $ext = $ext.ToLower()
+  $src = [IO.Path]::ChangeExtension($raw, $ext); Move-Item $raw $src -Force
+  $b64 = $null
+  if ($ext -match '^\.(docx?|pptx?)$') {
+    $pdf = if ($ext -match 'ppt') { PptToPdf $src } else { WordToPdf $src }
+    $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($pdf))
+  }
+  function Part($p) {
+    $out = Join-Path $env:TEMP "print_$($job.id)_$p.pdf"
+    if ($b64) { Call @{ action = 'process'; id = $job.id; pdf = $b64; part = $p } $out | Out-Null }
+    else { Call @{ action = 'file'; id = $job.id; part = $p } $out | Out-Null }
+    return $out
+  }
+  PrintFile (Part 'front') 1 $false
+  Start-Sleep 8
+  Call @{ action = 'flip'; id = $job.id } | Out-Null
+  Write-Host "#$($job.id): 1-tomon chiqdi, botdagi tugmani kutyapman..."
+  while ($true) { if (((Call @{ action = 'flipwait'; id = $job.id }).Content | ConvertFrom-Json).ready) { break } }
+  PrintFile (Part 'back') 1 $false
+}
+
 function PrintJob($job) {
   $copies = [int]$job.copies; if ($copies -lt 1) { $copies = 1 }
   if ($job.kind -eq 'text') {
@@ -85,6 +112,7 @@ function PrintJob($job) {
     for ($i = 0; $i -lt $copies; $i++) { if ($printer) { Get-Content $tmp | Out-Printer -Name $printer } else { Get-Content $tmp | Out-Printer } }
     return
   }
+  if ($job.layout -eq 4) { PrintManualDuplex $job; return }
   $tmp = Join-Path $env:TEMP "print_$($job.id).bin"
   $r = Call @{ action = 'file'; id = $job.id } $tmp
   $ext = [IO.Path]::GetExtension([string]$r.Headers['x-file-path'])
