@@ -216,16 +216,27 @@
         <div id="p-err" class="text-sm font-bold" style="color:var(--bad)"></div>
       </div>
       <div id="p-result" class="card p-5 hidden"></div>
+    </section>
+    <!-- ============ 👩‍🏫 USTOZ: Kids Mock ro'yxati va darajalar ============ -->
+    <!-- ============ ✅ KIDS MOCK TEKSHIRUV (nazoratchi) ============ -->
+    <section id="v-km" class="space-y-4 hidden">
+      <div id="km-lock" class="card p-5 space-y-3 text-center">
+        <div class="text-4xl">✅</div>
+        <div class="text-lg font-black">Kids Mock tekshiruv</div>
+        <div class="text-sm muted">Bu bo‘lim nazoratchi ustozlar uchun: xona → o‘quvchi → titulni skanerlash. Kirish uchun raqamingiz CRM → 👮 Nazoratchilar ro‘yxatida bo‘lishi kerak.</div>
+        <button id="km-join" type="button" class="btn">📱 Raqamimni tasdiqlash</button>
+        <div id="km-join-msg" class="text-sm font-bold"></div>
+      </div>
+      <div id="km-body" class="hidden">
       <!-- 🧒 Kids Mock natijalarini ota-onalarga yuborish -->
-      <div id="p-mock" class="card p-5 space-y-4 hidden">
+      <div id="p-mock" class="card p-5 space-y-4">
         <div>
-          <div class="text-lg font-black">🧒 Kids Mock natijalari</div>
-          <div class="text-xs muted mt-1">Imtihon tugagach, natijani har bir ota-onaga bot orqali yuboring: fanlar bo‘yicha ball, umumiy ball va o‘rni.</div>
+          <div class="text-lg font-black">✅ Kids Mock tekshiruv</div>
+          <div class="text-xs muted mt-1">1) Xonani tanlang → 2) o‘quvchini bosing: fanlari va darajalari chiqadi → 3) 📸 titulni rasmga oling — bot o‘quvchi darajasidagi kalit bilan tekshiradi. Keyin natijani ota-onaga yuboring.</div>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <label><span>Sessiya</span><select id="pm-session" class="inp"></select></label>
-          <label><span>Xona</span><select id="pm-room" class="inp"><option value="">Hammasi</option></select></label>
-        </div>
+        <label id="pm-session-wrap"><span>Sessiya</span><select id="pm-session" class="inp"></select></label>
+        <div><span class="block text-xs font-extrabold muted mb-2">🚪 Xona</span><div id="pm-rooms" class="grid grid-cols-3 gap-2"></div>
+          <select id="pm-room" class="hidden"><option value="">Hammasi</option></select></div>
         <div id="pm-sum" class="text-sm font-bold p-3 rounded-2xl" style="background:var(--soft)">⏳ Yuklanmoqda…</div>
         <div id="pm-filter" class="grid grid-cols-2 gap-2">
           <button type="button" class="chip on" data-pmf="all">👥 Hammasi</button>
@@ -237,8 +248,8 @@
         <button id="pm-send" class="btn">📨 Yuborilmaganlarga yuborish</button>
         <div id="pm-msg" class="text-sm font-bold"></div>
       </div>
+      </div>
     </section>
-    <!-- ============ 👩‍🏫 USTOZ: Kids Mock ro'yxati va darajalar ============ -->
     <section id="v-teacher" class="space-y-4 hidden">
       <div class="card p-5 space-y-2">
         <div class="text-lg font-black">👩‍🏫 Kids Mock — o‘quvchilarim</div>
@@ -261,10 +272,11 @@
   </div>
 
   <!-- Pastki menyu -->
-  <nav id="nav" class="fixed bottom-0 inset-x-0 card rounded-none border-x-0 border-b-0 grid grid-cols-4 text-center py-2 pb-[max(8px,env(safe-area-inset-bottom))]">
+  <nav id="nav" class="fixed bottom-0 inset-x-0 card rounded-none border-x-0 border-b-0 grid grid-cols-5 text-center py-2 pb-[max(8px,env(safe-area-inset-bottom))]">
     <button data-tab="mock" class="tab on py-1"><div class="text-xl">🧒</div><div class="text-[11px] font-extrabold">Kids Mock</div></button>
     <button data-tab="check" class="tab py-1"><div class="text-xl">📸</div><div class="text-[11px] font-extrabold">Tekshirish</div></button>
     <button data-tab="keys" class="tab py-1"><div class="text-xl">🔑</div><div class="text-[11px] font-extrabold">Javoblar</div></button>
+    <button data-tab="km" class="tab py-1"><div class="text-xl">✅</div><div class="text-[11px] font-extrabold leading-tight">KM tekshiruv</div></button>
     <button data-tab="proctor" class="tab py-1"><div class="text-xl">🏫</div><div class="text-[11px] font-extrabold">Maktab</div></button>
     <button data-tab="teacher" class="tab py-1 hidden"><div class="text-xl">👩‍🏫</div><div class="text-[11px] font-extrabold">Ustoz</div></button>
   </nav>
@@ -310,15 +322,16 @@
       $('fatal').classList.remove('hidden');
       $('fatal').innerHTML = `<div class="text-3xl mb-2">🤖</div><div class="font-black">${esc(msg)}</div>
         <div class="text-xs muted mt-2">Botni oching va pastdagi “Ilova” tugmasini bosing.</div>`;
-      ['v-mock', 'v-check', 'v-keys', 'v-proctor', 'v-teacher'].forEach(id => $(id).classList.add('hidden'));
+      ['v-mock', 'v-check', 'v-keys', 'v-proctor', 'v-km', 'v-teacher'].forEach(id => $(id).classList.add('hidden'));
     }
 
     // ---------- Tablar ----------
     document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
       haptic();
       document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b));
-      ['mock', 'check', 'keys', 'proctor', 'teacher'].forEach(t => $('v-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+      ['mock', 'check', 'keys', 'proctor', 'km', 'teacher'].forEach(t => $('v-' + t).classList.toggle('hidden', t !== b.dataset.tab));
       if (b.dataset.tab === 'teacher' && !tData) loadTeacher();
+      if (b.dataset.tab === 'km' && data?.proctor && !pmData) pmLoad();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
@@ -539,7 +552,7 @@
     function showProctor(p, open) {
       $('p-lock').classList.add('hidden');
       $('p-form').classList.remove('hidden');
-      $('p-switch').classList.remove('hidden');
+      $('km-lock').classList.add('hidden'); $('km-body').classList.remove('hidden');
       $('p-join').classList.add('hidden');
       $('p-who').textContent = `${p.role === 'ustoz' ? '👩‍🏫 Ustoz' : '👮 Nazoratchi'}: ${p.name}`;
       const schools = (data.schools || []).filter(x => !p.school || x.id === p.school);
@@ -569,6 +582,9 @@
       if (!$('pm-session').options.length) { $('pm-session').innerHTML = (r.sessions || []).map(x => `<option>${esc(x)}</option>`).join(''); if (r.sessions?.length) return pmLoad(); }
       const curRoom = $('pm-room').value;
       $('pm-room').innerHTML = '<option value="">Hammasi</option>' + (r.rooms || []).map(x => `<option ${x === curRoom ? 'selected' : ''}>${esc(x)}</option>`).join('');
+      $('pm-session-wrap').classList.toggle('hidden', (r.sessions || []).length <= 1);
+      $('pm-rooms').innerHTML = ['', ...(r.rooms || [])].map(x => `<button type="button" class="chip ${x === curRoom ? 'on' : ''}" data-pmroom="${esc(x)}">${x ? '🚪 ' + esc(x) : '👥 Hammasi'}</button>`).join('');
+      document.querySelectorAll('[data-pmroom]').forEach(b => b.onclick = () => { haptic(); $('pm-room').value = b.dataset.pmroom; pmLoad(); });
       pmRender();
     }
     function pmRender() {
@@ -684,13 +700,14 @@
         for (let i = 0; i < 5; i++) {
           await new Promise(r => setTimeout(r, 1500));
           const r = await api('init');
-          if (r.ok && r.proctor) { data = r; haptic('ok'); return showProctor(r.proctor, true); }
+          if (r.ok && r.proctor) { data = r; haptic('ok'); showProctor(r.proctor, btn.id !== 'km-join'); if (btn.id === 'km-join') document.querySelector('[data-tab="km"]').click(); return; }
         }
         haptic('err');
         msg('⛔ Bu raqam CRM’dagi nazoratchilar ro‘yxatida yo‘q. Administratorga murojaat qiling.');
       });
     }
     $('p-join').onclick = () => pJoin($('p-join'), t => ($('p-join').textContent = t));
+    $('km-join').onclick = () => pJoin($('km-join'), t => ($('km-join-msg').textContent = t));
     $('p-join2').onclick = () => pJoin($('p-join2'), t => ($('p-join-msg').textContent = t));
     let pGrade = '', pCls = '', pTest = null;
     const chipGrid = (el, items, attr, label = x => x) => {
@@ -1094,9 +1111,10 @@
       if ((r.schools || []).length) loadClasses();
       renderKeyList();
       if (r.proctor) showProctor(r.proctor, location.hash === '#nazorat' || location.hash === '#maktab');
+      if (location.hash === '#km' || location.hash === '#tekshiruv') document.querySelector('[data-tab="km"]').click();
       if (location.hash === '#check') document.querySelector('[data-tab="check"]').click();
       if (location.hash === '#keys') document.querySelector('[data-tab="keys"]').click();
-      if (r.teacher) { document.querySelector('[data-tab="teacher"]').classList.remove('hidden'); $('nav').classList.replace('grid-cols-4', 'grid-cols-5'); }
+      if (r.teacher) { document.querySelector('[data-tab="teacher"]').classList.remove('hidden'); $('nav').classList.replace('grid-cols-5', 'grid-cols-6'); }
       if (r.teacher && location.hash === '#teacher') document.querySelector('[data-tab="teacher"]').click();
     })();
   </script>
