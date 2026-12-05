@@ -141,6 +141,39 @@ Deno.serve(async req => {
     const r = await tg(t, 'setWebhook', { url: url.origin + url.pathname, secret_token: await webhookSecret(t), allowed_updates: ['message', 'callback_query'] });
     return new Response(JSON.stringify(r));
   }
+  // Printer kompyuteridagi agent (printer-agent/agent.py): x-agent-key = crm_secrets.printer_agent_key
+  const ak = req.headers.get('x-agent-key');
+  if (ak) {
+    const key = await getSecret('printer_agent_key');
+    if (!key || ak !== key) return new Response('forbidden', { status: 403 });
+    const b = await req.json().catch(() => ({}));
+    if (b.action === 'next') {
+      const { data: jobs } = await admin.from('crm_print_requests').select('*').eq('status', 'sent').order('id').limit(1);
+      const j = jobs?.[0];
+      if (!j) return Response.json({ job: null });
+      const { data: lock } = await admin.from('crm_print_requests').update({ status: 'printing' }).eq('id', j.id).eq('status', 'sent').select('id');
+      if (!lock?.length) return Response.json({ job: null });
+      return Response.json({ job: { id: j.id, kind: j.kind, name: j.file_name, copies: j.copies, teacher: j.teacher, note: j.note } });
+    }
+    if (b.action === 'file') {
+      const { data: j } = await admin.from('crm_print_requests').select('file_id').eq('id', b.id).maybeSingle();
+      if (!j?.file_id) return new Response('no file', { status: 404 });
+      const f = await tg(t, 'getFile', { file_id: j.file_id });
+      const path = f?.result?.file_path;
+      if (!path) return new Response('no file', { status: 404 });
+      const r = await fetch(`https://api.telegram.org/file/bot${t}/${path}`);
+      return new Response(r.body, { headers: { 'Content-Type': 'application/octet-stream', 'x-file-path': path } });
+    }
+    if (b.action === 'done' || b.action === 'fail') {
+      const { data: r } = await admin.from('crm_print_requests').select('*').eq('id', b.id).maybeSingle();
+      if (!r || r.status !== 'printing') return Response.json({ ok: false });
+      const ok = b.action === 'done';
+      await admin.from('crm_print_requests').update({ status: ok ? 'done' : 'sent', done_at: ok ? new Date().toISOString() : null }).eq('id', r.id);
+      if (ok) await tg(t, 'sendMessage', { chat_id: r.chat_id, text: `✅ #${r.id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.` });
+      return Response.json({ ok: true });
+    }
+    return Response.json({ ok: false });
+  }
   if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await webhookSecret(t)) return new Response('forbidden', { status: 403 });
   try {
     const u = await req.json();

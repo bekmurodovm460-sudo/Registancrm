@@ -131,3 +131,5 @@ Ustozlar rasm/fayl/matn yuboradi → bot nusxa sonini so‘raydi → printer xod
 2. `crm_secrets` ga qo‘shing: `printer_bot_token` (BotFather tokeni) va `printer_pin` (o‘zingiz o‘ylagan kod).
 3. Webhook: `https://<loyiha>.functions.supabase.co/print-bot?setup=<PIN>` manzilini brauzerda oching.
 4. Printer xodimi botga `/printer <PIN>` yozadi — shu chat printer bo‘ladi.
+
+**Avtomatik chop etish (kompyuter boshqaruvi).** Printer ulangan kompyuterda `printer-agent/agent.py` ishlatiladi: u yangi so‘rovlarni o‘zi olib, standart printerga chiqaradi va ustozga xabar yuboradi. `crm_secrets` ga `printer_agent_key` (uzun tasodifiy kalit) qo‘shing va kompyuterda: `PRINT_URL=…/print-bot PRINT_KEY=<kalit> python agent.py`. Agent faqat chop etadi, boshqa buyruq bajarmaydi.
