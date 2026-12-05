@@ -6591,6 +6591,7 @@ async function onMessage(m: any) {
   const cmd = text.startsWith('/') ? text.split(/\s+/)[0].split('@')[0].toLowerCase() : '';
   const r = role();
   if (cmd === '/id') return void send(chatId, `ID: <code>${m.from?.id}</code>`);
+  if (cmd === '/chop' || cmd === '/print') return void send(chatId, '🖨 <b>Chop etish</b>\nFayl, rasm yoki matnni printerga yuborish uchun PrinterGlobus botidan foydalaning 👇', { reply_markup: { inline_keyboard: [[{ text: '🖨 PrinterGlobus botini ochish', url: 'https://t.me/Printglobus_bot' }]] } });
   if (r === 'none' && m.from?.username) {
     // Oldindan ruxsat berilgan rahbar — raqam yubormasdan, faqat Start bosganda ulanadi
     const dirNames = ((await getSetting<string[]>('directorUsernames', [])) || []).map(x => String(x).toLowerCase().replace(/^@/, ''));

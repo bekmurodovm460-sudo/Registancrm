@@ -3179,6 +3179,7 @@ async function onMessage(m: any) {
     return;
   }
   if (text === '/id') { await send(chatId, `Chat ID: <code>${chatId}</code>`); return; }
+  if (text === '/chop' || text === '/print') return void send(chatId, '🖨 <b>Chop etish</b>\nFayl, rasm yoki matnni printerga yuborish uchun PrinterGlobus botidan foydalaning 👇', { reply_markup: { inline_keyboard: [[{ text: '🖨 PrinterGlobus botini ochish', url: 'https://t.me/Printglobus_bot' }]] } });
   // Bo'limlar
   if (text === M_MOCK || text === BTN_SEC2) { await Promise.all([setSession(chatId, null), sectionMock(chatId)]); return; }
   if (text === M_RESULTS || text === BTN_SEC3) { await Promise.all([setSession(chatId, null), sectionResults(chatId)]); return; }
