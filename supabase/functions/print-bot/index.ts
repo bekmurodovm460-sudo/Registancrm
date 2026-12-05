@@ -121,7 +121,7 @@ async function handleCallback(t: string, q: any) {
     await tg(t, 'editMessageText', { chat_id: chatId, message_id: mid, text: `❌ #${id} bekor qilindi.` });
     return done();
   }
-  if (act === 'd' && String(chatId) === await printerChat() && r.status === 'sent') {
+  if (act === 'd' && String(chatId) === await printerChat() && (r.status === 'sent' || r.status === 'printing')) {
     await admin.from('crm_print_requests').update({ status: 'done', done_at: new Date().toISOString() }).eq('id', id);
     await tg(t, 'editMessageReplyMarkup', { chat_id: chatId, message_id: mid, reply_markup: { inline_keyboard: [[{ text: '✅ Tayyor (xabar berildi)', callback_data: 'n' }]] } });
     await tg(t, 'sendMessage', { chat_id: r.chat_id, text: `✅ #${id} chop etildi (${r.copies} nusxa). Printerdan olib ketishingiz mumkin.` });
