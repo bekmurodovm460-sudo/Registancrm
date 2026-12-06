@@ -51,21 +51,152 @@ async function kmResults(session: string) {
   const sorted = [...L].sort((a, b) => b.score - a.score);
   sorted.forEach((x, i) => { x.rank = i && sorted[i - 1].score === x.score ? sorted[i - 1].rank : i + 1; x.rankN = sorted.length; });
   for (const rn of new Set(L.map(x => x.room))) { const S = sorted.filter(x => x.room === rn); S.forEach((x, i) => { x.roomRank = i && S[i - 1].score === x.score ? S[i - 1].roomRank : i + 1; }); }
-  return { R, list: sorted, absent: ((regs || []) as any[]).filter(r => r.status === 'Kelmadi').length };
+  const absentList = ((regs || []) as any[]).filter(r => r.status === 'Kelmadi').map(r => ({ name: r.full_name, sid: r.edu_student_id ? String(r.edu_student_id) : '', regId: r.id }));
+  return { R, list: sorted, absent: absentList.length, absentList };
 }
 /** O'quvchi → fan → ustozlar (Edutizim aktiv guruhlari) */
 async function kmLinks(sids: string[]) {
-  const map = new Map<string, { subject: string; teacherId: string; teacher: string }[]>();
+  const map = new Map<string, { subject: string; teacherId: string; teacher: string; group: string }[]>();
   const u = [...new Set(sids.filter(Boolean))];
   // kmTeachExclude — natija yuborilmaydigan / tahrir qila olmaydigan ustozlar (Edutizim teacher id)
   const skip = new Set(((await getSetting<string[]>('kmTeachExclude', [])) || []).map(String));
   for (let i = 0; i < u.length; i += 10) await Promise.all(u.slice(i, i + 10).map(async sid => {
     const { data } = await admin.rpc('crm_edu_links', { p_teacher: null, p_student: sid });
-    map.set(sid, ((data || []) as any[]).filter(l => l.subject && l.teacher_id && !skip.has(String(l.teacher_id))).map(l => ({ subject: String(l.subject), teacherId: String(l.teacher_id), teacher: String(l.teacher_name || '').trim() })));
+    map.set(sid, ((data || []) as any[]).filter(l => l.subject && l.teacher_id && !skip.has(String(l.teacher_id))).map(l => ({ subject: String(l.subject), teacherId: String(l.teacher_id), teacher: String(l.teacher_name || '').trim(), group: String(l.group_name || '') })));
   }));
   return map;
 }
-const kmTitle = (session: string) => { const dm = session.match(/(\d{4})-(\d{2})-(\d{2})/), mo = (session.match(/\(\s*([^\s)]+)/) || [])[1] || ''; return `${mo ? mo + ' ' : ''}Kids Mock${dm ? ` · ${dm[3]}.${dm[2]}.${dm[1]}` : ''}`; };
+// 🏢 Sessiya filiali (bot: ⚙️ Sozlamalar → 🏢 Filiallar; mockSchedule[session].branch)
+async function kmBranchOf(session: string): Promise<{ key: string; name: string }> {
+  const [L0, sched] = [await getSetting<any[]>('kmBranches', []), (await getSetting<Record<string, any>>('mockSchedule', {})) || {}];
+  const L = Array.isArray(L0) && L0.length ? L0 : [{ key: 'globus', name: 'Qarshi Globus' }];
+  const b = L.find(x => x.key === sched[session]?.branch) || L[0];
+  return { key: String(b.key), name: String(b.name) };
+}
+async function kmTitleOf(session: string) {
+  const dm = session.match(/(\d{4})-(\d{2})-(\d{2})/), mo = (session.match(/\(\s*([^\s)]+)/) || [])[1] || '';
+  const br = await kmBranchOf(session), date = dm ? ` · ${dm[3]}.${dm[2]}.${dm[1]}` : '';
+  return { branch: br, short: `${mo ? mo + ' ' : ''}Kids Mock${date}`, full: `${mo ? mo + ' ' : ''}Kids Mock — ${br.name} natijalari${date}` };
+}
+
+// ================= 📈 Oylik statistika (ustoz: o'z fani; menejer: hammasi) =================
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const avg = (a: number[]) => (a.length ? r1(a.reduce((x, y) => x + y, 0) / a.length) : null);
+const qOf = (x: any, sub: string) => (x.subject1 === sub ? x.q1 : x.subject2 === sub ? x.q2 : null);
+const keyOf = (x: any) => x.sid || 'n:' + String(x.name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+async function kmStatsCtx() {
+  const [ss, sched] = [await getSetting<string[]>('mockSessions', []), (await getSetting<Record<string, any>>('mockSchedule', {})) || {}];
+  const dt = (x: string) => String(sched[x]?.date || (x.match(/\d{4}-\d{2}-\d{2}/) || [''])[0]);
+  const sorted = [...ss].sort((a, b) => dt(a).localeCompare(dt(b))).slice(-6);
+  const S: any[] = [];
+  for (const session of sorted) {
+    const r = await kmResults(session);
+    S.push({ session, date: dt(session), mon: (session.match(/\(\s*([^\s)]+)/) || [])[1] || dt(session).slice(5, 7), branch: await kmBranchOf(session), ...r });
+  }
+  const links = await kmLinks(S.flatMap(x => [...x.list.map((y: any) => y.sid), ...x.absentList.map((y: any) => y.sid)]));
+  return { S, links };
+}
+async function kmStatsFor(ctx: { S: any[]; links: Map<string, any[]> }, tid: string | null, focus = '') {
+  const { S, links } = ctx;
+  const mineL = (sid: string) => (tid ? (links.get(sid) || []).filter(l => l.teacherId === tid) : null);
+  const people = new Map<string, any>();
+  S.forEach((s, si) => s.list.forEach((x: any) => {
+    const ls = mineL(x.sid);
+    if (ls && !ls.length) return;
+    const subs = (ls ? [...new Set(ls.map(l => l.subject))] : [x.subject1, x.subject2]).filter(v => v === x.subject1 || v === x.subject2);
+    if (!subs.length) return;
+    const k = keyOf(x), p = people.get(k) || { name: x.name, group: '', subs: new Set<string>(), pts: S.map(() => null) };
+    p.name = x.name; p.group = ls?.[0]?.group || p.group || x.room;
+    subs.forEach(v => p.subs.add(v));
+    p.pts[si] = { score: x.score, q: Object.fromEntries(subs.map(v => [v, qOf(x, v)])), rank: x.rank, rankN: x.rankN, id: x.id, x, subs };
+    people.set(k, p);
+  }));
+  let fi = S.findIndex(s => s.session === focus);
+  if (fi < 0) for (let i = S.length - 1; i >= 0; i--) if ([...people.values()].some(p => p.pts[i])) { fi = i; break; }
+  const sessions = S.map(s => ({ session: s.session, mon: s.mon, branch: s.branch.name }));
+  if (fi < 0) return { sessions, focus: null, growth: [], attention: [], mistakes: [], averages: [], subjects: [] };
+  const F = S[fi];
+  const pi = (() => { for (let i = fi - 1; i >= 0; i--) if (S[i].branch.key === F.branch.key) return i; return -1; })();
+  // 1) O'sish
+  const growth = [...people.values()].filter(p => p.pts.some((v: any, i: number) => v && i <= fi)).map(p => {
+    const idx = p.pts.map((v: any, i: number) => (v && i <= fi ? i : -1)).filter((i: number) => i >= 0);
+    const a = p.pts[idx[idx.length - 1]], b = idx.length > 1 ? p.pts[idx[idx.length - 2]] : null;
+    return { name: p.name, group: p.group, subs: [...p.subs], series: p.pts.map((v: any) => (v ? v.score : null)),
+      qs: [...p.subs].map((sub: string) => ({ sub, series: p.pts.map((v: any) => (v ? v.q[sub] ?? null : null)) })),
+      last: a?.score ?? null, delta: b ? r1(a.score - b.score) : null, now: !!p.pts[fi] };
+  }).sort((x, y) => (y.now ? 1 : 0) - (x.now ? 1 : 0) || (y.last ?? -1) - (x.last ?? -1));
+  // 2) E'tibor kerak
+  const att = new Map<string, any>();
+  const addA = (name: string, group: string, why: string, score: number | null) => { const e = att.get(name) || { name, group, why: [] as string[], score }; e.why.push(why); att.set(name, e); };
+  growth.filter(g => g.now && g.delta !== null && g.delta <= -5).forEach(g => addA(g.name, g.group, `▼ ${-g.delta!} ball tushdi`, g.last));
+  people.forEach(p => { const v = p.pts[fi]; if (v && v.rankN >= 5 && v.rank > Math.ceil(v.rankN * 0.8)) addA(p.name, p.group, `pastki 20%: ${v.rank}/${v.rankN}-o‘rin`, v.score); });
+  F.absentList.forEach((x: any) => { const ls = mineL(x.sid); if (ls && !ls.length) return; addA(x.name, ls?.[0]?.group || '', 'imtihonga kelmadi', null); });
+  const attention = [...att.values()].sort((a, b) => (a.score ?? -1) - (b.score ?? -1));
+  // 3) Ko'p xato qilingan savollar (skaner javoblaridan, faqat ustoz fani)
+  const cur = [...people.values()].map(p => p.pts[fi]).filter(Boolean);
+  const mistakes: any[] = [];
+  if (cur.length) {
+    const { data: subs } = await admin.from('crm_omr_submissions').select('mock_student_id,test_code,details,created_at').in('mock_student_id', cur.map((v: any) => v.id)).order('created_at', { ascending: false }).limit(2000);
+    const first = new Map<number, any>(); ((subs || []) as any[]).forEach(r => { if (!first.has(Number(r.mock_student_id))) first.set(Number(r.mock_student_id), r); });
+    const codes = [...new Set([...first.values()].map(r => r.test_code))];
+    const { data: ts } = codes.length ? await admin.from('crm_tests').select('code,variant,title,q1_count,num_questions,grades').in('code', codes) : { data: [] as any[] };
+    const T = new Map(((ts || []) as any[]).map(t => [t.code, t]));
+    const agg = new Map<string, any>(), tot = new Map<string, number>();
+    for (const v of cur as any[]) {
+      const r = first.get(v.id), t = r && T.get(r.test_code); if (!t) continue;
+      const n = Number(t.num_questions) || 80, q1c = Number(t.q1_count) || n, parts = String(t.variant || '').split('+');
+      const slots = [v.subs.includes(v.x.subject1) ? 1 : 0, v.subs.includes(v.x.subject2) && q1c < n ? 2 : 0].filter(Boolean);
+      for (const sl of slots) tot.set(`${t.code}|${sl}`, (tot.get(`${t.code}|${sl}`) || 0) + 1);
+      for (const w of (r.details?.wrong || []) as any[]) {
+        const q = Number(w.q), sl = q <= q1c ? 1 : 2;
+        if (!slots.includes(sl)) continue;
+        const k = `${t.code}|${q}`, e = agg.get(k) || { code: t.code, slot: sl, q: sl === 1 ? q : q - q1c, part: parts[sl - 1] || (sl === 1 ? v.x.subject1 : v.x.subject2),
+          grades: Array.isArray(t.grades) && t.grades.length ? `${Math.min(...t.grades)}-${Math.max(...t.grades)} sinf` : '', wrong: 0, given: {} as Record<string, number>, right: w.right || '' };
+        e.wrong++; const g = String(w.given || '—').replace(/[^A-E]/g, '') || '—'; e.given[g] = (e.given[g] || 0) + 1;
+        agg.set(k, e);
+      }
+    }
+    for (const e of agg.values()) {
+      const total = tot.get(`${e.code}|${e.slot}`) || 0; if (total < 2) continue;
+      const top = Object.entries(e.given as Record<string, number>).sort((a, b) => b[1] - a[1])[0];
+      mistakes.push({ test: `${e.part}${e.grades ? ' · ' + e.grades : ''}`, q: e.q, wrong: e.wrong, total, pct: Math.round(e.wrong / total * 100), common: top?.[0] || '', right: e.right });
+    }
+    mistakes.sort((a, b) => b.pct - a.pct || b.wrong - a.wrong);
+  }
+  // 4) O'rtachalar (fan bo'yicha to'g'ri javoblar o'rtachasi)
+  const subjects = [...new Set([...people.values()].flatMap(p => p.pts[fi] ? p.pts[fi].subs : []))] as string[];
+  const averages: any[] = [];
+  const month = F.date.slice(0, 7);
+  for (const sub of subjects) {
+    const mineAt = (i: number) => [...people.values()].map(p => p.pts[i]).filter((v: any) => v && v.subs.includes(sub)).map((v: any) => v.q[sub] as number);
+    if (tid) {
+      const byG = new Map<string, number[]>();
+      people.forEach(p => { const v = p.pts[fi]; if (v && v.subs.includes(sub)) { const a = byG.get(p.group) || []; a.push(v.q[sub]); byG.set(p.group, a); } });
+      byG.forEach((a, g) => averages.push({ sub, label: `👥 ${g}`, n: a.length, avg: avg(a) }));
+      averages.push({ sub, label: '👩‍🏫 Mening o‘quvchilarim', n: mineAt(fi).length, avg: avg(mineAt(fi)), prev: pi >= 0 ? avg(mineAt(pi)) : null, strong: true });
+    }
+    const allAt = (i: number) => S[i].list.map((x: any) => qOf(x, sub)).filter((v: any) => v !== null) as number[];
+    averages.push({ sub, label: `🏢 ${F.branch.name}`, n: allAt(fi).length, avg: avg(allAt(fi)), prev: pi >= 0 ? avg(allAt(pi)) : null });
+    const sameMon = S.map((s, i) => (s.date.slice(0, 7) === month ? i : -1)).filter(i => i >= 0);
+    if (sameMon.length > 1) {
+      if (!tid) sameMon.filter(i => i !== fi).forEach(i => averages.push({ sub, label: `🏢 ${S[i].branch.name}`, n: allAt(i).length, avg: avg(allAt(i)) }));
+      const all = sameMon.flatMap(allAt);
+      averages.push({ sub, label: '🌐 Barcha filiallar', n: all.length, avg: avg(all) });
+    }
+  }
+  return { sessions, focus: { session: F.session, mon: F.mon, branch: F.branch.name, idx: fi, prevIdx: pi }, subjects, growth, attention, mistakes: mistakes.slice(0, 12), averages };
+}
+/** Ustozga oylik qisqa xulosa (natijalar xabari oxiriga) */
+function kmStatsText(st: any) {
+  if (!st?.focus) return '';
+  const L: string[] = [];
+  for (const a of st.averages.filter((x: any) => x.strong)) L.push(`${sIco(a.sub)} ${esc(a.sub)}: o‘rtacha <b>${a.avg ?? '—'}</b>/40${a.prev != null && a.avg != null ? ` (${a.avg - a.prev >= 0 ? '▲' : '▼'} ${r1(Math.abs(a.avg - a.prev))} oldingi oyga nisbatan)` : ''}`);
+  const br = st.averages.find((x: any) => x.label.startsWith('🏢'));
+  if (br) L.push(`🏢 Filial o‘rtachasi (${esc(br.sub)}): ${br.avg ?? '—'}`);
+  if (st.attention.length) L.push(`⚠️ E’tibor: ${st.attention.slice(0, 4).map((a: any) => `${esc(a.name)} (${esc(a.why[0])})`).join('; ')}`);
+  if (st.mistakes.length) L.push(`❌ Ko‘p xato: ${st.mistakes.slice(0, 3).map((m: any) => `${esc(m.test)} ${m.q}-savol ${m.pct}%`).join('; ')}`);
+  return L.length ? `\n\n📈 <b>Xulosa</b>\n${L.join('\n')}` : '';
+}
 const sIco = (sub: string) => (/rus/i.test(sub) ? '🇷🇺' : /ingliz/i.test(sub) ? '🇬🇧' : '📐');
 
 const esc = (s: unknown) => String(s ?? '').replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]!));
@@ -294,6 +425,7 @@ Deno.serve(async req => {
 
       // ---------- 📊 Ustoz: o'quvchilarim natijalari (faqat o'z fanini tahrirlaydi) ----------
       case 'rList':
+      case 'rStats':
       case 'rSave': {
         const [tRow, sRow] = await Promise.all([admin.from('crm_exam_teachers').select('edu_teacher_id,full_name,status').eq('tg_id', chatId).maybeSingle(),
           admin.from('crm_edu_bot_users').select('role,employee_id,full_name').eq('tg_id', chatId).maybeSingle()]);
@@ -303,6 +435,10 @@ Deno.serve(async req => {
           : sRow.data?.employee_id && !['pending', 'blocked'].includes(String(sRow.data.role)) ? String(sRow.data.employee_id) : '';
         const who = String(tRow.data?.full_name || sRow.data?.full_name || user.first_name || 'Ustoz');
         if (!tid && !mgr) return json({ ok: false, error: 'Natijalar Edutizimdagi ustozlar uchun — botdagi “👩‍🏫 Ustozlar” bo‘limida raqamingiz bilan ulaning.' });
+        if (body.action === 'rStats') {
+          const ctx = await kmStatsCtx();
+          return json({ ok: true, who, mgr, ...(await kmStatsFor(ctx, mgr ? null : tid, String(body.session || ''))) });
+        }
         const sessions = await getSetting<string[]>('mockSessions', []);
         const session = sessions.includes(String(body.session)) ? String(body.session) : (sessions[0] || '');
         const { R, list, absent } = await kmResults(session);
@@ -331,7 +467,7 @@ Deno.serve(async req => {
           if (error) return json({ ok: false, error: error.message });
           return json({ ok: true, q1, q2, score });
         }
-        return json({ ok: true, session, title: kmTitle(session), who, mgr, rules: R, absent, list: mine.map(({ sid, ...x }) => x) });
+        return json({ ok: true, session, title: (await kmTitleOf(session)).full, who, mgr, rules: R, absent, list: mine.map(({ sid, ...x }) => x) });
       }
 
       // ================= 🧒 KIDS MOCK NATIJALARINI YUBORISH (ustoz / nazoratchi) =================
@@ -485,20 +621,22 @@ Deno.serve(async req => {
             ids.length ? admin.from('crm_exam_teachers').select('chat_id,edu_teacher_id').in('edu_teacher_id', ids).eq('status', 'active') : { data: [] as any[] },
             ids.length ? admin.from('crm_edu_bot_users').select('tg_id,employee_id').in('employee_id', ids) : { data: [] as any[] }]);
           const app = await getSetting<string>('miniAppUrl', '');
-          const title = kmTitle(session);
+          const tt = await kmTitleOf(session);
+          const ctx = body.dry ? null : await kmStatsCtx();
           let sent = 0; const miss: string[] = [];
           if (body.dry) return json({ ok: true, dry: true, teachers: ids.length, list: ids.map(i => ({ name: T.get(i)!.name, n: T.get(i)!.items.length, inBot: ((ex || []) as any[]).some(r => r.edu_teacher_id === i) || ((st || []) as any[]).some(r => r.employee_id === i) })) });
           for (const id of ids) {
             const e = T.get(id)!;
+            const sum = ctx ? kmStatsText(await kmStatsFor(ctx, id, session).catch(() => null)) : '';
             const chats = [...new Set([...((ex || []) as any[]).filter(r => r.edu_teacher_id === id).map(r => Number(r.chat_id)), ...((st || []) as any[]).filter(r => r.employee_id === id).map(r => Number(r.tg_id))])].filter(Boolean);
             let ok = false;
             for (const c of chats) {
               for (let i = 0; i < e.items.length; i += 30) {
-                const head = i ? '' : `📊 <b>${esc(title)} — Qarshi Globus natijalari</b>\n👩‍🏫 ${esc(e.name)} · ${[...e.subj].map(s => sIco(s) + ' ' + esc(s)).join(', ')} — ${e.items.length} ta o‘quvchingiz:\n\n`;
+                const head = i ? '' : `📊 <b>${esc(tt.full)}</b>\n👩‍🏫 ${esc(e.name)} · ${[...e.subj].map(s => sIco(s) + ' ' + esc(s)).join(', ')} — ${e.items.length} ta o‘quvchingiz:\n\n`;
                 const last = i + 30 >= e.items.length;
                 const r = await tg(token, 'sendMessage', { chat_id: c, parse_mode: 'HTML', text: head + e.items.slice(i, i + 30).map((t, k) => `${i + k + 1}. ${t}`).join('\n') +
-                  (last ? '\n\n✏️ Xato bo‘lsa — o‘z faningiz sonini ilovada tuzating, umumiy ball va o‘rin avtomatik qayta hisoblanadi.' : ''),
-                  ...(last && app ? { reply_markup: { inline_keyboard: [[{ text: '✏️ Natijalarni ko‘rish / tahrirlash', web_app: { url: app.split('#')[0] + '#natija' } }]] } } : {}) }).catch(() => null);
+                  (last ? sum + '\n\n✏️ Xato bo‘lsa — o‘z faningiz sonini ilovada tuzating, umumiy ball va o‘rin avtomatik qayta hisoblanadi. 📈 To‘liq statistika ham ilovada.' : ''),
+                  ...(last && app ? { reply_markup: { inline_keyboard: [[{ text: '✏️ Natijalar va 📈 statistika', web_app: { url: app.split('#')[0] + '#natija' } }]] } } : {}) }).catch(() => null);
                 if (r?.ok) ok = true;
               }
             }
@@ -517,8 +655,7 @@ Deno.serve(async req => {
             [`Jami ball /${maxScore}`]: x.score, 'Davomat': x.att === 'y' ? 'Keldi' : x.att === 'n' ? 'Kelmadi' : '', 'Ota-ona tel.': x.phone || '',
             'Kiritilgan': /scan|omr/.test(x.src) ? 'skaner' : x.src ? 'qo‘lda' : '', 'Kim kiritdi': x.by || ''
           }));
-          const dm = session.match(/(\d{4})-(\d{2})-(\d{2})/), month = (session.match(/\(\s*([^\s)]+)/) || [])[1] || '';
-          const title = `${month ? month + ' ' : ''}Kids Mock — Qarshi Globus natijalari${dm ? ` · ${dm[3]}.${dm[2]}.${dm[1]}` : ''}`;
+          const title = (await kmTitleOf(session)).full;
           const sheet = (L: any[], all = true, rn = '') => {
             const ws = XLSX.utils.aoa_to_sheet([[title + (rn ? ' · ' + rn : '')]]), n = L.length + 2;
             XLSX.utils.sheet_add_json(ws, rowsOf(L), { origin: 'A2' });
@@ -552,7 +689,8 @@ Deno.serve(async req => {
         }
         if (body.action === 'mList') {
           const sessions = await getSetting<string[]>('mockSessions', ['2026-11 (Noyabr Mock)']);
-          return json({ ok: true, sessions, rooms: [...new Set(all.map(m => m.room || '').filter(Boolean))].sort(), list, maxScore, rules: { q1: Number(rules.q1) || 40, q2: Number(rules.q2) || 40, w1: Number(rules.w1) || 1.5, w2: Number(rules.w2) || 1 },
+          const sessionBranches = Object.fromEntries(await Promise.all(sessions.map(async x => [x, (await kmBranchOf(x)).name])));
+          return json({ ok: true, sessions, sessionBranches, rooms: [...new Set(all.map(m => m.room || '').filter(Boolean))].sort(), list, maxScore, rules: { q1: Number(rules.q1) || 40, q2: Number(rules.q2) || 40, w1: Number(rules.w1) || 1.5, w2: Number(rules.w2) || 1 },
             preview: list.find(x => x.hasScore) ? textOf(list.find(x => x.hasScore)) : null,
             summary: { total: list.length, withScore: list.filter(x => x.hasScore).length, sent: list.filter(x => x.sentAt).length, noChat: list.filter(x => !x.chat).length,
               came: list.filter(x => x.att === 'y').length, absent: list.filter(x => x.att === 'n').length, unmarked: list.filter(x => !x.att && !x.cancelled).length } });

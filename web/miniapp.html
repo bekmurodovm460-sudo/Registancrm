@@ -262,6 +262,17 @@
         <input id="r-q" class="inp" placeholder="🔍 Ism bo‘yicha qidirish" />
         <div id="r-list" class="space-y-2"></div>
       </div>
+      <div id="s-card" class="card p-5 space-y-3">
+        <div class="text-lg font-black">📈 Statistika</div>
+        <div id="s-head" class="text-xs muted">⏳ Yuklanmoqda…</div>
+        <div class="grid grid-cols-4 gap-1">
+          <button type="button" class="chip on text-xs" data-st="g">📈 O‘sish</button>
+          <button type="button" class="chip text-xs" data-st="a">⚠️ E’tibor</button>
+          <button type="button" class="chip text-xs" data-st="m">❌ Xatolar</button>
+          <button type="button" class="chip text-xs" data-st="v">👥 O‘rtacha</button>
+        </div>
+        <div id="s-body" class="space-y-2"></div>
+      </div>
       <div class="card p-5 space-y-2">
         <div class="text-lg font-black">👩‍🏫 Kids Mock — o‘quvchilarim</div>
         <div id="t-mgr" class="hidden space-y-1"><div class="text-xs font-extrabold muted">👔 Menejer: qaysi ustoz ro‘yxati?</div><select id="t-mgr-sel" class="inp"></select></div>
@@ -356,6 +367,7 @@
       ['mock', 'check', 'keys', 'proctor', 'km', 'teacher'].forEach(t => $('v-' + t).classList.toggle('hidden', t !== b.dataset.tab));
       if (b.dataset.tab === 'teacher' && !tData) loadTeacher();
       if (b.dataset.tab === 'teacher' && !rData) loadResults();
+      if (b.dataset.tab === 'teacher' && !sData) loadStats();
       if (b.dataset.tab === 'km' && data?.proctor && !pmData) pmLoad();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -604,7 +616,7 @@
       const r = await api('mList', { session: $('pm-session').value || '', room: $('pm-room').value || '' });
       if (!r.ok) { $('pm-sum').textContent = '⚠️ ' + r.error; return; }
       pmData = r;
-      if (!$('pm-session').options.length) { $('pm-session').innerHTML = (r.sessions || []).map(x => `<option>${esc(x)}</option>`).join(''); if (r.sessions?.length) return pmLoad(); }
+      if (!$('pm-session').options.length) { $('pm-session').innerHTML = (r.sessions || []).map(x => `<option value="${esc(x)}">${esc(x)}${r.sessionBranches?.[x] ? ' · ' + esc(r.sessionBranches[x]) : ''}</option>`).join(''); if (r.sessions?.length) return pmLoad(); }
       const curRoom = $('pm-room').value;
       $('pm-room').innerHTML = '<option value="">Hammasi</option>' + (r.rooms || []).map(x => `<option ${x === curRoom ? 'selected' : ''}>${esc(x)}</option>`).join('');
       $('pm-session-wrap').classList.toggle('hidden', (r.sessions || []).length <= 1);
@@ -1051,9 +1063,55 @@
       const r = await api('rSave', { id: Number(inp.dataset.rq), slot: Number(inp.dataset.slot), q: Number(inp.value), session: rData.session });
       inp.disabled = false;
       if (!r.ok) { haptic('err'); msg.textContent = '❌ ' + (r.error || 'Xato'); return; }
-      haptic('ok'); await loadResults();
+      haptic('ok'); await loadResults(); loadStats();
     });
     $('r-q').oninput = () => rData && renderResults();
+    // ---------- 📈 Statistika ----------
+    let sData = null, sTab = 'g';
+    async function loadStats() {
+      const r = await api('rStats');
+      if (!r.ok) { $('s-head').textContent = r.error || 'Xatolik'; $('s-body').innerHTML = ''; return; }
+      sData = r; renderStats();
+    }
+    const spark = (vals, max = 100) => {
+      const n = Math.max(vals.length - 1, 1), W = 96, H = 28;
+      const xy = vals.map((v, i) => v == null ? null : [3 + (i / n) * (W - 6), H - 3 - (Math.min(v, max) / max) * (H - 6)]).filter(Boolean);
+      if (!xy.length) return '';
+      return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">` + (xy.length > 1 ? `<polyline fill="none" stroke="#F2642A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${xy.map(p => p.join(',')).join(' ')}"/>` : '') +
+        xy.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="#F2642A"/>`).join('') + '</svg>';
+    };
+    const dBadge = d => d == null ? '' : `<span class="text-xs font-extrabold" style="color:${d >= 0 ? '#16a34a' : '#dc2626'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d)}</span>`;
+    function renderStats() {
+      const r = sData, f = r.focus;
+      document.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === sTab));
+      if (!f) { $('s-head').textContent = 'Hali natijasi bor o‘quvchingiz yo‘q.'; $('s-body').innerHTML = ''; return; }
+      $('s-head').innerHTML = `🗓 <b>${esc(f.mon)}</b> · 🏢 ${esc(f.branch)} · ${r.sessions.length} ta imtihon${r.mgr ? ' · 👔 barcha fanlar' : ''}` +
+        (f.prevIdx < 0 ? '<br>ℹ️ Oydan oyga taqqoslash shu filialning keyingi imtihonidan keyin chiqadi.' : '');
+      const mons = r.sessions.map(x => esc(x.mon)).join(' → ');
+      let h = '';
+      if (sTab === 'g') {
+        h = `<div class="text-xs muted">Jami ball: ${mons}</div>` + (r.growth.map(g => `<div class="rounded-2xl p-3 text-sm" style="background:var(--soft)">
+          <div class="flex justify-between gap-2"><b>${esc(g.name)}</b><span class="text-xs muted">${esc(g.group || '')}</span></div>
+          <div class="flex items-center justify-between gap-2 mt-1">${spark(g.series)}<div class="text-right"><div class="font-black">${g.last ?? '—'} ${dBadge(g.delta)}</div>${g.now ? '' : '<div class="text-xs muted">bu oy qatnashmadi</div>'}</div></div>
+          ${g.qs.map(q => `<div class="text-xs muted">${rIco(q.sub)} ${esc(q.sub)}: ${q.series.map(v => v == null ? '·' : v).join(' → ')} /40</div>`).join('')}
+        </div>`).join('') || '<div class="muted text-sm">Ma’lumot yo‘q.</div>');
+      } else if (sTab === 'a') {
+        h = `<div class="text-xs muted">Balli 5+ tushganlar, pastki 20% va imtihonga kelmaganlar (${esc(f.mon)}).</div>` + (r.attention.map(a => `<div class="rounded-2xl p-3 text-sm flex justify-between gap-2" style="background:var(--soft)">
+          <div><b>${esc(a.name)}</b>${a.group ? `<div class="text-xs muted">${esc(a.group)}</div>` : ''}<div class="text-xs">⚠️ ${a.why.map(esc).join(' · ')}</div></div><div class="font-black">${a.score ?? '—'}</div></div>`).join('') || '<div class="muted text-sm">👏 E’tibor talab qiladigan o‘quvchi yo‘q.</div>');
+      } else if (sTab === 'm') {
+        h = `<div class="text-xs muted">O‘z faningiz bo‘yicha eng ko‘p xato qilingan savollar (skaner javoblari, ${esc(f.mon)}). Savol raqami — fan ichidagi tartib.</div>` + (r.mistakes.map(m => `<div class="rounded-2xl p-3 text-sm space-y-1" style="background:var(--soft)">
+          <div class="flex justify-between gap-2"><b>${esc(m.test)} · ${m.q}-savol</b><span class="font-black">${m.wrong}/${m.total}</span></div>
+          <div class="h-2 rounded-full" style="background:rgba(0,0,0,.08)"><div class="h-2 rounded-full" style="width:${m.pct}%;background:#F2642A"></div></div>
+          <div class="text-xs muted">${m.pct}% xato · ko‘p belgilangan: <b>${esc(m.common)}</b> · to‘g‘ri: <b>${esc(m.right)}</b></div></div>`).join('') || '<div class="muted text-sm">Skaner ma’lumoti yetarli emas (kamida 2 o‘quvchi kerak).</div>');
+      } else {
+        h = r.subjects.map(sub => `<div class="rounded-2xl p-3 text-sm space-y-1" style="background:var(--soft)"><div class="font-black">${rIco(sub)} ${esc(sub)} — o‘rtacha to‘g‘ri javob /40</div>` +
+          r.averages.filter(a => a.sub === sub).map(a => `<div class="flex justify-between gap-2${a.strong ? ' font-extrabold' : ''}"><span>${esc(a.label)} <span class="muted text-xs">(${a.n})</span></span><span>${a.avg ?? '—'} ${a.prev != null && a.avg != null ? dBadge(Math.round((a.avg - a.prev) * 10) / 10) : ''}</span></div>`).join('') + '</div>').join('') ||
+          '<div class="muted text-sm">Ma’lumot yo‘q.</div>';
+        h += '<div class="text-xs muted">Darajalar (Oson/Qiyin) aralash hisoblangan; ▲▼ — shu filialning oldingi imtihoniga nisbatan.</div>';
+      }
+      $('s-body').innerHTML = h;
+    }
+    document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { haptic(); sTab = b.dataset.st; if (sData) renderStats(); });
     const lvI = l => (l === 'Qiyin' ? '🔴' : '🟢');
     const SUBJ = { MAT: '📐 Matematika', RUS: '🇷🇺 Rus tili', ENG: '🇬🇧 Ingliz tili' };
     const askConfirm = msg => new Promise(res => { try { if (tg?.showConfirm) return tg.showConfirm(msg, ok => res(!!ok)); } catch (e) {} res(window.confirm(msg)); });
