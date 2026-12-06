@@ -272,6 +272,29 @@ Deno.serve(async req => {
           if (!session || !ids.length) return json({ ok: false, error: 'O‘quvchi tanlanmagan' });
           const { data: upd, error } = await admin.from('crm_mock_registrations').update({ status }).in('id', ids).eq('session', session).neq('status', 'Bekor').select('id');
           if (error) return json({ ok: false, error: error.message });
+          // 📋 Xona to'liq belgilansa — kmAttendChats (bo'lmasa admin) ga hisobot
+          try {
+            const { data: ch } = await admin.from('crm_mock_registrations').select('id,room').in('id', ids);
+            const { data: all0 } = await admin.from('crm_mock_registrations').select('full_name,room,status,confirm').eq('session', session).not('status', 'in', '("Bekor","Daraja kutilmoqda")');
+            const exp = ((all0 || []) as any[]).filter(r => r.confirm !== 'Bora olmayman' && r.room && r.room !== 'Navbatda');
+            const done = (rn: string) => exp.filter(r => r.room === rn).every(r => r.status === 'Keldi' || r.status === 'Kelmadi');
+            const rooms = [...new Set(((ch || []) as any[]).map(r => r.room).filter(Boolean))].filter(done);
+            if (rooms.length) {
+              const cnt = (L: any[]) => ({ y: L.filter(r => r.status === 'Keldi').length, n: L.filter(r => r.status === 'Kelmadi').length, t: L.length });
+              const allRooms = [...new Set(exp.map(r => r.room))].sort();
+              const T = cnt(exp), left = T.t - T.y - T.n;
+              let text = rooms.map(rn => { const c = cnt(exp.filter(r => r.room === rn)); return `📋 <b>Kids Mock davomati · ${esc(rn)} tayyor</b> (👮 ${esc(p.full_name)})\n✅ Keldi <b>${c.y}</b> · ❌ Kelmadi <b>${c.n}</b> / ${c.t}`; }).join('\n\n');
+              text += `\n\nJami: ✅ <b>${T.y}</b> · ❌ ${T.n} · ⏳ ${left} belgilanmagan (${T.t} dan)\n` +
+                allRooms.map(rn => { const c = cnt(exp.filter(r => r.room === rn)); return done(rn) ? `${esc(rn)} ✅${c.y} ❌${c.n}` : `${esc(rn)} ⏳ ${c.t - c.y - c.n}/${c.t}`; }).join(' · ');
+              if (!left) {
+                const no = exp.filter(r => r.status === 'Kelmadi');
+                text += `\n\n🏁 <b>Davomat yakunlandi:</b> ${T.y} ta keldi, ${T.n} ta kelmadi.` + (no.length ? '\n' + no.map((r, i) => `${i + 1}. ${esc(r.full_name)} · ${esc(r.room)}`).join('\n') : '');
+              }
+              const chats = await getSetting<(string | number)[]>('kmAttendChats', []);
+              if (chats.length) for (const c of chats) await tg(token, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML' }).catch(() => {});
+              else await notifyAdmin(token, text);
+            }
+          } catch (_e) { /* hisobot ixtiyoriy */ }
           return json({ ok: true, n: (upd || []).length, status });
         }
         const rules = await getSetting<any>('mockRules', { q1: 40, q2: 40, w1: 1.5, w2: 1 });
