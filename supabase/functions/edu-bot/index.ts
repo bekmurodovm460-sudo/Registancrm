@@ -35,6 +35,7 @@ const B_CARDS = '📄 To‘lov kartochkalari';
 const B_DMY = '✅ Bugungi vazifalarim';
 const B_DT = '📋 Xodimlar vazifalari';
 const B_HIRE = '🧑‍💼 Yangi xodim so‘rovi';
+const B_LEAVE = '🚪 Sinovdan o‘tmagan xodim';
 const B_P25 = '🎯 25-sana rejasi';
 const B_AC = '🤖 Avto-qo‘ng‘iroq';
 // Ixcham menyu: 5 ta katta bo'lim (top va katta menejer)
@@ -85,22 +86,22 @@ const persist = (rows: string[][], ph = 'Bo‘limni tanlang…') => ({ ...kb(row
 const MENU_SECTIONS = persist([[B_CHAL], [S_FIN, S_EDU], [S_SALE, S_BOOK], [S_ADM]]);
 const MENU = MENU_SECTIONS;
 const MENU_SENIOR = MENU_SECTIONS;
-const MENU_SERVICE = persist([[B_DMY, B_CHAL], [B_FCALL, B_FPROM], [B_ATT, B_RISK], [B_NEW, B_MY], [B_FIND, B_DEBT], [B_LEAD, B_ORDER], [B_LREQ, B_CALL], [B_SCHED, B_AI], [B_PHONES, B_HIRE]]);
+const MENU_SERVICE = persist([[B_DMY, B_CHAL], [B_FCALL, B_FPROM], [B_ATT, B_RISK], [B_NEW, B_MY], [B_FIND, B_DEBT], [B_LEAD, B_ORDER], [B_LREQ, B_CALL], [B_SCHED, B_AI], [B_PHONES, B_HIRE], [B_LEAVE]]);
 const MENU_TEACHER = persist([[B_DMY], [B_MY, B_MYTASK], [B_MYDEBT, B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
-const MENU_DIRECTOR = persist([[B_REPORTS, B_FDAY], [B_STATS, B_EXP], [B_INK, B_INKD], [B_ATT], [B_TEACH, B_NEW], [B_RISK, B_STOCK], [B_SCHED, B_AI], [B_PHONES, B_HIRE]]);
+const MENU_DIRECTOR = persist([[B_REPORTS, B_FDAY], [B_STATS, B_EXP], [B_INK, B_INKD], [B_ATT], [B_TEACH, B_NEW], [B_RISK, B_STOCK], [B_SCHED, B_AI], [B_PHONES, B_HIRE], [B_LEAVE]]);
 const MENU_FINANCE = persist([[B_DMY, B_P25], [B_FCALL, B_FPROM], [B_FDAY, B_FKPI], [B_DEBT, B_FIND], [B_CARDS, B_AC], [B_RENT, B_FBR]]);
 const MENU_MEDIA = persist([[B_DMY], [B_MEDIA, B_AI], [B_SCHED, B_PHONES]]);
 const MENU_TEACHER_BOOK = persist([[B_DMY], [B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 // Bosh sahifadagi bosib tanlanadigan (inline) bo'limlar — rolga qarab
-const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT, chal: B_CHAL, daraja: B_LVT, kartochka: B_CARDS, dmy: B_DMY, dt: B_DT, xodim: B_HIRE, p25: B_P25, avto: B_AC };
+const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT, chal: B_CHAL, daraja: B_LVT, kartochka: B_CARDS, dmy: B_DMY, dt: B_DT, xodim: B_HIRE, ketdi: B_LEAVE, p25: B_P25, avto: B_AC };
 const GO_ROWS: Record<string, string[][]> = {
   top: [['kirim', 'chiqim'], ['fcall', 'fday'], ['fprom', 'fkpi'], ['inkassa', 'inkchek'], ['xarajat'], ['bell', 'narx'], ['yangi', 'mgr'], ['davomat', 'xavf'], ['stat', 'jadval'], ['kitob', 'kitoblar'], ['nashriyot', 'ombor'], ['montaj', 'ai'], ['hisobot', 'raqam'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon'], ['admin']],
   senior: [['davomat', 'xavf'], ['yangi', 'mgr'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['jadval'], ['ombor', 'montaj'], ['ai', 'hisobot'], ['raqam'], ['bell', 'narx'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon']],
-  service: [['dmy', 'chal'], ['davomat', 'xavf'], ['yangi', 'natijam'], ['qidir', 'qarz'], ['lid', 'buyurtma'], ['lidsorov', 'call'], ['jadval', 'ai'], ['raqam', 'xodim']],
+  service: [['dmy', 'chal'], ['davomat', 'xavf'], ['yangi', 'natijam'], ['qidir', 'qarz'], ['lid', 'buyurtma'], ['lidsorov', 'call'], ['jadval', 'ai'], ['raqam', 'xodim'], ['ketdi']],
   teacher: [['dmy'], ['natijam', 'myvazifa'], ['myqarz', 'pdf'], ['jadval', 'raqam'], ['ai']],
   media: [['dmy'], ['montaj', 'ai'], ['jadval', 'raqam']],
   finance: [['dmy', 'p25'], ['fcall', 'fprom'], ['fday', 'fkpi'], ['qarz', 'qidir'], ['kartochka', 'avto'], ['arenda', 'ffil']],
-  director: [['hisobot'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['davomat'], ['ustoz', 'yangi'], ['xavf', 'ombor'], ['jadval', 'ai'], ['raqam', 'xodim']],
+  director: [['hisobot'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['davomat'], ['ustoz', 'yangi'], ['xavf', 'ombor'], ['jadval', 'ai'], ['raqam', 'xodim'], ['ketdi']],
   teacherBook: [['dmy'], ['natijam', 'myvazifa'], ['myqarz', 'kitob'], ['pdf'], ['jadval', 'raqam'], ['ai']]
 };
 // Katta bo'limlar: har biri ichidagi tugmalar (GO kalitlari); rolga ruxsat yo'qlari ko'rinmaydi
@@ -109,7 +110,7 @@ const SECTIONS: Record<string, { label: string; title: string; items: string[] }
   edu: { label: S_EDU, title: '🎓 <b>O‘quv jarayoni</b> — davomat, xavf ostidagilar, o‘qituvchilar, vazifalar, jadval, imtihon boti', items: ['davomat', 'xavf', 'ustoz', 'vazifa', 'jadval', 'bell', 'imtihon'] },
   sale: { label: S_SALE, title: '🎧 <b>Sotuv va lidlar</b> — yangi talabalar, menejerlar, lidlar, buyurtmalar, call center, vaucherlar', items: ['chal', 'yangi', 'mgr', 'lid', 'buyurtma', 'lidsorov', 'call', 'vaucher'] },
   book: { label: S_BOOK, title: '📚 <b>Kitob va media</b> — kitob buyurtmalari, nashriyotlar, ombor, video montaj', items: ['kitob', 'kitoblar', 'daraja', 'nashriyot', 'ombor', 'montaj'] },
-  adm: { label: S_ADM, title: '⚙️ <b>Boshqaruv va hisobot</b> — hisobotlar, statistika, rollar va sozlamalar, AI, raqamlar', items: ['dt', 'xodim', 'dmy', 'hisobot', 'stat', 'admin', 'ai', 'raqam'] }
+  adm: { label: S_ADM, title: '⚙️ <b>Boshqaruv va hisobot</b> — hisobotlar, statistika, rollar va sozlamalar, AI, raqamlar', items: ['dt', 'xodim', 'ketdi', 'dmy', 'hisobot', 'stat', 'admin', 'ai', 'raqam'] }
 };
 const SECTION_ROLES = ['top', 'senior'];
 const SEC_BY_LABEL: Record<string, string> = Object.fromEntries(Object.entries(SECTIONS).map(([k, v]) => [v.label, k]));
@@ -6511,55 +6512,104 @@ async function myStats(chatId: number, which: 'm' | 'pm' = 'm') {
 // Router
 // =========================================================
 
-// ================= 🧑‍💼 Yangi xodim so'rovi → Google Form =================
-// Forma: "Jamoaga yangi qabul qilingan xodim ma'lumotlari" (savollar tartibi va entry raqamlari formadan olingan).
-// Bot savollarni birma-bir so'raydi, oxirida formaga (formResponse) yuboradi va nusxasini crm_edu_hire_requests ga yozadi.
-const HIRE_FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSeBygD2jbg-lZIlmRXiI84WcmFxDBWEzU1j560ZWEJo8JeRuA';
+// ================= 📝 Google Forma'larni botda to'ldirish =================
+// 🧑‍💼 Yangi xodim so'rovi — "Jamoaga yangi qabul qilingan xodim ma'lumotlari"
+// 🚪 Sinovdan o'tmagan / ketgan xodim — "Ishdan ketgan xodimni baholash"
+// Savollar tartibi va entry raqamlari formalardan olingan. Bot birma-bir so'raydi, oxirida formaga (formResponse)
+// yuboradi, nusxasini crm_edu_hire_requests ga yozadi va top menejerlarga xabar beradi.
+type FQ = { k: string; entry: string; q: string; hint?: string; req: boolean; opts?: string[]; kind?: 'text' | 'phone' | 'date' | 'bdate' | 'long' | 'multi'; other?: boolean; me?: boolean; when?: (d: any) => boolean };
+type FormDef = { key: string; title: string; url: string; qs: FQ[]; pages: (d: any) => string };
 const HIRE_HQ = "Head office(markaz) HR bo'limi", HIRE_BR = "Filialning o'zi";
-type HireQ = { k: string; entry: string; q: string; hint?: string; req: boolean; opts?: string[]; kind?: 'text' | 'phone' | 'date' | 'bdate' | 'long'; when?: (d: any) => boolean };
-const HIRE_QS: HireQ[] = [
-  { k: 'name', entry: '1265361239', q: '👤 Yangi ishga olingan xodim ism-sharifi:', hint: 'Namuna: Botir Toirov', req: true },
-  { k: 'branch', entry: '1193832867', q: '🏢 Filial:', hint: 'Tugmadan tanlang yoki yozing', req: true, opts: ['Registan Qarshi Globus', 'Registan Qarshi Imperial', 'Registan Koson'] },
-  { k: 'position', entry: '987738017', q: '💼 Lavozimi:', hint: 'Namuna: Ingliz tili ustozi', req: true, opts: ['Ingliz tili ustozi', 'Matematika ustozi', 'Rus tili ustozi', 'Kids ustozi', 'Servis menejer', 'Sotuv menejeri'] },
-  { k: 'phone', entry: '1002442996', q: '📱 Telefon raqami:', hint: 'Namuna: 931234567', req: true, kind: 'phone' },
-  { k: 'start', entry: '414885908', q: '📅 Ish boshlagan sanasi (kompaniyaga kelgan birinchi kun):', hint: 'Namuna: 06.12.2026 yoki “Bugun”', req: true, kind: 'date', opts: ['Bugun'] },
-  { k: 'by', entry: '951695207', q: '🤝 Kim tarafidan ishga yollangan?', req: true, opts: [HIRE_HQ, HIRE_BR] },
-  { k: 'hrReq', entry: '923567718', q: '📝 Bu xodim uchun HR bo‘limiga zayavka berilganmidi?', req: true, opts: ['Ha', "Yo'q"], when: d => d.by === HIRE_BR },
-  { k: 'cert', entry: '977249654', q: '🎓 Ingliz tili sertifikati (agar bo‘lsa):', hint: 'Namuna: IELTS 7.0', req: false },
-  { k: 'lang', entry: '2034652380', q: '🗣 Qaysi tilda dars o‘tadi?', req: false, opts: ["O'zbek tili", 'Rus tili'] },
-  { k: 'address', entry: '521889068', q: '🏠 Doimiy yashash manzili:', hint: 'Namuna: Qashqadaryo, Qarshi shahri', req: true },
-  { k: 'birth', entry: '1592767937', q: '🎂 Tug‘ilgan sanasi:', hint: 'Namuna: 20.08.2001', req: true, kind: 'bdate' },
-  { k: 'pct', entry: '1915591978', q: '💰 Agar ustoz bo‘lsa, oylik maosh foizi qancha?', hint: 'Namuna: 25%', req: false },
-  { k: 'note', entry: '561798648', q: '✍️ Qo‘shimcha:', req: false, kind: 'long' }
-];
-const B_HIRE_OK = '✅ Formaga yuborish', B_HIRE_RE = '✏️ Qaytadan to‘ldirish';
-const hireNext = (d: any, from: number) => { for (let i = from; i < HIRE_QS.length; i++) if (!HIRE_QS[i].when || HIRE_QS[i].when!(d)) return i; return -1; };
-const ymdUz = (y: string) => { const [a, b, c] = y.split('-'); return `${c}.${b}.${a}`; };
-async function hireAsk(chatId: number, d: any, i: number) {
-  const q = HIRE_QS[i], n = HIRE_QS.filter(x => !x.when || x.when(d)).indexOf(q) + 1, tot = HIRE_QS.filter(x => !x.when || x.when(d)).length;
-  const rows = [...(q.opts ? pairs(q.opts) : []), ...(q.req ? [] : [[B_SKIP]]), [B_CANCEL]];
-  await setSession(chatId, 'hire', { ...d, _i: i });
-  await send(chatId, `🧑‍💼 <b>Yangi xodim</b> · ${n}/${tot}${q.req ? '' : ' · <i>ixtiyoriy</i>'}\n\n<b>${esc(q.q)}</b>${q.hint ? `\n<i>${esc(q.hint)}</i>` : ''}`, { reply_markup: kb(rows) });
-}
-async function hireStart(chatId: number) {
-  await hireAsk(chatId, { _by: me()?.full_name || '' }, 0);
-}
-function hireSummary(d: any) {
-  return HIRE_QS.filter(q => (!q.when || q.when(d)) && d[q.k]).map(q => `• ${q.q.replace(/^\S+\s/, '').replace(/[:?]$/, '')}: <b>${esc(q.kind === 'date' || q.kind === 'bdate' ? (q.kind === 'date' ? ymdUz(d[q.k]) : d[q.k]) : d[q.k])}</b>`).join('\n');
-}
-async function hireAnswer(chatId: number, d: any, text: string, m: any) {
-  if (d._i === 'confirm') {
-    if (text === B_HIRE_RE) return hireStart(chatId);
-    if (text !== B_HIRE_OK) return void send(chatId, 'Pastdagi tugmadan tanlang 👇', { reply_markup: kb([[B_HIRE_OK], [B_HIRE_RE], [B_CANCEL]]) });
-    return hireSubmit(chatId, d, m.from);
+const LV_CO = 'Kompaniya tashabbusi bilan', LV_EMP = 'Xodim tashabbusi bilan';
+const BRANCH_OPTS = ['Registan Qarshi Globus', 'Registan Qarshi Imperial', 'Registan Koson'];
+const POS_OPTS = ['Ingliz tili ustozi', 'Matematika ustozi', 'Rus tili ustozi', 'Kids ustozi', 'Servis menejer', 'Sotuv menejeri'];
+const GFORMS: Record<string, FormDef> = {
+  hire: {
+    key: 'hire', title: '🧑‍💼 Yangi xodim', url: 'https://docs.google.com/forms/d/e/1FAIpQLSeBygD2jbg-lZIlmRXiI84WcmFxDBWEzU1j560ZWEJo8JeRuA',
+    // bo'limlar: 0 — asosiy, 1 — "Filial o'zi topgan nomzod", 2 — "Xodim ma'lumotlari"
+    pages: d => (d.by === HIRE_BR ? '0,1,2' : '0,2'),
+    qs: [
+      { k: 'name', entry: '1265361239', q: '👤 Yangi ishga olingan xodim ism-sharifi:', hint: 'Namuna: Botir Toirov', req: true },
+      { k: 'branch', entry: '1193832867', q: '🏢 Filial:', hint: 'Tugmadan tanlang yoki yozing', req: true, opts: BRANCH_OPTS, other: true },
+      { k: 'position', entry: '987738017', q: '💼 Lavozimi:', hint: 'Namuna: Ingliz tili ustozi', req: true, opts: POS_OPTS, other: true },
+      { k: 'phone', entry: '1002442996', q: '📱 Telefon raqami:', hint: 'Namuna: 931234567', req: true, kind: 'phone' },
+      { k: 'start', entry: '414885908', q: '📅 Ish boshlagan sanasi (kompaniyaga kelgan birinchi kun):', hint: 'Namuna: 06.12.2026 yoki “Bugun”', req: true, kind: 'date', opts: ['Bugun'], other: true },
+      { k: 'by', entry: '951695207', q: '🤝 Kim tarafidan ishga yollangan?', req: true, opts: [HIRE_HQ, HIRE_BR] },
+      { k: 'hrReq', entry: '923567718', q: '📝 Bu xodim uchun HR bo‘limiga zayavka berilganmidi?', req: true, opts: ['Ha', "Yo'q"], when: d => d.by === HIRE_BR },
+      { k: 'cert', entry: '977249654', q: '🎓 Ingliz tili sertifikati (agar bo‘lsa):', hint: 'Namuna: IELTS 7.0', req: false },
+      { k: 'lang', entry: '2034652380', q: '🗣 Qaysi tilda dars o‘tadi?', req: false, opts: ["O'zbek tili", 'Rus tili'] },
+      { k: 'address', entry: '521889068', q: '🏠 Doimiy yashash manzili:', hint: 'Namuna: Qashqadaryo, Qarshi shahri', req: true },
+      { k: 'birth', entry: '1592767937', q: '🎂 Tug‘ilgan sanasi:', hint: 'Namuna: 20.08.2001', req: true, kind: 'bdate' },
+      { k: 'pct', entry: '1915591978', q: '💰 Agar ustoz bo‘lsa, oylik maosh foizi qancha?', hint: 'Namuna: 25%', req: false },
+      { k: 'note', entry: '561798648', q: '✍️ Qo‘shimcha:', req: false, kind: 'long' }
+    ]
+  },
+  leave: {
+    key: 'leave', title: '🚪 Ketgan / sinovdan o‘tmagan xodim', url: 'https://docs.google.com/forms/d/e/1FAIpQLScAt26U_ji7iZCCreWFWXthWFIkvV9OX71GhROqfET7MmQIPg',
+    // bo'limlar: 0 — asosiy, 1 — "Xodim tashabbusi bilan" (so'ng yuboriladi), 2 — "Kompaniya tashabbusi bilan"
+    pages: d => (d.type === LV_EMP ? '0,1' : '0,2'),
+    qs: [
+      { k: 'reporter', entry: '1168027482', q: '🙋 Ism-familiyangiz:', hint: 'Namuna: Qodir Baxtiyorov', req: true, me: true },
+      { k: 'branch', entry: '1973225291', q: '🏢 Filial nomi:', hint: 'Tugmadan tanlang yoki yozing', req: true, opts: BRANCH_OPTS, other: true },
+      { k: 'name', entry: '319000133', q: '👤 Xodimning ism-familiyasi:', hint: 'Namuna: Sobir Baxtiyorov', req: true },
+      { k: 'phone', entry: '1065325708', q: '📱 Xodimning telefon raqami:', hint: 'Namuna: 901234567', req: true, kind: 'phone' },
+      { k: 'position', entry: '776346661', q: '💼 Ketayotgan xodim vazifasi:', hint: 'Namuna: Matematika ustozi', req: true, opts: POS_OPTS, other: true },
+      { k: 'last', entry: '336789244', q: '📅 Kompaniyadagi oxirgi ish kuni:', hint: 'Namuna: 06.12.2026 yoki “Bugun”', req: true, kind: 'date', opts: ['Bugun'], other: true },
+      { k: 'back', entry: '60863566', q: '🔁 Xodim qaytishi mumkinmi?', hint: 'Tanlang yoki o‘z javobingizni yozing', req: true, opts: ["Ha, ma'lum sabablarga ko'ra vaqtingcha to'xtatyapti. Qaytadi", "Yo'q, qaytmaydi"], other: true },
+      { k: 'official', entry: '1545911069', q: '📄 Ushbu xodim rasmiy ishga olinganmidi?', req: true, opts: ['Ha, rasmiy ishlar edi. Mehnat.uzdan chiqarish kerak', "Yo'q, bu xodim rasmiy ishga olinmagan"] },
+      { k: 'type', entry: '259021520', q: '🚪 Xodimning ishni tark etish turi:', req: true, opts: [LV_CO, LV_EMP] },
+      { k: 'reason', entry: '979918429', q: '❓ Xodimning ishdan ketish sababi:', req: true, when: d => d.type === LV_EMP, opts: ["O'sish va rivojlanish sharoitlari qoniqarli emasligi", 'Rahbar bilan murakkab munosabatlar', 'Lavozimdagi funksional vazifalardan qoniqmaslik', 'Juda katta ish hajmi', 'Oylik maosh', 'Boshqa joydan yaxshiroq taklif', 'Jamoaga moslasha olmaslik', 'Jarayonlar tushunarli emas edi', 'Kompaniyada ichki jarayonlarning yetarli darajada yo‘lga qo‘yilmaganligi', 'Ish grafik', 'Ish joyining noqulayligi', "Shaxsiy sabablar - rejalarini o'zgarishi, sog'ligi, ko'chib ketish, oilaviy vaziyat...", "Guruh yig'ib berilmaganligi", 'Shartnoma bandlari nomzodga mos kelmadi'] },
+      { k: 'fired', entry: '186555886', q: '❓ Xodimning ishdan ketkazilish sabablari (bir nechtasini tanlash mumkin):', req: true, kind: 'multi', when: d => d.type === LV_CO, opts: ["Lavozim uchun talab qilinadigan bilim va ko'nikma yetishmadi", 'O‘qitish / onboarding jarayonini o‘zlashtira olmadi', 'Intizomiy muammolar', 'KPI / natijalar bajarilmadi', 'Kompaniya qadriyatlariga mos kelmadi', 'Jamoa bilan ishlash ko‘nikmasi past', 'Motivatsiya past', 'Mijozlar / o‘quvchilar bilan ishlash sifati past', 'Tanqidiy fikr / fikr bildirgan paytda noto‘g‘ri munosabat', 'Lavozim unga mos emasligi sezildi', 'Shaxsiy sabablari yoki tashqi omillar ta’sir qildi'] }
+    ]
   }
-  const i = Number(d._i) || 0, q = HIRE_QS[i];
-  if (!q) return hireStart(chatId);
-  let v = String(m.contact?.phone_number || text || '').trim();
-  if (text === B_SKIP) { if (q.req) return void send(chatId, '⚠️ Bu savol majburiy.'); v = ''; }
+};
+const B_GF_OK = '✅ Formaga yuborish', B_GF_RE = '✏️ Qaytadan to‘ldirish', B_GF_DONE = '✔️ Tanlab bo‘ldim';
+const gfActive = (F: FormDef, d: any) => F.qs.filter(x => !x.when || x.when(d));
+const gfNext = (F: FormDef, d: any, from: number) => { for (let i = from; i < F.qs.length; i++) if (!F.qs[i].when || F.qs[i].when!(d)) return i; return -1; };
+const ymdUz = (y: string) => { const [a, b, c] = y.split('-'); return `${c}.${b}.${a}`; };
+const numList = (o: string[]) => o.map((x, i) => `${i + 1}. ${esc(x)}`).join('\n');
+async function gfAsk(chatId: number, F: FormDef, d: any, i: number) {
+  const q = F.qs[i], act = gfActive(F, d), n = act.indexOf(q) + 1;
+  const long = (q.opts?.length || 0) > 6;
+  const opts = q.me && me()?.full_name ? [String(me().full_name)] : q.opts || [];
+  const rows = q.kind === 'multi' ? [[B_GF_DONE], [B_CANCEL]] : [...(long ? opts.map((_, j) => [String(j + 1)]).reduce((a: string[][], x, j) => (j % 4 ? a[a.length - 1].push(x[0]) : a.push([x[0]]), a), []) : opts.length > 2 || opts.some(o => o.length > 22) ? opts.map(o => [o]) : opts.length ? [opts] : []), ...(q.req ? [] : [[B_SKIP]]), [B_CANCEL]];
+  const sel = q.kind === 'multi' ? (d[q.k] || []) as string[] : [];
+  await setSession(chatId, 'gform', { ...d, _f: F.key, _i: i });
+  await send(chatId, `<b>${F.title}</b> · ${n}/${act.length}${q.req ? '' : ' · <i>ixtiyoriy</i>'}\n\n<b>${esc(q.q)}</b>${q.hint ? `\n<i>${esc(q.hint)}</i>` : ''}` +
+    (long || q.kind === 'multi' ? `\n\n${numList(q.opts!)}\n\n${q.kind === 'multi' ? `Raqamlarini vergul bilan yozing (masalan: <code>1, 4</code>), keyin “${B_GF_DONE}”.${sel.length ? `\nTanlangan: <b>${sel.map(esc).join('; ')}</b>` : ''}` : 'Raqamini tanlang 👇'}` : ''),
+    { reply_markup: kb(rows) });
+}
+async function gfStart(chatId: number, key: string) { const F = GFORMS[key]; return gfAsk(chatId, F, {}, 0); }
+function gfSummary(F: FormDef, d: any) {
+  return gfActive(F, d).filter(q => d[q.k] && (!Array.isArray(d[q.k]) || d[q.k].length)).map(q => {
+    const v = d[q.k]; return `• ${esc(q.q.replace(/^\S+\s/, '').replace(/\s*\(.*\)/, '').replace(/[:?]$/, ''))}: <b>${esc(Array.isArray(v) ? v.join('; ') : q.kind === 'date' ? ymdUz(v) : v)}</b>`;
+  }).join('\n');
+}
+async function gfAnswer(chatId: number, d: any, text: string, m: any) {
+  const F = GFORMS[d._f || 'hire'];
+  if (!F) { await setSession(chatId, null); return void send(chatId, '⚠️ Sessiya eskirgan, qaytadan boshlang.', { reply_markup: menu() }); }
+  if (d._i === 'confirm') {
+    if (text === B_GF_RE) return gfStart(chatId, F.key);
+    if (text !== B_GF_OK) return void send(chatId, 'Pastdagi tugmadan tanlang 👇', { reply_markup: kb([[B_GF_OK], [B_GF_RE], [B_CANCEL]]) });
+    return gfSubmit(chatId, F, d, m.from);
+  }
+  const i = Number(d._i) || 0, q = F.qs[i];
+  if (!q) return gfStart(chatId, F.key);
+  let v: any = String(m.contact?.phone_number || text || '').trim();
+  if (q.kind === 'multi') {
+    const cur: string[] = [...(d[q.k] || [])];
+    if (text === B_GF_DONE) { if (!cur.length) return void send(chatId, '⚠️ Kamida bittasini tanlang.'); v = cur; }
+    else {
+      const nums = v.split(/[^\d]+/).filter(Boolean).map(Number).filter((x: number) => x >= 1 && x <= q.opts!.length);
+      if (!nums.length) return void send(chatId, `⚠️ Raqamlarni yozing, masalan: <code>1, 4</code> (1–${q.opts!.length})`);
+      nums.forEach((x: number) => { const o = q.opts![x - 1]; if (!cur.includes(o)) cur.push(o); });
+      return gfAsk(chatId, F, { ...d, [q.k]: cur }, i);
+    }
+  } else if (text === B_SKIP) { if (q.req) return void send(chatId, '⚠️ Bu savol majburiy.'); v = ''; }
   else {
     if (!v) return void send(chatId, '⚠️ Javobni matn ko‘rinishida yozing.');
-    if (q.opts && ['by', 'hrReq', 'lang'].includes(q.k) && !q.opts.includes(v)) return void send(chatId, '⚠️ Pastdagi tugmalardan birini tanlang 👇');
+    if (q.opts && q.opts.length > 6 && /^\d{1,2}$/.test(v) && q.opts[Number(v) - 1]) v = q.opts[Number(v) - 1];
+    if (q.opts && !q.other && !q.me && !q.opts.includes(v)) return void send(chatId, '⚠️ Pastdagi tugmalardan birini tanlang 👇');
     if (q.kind === 'phone') { const ph = normPhone(v); if (!ph) return void send(chatId, '⚠️ Telefon raqamini to‘g‘ri yozing, masalan: 931234567'); v = ph.slice(-9); }
     if (q.kind === 'date') {
       if (/^bugun$/i.test(v)) v = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
@@ -6567,46 +6617,47 @@ async function hireAnswer(chatId: number, d: any, text: string, m: any) {
         if (!dt || isNaN(+dt) || dt.getUTCDate() !== Number(mm![1])) return void send(chatId, '⚠️ Sanani <code>06.12.2026</code> ko‘rinishida yozing.'); v = dt.toISOString().slice(0, 10); }
     }
     if (q.kind === 'bdate') { const mm = v.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/); if (!mm || Number(mm[1]) > 31 || Number(mm[2]) > 12 || Number(mm[3]) < 1940 || Number(mm[3]) > 2015) return void send(chatId, '⚠️ Sanani <code>20.08.2001</code> ko‘rinishida yozing.'); v = `${mm[1].padStart(2, '0')}.${mm[2].padStart(2, '0')}.${mm[3]}`; }
-    if (q.k === 'name' && v.length < 5) return void send(chatId, '⚠️ Ism-sharifni to‘liq yozing.');
-    v = v.replace(/\s+/g, q.kind === 'long' ? ' ' : ' ').slice(0, q.kind === 'long' ? 1000 : 150);
+    if ((q.k === 'name' || q.k === 'reporter') && v.length < 5) return void send(chatId, '⚠️ Ism-familiyani to‘liq yozing.');
+    v = v.replace(/\s+/g, ' ').slice(0, q.kind === 'long' ? 1000 : 200);
   }
-  const nd = { ...d, [q.k]: v };
-  if (q.k === 'by' && v !== HIRE_BR) delete nd.hrReq;
-  const nx = hireNext(nd, i + 1);
-  if (nx >= 0) return hireAsk(chatId, nd, nx);
-  await setSession(chatId, 'hire', { ...nd, _i: 'confirm' });
-  return void send(chatId, `🧑‍💼 <b>Yangi xodim — tekshiring</b>\n\n${hireSummary(nd)}\n\nHammasi to‘g‘rimi? “${B_HIRE_OK}” bosilsa forma (Google) ga yuboriladi.`, { reply_markup: kb([[B_HIRE_OK], [B_HIRE_RE], [B_CANCEL]]) });
+  const nd: any = { ...d, [q.k]: v };
+  for (const x of F.qs) if (x.when && !x.when(nd)) delete nd[x.k];
+  const nx = gfNext(F, nd, i + 1);
+  if (nx >= 0) return gfAsk(chatId, F, nd, nx);
+  await setSession(chatId, 'gform', { ...nd, _i: 'confirm' });
+  return void send(chatId, `<b>${F.title} — tekshiring</b>\n\n${gfSummary(F, nd)}\n\nHammasi to‘g‘rimi? “${B_GF_OK}” bosilsa Google Formaga yuboriladi.`, { reply_markup: kb([[B_GF_OK], [B_GF_RE], [B_CANCEL]]) });
 }
-async function hireSubmit(chatId: number, d: any, from: any) {
+async function gfSubmit(chatId: number, F: FormDef, d: any, from: any) {
   const f = new URLSearchParams();
-  for (const q of HIRE_QS) {
-    if (q.when && !q.when(d)) continue;
-    const v = d[q.k]; if (!v) continue;
+  for (const q of gfActive(F, d)) {
+    const v = d[q.k]; if (!v || (Array.isArray(v) && !v.length)) continue;
     if (q.kind === 'date') { const [y, mo, da] = String(v).split('-'); f.append(`entry.${q.entry}_year`, y); f.append(`entry.${q.entry}_month`, String(Number(mo))); f.append(`entry.${q.entry}_day`, String(Number(da))); }
+    else if (Array.isArray(v)) v.forEach((x: string) => f.append(`entry.${q.entry}`, x));
+    // radio/checkbox: ro'yxatda yo'q javob — formadagi "Boshqa" (agar bor bo'lsa) yoki matn maydoni
+    else if (q.opts && q.other && !q.opts.includes(v) && q.k === 'back') { f.append(`entry.${q.entry}`, '__other_option__'); f.append(`entry.${q.entry}.other_option_response`, String(v)); }
     else f.append(`entry.${q.entry}`, String(v));
   }
-  // Bo'limlar: 0 — asosiy, 1 — "Filial o'zi topgan nomzod", 2 — "Xodim ma'lumotlari"
-  f.append('pageHistory', d.by === HIRE_BR ? '0,1,2' : '0,2');
+  f.append('pageHistory', F.pages(d));
   f.append('fvv', '1');
   let status = 0, ok = false;
   try {
-    const r = await fetch(`${HIRE_FORM}/formResponse`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: f.toString(), redirect: 'follow' });
+    const r = await fetch(`${F.url}/formResponse`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: f.toString(), redirect: 'follow' });
     status = r.status; const html = await r.text().catch(() => '');
     ok = r.ok && !/accounts\.google\.com\/(ServiceLogin|v3\/signin)/.test(r.url) && !/freebirdFormviewerViewItemsItemErrorMessage|Kerakli savol|required question/i.test(html);
-  } catch (e) { console.error('hire form', String(e)); }
+  } catch (e) { console.error('gform', F.key, String(e)); }
   const who = me()?.full_name || [from?.first_name, from?.last_name].filter(Boolean).join(' ') || String(from?.id || '');
-  const { _i, _by, ...data } = d;
-  const { data: row } = await admin.from('crm_edu_hire_requests').insert({ by_tg: from?.id || chatId, by_name: who, data, form_status: status, form_ok: ok }).select('id').maybeSingle();
+  const { _i, _f, ...data } = d;
+  const { data: row } = await admin.from('crm_edu_hire_requests').insert({ by_tg: from?.id || chatId, by_name: who, data: { form: F.key, ...data }, form_status: status, form_ok: ok }).select('id').maybeSingle();
   await setSession(chatId, null);
-  await send(chatId, ok ? `✅ <b>Yangi xodim ma’lumotlari formaga yuborildi</b> (#${row?.id || '—'})\n\n${hireSummary(d)}` :
-    `⚠️ Google Forma qabul qilmadi (HTTP ${status || '—'}). Ma’lumot saqlandi (#${row?.id || '—'}) va top menejerga yuborildi — ular formaga qo‘lda kiritadi.\n\n${hireSummary(d)}`, { reply_markup: menu() });
-  await notifyTops(`🧑‍💼 <b>Yangi xodim so‘rovi</b> #${row?.id || '—'} · ${esc(who)}\n${ok ? '✅ Google Formaga yuborildi' : '⚠️ Formaga yuborilmadi — qo‘lda kiriting'}\n\n${hireSummary(d)}`, {}, chatId);
+  await send(chatId, ok ? `✅ <b>${F.title} — formaga yuborildi</b> (#${row?.id || '—'})\n\n${gfSummary(F, d)}` :
+    `⚠️ Google Forma qabul qilmadi (HTTP ${status || '—'}). Ma’lumot saqlandi (#${row?.id || '—'}) va top menejerga yuborildi — formaga qo‘lda kiritiladi.\n\n${gfSummary(F, d)}`, { reply_markup: menu() });
+  await notifyTops(`<b>${F.title}</b> #${row?.id || '—'} · ${esc(who)}\n${ok ? '✅ Google Formaga yuborildi' : '⚠️ Formaga yuborilmadi — qo‘lda kiriting'}\n\n${gfSummary(F, d)}`, {}, chatId);
 }
 
 const ACCESS: Record<string, Role[]> = {
   // matn tugmalari
   [B_IN]: ['top'], [B_OUT]: ['top'], [B_STATS]: ['top', 'senior'], [B_EXP]: ['top', 'senior'], [B_INK]: ['top', 'senior'], [B_INKD]: ['top', 'senior'], [B_SCHED]: ['top', 'senior', 'service', 'teacher', 'media'], [B_PHONES]: ['top', 'senior', 'service', 'teacher', 'media'], [B_BOOK]: ['teacher', 'top'], [B_BOOKS]: ['top'], [B_PUB]: ['top'], [B_STOCK]: ['top', 'senior'], [B_MEDIA]: ['top', 'senior', 'media'], [B_REPORTS]: ['top', 'senior'], [B_AI]: ['top', 'senior', 'service', 'teacher', 'media'], [B_TEACH]: ['top', 'senior'], [B_TASKS]: ['top', 'senior'], [B_ADMIN]: ['top'], [B_BELL]: ['top', 'senior'], [B_PRICE]: ['top', 'senior'], [B_NEW]: ['top', 'senior', 'service'], [B_MGR]: ['top', 'senior'],
-  [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_RENT]: ['top', 'senior', 'finance'], [B_CHAL]: ['top', 'senior', 'service'], [B_LVT]: ['top', 'senior'], [B_CARDS]: ['top', 'senior', 'finance'], [B_DMY]: ['finance', 'service', 'teacher', 'senior', 'media'], [B_DT]: ['top', 'senior'], [B_HIRE]: ['top', 'senior', 'service'], [B_P25]: ['top', 'senior', 'finance'], [B_AC]: ['top', 'senior', 'finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
+  [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_RENT]: ['top', 'senior', 'finance'], [B_CHAL]: ['top', 'senior', 'service'], [B_LVT]: ['top', 'senior'], [B_CARDS]: ['top', 'senior', 'finance'], [B_DMY]: ['finance', 'service', 'teacher', 'senior', 'media'], [B_DT]: ['top', 'senior'], [B_HIRE]: ['top', 'senior', 'service'], [B_LEAVE]: ['top', 'senior', 'service'], [B_P25]: ['top', 'senior', 'finance'], [B_AC]: ['top', 'senior', 'finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
   [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher'], [B_PDF]: ['teacher']
 };
 function cbAllowed(data: string, r: Role) {
@@ -6785,9 +6836,10 @@ async function onMessage(m: any) {
   if (r === 'teacher' && (text === B_MYDEBT || cmd === '/qarzim')) return myDebtors(chatId);
   if (r === 'teacher' && (text === B_PDF || cmd === '/pdf')) return pdfStart(chatId);
 
-  if (isStaff && (text === B_HIRE || cmd === '/xodim')) return hireStart(chatId);
+  if (isStaff && (text === B_HIRE || cmd === '/xodim')) return gfStart(chatId, 'hire');
+  if (isStaff && (text === B_LEAVE || cmd === '/ketdi')) return gfStart(chatId, 'leave');
   const s = await getSession(chatId);
-  if (s.step === 'hire' && isStaff) return hireAnswer(chatId, s.data, text, m);
+  if ((s.step === 'gform' || s.step === 'hire') && isStaff) return gfAnswer(chatId, s.data, text, m);
   if (s.step === 'fa_hook') {
     const t = text.trim();
     const hooks = (await getSetting<Record<string, string>>('callHooks', {})) || {};
