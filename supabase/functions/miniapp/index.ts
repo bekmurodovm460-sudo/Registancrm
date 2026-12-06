@@ -258,11 +258,22 @@ Deno.serve(async req => {
       case 'mSend':
       case 'mTest':
       case 'mScan':
-      case 'mSave': {
+      case 'mSave':
+      case 'mAttend': {
         const p = await getProctor();
         if (!p) return json({ ok: false, error: 'Bu bo‘lim ustoz va nazoratchilar uchun. Botda “👮 Nazorat” orqali raqamingizni tasdiqlang.' }, 403);
         const session = String(body.session || '');
         const room = String(body.room || '');
+        // ✅ Davomat: imtihon kuni keldi / kelmadi (CRM'dagi status maydoni)
+        if (body.action === 'mAttend') {
+          const ids = (Array.isArray(body.regIds) ? body.regIds : []).map(Number).filter((x: number) => Number.isFinite(x) && x > 0).slice(0, 200);
+          const v = String(body.v || '');
+          const status = v === 'y' ? 'Keldi' : v === 'n' ? 'Kelmadi' : 'Tasdiqlandi';
+          if (!session || !ids.length) return json({ ok: false, error: 'O‘quvchi tanlanmagan' });
+          const { data: upd, error } = await admin.from('crm_mock_registrations').update({ status }).in('id', ids).eq('session', session).neq('status', 'Bekor').select('id');
+          if (error) return json({ ok: false, error: error.message });
+          return json({ ok: true, n: (upd || []).length, status });
+        }
         const rules = await getSetting<any>('mockRules', { q1: 40, q2: 40, w1: 1.5, w2: 1 });
         const [{ data: rows }, { data: sregs }] = await Promise.all([
           admin.from('crm_mock_students').select('id,data'),
@@ -286,7 +297,7 @@ Deno.serve(async req => {
           return { id: m.id, name: m.fullName, room: m.room || '', q1: Number(m.q1) || 0, q2: Number(m.q2) || 0, score: Number(m.score) || 0,
             subject1: m.subject1 || reg?.subject1 || 'Matematika', level: m.level || reg?.level || '', subject2: m.subject2 || reg?.subject2 || 'Ingliz tili', level2: m.level2 || reg?.level2 || '',
             grade: m.grade || reg?.grade || '', teacher: m.teacher || reg?.teacher || '', phone: m.phone || reg?.phone || '',
-            regId: m.regId || null, chat: reg?.chat_id || null, cancelled: reg?.status === 'Bekor', hasScore: hasScore(m), sentAt: m.resultSentAt || null,
+            regId: m.regId || null, chat: reg?.chat_id || null, cancelled: reg?.status === 'Bekor', att: reg?.status === 'Keldi' ? 'y' : reg?.status === 'Kelmadi' ? 'n' : null, hasScore: hasScore(m), sentAt: m.resultSentAt || null,
             rank: sessRank.map.get(m.id) || null, rankN: sessRank.n, roomRank: roomRanks.get(m.room || '')?.map.get(m.id) || null, roomN: roomRanks.get(m.room || '')?.n || 0 };
         }).sort((a, b) => b.score - a.score || String(a.name).localeCompare(String(b.name)));
         const maxScore = Math.round(((Number(rules.q1) || 40) * (Number(rules.w1) || 1.5) + (Number(rules.q2) || 40) * (Number(rules.w2) || 1)) * 10) / 10;
@@ -350,7 +361,8 @@ Deno.serve(async req => {
           const sessions = await getSetting<string[]>('mockSessions', ['2026-11 (Noyabr Mock)']);
           return json({ ok: true, sessions, rooms: [...new Set(all.map(m => m.room || '').filter(Boolean))].sort(), list, maxScore, rules: { q1: Number(rules.q1) || 40, q2: Number(rules.q2) || 40, w1: Number(rules.w1) || 1.5, w2: Number(rules.w2) || 1 },
             preview: list.find(x => x.hasScore) ? textOf(list.find(x => x.hasScore)) : null,
-            summary: { total: list.length, withScore: list.filter(x => x.hasScore).length, sent: list.filter(x => x.sentAt).length, noChat: list.filter(x => !x.chat).length } });
+            summary: { total: list.length, withScore: list.filter(x => x.hasScore).length, sent: list.filter(x => x.sentAt).length, noChat: list.filter(x => !x.chat).length,
+              came: list.filter(x => x.att === 'y').length, absent: list.filter(x => x.att === 'n').length, unmarked: list.filter(x => !x.att && !x.cancelled).length } });
         }
         // mSend: tanlanganlar yoki yuborilmagan (ball bor, Telegram bor) hammasi
         const ids = Array.isArray(body.ids) && body.ids.length ? new Set(body.ids.map(Number)) : null;

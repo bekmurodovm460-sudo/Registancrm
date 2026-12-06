@@ -232,7 +232,7 @@
       <div id="p-mock" class="card p-5 space-y-4">
         <div>
           <div class="text-lg font-black">✅ Kids Mock tekshiruv</div>
-          <div class="text-xs muted mt-1">1) Xonani tanlang → 2) o‘quvchini bosing: fanlari va darajalari chiqadi → 3) 📸 titulni rasmga oling — bot o‘quvchi darajasidagi kalit bilan tekshiradi. Keyin natijani ota-onaga yuboring.</div>
+          <div class="text-xs muted mt-1">0) Davomat: har o‘quvchiga ✅ keldi / ❌ kelmadi. 1) Xonani tanlang → 2) o‘quvchini bosing: fanlari va darajalari chiqadi → 3) 📸 titulni rasmga oling — bot o‘quvchi darajasidagi kalit bilan tekshiradi. Keyin natijani ota-onaga yuboring.</div>
         </div>
         <label id="pm-session-wrap"><span>Sessiya</span><select id="pm-session" class="inp"></select></label>
         <div><span class="block text-xs font-extrabold muted mb-2">🚪 Xona</span><div id="pm-rooms" class="grid grid-cols-3 gap-2"></div>
@@ -241,7 +241,9 @@
         <div id="pm-filter" class="grid grid-cols-2 gap-2">
           <button type="button" class="chip on" data-pmf="all">👥 Hammasi</button>
           <button type="button" class="chip" data-pmf="todo">✍️ Natijasi kiritilmagan</button>
+          <button type="button" class="chip col-span-2" data-pmf="att">⏳ Davomat belgilanmagan</button>
         </div>
+        <button id="pm-absent" type="button" class="chip hidden w-full">❌ Qolgan belgilanmaganlarni “Kelmadi”</button>
         <div id="pm-list" class="space-y-2"></div>
         <details><summary class="text-sm font-extrabold cursor-pointer">👁 Ota-onaga boradigan xabar namunasi</summary>
           <div id="pm-prev" class="text-sm mt-2 p-3 rounded-2xl" style="background:var(--soft);white-space:pre-wrap"></div></details>
@@ -592,10 +594,19 @@
       const s = r.summary, pending = r.list.filter(x => x.hasScore && x.chat && !x.sentAt && !x.cancelled).length;
       const todo = r.list.filter(x => !x.hasScore).length;
       document.querySelector('[data-pmf="todo"]').textContent = `✍️ Natijasi kiritilmagan (${todo})`;
-      const L = pmFilter === 'todo' ? r.list.filter(x => !x.hasScore) : r.list;
-      $('pm-sum').innerHTML = `👥 ${s.total} ta · 🏆 natijasi bor: ${s.withScore} · ✅ yuborilgan: ${s.sent}${s.noChat ? ` · 📵 Telegram yo‘q: ${s.noChat}` : ''}`;
+      const unm = r.list.filter(x => !x.att && !x.cancelled && x.regId);
+      document.querySelector('[data-pmf="att"]').textContent = `⏳ Davomat belgilanmagan (${unm.length})`;
+      const L = pmFilter === 'todo' ? r.list.filter(x => !x.hasScore) : pmFilter === 'att' ? unm : r.list;
+      $('pm-sum').innerHTML = `📋 Davomat: ✅ Keldi <b>${s.came || 0}</b> · ❌ Kelmadi <b>${s.absent || 0}</b> · ⏳ Belgilanmagan <b>${s.unmarked || 0}</b><br>👥 ${s.total} ta · 🏆 natijasi bor: ${s.withScore} · ✅ yuborilgan: ${s.sent}${s.noChat ? ` · 📵 Telegram yo‘q: ${s.noChat}` : ''}`;
+      const ab = $('pm-absent'); ab.classList.toggle('hidden', !$('pm-room').value || !unm.length);
+      ab.textContent = `❌ Qolgan ${unm.length} ta belgilanmaganni “Kelmadi”`;
+      ab.onclick = () => { if (confirm(`${$('pm-room').value}: ${unm.length} ta o‘quvchini “Kelmadi” deb belgilaysizmi?`)) pmAttend(unm.map(x => x.regId), 'n'); };
       $('pm-list').innerHTML = L.map(x => `
-        <div class="flex items-center gap-2 p-3 rounded-2xl" style="border:1.5px solid var(--line)">
+        <div class="flex items-center gap-2 p-3 rounded-2xl" style="border:1.5px solid ${x.att === 'y' ? '#16a34a' : x.att === 'n' ? 'var(--bad,#dc2626)' : 'var(--line)'}">
+          ${x.regId && !x.cancelled ? `<div class="flex flex-col gap-1">
+            <button type="button" class="chip px-2 py-1 ${x.att === 'y' ? 'on' : ''}" data-att="${x.regId}" data-v="${x.att === 'y' ? '0' : 'y'}" title="Keldi">✅</button>
+            <button type="button" class="chip px-2 py-1 ${x.att === 'n' ? 'on' : ''}" data-att="${x.regId}" data-v="${x.att === 'n' ? '0' : 'n'}" title="Kelmadi">❌</button>
+          </div>` : ''}
           <div class="text-lg w-9 text-center font-black">${pmMedal(x.rank)}</div>
           <div class="flex-1 min-w-0 cursor-pointer" data-pme="${x.id}">
             <div class="font-extrabold truncate">${esc(x.name)}</div>
@@ -628,6 +639,7 @@
       $('pm-send').disabled = !pending;
       $('pm-send').textContent = pending ? `📨 Yuborilmaganlarga yuborish (${pending})` : (s.sent ? '✅ Hammasiga yuborilgan' : 'Yuboriladigan natija yo‘q');
       document.querySelectorAll('[data-pms]').forEach(b => b.onclick = () => pmSend([Number(b.dataset.pms)]));
+      document.querySelectorAll('[data-att]').forEach(b => b.onclick = () => pmAttend([Number(b.dataset.att)], b.dataset.v, b));
       document.querySelectorAll('[data-pme]').forEach(b => b.onclick = () => { haptic(); const box = $('pme-' + b.dataset.pme); box.classList.toggle('hidden'); });
       document.querySelectorAll('[data-pmscan]').forEach(b => b.onclick = () => pmScan(Number(b.dataset.pmscan)));
       Object.entries(pmLast).forEach(([id, h]) => { const box = $('pme-' + id), o = $('pmr-' + id); if (box && o) { box.classList.remove('hidden'); o.innerHTML = h; } });
@@ -644,7 +656,14 @@
         if (res.ok) pmLoad(); else { b.disabled = false; b.textContent = '💾 Saqlash'; }
       });
     }
-    const pmIcon = n => ({ 'Matematika': '📐', 'Ingliz tili': '🇬🇧', 'Rus tili': '🇷🇺' }[n] || '📘');
+    async function pmAttend(regIds, v, btn) {
+      haptic(); if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
+      const res = await api('mAttend', { session: $('pm-session').value, regIds, v });
+      haptic(res.ok ? 'ok' : 'err');
+      $('pm-msg').innerHTML = res.ok ? `${v === 'y' ? '✅ Keldi' : v === 'n' ? '❌ Kelmadi' : '↺ Belgi olib tashlandi'} · ${res.n} ta` : '⚠️ ' + esc(res.error || 'Xato');
+      pmLoad();
+    }
+    const pmIcon = n =>({ 'Matematika': '📐', 'Ingliz tili': '🇬🇧', 'Rus tili': '🇷🇺' }[n] || '📘');
     // 📸 Titulni skanerlash: test o'quvchining arizasidagi daraja bo'yicha (server tanlaydi), javoblar telefonda o'qiladi
     let pmScanId = null; const pmLast = {};
     const pmFile = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', capture: 'environment' });
