@@ -2107,9 +2107,45 @@ async function aiMedia(chatId: number, m: any) {
     await send(chatId, `📎 Qabul qilindi (${list.length + 1} ta media). Endi nima qilishni yozing, masalan: “20 soniyalik reels, mavzu — yangi IELTS guruhi”.`);
 }
 
+// 🆓 Bepul rejim: Claude balansi tugasa yoki kalit bo'lmasa — Google Gemini (bepul limit) o'sha vositalar bilan javob beradi
+const GEM_MODEL = 'gemini-flash-latest';
+let claudeDownUntil = 0;
+async function geminiAgent(system: string, history: any[], content: any[], tools: any[]): Promise<string> {
+  const key = await getSecret('gemini_api_key');
+  if (!key) throw Object.assign(new Error('no gemini key'), { status: 0 });
+  const parts = content.map((c: any) => c.type === 'image' ? { inline_data: { mime_type: c.source.media_type, data: c.source.data } } : { text: String(c.text || '') });
+  const contents: any[] = [
+    ...history.map((h: any) => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: typeof h.content === 'string' ? h.content : JSON.stringify(h.content) }] })),
+    { role: 'user', parts }
+  ];
+  const decl = tools.map((t: any) => ({ name: t.name, description: t.description, parametersJsonSchema: t.input_schema || t.inputSchema }));
+  for (let step = 0; step < 8; step++) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEM_MODEL}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(100_000),
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, ...(decl.length ? { tools: [{ functionDeclarations: decl }] } : {}), generationConfig: { temperature: 0.3 } })
+    });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(`gemini ${r.status}: ${JSON.stringify(j).slice(0, 300)}`), { status: r.status });
+    const cand = j.candidates?.[0], cp: any[] = cand?.content?.parts || [];
+    const calls = cp.filter(x => x.functionCall);
+    if (!calls.length) return cp.filter(x => !x.thought && x.text).map(x => x.text).join('').trim() || (cand?.finishReason === 'SAFETY' ? 'Kechirasiz, bu so‘rovga javob bera olmayman.' : '');
+    contents.push(cand.content);
+    const resp: any[] = [];
+    for (const c of calls) {
+      const t = tools.find((x: any) => x.name === c.functionCall.name);
+      let out: any;
+      try { out = t ? await t.run(c.functionCall.args || {}) : 'Bunday vosita yo‘q'; } catch (e) { out = 'Xato: ' + String(e); }
+      resp.push({ functionResponse: { name: c.functionCall.name, ...(c.functionCall.id ? { id: c.functionCall.id } : {}), response: { result: typeof out === 'string' ? out : JSON.stringify(out) } } });
+    }
+    contents.push({ role: 'user', parts: resp });
+  }
+  return 'Javob tayyorlanmadi — savolni soddaroq yozib ko‘ring.';
+}
+
 async function aiAsk(chatId: number, text: string, from: any) {
   const client = await aiClientGet();
-  if (!client) return void send(chatId, '⚠️ Claude API kaliti kiritilmagan. Top menejer CRM → 🤖 Telegram Bot → “Claude AI yordamchi” bo‘limida kiritadi.', { reply_markup: menu() });
+  const hasGem = !!(await getSecret('gemini_api_key'));
+  if (!client && !hasGem) return void send(chatId, '⚠️ AI kaliti kiritilmagan. Top menejer CRM → 🤖 Telegram Bot bo‘limida Claude yoki Gemini (bepul) kalitini kiritadi.', { reply_markup: menu() });
   const r = role();
   const today = new Date(Date.now() + TZ).toISOString().slice(0, 10);
   const limit = Number(await getSetting<number>('aiDailyLimit', 60)) || 60;
@@ -2138,8 +2174,9 @@ async function aiAsk(chatId: number, text: string, from: any) {
   const ctx: { project?: string; caption?: string } = {};
   let reply = '';
   let usage = { input: 0, output: 0 };
-  try {
-    const final: any = await client.beta.messages.toolRunner({
+  let useGem = !client || (hasGem && Date.now() < claudeDownUntil);
+  if (!useGem) try {
+    const final: any = await client!.beta.messages.toolRunner({
       model: AI_MODEL,
       max_tokens: 16000,
       betas: ['server-side-fallback-2026-07-01'],
@@ -2155,6 +2192,12 @@ async function aiAsk(chatId: number, text: string, from: any) {
     if (final.stop_reason === 'refusal') reply = 'Kechirasiz, bu so‘rovga javob bera olmayman. Savolni boshqacha yozib ko‘ring.';
     if (!reply) reply = ctx.project ? '🎬 Montaj loyihasi tayyor.' : 'Javob bo‘sh qaytdi — savolni boshqacha yozib ko‘ring.';
   } catch (e) {
+    console.error('ai error', e);
+    const down = e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError || (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message));
+    if (hasGem && (down || e instanceof Anthropic.RateLimitError || e instanceof Anthropic.InternalServerError)) {
+      if (down) claudeDownUntil = Date.now() + 30 * 60_000;
+      useGem = true;
+    } else {
     clearInterval(typingTimer);
     const msg = e instanceof Anthropic.AuthenticationError ? 'Claude API kaliti noto‘g‘ri yoki bekor qilingan — CRM’da yangilang.'
       : e instanceof Anthropic.PermissionDeniedError ? 'Claude akkauntida bu modelga ruxsat yo‘q yoki balans yetarli emas.'
@@ -2162,8 +2205,18 @@ async function aiAsk(chatId: number, text: string, from: any) {
       : e instanceof Anthropic.RateLimitError ? 'Claude hozir band (limit). Bir daqiqadan so‘ng qayta yozing.'
       : e instanceof Anthropic.APIError ? `Claude xatosi (${e.status}). Birozdan so‘ng urinib ko‘ring.`
       : 'Claude bilan bog‘lanib bo‘lmadi. Birozdan so‘ng urinib ko‘ring.';
-    console.error('ai error', e);
     return void send(chatId, `⚠️ ${msg}`);
+    }
+  }
+  if (useGem) {
+    try {
+      reply = await geminiAgent(AI_SYSTEM, history.slice(-12), content, aiTools(r, from.id, ctx));
+      if (!reply) reply = ctx.project ? '🎬 Montaj loyihasi tayyor.' : 'Javob bo‘sh qaytdi — savolni boshqacha yozib ko‘ring.';
+    } catch (e: any) {
+      clearInterval(typingTimer);
+      console.error('gemini ai', String(e));
+      return void send(chatId, `⚠️ ${e?.status === 429 ? 'Bepul AI (Gemini) limiti hozircha tugadi — bir necha daqiqadan so‘ng yoki ertaga urinib ko‘ring.' : e?.status === 0 ? 'Gemini kaliti kiritilmagan.' : 'AI javob bera olmadi. Birozdan so‘ng urinib ko‘ring.'}`);
+    }
   }
   clearInterval(typingTimer);
   const newHist = [...history, { role: 'user', content: media.length && ['top', 'senior', 'media'].includes(r) ? `[${media.length} ta media yuborilgan] ${text}` : text }, { role: 'assistant', content: reply }].slice(-12);
