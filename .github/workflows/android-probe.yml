@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     paths: ['android-probe/**', '.github/workflows/android-probe.yml']
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,3 +22,9 @@ jobs:
         with:
           name: Mikrofon-sinovi-apk
           path: android-probe/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish release (APK havolasi)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          cp android-probe/app/build/outputs/apk/debug/app-debug.apk mikrofon-sinovi.apk
+          gh release delete mikrofon-sinovi -y --cleanup-tag || true
+          gh release create mikrofon-sinovi mikrofon-sinovi.apk --title "Mikrofon sinovi (APK)" --notes "Qo'ng'iroq paytida mikrofon ishlashini tekshiradigan sinov ilovasi."
