@@ -241,8 +241,10 @@
         <div id="pm-filter" class="grid grid-cols-2 gap-2">
           <button type="button" class="chip on" data-pmf="all">👥 Hammasi</button>
           <button type="button" class="chip" data-pmf="todo">✍️ Natijasi kiritilmagan</button>
-          <button type="button" class="chip col-span-2" data-pmf="att">⏳ Davomat belgilanmagan</button>
+          <button type="button" class="chip" data-pmf="att">⏳ Davomat belgilanmagan</button>
+          <button type="button" class="chip" data-pmf="done">🏆 Tayyor natijalar</button>
         </div>
+        <button id="pm-excel" type="button" class="btn hidden">📥 Excel yuklab olish</button>
         <button id="pm-absent" type="button" class="chip hidden w-full">❌ Qolgan belgilanmaganlarni “Kelmadi”</button>
         <div id="pm-list" class="space-y-2"></div>
         <details><summary class="text-sm font-extrabold cursor-pointer">👁 Ota-onaga boradigan xabar namunasi</summary>
@@ -609,7 +611,18 @@
       document.querySelector('[data-pmf="todo"]').textContent = `✍️ Natijasi kiritilmagan (${todo})`;
       const unm = r.list.filter(x => !x.att && !x.cancelled && x.regId);
       document.querySelector('[data-pmf="att"]').textContent = `⏳ Davomat belgilanmagan (${unm.length})`;
-      const L = pmFilter === 'todo' ? r.list.filter(x => !x.hasScore) : pmFilter === 'att' ? unm : r.list;
+      const done = r.list.filter(x => x.hasScore && !x.cancelled);
+      document.querySelector('[data-pmf="done"]').textContent = `🏆 Tayyor natijalar (${done.length})`;
+      const L = pmFilter === 'todo' ? r.list.filter(x => !x.hasScore) : pmFilter === 'att' ? unm : pmFilter === 'done' ? done : r.list;
+      const ex = $('pm-excel'); ex.classList.toggle('hidden', pmFilter !== 'done' || !done.length);
+      ex.disabled = false; ex.textContent = `📥 Excel yuklab olish (${done.length} ta${$('pm-room').value ? ' · ' + $('pm-room').value : ''})`;
+      ex.onclick = async () => {
+        haptic(); ex.disabled = true; ex.textContent = '⏳ Tayyorlanmoqda…';
+        const res = await api('mExcel', { session: $('pm-session').value, room: $('pm-room').value });
+        haptic(res.ok ? 'ok' : 'err');
+        $('pm-msg').innerHTML = res.ok ? `✅ Excel fayl (${res.n} ta) botga yuborildi — bot chatini oching.` : '⚠️ ' + esc(res.error || 'Xato');
+        ex.disabled = false; ex.textContent = res.ok ? '✅ Yuborildi · yana yuklab olish' : '📥 Excel yuklab olish';
+      };
       $('pm-sum').innerHTML = `📋 Davomat: ✅ Keldi <b>${s.came || 0}</b> · ❌ Kelmadi <b>${s.absent || 0}</b> · ⏳ Belgilanmagan <b>${s.unmarked || 0}</b><br>👥 ${s.total} ta · 🏆 natijasi bor: ${s.withScore} · ✅ yuborilgan: ${s.sent}${s.noChat ? ` · 📵 Telegram yo‘q: ${s.noChat}` : ''}`;
       const ab = $('pm-absent'); ab.classList.toggle('hidden', !$('pm-room').value || !unm.length);
       ab.textContent = `❌ Qolgan ${unm.length} ta belgilanmaganni “Kelmadi”`;
@@ -648,7 +661,7 @@
           </div>
           <div class="text-sm font-bold text-center" data-sc="${x.id}">Jami ball: <b>${x.hasScore ? x.score : 0}</b> / ${r.maxScore}</div>
           <button type="button" class="btn" data-pmsave="${x.id}">💾 Saqlash</button>
-        </div>`).join('') || `<div class="muted text-sm">${pmFilter === 'todo' ? '✅ Hammasiga natija kiritilgan.' : 'Bu sessiyada o‘quvchi yo‘q.'}</div>`;
+        </div>`).join('') || `<div class="muted text-sm">${pmFilter === 'todo' ? '✅ Hammasiga natija kiritilgan.' : pmFilter === 'done' ? 'Hali tayyor natija yo‘q.' : pmFilter === 'att' ? '✅ Hammaga davomat belgilangan.' : 'Bu sessiyada o‘quvchi yo‘q.'}</div>`;
       $('pm-prev').innerHTML = r.preview || 'Natija kiritilgach namuna ko‘rinadi.';
       $('pm-send').disabled = !pending;
       $('pm-send').textContent = pending ? `📨 Yuborilmaganlarga yuborish (${pending})` : (s.sent ? '✅ Hammasiga yuborilgan' : 'Yuboriladigan natija yo‘q');

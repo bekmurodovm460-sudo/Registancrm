@@ -7,6 +7,7 @@
 import { admin, cors, getSecret, getSetting, json, tg } from '../_shared/common.ts';
 import { pickKmTest } from '../_shared/kmtest.ts';
 import { gradeAnswers } from '../_shared/omr.js';
+import * as XLSX from 'npm:xlsx@0.18.5';
 
 const enc = new TextEncoder();
 async function hmac(key: Uint8Array, msg: string) {
@@ -259,6 +260,7 @@ Deno.serve(async req => {
       case 'mTest':
       case 'mScan':
       case 'mSave':
+      case 'mExcel':
       case 'mAttend': {
         const p = await getProctor();
         if (!p) return json({ ok: false, error: 'Bu bo‘lim ustoz va nazoratchilar uchun. Botda “👮 Nazorat” orqali raqamingizni tasdiqlang.' }, 403);
@@ -322,7 +324,7 @@ Deno.serve(async req => {
           return { id: m.id, name: m.fullName, room: m.room || '', q1: Number(m.q1) || 0, q2: Number(m.q2) || 0, score: Number(m.score) || 0,
             subject1: m.subject1 || reg?.subject1 || 'Matematika', level: m.level || reg?.level || '', subject2: m.subject2 || reg?.subject2 || 'Ingliz tili', level2: m.level2 || reg?.level2 || '',
             grade: m.grade || reg?.grade || '', teacher: m.teacher || reg?.teacher || '', phone: m.phone || reg?.phone || '',
-            regId: m.regId || null, chat: reg?.chat_id || null, cancelled: reg?.status === 'Bekor', att: reg?.status === 'Keldi' ? 'y' : reg?.status === 'Kelmadi' ? 'n' : null, hasScore: hasScore(m), sentAt: m.resultSentAt || null,
+            regId: m.regId || null, chat: reg?.chat_id || null, cancelled: reg?.status === 'Bekor', att: reg?.status === 'Keldi' ? 'y' : reg?.status === 'Kelmadi' ? 'n' : null, hasScore: hasScore(m), sentAt: m.resultSentAt || null, src: m.source || '', by: m.enteredBy || '',
             rank: sessRank.map.get(m.id) || null, rankN: sessRank.n, roomRank: roomRanks.get(m.room || '')?.map.get(m.id) || null, roomN: roomRanks.get(m.room || '')?.n || 0 };
         }).sort((a, b) => b.score - a.score || String(a.name).localeCompare(String(b.name)));
         const maxScore = Math.round(((Number(rules.q1) || 40) * (Number(rules.w1) || 1.5) + (Number(rules.q2) || 40) * (Number(rules.w2) || 1)) * 10) / 10;
@@ -381,6 +383,35 @@ Deno.serve(async req => {
           const { error } = await admin.from('crm_mock_students').upsert({ id, data: dataNew });
           if (error) return json({ ok: false, error: error.message });
           return json({ ok: true, q1, q2, score, changed });
+        }
+        // 📥 Tayyor natijalar — Excel fayl so'ragan odamning bot chatiga
+        if (body.action === 'mExcel') {
+          const done = list.filter(x => x.hasScore && !x.cancelled);
+          if (!done.length) return json({ ok: false, error: 'Hali tayyor natija yo‘q' });
+          const max1 = Number(rules.q1) || 40, max2 = Number(rules.q2) || 40;
+          const rowsOf = (L: any[]) => L.map((x, i) => ({
+            '№': i + 1, 'O‘rin': x.rank || '', 'Xonada o‘rin': x.roomRank || '', 'F.I.Sh.': x.name, 'Sinf': x.grade || '', 'Xona': x.room || '', 'Ustoz': x.teacher || '',
+            '1-fan': `${x.subject1}${x.level ? ` (${x.level})` : ''}`, [`1-fan to‘g‘ri /${max1}`]: x.q1,
+            '2-fan': `${x.subject2}${x.level2 ? ` (${x.level2})` : ''}`, [`2-fan to‘g‘ri /${max2}`]: x.q2,
+            [`Ball /${maxScore}`]: x.score, 'Davomat': x.att === 'y' ? 'Keldi' : x.att === 'n' ? 'Kelmadi' : '', 'Ota-ona tel.': x.phone || '',
+            'Kiritilgan': /scan|omr/.test(x.src) ? 'skaner' : x.src ? 'qo‘lda' : '', 'Kim kiritdi': x.by || ''
+          }));
+          const sheet = (L: any[]) => { const ws = XLSX.utils.json_to_sheet(rowsOf(L)); ws['!cols'] = [4, 6, 7, 30, 6, 9, 22, 22, 10, 22, 10, 9, 9, 15, 10, 20].map(wch => ({ wch })); return ws; };
+          const wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, sheet(done), room ? room.slice(0, 31).replace(/[\\/?*[\]:]/g, ' ') : 'Hammasi');
+          if (!room) for (const rn of [...new Set(done.map(x => x.room || ''))].filter(Boolean).sort()) {
+            const L = done.filter(x => x.room === rn).sort((a, b) => (a.roomRank || 999) - (b.roomRank || 999));
+            XLSX.utils.book_append_sheet(wb, sheet(L), rn.slice(0, 31).replace(/[\\/?*[\]:]/g, ' '));
+          }
+          const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+          const fname = `KidsMock_${(session.match(/\d{4}-\d{2}-\d{2}/) || ['natija'])[0]}${room ? '_' + room.replace(/\s+/g, '') : ''}_natijalar.xlsx`;
+          const form = new FormData();
+          form.append('chat_id', String(chatId));
+          form.append('caption', `🏆 Kids Mock natijalari · ${session}${room ? ' · ' + room : ''} · ${done.length} ta`);
+          form.append('document', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname);
+          const r = await tg(token, 'sendDocument', form).catch(e => ({ ok: false, description: String(e) }));
+          if (!r?.ok) return json({ ok: false, error: 'Fayl yuborilmadi: ' + (r?.description || '') + ' — botni oching (/start) va qayta urinib ko‘ring' });
+          return json({ ok: true, n: done.length });
         }
         if (body.action === 'mList') {
           const sessions = await getSetting<string[]>('mockSessions', ['2026-11 (Noyabr Mock)']);
