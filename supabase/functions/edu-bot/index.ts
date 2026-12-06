@@ -6,6 +6,7 @@
 // =========================================================
 import Anthropic from 'npm:@anthropic-ai/sdk@1.8.0';
 import { betaTool } from 'npm:@anthropic-ai/sdk@1.8.0/helpers/beta/json-schema';
+import { Mp3Encoder } from 'npm:@breezystack/lamejs@1.2.7';
 import { daysLabel, schedulePdf, toLessons } from '../_shared/schedule.ts';
 import { approveProctor, examSend, olqLine, OLQ_ST, proctorRequests, PR_ROLE, rejectProctor, schoolsList } from '../_shared/proctors.ts';
 import { cycleOf, inkassaReport, inkTx, isMoveOut, P_INK, type InkP } from '../_shared/inkassa.ts';
@@ -2066,6 +2067,61 @@ async function voiceToText(m: any): Promise<{ text?: string; error?: string }> {
   } catch (e) { console.error('stt', String(e)); return { error: 'Ovozni aniqlashda xato, qayta urinib ko‘ring.' }; }
 }
 
+// 🔊 Ovozli javob: AI javobi → Gemini TTS (PCM/WAV) → MP3 → Telegram ovozli xabar
+const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts'];
+function speechText(t: string) {
+  return stripHtml(t).replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>|]/g, '').replace(/\p{Extended_Pictographic}|️|‍/gu, '')
+    .replace(/^\s*[-•]\s*/gm, '').replace(/https?:\/\/\S+/g, 'havola').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+}
+function pcmFrom(b64data: string, mime: string): { pcm: Int16Array; rate: number } | null {
+  const bin = atob(b64data), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  let off = 0, len = u8.length, rate = Number(/rate=(\d+)/.exec(mime)?.[1]) || 24000;
+  if (/wav/i.test(mime) && String.fromCharCode(...u8.subarray(0, 4)) === 'RIFF') {
+    const dv = new DataView(u8.buffer); let p = 12;
+    while (p + 8 <= u8.length) {
+      const id = String.fromCharCode(...u8.subarray(p, p + 4)), sz = dv.getUint32(p + 4, true);
+      if (id === 'fmt ') rate = dv.getUint32(p + 12, true);
+      if (id === 'data') { off = p + 8; len = Math.min(sz, u8.length - off); break; }
+      p += 8 + sz + (sz & 1);
+    }
+    if (!off) return null;
+  }
+  const n = Math.floor(len / 2), pcm = new Int16Array(n), dv = new DataView(u8.buffer, off, n * 2);
+  for (let i = 0; i < n; i++) pcm[i] = dv.getInt16(i * 2, true);
+  return { pcm, rate };
+}
+async function sendVoiceReply(chatId: number, reply: string) {
+  try {
+    const key = await getSecret('gemini_api_key');
+    let t = speechText(reply);
+    if (!key || t.length < 2) return;
+    if (t.length > 1200) t = t.slice(0, 1200).replace(/[^.!?\n]*$/, '') + ' Batafsil javob yuqorida yozilgan.';
+    await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
+    let audio: { pcm: Int16Array; rate: number } | null = null;
+    for (const model of TTS_MODELS) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(90_000),
+        body: JSON.stringify({ contents: [{ parts: [{ text: `O'zbek tilida, tabiiy va xushmuomala ohangda, ravon o'qing:\n${t}` }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } } })
+      });
+      const j: any = await r.json().catch(() => ({}));
+      const part = (j.candidates?.[0]?.content?.parts || []).find((x: any) => x.inlineData?.data);
+      if (r.ok && part) { audio = pcmFrom(part.inlineData.data, part.inlineData.mimeType || ''); if (audio) break; }
+      console.error('tts', model, r.status, JSON.stringify(j).slice(0, 200));
+    }
+    if (!audio?.pcm.length) return;
+    const enc = new Mp3Encoder(1, audio.rate, 48), chunks: Uint8Array[] = [];
+    for (let i = 0; i < audio.pcm.length; i += 1152) { const b = enc.encodeBuffer(audio.pcm.subarray(i, i + 1152)); if (b.length) chunks.push(new Uint8Array(b)); }
+    const fl = enc.flush(); if (fl.length) chunks.push(new Uint8Array(fl));
+    const fd = new FormData();
+    fd.append('chat_id', String(chatId));
+    fd.append('duration', String(Math.round(audio.pcm.length / audio.rate)));
+    fd.append('voice', new Blob(chunks, { type: 'audio/mpeg' }), 'javob.mp3');
+    const res = await fetch(`https://api.telegram.org/bot${await token()}/sendVoice`, { method: 'POST', body: fd });
+    if (!res.ok) console.error('sendVoice', res.status, (await res.text()).slice(0, 200));
+  } catch (e) { console.error('voice reply', String(e)); }
+}
+
 async function aiStart(chatId: number) {
   const key = await getSecret('anthropic_api_key');
   await setSession(chatId, 'ai', {});
@@ -2142,7 +2198,7 @@ async function geminiAgent(system: string, history: any[], content: any[], tools
   return 'Javob tayyorlanmadi — savolni soddaroq yozib ko‘ring.';
 }
 
-async function aiAsk(chatId: number, text: string, from: any) {
+async function aiAsk(chatId: number, text: string, from: any, voice = false) {
   const client = await aiClientGet();
   const hasGem = !!(await getSecret('gemini_api_key'));
   if (!client && !hasGem) return void send(chatId, '⚠️ AI kaliti kiritilmagan. Top menejer CRM → 🤖 Telegram Bot bo‘limida Claude yoki Gemini (bepul) kalitini kiritadi.', { reply_markup: menu() });
@@ -2230,6 +2286,7 @@ async function aiAsk(chatId: number, text: string, from: any) {
   }
   const parts = reply.match(/[\s\S]{1,3900}(?=\n|$)|[\s\S]{1,3900}/g) || [reply];
   for (let i = 0; i < parts.length; i++) await tg(await token(), 'sendMessage', { chat_id: chatId, text: parts[i], ...(i === parts.length - 1 ? extra : {}) });
+  if (voice) await sendVoiceReply(chatId, reply);
 }
 
 // =========================================================
@@ -6926,7 +6983,7 @@ async function onMessage(m: any) {
   const s = await getSession(chatId);
   if ((s.step === 'gform' || s.step === 'hire') && isStaff) return gfAnswer(chatId, s.data, text, m);
   // ovozli xabar, ochiq qadam yo'q — AI yordamchiga savol sifatida
-  if (m._voice && !s.step) { await setSession(chatId, 'ai', {}); return aiAsk(chatId, text, m.from); }
+  if (m._voice && !s.step) { await setSession(chatId, 'ai', {}); return aiAsk(chatId, text, m.from, true); }
   if (s.step === 'fa_hook') {
     const t = text.trim();
     const hooks = (await getSetting<Record<string, string>>('callHooks', {})) || {};
@@ -7052,7 +7109,7 @@ async function onMessage(m: any) {
     case 'ai':
       if (m.photo || m.video || m.document) return aiMedia(chatId, m);
       if (!text) return;
-      return aiAsk(chatId, text, m.from);
+      return aiAsk(chatId, text, m.from, !!m._voice);
     case 'ue_edit':
       if (!isTop) break;
       return userEditSave(chatId, s, text);
