@@ -283,6 +283,19 @@
     <button data-tab="teacher" class="tab py-1 hidden"><div class="text-xl">👩‍🏫</div><div class="text-[11px] font-extrabold">Ustoz</div></button>
   </nav>
 
+  <div id="cam" style="display:none;position:fixed;inset:0;z-index:70;background:#000;flex-direction:column">
+    <div id="cam-who" style="color:#fff;padding:12px 16px;font-weight:800;font-size:14px"></div>
+    <div style="position:relative;flex:1;overflow:hidden">
+      <video id="cam-v" playsinline autoplay muted style="width:100%;height:100%;object-fit:contain;background:#000"></video>
+      <div style="position:absolute;inset:5% 6%;border:3px dashed rgba(255,255,255,.75);border-radius:14px;pointer-events:none"></div>
+      <div style="position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#fff;font-size:12px;opacity:.85">Titulni ramkaga to‘liq sig‘diring — 4 ta qora burchak ko‘rinsin</div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:16px">
+      <button id="cam-x" type="button" style="color:#fff;font-weight:800;padding:10px 14px">✖ Yopish</button>
+      <button id="cam-shot" type="button" aria-label="Rasmga olish" style="width:76px;height:76px;border-radius:50%;background:#fff;border:7px solid #F2642A"></button>
+      <button id="cam-gal" type="button" style="color:#fff;font-weight:800;padding:10px 14px">🖼 Galereya</button>
+    </div>
+  </div>
   <script src="config.js"></script>
   <script type="module">
     import { readSheet, rgbaToGray } from './omr.js';
@@ -626,6 +639,7 @@
             </div>
           </div>
           <button type="button" class="btn" data-pmscan="${x.id}">📸 Titulni skanerlash (${esc(x.subject1)} ${esc(x.level || '')} + ${esc(x.subject2)} ${esc(x.level2 || '')})</button>
+          <button type="button" class="chip w-full" data-pmgal="${x.id}">🖼 Kamera ochilmasa: galereyadan rasm tanlash</button>
           <div id="pmr-${x.id}" class="text-sm"></div>
           <div class="text-xs font-extrabold muted pt-1">yoki qo‘lda kiriting:</div>
           <div class="grid grid-cols-2 gap-2">
@@ -642,6 +656,7 @@
       document.querySelectorAll('[data-att]').forEach(b => b.onclick = () => pmAttend([Number(b.dataset.att)], b.dataset.v, b));
       document.querySelectorAll('[data-pme]').forEach(b => b.onclick = () => { haptic(); const box = $('pme-' + b.dataset.pme); box.classList.toggle('hidden'); });
       document.querySelectorAll('[data-pmscan]').forEach(b => b.onclick = () => pmScan(Number(b.dataset.pmscan)));
+      document.querySelectorAll('[data-pmgal]').forEach(b => b.onclick = () => pmScan(Number(b.dataset.pmgal), true));
       Object.entries(pmLast).forEach(([id, h]) => { const box = $('pme-' + id), o = $('pmr-' + id); if (box && o) { box.classList.remove('hidden'); o.innerHTML = h; } });
       const calc = id => { const a = Number(document.querySelector(`[data-q1="${id}"]`).value) || 0, c = Number(document.querySelector(`[data-q2="${id}"]`).value) || 0; return Math.round((a * r.rules.w1 + c * r.rules.w2) * 10) / 10; };
       document.querySelectorAll('[data-q1],[data-q2]').forEach(inp => inp.oninput = () => { const id = inp.dataset.q1 || inp.dataset.q2; document.querySelector(`[data-sc="${id}"]`).innerHTML = `Jami ball: <b>${calc(id)}</b> / ${r.maxScore}`; });
@@ -668,20 +683,50 @@
     let pmScanId = null; const pmLast = {};
     const pmFile = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', capture: 'environment' });
     pmFile.style.display = 'none'; document.body.appendChild(pmFile);
-    function pmScan(id) {
+    // Galereya: capture'siz (ba'zi telefonlarda kamera WebView ichida ochilmay qoladi)
+    const pmGal = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' });
+    pmGal.style.display = 'none'; document.body.appendChild(pmGal);
+    // 📷 Jonli kamera: ilova ichida darhol ochiladi, bitta bosishda rasmga oladi (bo'lmasa — oddiy kamera/galereya)
+    let camStream = null;
+    const camEl = $('cam'), camV = $('cam-v');
+    function camClose() { try { camStream?.getTracks().forEach(t => t.stop()); } catch (e) {} camStream = null; camV.srcObject = null; camEl.style.display = 'none'; }
+    async function camOpen(id) {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('no camera api');
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      camV.srcObject = camStream; camEl.style.display = 'flex';
+      const x = pmData?.list?.find(r => r.id === id);
+      $('cam-who').textContent = x ? `📸 ${x.name} · ${x.subject1} ${x.level || ''} + ${x.subject2} ${x.level2 || ''}` : '📸 Titul';
+      await camV.play().catch(() => {});
+    }
+    $('cam-x').onclick = () => { haptic(); camClose(); };
+    $('cam-gal').onclick = () => { camClose(); pmGal.value = ''; pmGal.click(); };
+    $('cam-shot').onclick = () => {
+      const w = camV.videoWidth, h = camV.videoHeight; if (!w || !h) return;
+      haptic('ok');
+      const s = Math.min(1, 2000 / Math.max(w, h)), cv = document.createElement('canvas');
+      cv.width = Math.round(w * s); cv.height = Math.round(h * s);
+      const ctx = cv.getContext('2d'); ctx.drawImage(camV, 0, 0, cv.width, cv.height);
+      const d = ctx.getImageData(0, 0, cv.width, cv.height);
+      const img = { gray: rgbaToGray(d.data, cv.width, cv.height), width: cv.width, height: cv.height };
+      camClose(); pmProcess(img, pmScanId);
+    };
+    async function pmScan(id, gallery) {
       pmScanId = id; haptic();
       const box = $('pme-' + id); box?.classList.remove('hidden');
-      pmFile.value = ''; pmFile.click();
+      if (gallery) { pmGal.value = ''; return pmGal.click(); }
+      try { await camOpen(id); } catch (e) { camClose(); pmFile.value = ''; pmFile.click(); }
     }
-    pmFile.onchange = async () => {
-      const file = pmFile.files[0], id = pmScanId; if (!file || !id) return;
+    pmGal.onchange = () => pmGal.files[0] && pmProcess(pmGal.files[0], pmScanId);
+    pmFile.onchange = () => pmFile.files[0] && pmProcess(pmFile.files[0], pmScanId);
+    async function pmProcess(src, id) {
+      if (!src || !id) return;
       const out = $('pmr-' + id), ses = $('pm-session').value;
       out.innerHTML = '⏳ Test aniqlanmoqda…';
       try {
         const t = await api('mTest', { session: ses, id });
         if (!t.ok) { out.innerHTML = '⚠️ ' + esc(t.error); haptic('err'); return; }
         out.innerHTML = `⏳ ${esc(t.who)} · varaq o‘qilmoqda…`;
-        const img = await fileToGray(file);
+        const img = src instanceof Blob ? await fileToGray(src) : src;
         const read = readSheet(img, { numQuestions: t.test.num_questions, numOptions: t.test.num_options });
         if (!read.ok) { out.innerHTML = '⚠️ ' + esc(read.error); haptic('err'); return; }
         const r = await api('mScan', { session: ses, id, answers: read.answers });
