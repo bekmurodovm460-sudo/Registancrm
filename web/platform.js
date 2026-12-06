@@ -41,9 +41,21 @@ async function crmAiKeyStatus() {
   box.innerHTML = st.anthropic_api_key ? '✅ Kalit kiritilgan' : '⚪ Kalit kiritilmagan — AI yordamchi o‘chiq';
   const smsBox = document.getElementById('sms-key-status');
   if (smsBox) smsBox.innerHTML = st.eskiz_email && st.eskiz_password ? '✅ Eskiz ulangan' : '⚪ Eskiz kiritilmagan — SMS yuborilmaydi';
+  const gem = document.getElementById('gem-key-status');
+  if (gem) gem.innerHTML = st.gemini_api_key ? '✅ Kalit kiritilgan — ovozli xabarlar ishlaydi' : '⚪ Kalit kiritilmagan — ovozli xabarlar o‘chiq';
   const gh = document.getElementById('gh-key-status');
   if (gh) gh.innerHTML = st.github_dispatch_token ? '✅ Kiritilgan — video 1–3 daqiqada' : '⚪ Kiritilmagan — video 5–10 daqiqada';
 }
+async function crmSaveGemKey(remove = false) {
+  const el = document.getElementById('gem-key');
+  const v = remove ? '' : (el?.value || '').trim();
+  if (!remove && !/^(AIza[\w-]{30,}|AQ\.[\w.-]{20,})$/.test(v)) return showToast('Gemini kaliti “AIza” yoki “AQ.” bilan boshlanadi', '⚠️');
+  try { await setSecret('gemini_api_key', v); } catch (e) { return showToast(e.message, '⚠️'); }
+  if (el) el.value = '';
+  showToast(remove ? 'Gemini kaliti o‘chirildi' : 'Gemini kaliti saqlandi', '✅');
+  crmAiKeyStatus();
+}
+window.crmSaveGemKey = crmSaveGemKey;
 async function crmSaveGhKey(remove = false) {
   const el = document.getElementById('gh-key');
   const v = remove ? '' : (el?.value || '').trim();
@@ -975,6 +987,7 @@ function renderRegsTab() {
               <select onchange="crmRegSession(this.value)" class="${input}"><option value="ALL">Barcha sessiyalar</option>${sessions.map(s => `<option ${s === regSession ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
               ${canWrite() ? `<button id="reg-refresh" onclick="crmRegRefresh()" class="${btn('sky-600')}" title="Raqamlarni Edutizim’dan qayta olish (Edutizim’ga hech narsa yozilmaydi)">🔄 Edutizim’dan yangilash</button>` : ''}
               <button onclick="crmExportRegs()" class="${btn('emerald-600')}">📥 Excel</button>
+              <button onclick="crmExportRooms()" class="${btn('emerald-700')}" title="Holati “Tasdiqlandi” bo‘lganlar, har xona alohida varaqda">🚪 Xonalar bo‘yicha Excel</button>
             </div>
           </div>
           ${kmCatCards(inSession)}
@@ -989,7 +1002,7 @@ function renderRegsTab() {
                 <td class="py-2 font-mono text-slate-400">KM-${r.id}</td>
                 <td class="font-black">${esc(r.full_name)}${r.tg_username ? `<div class="text-[10px] text-sky-600">@${esc(r.tg_username)}</div>` : ''}</td>
                 <td class="whitespace-nowrap">${esc(r.grade)}<div class="text-[10px] text-slate-400">${esc(kmCat(r))}</div></td>
-                <td class="whitespace-nowrap">${r.subject1 || r.subject2 ? `${r.subject1 ? `${r.subject1 === 'Rus tili' ? '🇷🇺' : '📐'} ${esc(r.subject1)} · <b class="${r.level === 'Qiyin' ? 'text-rose-700' : 'text-emerald-700'}">${esc(r.level || '')}</b>${r.level_by ? ` <span title="Ustoz belgilagan: ${esc(r.level_by)}">👩‍🏫</span>` : ''}` : '<span class="text-slate-400">1-fan —</span>'}<div class="text-[10px] text-slate-500">+ ${esc(r.subject2 || 'Ingliz tili')} · <b class="${r.level2 === 'Qiyin' ? 'text-rose-700' : 'text-emerald-700'}">${esc(r.level2 || 'Oson')}</b>${r.level2_by ? ` <span title="Ustoz belgilagan: ${esc(r.level2_by)}">👩‍🏫</span>` : ''}</div>` : '<span class="text-slate-400">—</span>'}</td>
+                <td class="whitespace-nowrap">${canWrite() && r.status !== 'Bekor' ? subjEditor(r) : r.subject1 || r.subject2 ? `${r.subject1 ? `${r.subject1 === 'Rus tili' ? '🇷🇺' : '📐'} ${esc(r.subject1)} · <b class="${r.level === 'Qiyin' ? 'text-rose-700' : 'text-emerald-700'}">${esc(r.level || '')}</b>${r.level_by ? ` <span title="Ustoz belgilagan: ${esc(r.level_by)}">👩‍🏫</span>` : ''}` : '<span class="text-slate-400">1-fan —</span>'}<div class="text-[10px] text-slate-500">+ ${esc(r.subject2 || 'Ingliz tili')} · <b class="${r.level2 === 'Qiyin' ? 'text-rose-700' : 'text-emerald-700'}">${esc(r.level2 || 'Oson')}</b>${r.level2_by ? ` <span title="Ustoz belgilagan: ${esc(r.level2_by)}">👩‍🏫</span>` : ''}</div>` : '<span class="text-slate-400">—</span>'}</td>
                 <td class="text-[11px]">${esc(r.teacher || '—')}</td>
                 <td class="whitespace-nowrap">${r.phone ? `${telLink(r.phone)}${r.phone_src === 'student' ? '<div class="text-[10px] font-bold text-amber-700">📱 o‘quvchi raqami (ota-ona raqami Edutizim’da yo‘q)</div>' : ''}` : r.student_phone ? `${telLink(r.student_phone)}<div class="text-[10px] font-bold text-amber-700">📱 o‘quvchi raqami</div>` : '<span class="text-rose-600 font-black">raqam yo‘q</span>'}${r.parent_name ? `<div class="text-[10px] text-slate-500">${esc(r.parent_name)}</div>` : ''}</td>
                 <td class="whitespace-nowrap">${telLink(r.student_phone, 'text-slate-500')}</td>
@@ -1020,9 +1033,110 @@ function renderRegsTab() {
           </div>`; }).join('')}
         ${isAdmin() ? `<button onclick="crmSaveRegSettings()" class="${btn('[#F2642A]')} mt-2 w-full">💾 Saqlash</button>` : '<div class="text-[11px] text-slate-400 mt-2">Faqat admin o‘zgartiradi.</div>'}
         <p class="text-[11px] text-slate-500 mt-3">Bot ariza kelganda birinchi bo‘sh xonani avtomatik beradi. Xonalar to‘lsa — “Navbatda”.</p>
+        ${canWrite() ? staffCard(rooms, mockSessions) : ''}
       `, 'h-fit')}
     </div>`;
+  if (canWrite() && staffData.session !== staffSession(mockSessions)) loadKmStaff(mockSessions);
 }
+// ✏️ Fan va daraja tahriri
+const SUBJ1 = ['Matematika', 'Rus tili'];
+const SUBJ2 = ['Ingliz tili', 'Rus tili', 'Matematika'];
+const LVLS = ['Oson', 'Qiyin'];
+const sel = (id, f, opts, v, cls = '') => `<select onchange="crmRegSubj(${id},'${f}',this.value)" class="border border-slate-200 rounded-lg px-1 py-0.5 text-[11px] font-bold ${cls}">${opts.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}${v && !opts.includes(v) ? `<option selected>${esc(v)}</option>` : ''}</select>`;
+const lvCls = v => v === 'Qiyin' ? 'text-rose-700' : 'text-emerald-700';
+function subjEditor(r) {
+  const s1 = r.subject1 || 'Matematika', s2 = r.subject2 || 'Ingliz tili';
+  return `<div class="flex gap-1 items-center">${sel(r.id, 'subject1', SUBJ1, s1)}${sel(r.id, 'level', LVLS, r.level || '', lvCls(r.level))}${r.level_by ? `<span title="Belgilagan: ${esc(r.level_by)}">👩‍🏫</span>` : ''}</div>
+    <div class="flex gap-1 items-center mt-0.5"><span class="text-[10px] text-slate-400">+</span>${sel(r.id, 'subject2', SUBJ2, s2)}${sel(r.id, 'level2', LVLS, r.level2 || '', lvCls(r.level2))}${r.level2_by ? `<span title="Belgilagan: ${esc(r.level2_by)}">👩‍🏫</span>` : ''}</div>
+    ${r.status === 'Daraja kutilmoqda' ? '<div class="text-[10px] font-black text-amber-700">⏳ Daraja kutilmoqda</div>' : ''}`;
+}
+window.crmRegSubj = async (id, field, value) => {
+  const r = crm().registrations.find(x => x.id === id);
+  if (!r) return;
+  const next = { subject1: r.subject1 || 'Matematika', subject2: r.subject2 || 'Ingliz tili', level: r.level, level2: r.level2, [field]: value };
+  if (next.subject1 === next.subject2) { renderRegsTab(); return showToast('1-fan va 2-fan bir xil bo‘lmasin', '⚠️'); }
+  const me = `CRM · ${crm().profile?.full_name || crm().profile?.email || 'xodim'}`;
+  const patch = { [field]: value };
+  if (field === 'level' || field === 'subject1') patch.level_by = me;
+  if (field === 'level2' || field === 'subject2') patch.level2_by = me;
+  if (field === 'subject1' && !r.level) patch.level = 'Oson';
+  if (field === 'subject2' && !r.level2) patch.level2 = 'Oson';
+  if (field === 'subject2' && !r.subject2) patch.subject2 = value;
+  if (r.status === 'Daraja kutilmoqda' && (patch.level || r.level) && (patch.level2 || r.level2) && (r.level_by || patch.level_by) && (r.level2_by || patch.level2_by)) patch.status = 'Yangi';
+  const { error } = await sb().from('crm_mock_registrations').update(patch).eq('id', id);
+  if (error) { renderRegsTab(); return showToast(error.message, '⚠️'); }
+  Object.assign(r, patch);
+  renderRegsTab();
+  showToast(`${r.full_name}: ${field.startsWith('subject') ? 'fan' : 'daraja'} saqlandi${patch.status ? ' · holat: Yangi' : ''}`, '✏️');
+};
+// 🚪 Tasdiqlanganlar — xona bo'yicha Excel
+window.crmExportRooms = () => {
+  const rooms = (state.mockRooms || []).map(x => x.name);
+  const list = crm().registrations.filter(r => r.status === 'Tasdiqlandi' && r.confirm !== KM_NO && (regSession === 'ALL' || r.session === regSession));
+  if (!list.length) return showToast('Holati “Tasdiqlandi” bo‘lgan ariza yo‘q', 'ℹ️');
+  const names = [...rooms, ...new Set(list.map(r => r.room || 'Navbatda').filter(n => !rooms.includes(n)))];
+  const map = staffData.map || {};
+  const staffName = k => (staffData.staff || []).find(s => s.key === k)?.name || '';
+  const wb = XLSX.utils.book_new();
+  const summary = names.map(n => ({ Xona: n, 'O‘quvchilar': list.filter(r => (r.room || 'Navbatda') === n).length, 'Sig‘imi': (state.mockRooms || []).find(x => x.name === n)?.capacity || '', Nazoratchilar: (map[n] || []).map(staffName).filter(Boolean).join(', ') }));
+  summary.push({ Xona: 'Jami', 'O‘quvchilar': list.length, 'Sig‘imi': '', Nazoratchilar: '' });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), 'Umumiy');
+  const used = new Set(['Umumiy']);
+  names.forEach(n => {
+    const rs = list.filter(r => (r.room || 'Navbatda') === n).sort((a, b) => String(a.full_name).localeCompare(String(b.full_name)));
+    if (!rs.length) return;
+    const ws = XLSX.utils.json_to_sheet(rs.map((r, i) => ({ '№': i + 1, Ariza: `KM-${r.id}`, 'F.I.Sh.': r.full_name, Sinf: r.grade || '', '1-fan': r.subject1 || 'Matematika', Daraja: r.level || '', '2-fan': r.subject2 || 'Ingliz tili', '2-fan darajasi': r.level2 || '', 'Ota-ona tel.': r.phone || r.student_phone || '', 'Keldi / imzo': '' })));
+    ws['!cols'] = [4, 9, 30, 8, 12, 8, 12, 8, 16, 14].map(wch => ({ wch }));
+    let sn = String(n).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Xona', k = 2;
+    while (used.has(sn)) sn = `${sn.slice(0, 28)} ${k++}`;
+    used.add(sn);
+    XLSX.utils.book_append_sheet(wb, ws, sn);
+  });
+  XLSX.writeFile(wb, `KidsMock_xonalar_${(regSession === 'ALL' ? 'hammasi' : regSession).replace(/[^\p{L}\d]+/gu, '_')}.xlsx`);
+};
+// 👮 Nazoratchilar va xonalar
+let staffData = { session: null, staff: [], map: {}, loading: false };
+const staffSession = ss => regSession !== 'ALL' ? regSession : (ss[0] || '');
+async function loadKmStaff(ss) {
+  const session = staffSession(ss);
+  if (staffData.loading || !session) return;
+  staffData.loading = true;
+  const r = await invoke('telegram-bot', { crm: 'km', op: 'staff', session });
+  staffData = { session, staff: r?.staff || [], map: r?.map || {}, loading: false, error: r?.ok ? '' : (r?.error || 'Yuklab bo‘lmadi') };
+  if (document.getElementById('tab-regs')?.offsetParent !== null) renderRegsTab();
+}
+function staffCard(rooms, ss) {
+  const session = staffSession(ss);
+  const st = staffData.session === session ? staffData : null;
+  return `<div class="mt-4 pt-3 border-t border-slate-200">
+    <div class="text-xs font-black">👮 Nazoratchilar va xonalar</div>
+    <p class="text-[10px] text-slate-500">Sessiya: <b>${esc(session || '—')}</b>. Botga ulangan nazoratchilar va Kids ustozlari. Har biriga o‘z xonasidagi “Tasdiqlandi” o‘quvchilar ro‘yxati va Excel boradi.</p>
+    ${!session ? '<div class="text-[11px] text-slate-400 mt-2">Avval sessiya qo‘shing.</div>' : !st ? '<div class="text-[11px] text-slate-400 mt-2">⏳ Yuklanmoqda…</div>' : st.error ? `<div class="text-[11px] text-rose-600 mt-2">⚠️ ${esc(st.error)}</div>` : !st.staff.length ? '<div class="text-[11px] text-slate-400 mt-2">Botga ulangan nazoratchi yoki ustoz yo‘q.</div>' : `
+      ${rooms.map((x, i) => `<details class="mt-2 p-2 rounded-xl bg-slate-50 border border-slate-200" data-staff-room="${esc(x.name)}">
+        <summary class="text-[11px] font-black cursor-pointer">🚪 ${esc(x.name)} · ${(st.map[x.name] || []).length ? (st.map[x.name] || []).map(k => esc(st.staff.find(s => s.key === k)?.name || '?')).join(', ') : '<span class="text-slate-400">biriktirilmagan</span>'}</summary>
+        ${st.staff.map(s => `<label class="flex items-center gap-1 text-[11px] mt-1"><input type="checkbox" value="${esc(s.key)}" ${(st.map[x.name] || []).includes(s.key) ? 'checked' : ''}> ${esc(s.name)} <span class="text-slate-400">· ${esc(s.kind)}</span></label>`).join('')}
+      </details>`).join('')}
+      <button onclick="crmStaffSave()" class="mt-2 w-full px-2 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold">💾 Biriktirishni saqlash</button>
+      <button onclick="crmStaffNotify()" class="mt-1 w-full px-2 py-1.5 rounded-lg bg-[#F2642A] text-white text-[11px] font-bold">📨 Nazoratchilarga yuborish</button>`}
+  </div>`;
+}
+window.crmStaffSave = async () => {
+  const map = {};
+  document.querySelectorAll('[data-staff-room]').forEach(el => { const v = [...el.querySelectorAll('input:checked')].map(i => i.value); if (v.length) map[el.dataset.staffRoom] = v; });
+  const r = await invoke('telegram-bot', { crm: 'km', op: 'staffSave', session: staffData.session, map });
+  if (!r?.ok) return showToast(r?.error || 'Saqlanmadi', '⚠️');
+  staffData.map = r.map || map;
+  renderRegsTab();
+  showToast('Nazoratchilar xonalarga biriktirildi', '👮');
+};
+window.crmStaffNotify = async () => {
+  const n = Object.values(staffData.map || {}).reduce((a, v) => a + v.length, 0);
+  if (!n) return showToast('Avval xonalarga nazoratchi biriktiring va saqlang', 'ℹ️');
+  if (!confirm(`“${staffData.session}” — ${n} ta biriktirishga xona ro‘yxati va Excel yuborilsinmi?`)) return;
+  const r = await invoke('telegram-bot', { crm: 'km', op: 'notifyStaff', session: staffData.session });
+  if (!r?.ok) return showToast(r?.error || 'Yuborib bo‘lmadi', '⚠️');
+  showToast(`📨 Yuborildi: ${r.sent}${r.failed ? ` · ⚠️ ${r.failed} xato (botni ishga tushirmagan)` : ''}`, '👮');
+};
 window.crmRegSearch = v => { regSearch = v; renderRegsTab(); const i = document.querySelector('#tab-regs input'); i.focus(); i.setSelectionRange(v.length, v.length); };
 window.crmRegSession = v => { regSession = v; renderRegsTab(); };
 window.crmRegCall = k => { regCall = k; renderRegsTab(); };
@@ -1517,6 +1631,16 @@ async function renderTelegramTab() {
           <input id="ai-key" type="password" autocomplete="off" placeholder="sk-ant-..." class="${input} flex-1 min-w-[200px] font-mono">
           <button onclick="crmSaveAiKey()" class="${btn('slate-900')}">💾 Saqlash</button>
           <button onclick="crmSaveAiKey(true)" class="${btn('rose-600')}">🗑 O‘chirish</button>
+        </div>
+      </div>
+      <div class="mt-3 pt-3 border-t border-slate-200">
+        <div class="text-sm font-black text-slate-800">🎤 Ovozli yordamchi (Gemini)</div>
+        <p class="text-[11px] text-slate-500 mb-2">Botga yuborilgan ovozli xabarlarni matnga aylantiradi, keyin AI yordamchi javob beradi. Kalit: aistudio.google.com → Get API key. Faqat serverda saqlanadi.</p>
+        <div id="gem-key-status" class="text-xs mb-2">⏳</div>
+        <div class="flex flex-wrap gap-2 text-xs">
+          <input id="gem-key" type="password" autocomplete="off" placeholder="AIza... yoki AQ...." class="${input} flex-1 min-w-[200px] font-mono">
+          <button onclick="crmSaveGemKey()" class="${btn('slate-900')}">💾 Saqlash</button>
+          <button onclick="crmSaveGemKey(true)" class="${btn('rose-600')}">🗑 O‘chirish</button>
         </div>
       </div>
       <div class="mt-3 pt-3 border-t border-slate-200">

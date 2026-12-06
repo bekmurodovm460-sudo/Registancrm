@@ -216,30 +216,63 @@
         <div id="p-err" class="text-sm font-bold" style="color:var(--bad)"></div>
       </div>
       <div id="p-result" class="card p-5 hidden"></div>
+    </section>
+    <!-- ============ 👩‍🏫 USTOZ: Kids Mock ro'yxati va darajalar ============ -->
+    <!-- ============ ✅ KIDS MOCK TEKSHIRUV (nazoratchi) ============ -->
+    <section id="v-km" class="space-y-4 hidden">
+      <div id="km-lock" class="card p-5 space-y-3 text-center">
+        <div class="text-4xl">✅</div>
+        <div class="text-lg font-black">Kids Mock tekshiruv</div>
+        <div class="text-sm muted">Bu bo‘lim nazoratchi ustozlar uchun: xona → o‘quvchi → titulni skanerlash. Kirish uchun raqamingiz CRM → 👮 Nazoratchilar ro‘yxatida bo‘lishi kerak.</div>
+        <button id="km-join" type="button" class="btn">📱 Raqamimni tasdiqlash</button>
+        <div id="km-join-msg" class="text-sm font-bold"></div>
+      </div>
+      <div id="km-body" class="hidden">
       <!-- 🧒 Kids Mock natijalarini ota-onalarga yuborish -->
-      <div id="p-mock" class="card p-5 space-y-4 hidden">
+      <div id="p-mock" class="card p-5 space-y-4">
         <div>
-          <div class="text-lg font-black">🧒 Kids Mock natijalari</div>
-          <div class="text-xs muted mt-1">Imtihon tugagach, natijani har bir ota-onaga bot orqali yuboring: fanlar bo‘yicha ball, umumiy ball va o‘rni.</div>
+          <div class="text-lg font-black">✅ Kids Mock tekshiruv</div>
+          <div class="text-xs muted mt-1">0) Davomat: har o‘quvchiga ✅ keldi / ❌ kelmadi. 1) Xonani tanlang → 2) o‘quvchini bosing: fanlari va darajalari chiqadi → 3) 📸 titulni rasmga oling — bot o‘quvchi darajasidagi kalit bilan tekshiradi. Keyin natijani ota-onaga yuboring.</div>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <label><span>Sessiya</span><select id="pm-session" class="inp"></select></label>
-          <label><span>Xona</span><select id="pm-room" class="inp"><option value="">Hammasi</option></select></label>
-        </div>
+        <label id="pm-session-wrap"><span>Sessiya</span><select id="pm-session" class="inp"></select></label>
+        <div><span class="block text-xs font-extrabold muted mb-2">🚪 Xona</span><div id="pm-rooms" class="grid grid-cols-3 gap-2"></div>
+          <select id="pm-room" class="hidden"><option value="">Hammasi</option></select></div>
         <div id="pm-sum" class="text-sm font-bold p-3 rounded-2xl" style="background:var(--soft)">⏳ Yuklanmoqda…</div>
         <div id="pm-filter" class="grid grid-cols-2 gap-2">
           <button type="button" class="chip on" data-pmf="all">👥 Hammasi</button>
           <button type="button" class="chip" data-pmf="todo">✍️ Natijasi kiritilmagan</button>
+          <button type="button" class="chip" data-pmf="att">⏳ Davomat belgilanmagan</button>
+          <button type="button" class="chip" data-pmf="done">🏆 Tayyor natijalar</button>
         </div>
+        <button id="pm-excel" type="button" class="btn hidden">📥 Excel yuklab olish</button>
+        <button id="pm-teach" type="button" class="chip on hidden w-full">👩‍🏫 Natijalarni fan ustozlariga yuborish</button>
+        <button id="pm-absent" type="button" class="chip hidden w-full">❌ Qolgan belgilanmaganlarni “Kelmadi”</button>
         <div id="pm-list" class="space-y-2"></div>
         <details><summary class="text-sm font-extrabold cursor-pointer">👁 Ota-onaga boradigan xabar namunasi</summary>
           <div id="pm-prev" class="text-sm mt-2 p-3 rounded-2xl" style="background:var(--soft);white-space:pre-wrap"></div></details>
         <button id="pm-send" class="btn">📨 Yuborilmaganlarga yuborish</button>
         <div id="pm-msg" class="text-sm font-bold"></div>
       </div>
+      </div>
     </section>
-    <!-- ============ 👩‍🏫 USTOZ: Kids Mock ro'yxati va darajalar ============ -->
     <section id="v-teacher" class="space-y-4 hidden">
+      <div id="r-card" class="card p-5 space-y-2">
+        <div class="text-lg font-black">📊 Kids Mock natijalari — o‘z fanim</div>
+        <div id="r-head" class="text-xs muted">⏳ Yuklanmoqda…</div>
+        <input id="r-q" class="inp" placeholder="🔍 Ism bo‘yicha qidirish" />
+        <div id="r-list" class="space-y-2"></div>
+      </div>
+      <div id="s-card" class="card p-5 space-y-3">
+        <div class="text-lg font-black">📈 Statistika</div>
+        <div id="s-head" class="text-xs muted">⏳ Yuklanmoqda…</div>
+        <div class="grid grid-cols-4 gap-1">
+          <button type="button" class="chip on text-xs" data-st="g">📈 O‘sish</button>
+          <button type="button" class="chip text-xs" data-st="a">⚠️ E’tibor</button>
+          <button type="button" class="chip text-xs" data-st="m">❌ Xatolar</button>
+          <button type="button" class="chip text-xs" data-st="v">👥 O‘rtacha</button>
+        </div>
+        <div id="s-body" class="space-y-2"></div>
+      </div>
       <div class="card p-5 space-y-2">
         <div class="text-lg font-black">👩‍🏫 Kids Mock — o‘quvchilarim</div>
         <div id="t-mgr" class="hidden space-y-1"><div class="text-xs font-extrabold muted">👔 Menejer: qaysi ustoz ro‘yxati?</div><select id="t-mgr-sel" class="inp"></select></div>
@@ -261,14 +294,28 @@
   </div>
 
   <!-- Pastki menyu -->
-  <nav id="nav" class="fixed bottom-0 inset-x-0 card rounded-none border-x-0 border-b-0 grid grid-cols-4 text-center py-2 pb-[max(8px,env(safe-area-inset-bottom))]">
+  <nav id="nav" class="fixed bottom-0 inset-x-0 card rounded-none border-x-0 border-b-0 grid grid-cols-5 text-center py-2 pb-[max(8px,env(safe-area-inset-bottom))]">
     <button data-tab="mock" class="tab on py-1"><div class="text-xl">🧒</div><div class="text-[11px] font-extrabold">Kids Mock</div></button>
     <button data-tab="check" class="tab py-1"><div class="text-xl">📸</div><div class="text-[11px] font-extrabold">Tekshirish</div></button>
     <button data-tab="keys" class="tab py-1"><div class="text-xl">🔑</div><div class="text-[11px] font-extrabold">Javoblar</div></button>
+    <button data-tab="km" class="tab py-1"><div class="text-xl">✅</div><div class="text-[11px] font-extrabold leading-tight">KM tekshiruv</div></button>
     <button data-tab="proctor" class="tab py-1"><div class="text-xl">🏫</div><div class="text-[11px] font-extrabold">Maktab</div></button>
     <button data-tab="teacher" class="tab py-1 hidden"><div class="text-xl">👩‍🏫</div><div class="text-[11px] font-extrabold">Ustoz</div></button>
   </nav>
 
+  <div id="cam" style="display:none;position:fixed;inset:0;z-index:70;background:#000;flex-direction:column">
+    <div id="cam-who" style="color:#fff;padding:12px 16px;font-weight:800;font-size:14px"></div>
+    <div style="position:relative;flex:1;overflow:hidden">
+      <video id="cam-v" playsinline autoplay muted style="width:100%;height:100%;object-fit:contain;background:#000"></video>
+      <div style="position:absolute;inset:5% 6%;border:3px dashed rgba(255,255,255,.75);border-radius:14px;pointer-events:none"></div>
+      <div style="position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#fff;font-size:12px;opacity:.85">Titulni ramkaga to‘liq sig‘diring — 4 ta qora burchak ko‘rinsin</div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:16px">
+      <button id="cam-x" type="button" style="color:#fff;font-weight:800;padding:10px 14px">✖ Yopish</button>
+      <button id="cam-shot" type="button" aria-label="Rasmga olish" style="width:76px;height:76px;border-radius:50%;background:#fff;border:7px solid #F2642A"></button>
+      <button id="cam-gal" type="button" style="color:#fff;font-weight:800;padding:10px 14px">🖼 Galereya</button>
+    </div>
+  </div>
   <script src="config.js"></script>
   <script type="module">
     import { readSheet, rgbaToGray } from './omr.js';
@@ -310,15 +357,18 @@
       $('fatal').classList.remove('hidden');
       $('fatal').innerHTML = `<div class="text-3xl mb-2">🤖</div><div class="font-black">${esc(msg)}</div>
         <div class="text-xs muted mt-2">Botni oching va pastdagi “Ilova” tugmasini bosing.</div>`;
-      ['v-mock', 'v-check', 'v-keys', 'v-proctor', 'v-teacher'].forEach(id => $(id).classList.add('hidden'));
+      ['v-mock', 'v-check', 'v-keys', 'v-proctor', 'v-km', 'v-teacher'].forEach(id => $(id).classList.add('hidden'));
     }
 
     // ---------- Tablar ----------
     document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
       haptic();
       document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b));
-      ['mock', 'check', 'keys', 'proctor', 'teacher'].forEach(t => $('v-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+      ['mock', 'check', 'keys', 'proctor', 'km', 'teacher'].forEach(t => $('v-' + t).classList.toggle('hidden', t !== b.dataset.tab));
       if (b.dataset.tab === 'teacher' && !tData) loadTeacher();
+      if (b.dataset.tab === 'teacher' && !rData) loadResults();
+      if (b.dataset.tab === 'teacher' && !sData) loadStats();
+      if (b.dataset.tab === 'km' && data?.proctor && !pmData) pmLoad();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
@@ -500,7 +550,7 @@
         const read = readSheet(img, { numQuestions: t.num_questions, numOptions: t.num_options });
         if (!read.ok) { $('c-err').textContent = read.error; haptic('err'); return; }
         const r = await api('check', t.reg
-          ? { regId: t.reg.id, answers: read.answers }
+          ? { regId: t.reg.id, answers: read.answers, sheetId: read.sheetId ?? null }
           : { code: t.code, school: $('c-school').value, cls, name: $('c-name').value.trim(), answers: read.answers });
         if (!r.ok) { $('c-err').textContent = r.error; haptic('err'); return; }
         haptic('ok');
@@ -539,7 +589,7 @@
     function showProctor(p, open) {
       $('p-lock').classList.add('hidden');
       $('p-form').classList.remove('hidden');
-      $('p-switch').classList.remove('hidden');
+      $('km-lock').classList.add('hidden'); $('km-body').classList.remove('hidden');
       $('p-join').classList.add('hidden');
       $('p-who').textContent = `${p.role === 'ustoz' ? '👩‍🏫 Ustoz' : '👮 Nazoratchi'}: ${p.name}`;
       const schools = (data.schools || []).filter(x => !p.school || x.id === p.school);
@@ -566,9 +616,12 @@
       const r = await api('mList', { session: $('pm-session').value || '', room: $('pm-room').value || '' });
       if (!r.ok) { $('pm-sum').textContent = '⚠️ ' + r.error; return; }
       pmData = r;
-      if (!$('pm-session').options.length) { $('pm-session').innerHTML = (r.sessions || []).map(x => `<option>${esc(x)}</option>`).join(''); if (r.sessions?.length) return pmLoad(); }
+      if (!$('pm-session').options.length) { $('pm-session').innerHTML = (r.sessions || []).map(x => `<option value="${esc(x)}">${esc(x)}${r.sessionBranches?.[x] ? ' · ' + esc(r.sessionBranches[x]) : ''}</option>`).join(''); if (r.sessions?.length) return pmLoad(); }
       const curRoom = $('pm-room').value;
       $('pm-room').innerHTML = '<option value="">Hammasi</option>' + (r.rooms || []).map(x => `<option ${x === curRoom ? 'selected' : ''}>${esc(x)}</option>`).join('');
+      $('pm-session-wrap').classList.toggle('hidden', (r.sessions || []).length <= 1);
+      $('pm-rooms').innerHTML = ['', ...(r.rooms || [])].map(x => `<button type="button" class="chip ${x === curRoom ? 'on' : ''}" data-pmroom="${esc(x)}">${x ? '🚪 ' + esc(x) : '👥 Hammasi'}</button>`).join('');
+      document.querySelectorAll('[data-pmroom]').forEach(b => b.onclick = () => { haptic(); $('pm-room').value = b.dataset.pmroom; pmLoad(); });
       pmRender();
     }
     function pmRender() {
@@ -576,31 +629,81 @@
       const s = r.summary, pending = r.list.filter(x => x.hasScore && x.chat && !x.sentAt && !x.cancelled).length;
       const todo = r.list.filter(x => !x.hasScore).length;
       document.querySelector('[data-pmf="todo"]').textContent = `✍️ Natijasi kiritilmagan (${todo})`;
-      const L = pmFilter === 'todo' ? r.list.filter(x => !x.hasScore) : r.list;
-      $('pm-sum').innerHTML = `👥 ${s.total} ta · 🏆 natijasi bor: ${s.withScore} · ✅ yuborilgan: ${s.sent}${s.noChat ? ` · 📵 Telegram yo‘q: ${s.noChat}` : ''}`;
+      const unm = r.list.filter(x => !x.att && !x.cancelled && x.regId);
+      document.querySelector('[data-pmf="att"]').textContent = `⏳ Davomat belgilanmagan (${unm.length})`;
+      const done = r.list.filter(x => x.hasScore && !x.cancelled);
+      document.querySelector('[data-pmf="done"]').textContent = `🏆 Tayyor natijalar (${done.length})`;
+      const L = pmFilter === 'todo' ? r.list.filter(x => !x.hasScore) : pmFilter === 'att' ? unm : pmFilter === 'done' ? done : r.list;
+      const ex = $('pm-excel'); ex.classList.toggle('hidden', pmFilter !== 'done' || !done.length);
+      ex.disabled = false; ex.textContent = `📥 Excel yuklab olish (${done.length} ta${$('pm-room').value ? ' · ' + $('pm-room').value : ''})`;
+      ex.onclick = async () => {
+        haptic(); ex.disabled = true; ex.textContent = '⏳ Tayyorlanmoqda…';
+        const res = await api('mExcel', { session: $('pm-session').value, room: $('pm-room').value });
+        haptic(res.ok ? 'ok' : 'err');
+        $('pm-msg').innerHTML = res.ok ? `✅ Excel fayl (${res.n} ta) botga yuborildi — bot chatini oching.` : '⚠️ ' + esc(res.error || 'Xato');
+        ex.disabled = false; ex.textContent = res.ok ? '✅ Yuborildi · yana yuklab olish' : '📥 Excel yuklab olish';
+      };
+      const tb = $('pm-teach'); tb.classList.toggle('hidden', pmFilter !== 'done' || !done.length);
+      tb.onclick = async () => {
+        haptic(); tb.disabled = true; tb.textContent = '⏳ Ustozlar aniqlanmoqda…';
+        const ses = $('pm-session').value, d = await api('mTeach', { session: ses, dry: true });
+        tb.disabled = false; tb.textContent = '👩‍🏫 Natijalarni fan ustozlariga yuborish';
+        if (!d.ok) { $('pm-msg').innerHTML = '⚠️ ' + esc(d.error || 'Xato'); return; }
+        const inBot = d.list.filter(x => x.inBot).length;
+        if (!confirm(`Matematika → matematika ustoziga, ingliz tili → ingliz tili ustoziga.\n\n${d.teachers} ta ustoz (${inBot} tasi botga ulangan):\n` + d.list.map(x => `${x.inBot ? '✅' : '❌'} ${x.name} — ${x.n} ta`).join('\n') + '\n\nYuborilsinmi?')) return;
+        tb.disabled = true; tb.textContent = '⏳ Yuborilmoqda…';
+        const r = await api('mTeach', { session: ses });
+        haptic(r.ok ? 'ok' : 'err'); tb.disabled = false; tb.textContent = '👩‍🏫 Natijalarni fan ustozlariga yuborish';
+        $('pm-msg').innerHTML = r.ok ? `✅ ${r.sent} / ${r.teachers} ta ustozga yuborildi.` + (r.miss.length ? `<br>📵 Botga ulanmagan: ${r.miss.map(esc).join(', ')}` : '') : '⚠️ ' + esc(r.error || 'Xato');
+      };
+      $('pm-sum').innerHTML = `📋 Davomat: ✅ Keldi <b>${s.came || 0}</b> · ❌ Kelmadi <b>${s.absent || 0}</b> · ⏳ Belgilanmagan <b>${s.unmarked || 0}</b><br>👥 ${s.total} ta · 🏆 natijasi bor: ${s.withScore} · ✅ yuborilgan: ${s.sent}${s.noChat ? ` · 📵 Telegram yo‘q: ${s.noChat}` : ''}`;
+      const ab = $('pm-absent'); ab.classList.toggle('hidden', !$('pm-room').value || !unm.length);
+      ab.textContent = `❌ Qolgan ${unm.length} ta belgilanmaganni “Kelmadi”`;
+      ab.onclick = () => { if (confirm(`${$('pm-room').value}: ${unm.length} ta o‘quvchini “Kelmadi” deb belgilaysizmi?`)) pmAttend(unm.map(x => x.regId), 'n'); };
       $('pm-list').innerHTML = L.map(x => `
-        <div class="flex items-center gap-2 p-3 rounded-2xl" style="border:1.5px solid var(--line)">
+        <div class="flex items-center gap-2 p-3 rounded-2xl" style="border:1.5px solid ${x.att === 'y' ? '#16a34a' : x.att === 'n' ? 'var(--bad,#dc2626)' : 'var(--line)'}">
+          ${x.regId && !x.cancelled ? `<div class="flex flex-col gap-1">
+            <button type="button" class="chip px-2 py-1 ${x.att === 'y' ? 'on' : ''}" data-att="${x.regId}" data-v="${x.att === 'y' ? '0' : 'y'}" title="Keldi">✅</button>
+            <button type="button" class="chip px-2 py-1 ${x.att === 'n' ? 'on' : ''}" data-att="${x.regId}" data-v="${x.att === 'n' ? '0' : 'n'}" title="Kelmadi">❌</button>
+          </div>` : ''}
           <div class="text-lg w-9 text-center font-black">${pmMedal(x.rank)}</div>
-          <div class="flex-1 min-w-0">
+          <div class="flex-1 min-w-0 cursor-pointer" data-pme="${x.id}">
             <div class="font-extrabold truncate">${esc(x.name)}</div>
             <div class="text-xs muted">${esc(x.room)} · ${x.q1}+${x.q2} → <b>${x.score}</b>/${r.maxScore} · ${pmStatus(x)}</div>
           </div>
+          <button type="button" class="chip px-3" data-pmscan="${x.id}" title="Titulni skanerlash">📸</button>
           <button type="button" class="chip px-3" data-pme="${x.id}" title="Natijani kiritish">✍️</button>
           ${x.hasScore && x.chat && !x.cancelled ? `<button type="button" class="chip px-3" data-pms="${x.id}">${x.sentAt ? '🔁' : '📨'}</button>` : ''}
         </div>
         <div id="pme-${x.id}" class="hidden p-3 rounded-2xl space-y-2" style="background:var(--soft)">
+          <div class="p-3 rounded-2xl space-y-1" style="background:var(--card,#fff);border:1.5px solid var(--line)">
+            <div class="font-black">${esc(x.name)}</div>
+            <div class="text-xs muted">${x.grade ? `🎒 ${esc(x.grade)}-sinf · ` : ''}🚪 ${esc(x.room || '—')}${x.teacher ? ` · 👩‍🏫 ${esc(x.teacher)}` : ''}${x.phone ? ` · 📞 ${esc(x.phone)}` : ''}</div>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <span class="pill">${pmIcon(x.subject1)} ${esc(x.subject1)} · <b>${esc(x.level || '—')}</b></span>
+              <span class="pill">${pmIcon(x.subject2)} ${esc(x.subject2)} · <b>${esc(x.level2 || '—')}</b></span>
+            </div>
+          </div>
+          <button type="button" class="btn" data-pmscan="${x.id}">📸 Titulni skanerlash (${esc(x.subject1)} ${esc(x.level || '')} + ${esc(x.subject2)} ${esc(x.level2 || '')})</button>
+          <button type="button" class="chip w-full" data-pmgal="${x.id}">🖼 Kamera ochilmasa: galereyadan rasm tanlash</button>
+          <div id="pmr-${x.id}" class="text-sm"></div>
+          <div class="text-xs font-extrabold muted pt-1">yoki qo‘lda kiriting:</div>
           <div class="grid grid-cols-2 gap-2">
             <label><span>${esc(x.subject1)}${x.level ? ` (${esc(x.level)})` : ''} · 0–${r.rules.q1}</span><input class="inp" type="number" inputmode="numeric" min="0" max="${r.rules.q1}" data-q1="${x.id}" value="${x.hasScore ? x.q1 : ''}" placeholder="0" /></label>
             <label><span>${esc(x.subject2)}${x.level2 ? ` (${esc(x.level2)})` : ''} · 0–${r.rules.q2}</span><input class="inp" type="number" inputmode="numeric" min="0" max="${r.rules.q2}" data-q2="${x.id}" value="${x.hasScore ? x.q2 : ''}" placeholder="0" /></label>
           </div>
           <div class="text-sm font-bold text-center" data-sc="${x.id}">Jami ball: <b>${x.hasScore ? x.score : 0}</b> / ${r.maxScore}</div>
           <button type="button" class="btn" data-pmsave="${x.id}">💾 Saqlash</button>
-        </div>`).join('') || `<div class="muted text-sm">${pmFilter === 'todo' ? '✅ Hammasiga natija kiritilgan.' : 'Bu sessiyada o‘quvchi yo‘q.'}</div>`;
+        </div>`).join('') || `<div class="muted text-sm">${pmFilter === 'todo' ? '✅ Hammasiga natija kiritilgan.' : pmFilter === 'done' ? 'Hali tayyor natija yo‘q.' : pmFilter === 'att' ? '✅ Hammaga davomat belgilangan.' : 'Bu sessiyada o‘quvchi yo‘q.'}</div>`;
       $('pm-prev').innerHTML = r.preview || 'Natija kiritilgach namuna ko‘rinadi.';
       $('pm-send').disabled = !pending;
       $('pm-send').textContent = pending ? `📨 Yuborilmaganlarga yuborish (${pending})` : (s.sent ? '✅ Hammasiga yuborilgan' : 'Yuboriladigan natija yo‘q');
       document.querySelectorAll('[data-pms]').forEach(b => b.onclick = () => pmSend([Number(b.dataset.pms)]));
-      document.querySelectorAll('[data-pme]').forEach(b => b.onclick = () => { haptic(); const box = $('pme-' + b.dataset.pme); box.classList.toggle('hidden'); box.querySelector('input')?.focus(); });
+      document.querySelectorAll('[data-att]').forEach(b => b.onclick = () => pmAttend([Number(b.dataset.att)], b.dataset.v, b));
+      document.querySelectorAll('[data-pme]').forEach(b => b.onclick = () => { haptic(); const box = $('pme-' + b.dataset.pme); box.classList.toggle('hidden'); });
+      document.querySelectorAll('[data-pmscan]').forEach(b => b.onclick = () => pmScan(Number(b.dataset.pmscan)));
+      document.querySelectorAll('[data-pmgal]').forEach(b => b.onclick = () => pmScan(Number(b.dataset.pmgal), true));
+      Object.entries(pmLast).forEach(([id, h]) => { const box = $('pme-' + id), o = $('pmr-' + id); if (box && o) { box.classList.remove('hidden'); o.innerHTML = h; } });
       const calc = id => { const a = Number(document.querySelector(`[data-q1="${id}"]`).value) || 0, c = Number(document.querySelector(`[data-q2="${id}"]`).value) || 0; return Math.round((a * r.rules.w1 + c * r.rules.w2) * 10) / 10; };
       document.querySelectorAll('[data-q1],[data-q2]').forEach(inp => inp.oninput = () => { const id = inp.dataset.q1 || inp.dataset.q2; document.querySelector(`[data-sc="${id}"]`).innerHTML = `Jami ball: <b>${calc(id)}</b> / ${r.maxScore}`; });
       document.querySelectorAll('[data-pmsave]').forEach(b => b.onclick = async () => {
@@ -614,6 +717,76 @@
         if (res.ok) pmLoad(); else { b.disabled = false; b.textContent = '💾 Saqlash'; }
       });
     }
+    async function pmAttend(regIds, v, btn) {
+      haptic(); if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
+      const res = await api('mAttend', { session: $('pm-session').value, regIds, v });
+      haptic(res.ok ? 'ok' : 'err');
+      $('pm-msg').innerHTML = res.ok ? `${v === 'y' ? '✅ Keldi' : v === 'n' ? '❌ Kelmadi' : '↺ Belgi olib tashlandi'} · ${res.n} ta` : '⚠️ ' + esc(res.error || 'Xato');
+      pmLoad();
+    }
+    const pmIcon = n =>({ 'Matematika': '📐', 'Ingliz tili': '🇬🇧', 'Rus tili': '🇷🇺' }[n] || '📘');
+    // 📸 Titulni skanerlash: test o'quvchining arizasidagi daraja bo'yicha (server tanlaydi), javoblar telefonda o'qiladi
+    let pmScanId = null; const pmLast = {};
+    const pmFile = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', capture: 'environment' });
+    pmFile.style.display = 'none'; document.body.appendChild(pmFile);
+    // Galereya: capture'siz (ba'zi telefonlarda kamera WebView ichida ochilmay qoladi)
+    const pmGal = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' });
+    pmGal.style.display = 'none'; document.body.appendChild(pmGal);
+    // 📷 Jonli kamera: ilova ichida darhol ochiladi, bitta bosishda rasmga oladi (bo'lmasa — oddiy kamera/galereya)
+    let camStream = null;
+    const camEl = $('cam'), camV = $('cam-v');
+    function camClose() { try { camStream?.getTracks().forEach(t => t.stop()); } catch (e) {} camStream = null; camV.srcObject = null; camEl.style.display = 'none'; }
+    async function camOpen(id) {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('no camera api');
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      camV.srcObject = camStream; camEl.style.display = 'flex';
+      const x = pmData?.list?.find(r => r.id === id);
+      $('cam-who').textContent = x ? `📸 ${x.name} · ${x.subject1} ${x.level || ''} + ${x.subject2} ${x.level2 || ''}` : '📸 Titul';
+      await camV.play().catch(() => {});
+    }
+    $('cam-x').onclick = () => { haptic(); camClose(); };
+    $('cam-gal').onclick = () => { camClose(); pmGal.value = ''; pmGal.click(); };
+    $('cam-shot').onclick = () => {
+      const w = camV.videoWidth, h = camV.videoHeight; if (!w || !h) return;
+      haptic('ok');
+      const s = Math.min(1, 2000 / Math.max(w, h)), cv = document.createElement('canvas');
+      cv.width = Math.round(w * s); cv.height = Math.round(h * s);
+      const ctx = cv.getContext('2d'); ctx.drawImage(camV, 0, 0, cv.width, cv.height);
+      const d = ctx.getImageData(0, 0, cv.width, cv.height);
+      const img = { gray: rgbaToGray(d.data, cv.width, cv.height), width: cv.width, height: cv.height };
+      camClose(); pmProcess(img, pmScanId);
+    };
+    async function pmScan(id, gallery) {
+      pmScanId = id; haptic();
+      const box = $('pme-' + id); box?.classList.remove('hidden');
+      if (gallery) { pmGal.value = ''; return pmGal.click(); }
+      try { await camOpen(id); } catch (e) { camClose(); pmFile.value = ''; pmFile.click(); }
+    }
+    pmGal.onchange = () => pmGal.files[0] && pmProcess(pmGal.files[0], pmScanId);
+    pmFile.onchange = () => pmFile.files[0] && pmProcess(pmFile.files[0], pmScanId);
+    async function pmProcess(src, id) {
+      if (!src || !id) return;
+      const out = $('pmr-' + id), ses = $('pm-session').value;
+      out.innerHTML = '⏳ Test aniqlanmoqda…';
+      try {
+        const t = await api('mTest', { session: ses, id });
+        if (!t.ok) { out.innerHTML = '⚠️ ' + esc(t.error); haptic('err'); return; }
+        out.innerHTML = `⏳ ${esc(t.who)} · varaq o‘qilmoqda…`;
+        const img = src instanceof Blob ? await fileToGray(src) : src;
+        const read = readSheet(img, { numQuestions: t.test.num_questions, numOptions: t.test.num_options });
+        if (!read.ok) { out.innerHTML = '⚠️ ' + esc(read.error); haptic('err'); return; }
+        const r = await api('mScan', { session: ses, id, answers: read.answers });
+        if (!r.ok) { out.innerHTML = '⚠️ ' + esc(r.error); haptic('err'); return; }
+        haptic('ok');
+        const wrong = r.wrong.slice(0, 80).map(w => `<span class="key-cell text-xs"><b>${w.q}</b> ${w.given === '-' ? '∅' : w.given === '*' ? '2×' : esc(w.given)}→<b>${esc(w.right)}</b></span>`).join(' ');
+        out.innerHTML = `<div class="p-3 rounded-2xl" style="border:1.5px solid var(--line)"><div class="text-xs muted">${esc(r.who)}</div>
+          <div class="text-2xl font-black" style="color:var(--brand)">${r.score} ball</div>
+          <div class="text-sm">${r.correct}/${r.total} to‘g‘ri · 1-fan: <b>${r.q1}</b> · 2-fan: <b>${r.q2}</b></div>
+          ${wrong ? `<details class="mt-1"><summary class="text-xs font-bold cursor-pointer">❌ Xatolar (${r.wrong.length})</summary><div class="flex flex-wrap gap-1 mt-1">${wrong}</div></details>` : '<div class="text-sm">🎉 Hammasi to‘g‘ri</div>'}
+          <div class="text-xs muted mt-1">✅ Saqlandi${r.changed ? ' · ota-onaga yuborishga tayyor' : ''}</div></div>`;
+        pmLast[id] = out.innerHTML; pmLoad();
+      } catch (e) { out.innerHTML = '⚠️ Rasmni o‘qib bo‘lmadi: ' + esc(e.message); haptic('err'); }
+    };
     function pmConfirm(text) { return new Promise(res => tg?.showConfirm ? tg.showConfirm(text, ok => res(ok)) : res(confirm(text))); }
     async function pmSend(ids) {
       const n = ids ? ids.length : pmData.list.filter(x => x.hasScore && x.chat && !x.sentAt && !x.cancelled).length;
@@ -637,13 +810,14 @@
         for (let i = 0; i < 5; i++) {
           await new Promise(r => setTimeout(r, 1500));
           const r = await api('init');
-          if (r.ok && r.proctor) { data = r; haptic('ok'); return showProctor(r.proctor, true); }
+          if (r.ok && r.proctor) { data = r; haptic('ok'); showProctor(r.proctor, btn.id !== 'km-join'); if (btn.id === 'km-join') document.querySelector('[data-tab="km"]').click(); return; }
         }
         haptic('err');
         msg('⛔ Bu raqam CRM’dagi nazoratchilar ro‘yxatida yo‘q. Administratorga murojaat qiling.');
       });
     }
     $('p-join').onclick = () => pJoin($('p-join'), t => ($('p-join').textContent = t));
+    $('km-join').onclick = () => pJoin($('km-join'), t => ($('km-join-msg').textContent = t));
     $('p-join2').onclick = () => pJoin($('p-join2'), t => ($('p-join-msg').textContent = t));
     let pGrade = '', pCls = '', pTest = null;
     const chipGrid = (el, items, attr, label = x => x) => {
@@ -852,6 +1026,92 @@
     // ---------- 👩‍🏫 USTOZ (Kids Mock ro'yxati va darajalar) ----------
     // Qatorda: sinf chipi (taklif) + 🟢/🔴 — bir bosishda saqlanadi, faqat shu qator yangilanadi
     let tData = null, tFilter = 'u';
+    // ---------- 📊 Natijalar: ustoz faqat o'z fanini tahrirlaydi ----------
+    let rData = null;
+    const rIco = s => (/rus/i.test(s) ? '🇷🇺' : /ingliz/i.test(s) ? '🇬🇧' : '📐');
+    async function loadResults() {
+      if (!rData) $('r-head').textContent = '⏳ Yuklanmoqda…';
+      const r = await api('rList');
+      if (!r.ok) { $('r-head').textContent = r.error || 'Xatolik'; $('r-list').innerHTML = ''; return; }
+      rData = r; renderResults();
+    }
+    function renderResults() {
+      const r = rData, q = $('r-q').value.trim().toLowerCase();
+      $('r-head').innerHTML = `<b>${esc(r.title)}</b> · ${esc(r.who)}${r.mgr ? ' (menejer — barcha fanlar)' : ''}<br>👥 ${r.list.length} ta o‘quvchi · ball = 1-fan×${r.rules.w1} + 2-fan×${r.rules.w2}` +
+        `<br>✏️ O‘z faningiz sonini o‘zgartiring — jami ball va o‘rin avtomatik qayta hisoblanadi.`;
+      const L = r.list.filter(x => !q || String(x.name).toLowerCase().includes(q));
+      const cell = (x, slot, sub, lvl, v, max) => {
+        const lab = `${rIco(sub)} ${esc(sub)}${lvl ? ` (${esc(lvl)})` : ''}`;
+        return x.can.includes(slot)
+          ? `<label class="flex items-center justify-between gap-2"><span>${lab}</span><span class="flex items-center gap-1"><input type="number" inputmode="numeric" min="0" max="${max}" value="${v}" data-rq="${x.id}" data-slot="${slot}" class="inp text-center font-black" style="width:5rem;padding-top:.35rem;padding-bottom:.35rem" /><span class="muted text-xs">/${max}</span></span></label>`
+          : `<div class="flex justify-between muted"><span>${lab}</span><span>${v}/${max} 🔒</span></div>`;
+      };
+      $('r-list').innerHTML = L.map(x => {
+        const e = (x.edits || [])[x.edits.length - 1];
+        return `<div class="rounded-2xl p-3 space-y-1 text-sm" style="background:var(--soft)">
+          <div class="flex justify-between gap-2"><b>${esc(x.name)}</b><span class="text-xs muted">🚪 ${esc(x.room || '—')}</span></div>
+          ${cell(x, 1, x.subject1, x.level, x.q1, r.rules.q1)}${cell(x, 2, x.subject2, x.level2, x.q2, r.rules.q2)}
+          <div class="flex justify-between font-extrabold pt-1"><span>🏆 Jami: ${x.score}</span><span>${x.rank}-o‘rin / ${x.rankN}${x.roomRank ? ` · xonada ${x.roomRank}` : ''}</span></div>
+          <div class="text-xs muted" data-rmsg="${x.id}">${e ? `✏️ ${esc(e.by)}: ${esc(e.subject)} ${e.from} → ${e.to}` : ''}</div>
+        </div>`;
+      }).join('') || '<div class="muted text-sm">Natijasi bor o‘quvchingiz topilmadi.</div>';
+    }
+    $('r-list').addEventListener('change', async e => {
+      const inp = e.target.closest('[data-rq]'); if (!inp) return;
+      const msg = document.querySelector(`[data-rmsg="${inp.dataset.rq}"]`);
+      msg.textContent = '⏳ Saqlanmoqda…'; inp.disabled = true;
+      const r = await api('rSave', { id: Number(inp.dataset.rq), slot: Number(inp.dataset.slot), q: Number(inp.value), session: rData.session });
+      inp.disabled = false;
+      if (!r.ok) { haptic('err'); msg.textContent = '❌ ' + (r.error || 'Xato'); return; }
+      haptic('ok'); await loadResults(); loadStats();
+    });
+    $('r-q').oninput = () => rData && renderResults();
+    // ---------- 📈 Statistika ----------
+    let sData = null, sTab = 'g';
+    async function loadStats() {
+      const r = await api('rStats');
+      if (!r.ok) { $('s-head').textContent = r.error || 'Xatolik'; $('s-body').innerHTML = ''; return; }
+      sData = r; renderStats();
+    }
+    const spark = (vals, max = 100) => {
+      const n = Math.max(vals.length - 1, 1), W = 96, H = 28;
+      const xy = vals.map((v, i) => v == null ? null : [3 + (i / n) * (W - 6), H - 3 - (Math.min(v, max) / max) * (H - 6)]).filter(Boolean);
+      if (!xy.length) return '';
+      return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">` + (xy.length > 1 ? `<polyline fill="none" stroke="#F2642A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${xy.map(p => p.join(',')).join(' ')}"/>` : '') +
+        xy.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="#F2642A"/>`).join('') + '</svg>';
+    };
+    const dBadge = d => d == null ? '' : `<span class="text-xs font-extrabold" style="color:${d >= 0 ? '#16a34a' : '#dc2626'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d)}</span>`;
+    function renderStats() {
+      const r = sData, f = r.focus;
+      document.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === sTab));
+      if (!f) { $('s-head').textContent = 'Hali natijasi bor o‘quvchingiz yo‘q.'; $('s-body').innerHTML = ''; return; }
+      $('s-head').innerHTML = `🗓 <b>${esc(f.mon)}</b> · 🏢 ${esc(f.branch)} · ${r.sessions.length} ta imtihon${r.mgr ? ' · 👔 barcha fanlar' : ''}` +
+        (f.prevIdx < 0 ? '<br>ℹ️ Oydan oyga taqqoslash shu filialning keyingi imtihonidan keyin chiqadi.' : '');
+      const mons = r.sessions.map(x => esc(x.mon)).join(' → ');
+      let h = '';
+      if (sTab === 'g') {
+        h = `<div class="text-xs muted">Jami ball: ${mons}</div>` + (r.growth.map(g => `<div class="rounded-2xl p-3 text-sm" style="background:var(--soft)">
+          <div class="flex justify-between gap-2"><b>${esc(g.name)}</b><span class="text-xs muted">${esc(g.group || '')}</span></div>
+          <div class="flex items-center justify-between gap-2 mt-1">${spark(g.series)}<div class="text-right"><div class="font-black">${g.last ?? '—'} ${dBadge(g.delta)}</div>${g.now ? '' : '<div class="text-xs muted">bu oy qatnashmadi</div>'}</div></div>
+          ${g.qs.map(q => `<div class="text-xs muted">${rIco(q.sub)} ${esc(q.sub)}: ${q.series.map(v => v == null ? '·' : v).join(' → ')} /40</div>`).join('')}
+        </div>`).join('') || '<div class="muted text-sm">Ma’lumot yo‘q.</div>');
+      } else if (sTab === 'a') {
+        h = `<div class="text-xs muted">Balli 5+ tushganlar, pastki 20% va imtihonga kelmaganlar (${esc(f.mon)}).</div>` + (r.attention.map(a => `<div class="rounded-2xl p-3 text-sm flex justify-between gap-2" style="background:var(--soft)">
+          <div><b>${esc(a.name)}</b>${a.group ? `<div class="text-xs muted">${esc(a.group)}</div>` : ''}<div class="text-xs">⚠️ ${a.why.map(esc).join(' · ')}</div></div><div class="font-black">${a.score ?? '—'}</div></div>`).join('') || '<div class="muted text-sm">👏 E’tibor talab qiladigan o‘quvchi yo‘q.</div>');
+      } else if (sTab === 'm') {
+        h = `<div class="text-xs muted">O‘z faningiz bo‘yicha eng ko‘p xato qilingan savollar (skaner javoblari, ${esc(f.mon)}). Savol raqami — fan ichidagi tartib.</div>` + (r.mistakes.map(m => `<div class="rounded-2xl p-3 text-sm space-y-1" style="background:var(--soft)">
+          <div class="flex justify-between gap-2"><b>${esc(m.test)} · ${m.q}-savol</b><span class="font-black">${m.wrong}/${m.total}</span></div>
+          <div class="h-2 rounded-full" style="background:rgba(0,0,0,.08)"><div class="h-2 rounded-full" style="width:${m.pct}%;background:#F2642A"></div></div>
+          <div class="text-xs muted">${m.pct}% xato · ko‘p belgilangan: <b>${esc(m.common)}</b> · to‘g‘ri: <b>${esc(m.right)}</b></div></div>`).join('') || '<div class="muted text-sm">Skaner ma’lumoti yetarli emas (kamida 2 o‘quvchi kerak).</div>');
+      } else {
+        h = r.subjects.map(sub => `<div class="rounded-2xl p-3 text-sm space-y-1" style="background:var(--soft)"><div class="font-black">${rIco(sub)} ${esc(sub)} — o‘rtacha to‘g‘ri javob /40</div>` +
+          r.averages.filter(a => a.sub === sub).map(a => `<div class="flex justify-between gap-2${a.strong ? ' font-extrabold' : ''}"><span>${esc(a.label)} <span class="muted text-xs">(${a.n})</span></span><span>${a.avg ?? '—'} ${a.prev != null && a.avg != null ? dBadge(Math.round((a.avg - a.prev) * 10) / 10) : ''}</span></div>`).join('') + '</div>').join('') ||
+          '<div class="muted text-sm">Ma’lumot yo‘q.</div>';
+        h += '<div class="text-xs muted">Darajalar (Oson/Qiyin) aralash hisoblangan; ▲▼ — shu filialning oldingi imtihoniga nisbatan.</div>';
+      }
+      $('s-body').innerHTML = h;
+    }
+    document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { haptic(); sTab = b.dataset.st; if (sData) renderStats(); });
     const lvI = l => (l === 'Qiyin' ? '🔴' : '🟢');
     const SUBJ = { MAT: '📐 Matematika', RUS: '🇷🇺 Rus tili', ENG: '🇬🇧 Ingliz tili' };
     const askConfirm = msg => new Promise(res => { try { if (tg?.showConfirm) return tg.showConfirm(msg, ok => res(!!ok)); } catch (e) {} res(window.confirm(msg)); });
@@ -1047,10 +1307,11 @@
       if ((r.schools || []).length) loadClasses();
       renderKeyList();
       if (r.proctor) showProctor(r.proctor, location.hash === '#nazorat' || location.hash === '#maktab');
+      if (location.hash === '#km' || location.hash === '#tekshiruv') document.querySelector('[data-tab="km"]').click();
       if (location.hash === '#check') document.querySelector('[data-tab="check"]').click();
       if (location.hash === '#keys') document.querySelector('[data-tab="keys"]').click();
-      if (r.teacher) { document.querySelector('[data-tab="teacher"]').classList.remove('hidden'); $('nav').classList.replace('grid-cols-4', 'grid-cols-5'); }
-      if (r.teacher && location.hash === '#teacher') document.querySelector('[data-tab="teacher"]').click();
+      if (r.teacher) { document.querySelector('[data-tab="teacher"]').classList.remove('hidden'); $('nav').classList.replace('grid-cols-5', 'grid-cols-6'); }
+      if (r.teacher && (location.hash === '#teacher' || location.hash === '#natija')) document.querySelector('[data-tab="teacher"]').click();
     })();
   </script>
 </body>

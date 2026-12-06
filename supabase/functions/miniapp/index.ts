@@ -7,6 +7,7 @@
 import { admin, cors, getSecret, getSetting, json, tg } from '../_shared/common.ts';
 import { pickKmTest } from '../_shared/kmtest.ts';
 import { gradeAnswers } from '../_shared/omr.js';
+import * as XLSX from 'npm:xlsx@0.18.5';
 
 const enc = new TextEncoder();
 async function hmac(key: Uint8Array, msg: string) {
@@ -29,6 +30,175 @@ async function verifyInitData(initData: string, token: string) {
   if (!authDate || Date.now() / 1000 - authDate > 86400) return null; // 24 soatdan eski
   try { return JSON.parse(params.get('user') || 'null'); } catch { return null; }
 }
+
+
+// ================= 📊 Kids Mock natijalari ustozlar uchun =================
+// Matematika natijasi — matematika ustoziga, Ingliz tili — ingliz tili ustoziga (Edutizimdagi aktiv guruhlar bo'yicha).
+// Ustoz faqat o'zi o'qitadigan fan sonini tahrirlaydi; umumiy ball va o'rinlar avtomatik qayta hisoblanadi.
+async function kmResults(session: string) {
+  const rules = await getSetting<any>('mockRules', { q1: 40, q2: 40, w1: 1.5, w2: 1 });
+  const R = { q1: Number(rules.q1) || 40, q2: Number(rules.q2) || 40, w1: Number(rules.w1) || 1.5, w2: Number(rules.w2) || 1 };
+  const [{ data: rows }, { data: regs }] = await Promise.all([
+    admin.from('crm_mock_students').select('id,data').eq('data->>session', session),
+    admin.from('crm_mock_registrations').select('id,full_name,room,grade,subject1,level,subject2,level2,edu_student_id,status').eq('session', session).neq('status', 'Bekor')
+  ]);
+  const regBy = new Map(((regs || []) as any[]).map(r => [Number(r.id), r]));
+  const L = ((rows || []) as any[]).map(r => ({ id: Number(r.id), d: r.data as any, reg: regBy.get(Number((r.data as any)?.regId)) }))
+    .filter(x => x.reg && ((Number(x.d.q1) || 0) + (Number(x.d.q2) || 0) > 0 || (Number(x.d.score) || 0) > 0))
+    .map(x => ({ id: x.id, regId: x.reg.id, sid: x.reg.edu_student_id ? String(x.reg.edu_student_id) : '', name: x.reg.full_name || x.d.fullName, room: x.reg.room || '', grade: x.reg.grade || '',
+      subject1: x.reg.subject1 || 'Matematika', level: x.reg.level || '', subject2: x.reg.subject2 || 'Ingliz tili', level2: x.reg.level2 || '',
+      q1: Number(x.d.q1) || 0, q2: Number(x.d.q2) || 0, score: Number(x.d.score) || 0, edits: (x.d.edits || []).slice(-5), rank: 0, rankN: 0, roomRank: 0 }));
+  const sorted = [...L].sort((a, b) => b.score - a.score);
+  sorted.forEach((x, i) => { x.rank = i && sorted[i - 1].score === x.score ? sorted[i - 1].rank : i + 1; x.rankN = sorted.length; });
+  for (const rn of new Set(L.map(x => x.room))) { const S = sorted.filter(x => x.room === rn); S.forEach((x, i) => { x.roomRank = i && S[i - 1].score === x.score ? S[i - 1].roomRank : i + 1; }); }
+  const absentList = ((regs || []) as any[]).filter(r => r.status === 'Kelmadi').map(r => ({ name: r.full_name, sid: r.edu_student_id ? String(r.edu_student_id) : '', regId: r.id }));
+  return { R, list: sorted, absent: absentList.length, absentList };
+}
+/** O'quvchi → fan → ustozlar (Edutizim aktiv guruhlari) */
+async function kmLinks(sids: string[]) {
+  const map = new Map<string, { subject: string; teacherId: string; teacher: string; group: string }[]>();
+  const u = [...new Set(sids.filter(Boolean))];
+  // kmTeachExclude — natija yuborilmaydigan / tahrir qila olmaydigan ustozlar (Edutizim teacher id)
+  const skip = new Set(((await getSetting<string[]>('kmTeachExclude', [])) || []).map(String));
+  for (let i = 0; i < u.length; i += 10) await Promise.all(u.slice(i, i + 10).map(async sid => {
+    const { data } = await admin.rpc('crm_edu_links', { p_teacher: null, p_student: sid });
+    map.set(sid, ((data || []) as any[]).filter(l => l.subject && l.teacher_id && !skip.has(String(l.teacher_id))).map(l => ({ subject: String(l.subject), teacherId: String(l.teacher_id), teacher: String(l.teacher_name || '').trim(), group: String(l.group_name || '') })));
+  }));
+  return map;
+}
+// 🏢 Sessiya filiali (bot: ⚙️ Sozlamalar → 🏢 Filiallar; mockSchedule[session].branch)
+async function kmBranchOf(session: string): Promise<{ key: string; name: string }> {
+  const [L0, sched] = [await getSetting<any[]>('kmBranches', []), (await getSetting<Record<string, any>>('mockSchedule', {})) || {}];
+  const L = Array.isArray(L0) && L0.length ? L0 : [{ key: 'globus', name: 'Qarshi Globus' }];
+  const b = L.find(x => x.key === sched[session]?.branch) || L[0];
+  return { key: String(b.key), name: String(b.name) };
+}
+async function kmTitleOf(session: string) {
+  const dm = session.match(/(\d{4})-(\d{2})-(\d{2})/), mo = (session.match(/\(\s*([^\s)]+)/) || [])[1] || '';
+  const br = await kmBranchOf(session), date = dm ? ` · ${dm[3]}.${dm[2]}.${dm[1]}` : '';
+  return { branch: br, short: `${mo ? mo + ' ' : ''}Kids Mock${date}`, full: `${mo ? mo + ' ' : ''}Kids Mock — ${br.name} natijalari${date}` };
+}
+
+// ================= 📈 Oylik statistika (ustoz: o'z fani; menejer: hammasi) =================
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const avg = (a: number[]) => (a.length ? r1(a.reduce((x, y) => x + y, 0) / a.length) : null);
+const qOf = (x: any, sub: string) => (x.subject1 === sub ? x.q1 : x.subject2 === sub ? x.q2 : null);
+const keyOf = (x: any) => x.sid || 'n:' + String(x.name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+async function kmStatsCtx() {
+  const [ss, sched] = [await getSetting<string[]>('mockSessions', []), (await getSetting<Record<string, any>>('mockSchedule', {})) || {}];
+  const dt = (x: string) => String(sched[x]?.date || (x.match(/\d{4}-\d{2}-\d{2}/) || [''])[0]);
+  const sorted = [...ss].sort((a, b) => dt(a).localeCompare(dt(b))).slice(-6);
+  const S: any[] = [];
+  for (const session of sorted) {
+    const r = await kmResults(session);
+    S.push({ session, date: dt(session), mon: (session.match(/\(\s*([^\s)]+)/) || [])[1] || dt(session).slice(5, 7), branch: await kmBranchOf(session), ...r });
+  }
+  const links = await kmLinks(S.flatMap(x => [...x.list.map((y: any) => y.sid), ...x.absentList.map((y: any) => y.sid)]));
+  return { S, links };
+}
+async function kmStatsFor(ctx: { S: any[]; links: Map<string, any[]> }, tid: string | null, focus = '') {
+  const { S, links } = ctx;
+  const mineL = (sid: string) => (tid ? (links.get(sid) || []).filter(l => l.teacherId === tid) : null);
+  const people = new Map<string, any>();
+  S.forEach((s, si) => s.list.forEach((x: any) => {
+    const ls = mineL(x.sid);
+    if (ls && !ls.length) return;
+    const subs = (ls ? [...new Set(ls.map(l => l.subject))] : [x.subject1, x.subject2]).filter(v => v === x.subject1 || v === x.subject2);
+    if (!subs.length) return;
+    const k = keyOf(x), p = people.get(k) || { name: x.name, group: '', subs: new Set<string>(), pts: S.map(() => null) };
+    p.name = x.name; p.group = ls?.[0]?.group || p.group || x.room;
+    subs.forEach(v => p.subs.add(v));
+    p.pts[si] = { score: x.score, q: Object.fromEntries(subs.map(v => [v, qOf(x, v)])), rank: x.rank, rankN: x.rankN, id: x.id, x, subs };
+    people.set(k, p);
+  }));
+  let fi = S.findIndex(s => s.session === focus);
+  if (fi < 0) for (let i = S.length - 1; i >= 0; i--) if ([...people.values()].some(p => p.pts[i])) { fi = i; break; }
+  const sessions = S.map(s => ({ session: s.session, mon: s.mon, branch: s.branch.name }));
+  if (fi < 0) return { sessions, focus: null, growth: [], attention: [], mistakes: [], averages: [], subjects: [] };
+  const F = S[fi];
+  const pi = (() => { for (let i = fi - 1; i >= 0; i--) if (S[i].branch.key === F.branch.key) return i; return -1; })();
+  // 1) O'sish
+  const growth = [...people.values()].filter(p => p.pts.some((v: any, i: number) => v && i <= fi)).map(p => {
+    const idx = p.pts.map((v: any, i: number) => (v && i <= fi ? i : -1)).filter((i: number) => i >= 0);
+    const a = p.pts[idx[idx.length - 1]], b = idx.length > 1 ? p.pts[idx[idx.length - 2]] : null;
+    return { name: p.name, group: p.group, subs: [...p.subs], series: p.pts.map((v: any) => (v ? v.score : null)),
+      qs: [...p.subs].map((sub: string) => ({ sub, series: p.pts.map((v: any) => (v ? v.q[sub] ?? null : null)) })),
+      last: a?.score ?? null, delta: b ? r1(a.score - b.score) : null, now: !!p.pts[fi] };
+  }).sort((x, y) => (y.now ? 1 : 0) - (x.now ? 1 : 0) || (y.last ?? -1) - (x.last ?? -1));
+  // 2) E'tibor kerak
+  const att = new Map<string, any>();
+  const addA = (name: string, group: string, why: string, score: number | null) => { const e = att.get(name) || { name, group, why: [] as string[], score }; e.why.push(why); att.set(name, e); };
+  growth.filter(g => g.now && g.delta !== null && g.delta <= -5).forEach(g => addA(g.name, g.group, `▼ ${-g.delta!} ball tushdi`, g.last));
+  people.forEach(p => { const v = p.pts[fi]; if (v && v.rankN >= 5 && v.rank > Math.ceil(v.rankN * 0.8)) addA(p.name, p.group, `pastki 20%: ${v.rank}/${v.rankN}-o‘rin`, v.score); });
+  F.absentList.forEach((x: any) => { const ls = mineL(x.sid); if (ls && !ls.length) return; addA(x.name, ls?.[0]?.group || '', 'imtihonga kelmadi', null); });
+  const attention = [...att.values()].sort((a, b) => (a.score ?? -1) - (b.score ?? -1));
+  // 3) Ko'p xato qilingan savollar (skaner javoblaridan, faqat ustoz fani)
+  const cur = [...people.values()].map(p => p.pts[fi]).filter(Boolean);
+  const mistakes: any[] = [];
+  if (cur.length) {
+    const { data: subs } = await admin.from('crm_omr_submissions').select('mock_student_id,test_code,answers,created_at').in('mock_student_id', cur.map((v: any) => v.id)).order('created_at', { ascending: false }).limit(2000);
+    const first = new Map<number, any>(); ((subs || []) as any[]).forEach(r => { if (!first.has(Number(r.mock_student_id))) first.set(Number(r.mock_student_id), r); });
+    const codes = [...new Set([...first.values()].map(r => r.test_code))];
+    const { data: ts } = codes.length ? await admin.from('crm_tests').select('code,variant,title,q1_count,num_questions,grades,answer_key,w1,w2').in('code', codes) : { data: [] as any[] };
+    const T = new Map(((ts || []) as any[]).map(t => [t.code, t]));
+    const agg = new Map<string, any>(), tot = new Map<string, number>();
+    for (const v of cur as any[]) {
+      const r = first.get(v.id), t = r && T.get(r.test_code); if (!t) continue;
+      const n = Number(t.num_questions) || 80, q1c = Number(t.q1_count) || n, parts = String(t.variant || '').split('+');
+      const slots = [v.subs.includes(v.x.subject1) ? 1 : 0, v.subs.includes(v.x.subject2) && q1c < n ? 2 : 0].filter(Boolean);
+      for (const sl of slots) tot.set(`${t.code}|${sl}`, (tot.get(`${t.code}|${sl}`) || 0) + 1);
+      // xatolar — hozirgi (rasmiy) kalit bo'yicha qayta hisoblanadi
+      for (const w of gradeAnswers(String(r.answers || ''), t).wrong as any[]) {
+        const q = Number(w.q), sl = q <= q1c ? 1 : 2;
+        if (!slots.includes(sl)) continue;
+        const k = `${t.code}|${q}`, e = agg.get(k) || { code: t.code, slot: sl, q: sl === 1 ? q : q - q1c, part: parts[sl - 1] || (sl === 1 ? v.x.subject1 : v.x.subject2),
+          grades: Array.isArray(t.grades) && t.grades.length ? `${Math.min(...t.grades)}-${Math.max(...t.grades)} sinf` : '', wrong: 0, given: {} as Record<string, number>, right: w.right || '' };
+        e.wrong++; const g = String(w.given || '—').replace(/[^A-E]/g, '') || '—'; e.given[g] = (e.given[g] || 0) + 1;
+        agg.set(k, e);
+      }
+    }
+    for (const e of agg.values()) {
+      const total = tot.get(`${e.code}|${e.slot}`) || 0; if (total < 2) continue;
+      const top = Object.entries(e.given as Record<string, number>).sort((a, b) => b[1] - a[1])[0];
+      mistakes.push({ test: `${e.part}${e.grades ? ' · ' + e.grades : ''}`, q: e.q, wrong: e.wrong, total, pct: Math.round(e.wrong / total * 100), common: top?.[0] || '', right: e.right });
+    }
+    mistakes.sort((a, b) => b.pct - a.pct || b.wrong - a.wrong);
+  }
+  // 4) O'rtachalar (fan bo'yicha to'g'ri javoblar o'rtachasi)
+  const subjects = [...new Set([...people.values()].flatMap(p => p.pts[fi] ? p.pts[fi].subs : []))] as string[];
+  const averages: any[] = [];
+  const month = F.date.slice(0, 7);
+  for (const sub of subjects) {
+    const mineAt = (i: number) => [...people.values()].map(p => p.pts[i]).filter((v: any) => v && v.subs.includes(sub)).map((v: any) => v.q[sub] as number);
+    if (tid) {
+      const byG = new Map<string, number[]>();
+      people.forEach(p => { const v = p.pts[fi]; if (v && v.subs.includes(sub)) { const a = byG.get(p.group) || []; a.push(v.q[sub]); byG.set(p.group, a); } });
+      byG.forEach((a, g) => averages.push({ sub, label: `👥 ${g}`, n: a.length, avg: avg(a) }));
+      averages.push({ sub, label: '👩‍🏫 Mening o‘quvchilarim', n: mineAt(fi).length, avg: avg(mineAt(fi)), prev: pi >= 0 ? avg(mineAt(pi)) : null, strong: true });
+    }
+    const allAt = (i: number) => S[i].list.map((x: any) => qOf(x, sub)).filter((v: any) => v !== null) as number[];
+    averages.push({ sub, label: `🏢 ${F.branch.name}`, n: allAt(fi).length, avg: avg(allAt(fi)), prev: pi >= 0 ? avg(allAt(pi)) : null });
+    const sameMon = S.map((s, i) => (s.date.slice(0, 7) === month ? i : -1)).filter(i => i >= 0);
+    if (sameMon.length > 1) {
+      if (!tid) sameMon.filter(i => i !== fi).forEach(i => averages.push({ sub, label: `🏢 ${S[i].branch.name}`, n: allAt(i).length, avg: avg(allAt(i)) }));
+      const all = sameMon.flatMap(allAt);
+      averages.push({ sub, label: '🌐 Barcha filiallar', n: all.length, avg: avg(all) });
+    }
+  }
+  return { sessions, focus: { session: F.session, mon: F.mon, branch: F.branch.name, idx: fi, prevIdx: pi }, subjects, growth, attention, mistakes: mistakes.slice(0, 12), averages };
+}
+/** Ustozga oylik qisqa xulosa (natijalar xabari oxiriga) */
+function kmStatsText(st: any) {
+  if (!st?.focus) return '';
+  const L: string[] = [];
+  for (const a of st.averages.filter((x: any) => x.strong)) L.push(`${sIco(a.sub)} ${esc(a.sub)}: o‘rtacha <b>${a.avg ?? '—'}</b>/40${a.prev != null && a.avg != null ? ` (${a.avg - a.prev >= 0 ? '▲' : '▼'} ${r1(Math.abs(a.avg - a.prev))} oldingi oyga nisbatan)` : ''}`);
+  const br = st.averages.find((x: any) => x.label.startsWith('🏢'));
+  if (br) L.push(`🏢 Filial o‘rtachasi (${esc(br.sub)}): ${br.avg ?? '—'}`);
+  if (st.attention.length) L.push(`⚠️ E’tibor: ${st.attention.slice(0, 4).map((a: any) => `${esc(a.name)} (${esc(a.why[0])})`).join('; ')}`);
+  if (st.mistakes.length) L.push(`❌ Ko‘p xato: ${st.mistakes.slice(0, 3).map((m: any) => `${esc(m.test)} ${m.q}-savol ${m.pct}%`).join('; ')}`);
+  return L.length ? `\n\n📈 <b>Xulosa</b>\n${L.join('\n')}` : '';
+}
+const sIco = (sub: string) => (/rus/i.test(sub) ? '🇷🇺' : /ingliz/i.test(sub) ? '🇬🇧' : '📐');
 
 const esc = (s: unknown) => String(s ?? '').replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]!));
 
@@ -253,14 +423,100 @@ Deno.serve(async req => {
 
 
 
+
+      // ---------- 📊 Ustoz: o'quvchilarim natijalari (faqat o'z fanini tahrirlaydi) ----------
+      case 'rList':
+      case 'rStats':
+      case 'rSave': {
+        const [tRow, sRow] = await Promise.all([admin.from('crm_exam_teachers').select('edu_teacher_id,full_name,status').eq('tg_id', chatId).maybeSingle(),
+          admin.from('crm_edu_bot_users').select('role,employee_id,full_name').eq('tg_id', chatId).maybeSingle()]);
+        const owners = (await getSetting<any[]>('botAdmins', [])) || [];
+        const mgr = ['top', 'senior', 'director'].includes(String(sRow.data?.role || '')) || owners.map(Number).includes(chatId);
+        const tid = tRow.data?.status === 'active' && tRow.data.edu_teacher_id ? String(tRow.data.edu_teacher_id)
+          : sRow.data?.employee_id && !['pending', 'blocked'].includes(String(sRow.data.role)) ? String(sRow.data.employee_id) : '';
+        const who = String(tRow.data?.full_name || sRow.data?.full_name || user.first_name || 'Ustoz');
+        if (!tid && !mgr) return json({ ok: false, error: 'Natijalar Edutizimdagi ustozlar uchun — botdagi “👩‍🏫 Ustozlar” bo‘limida raqamingiz bilan ulaning.' });
+        if (body.action === 'rStats') {
+          const ctx = await kmStatsCtx();
+          return json({ ok: true, who, mgr, ...(await kmStatsFor(ctx, mgr ? null : tid, String(body.session || ''))) });
+        }
+        const sessions = await getSetting<string[]>('mockSessions', []);
+        const session = sessions.includes(String(body.session)) ? String(body.session) : (sessions[0] || '');
+        const { R, list, absent } = await kmResults(session);
+        const links = tid && !mgr ? await kmLinks(list.map(x => x.sid)) : new Map();
+        const canOf = (x: any): number[] => {
+          if (mgr) return [1, 2];
+          const subs = new Set((links.get(x.sid) || []).filter((l: any) => l.teacherId === tid).map((l: any) => l.subject));
+          return [subs.has(x.subject1) ? 1 : 0, subs.has(x.subject2) ? 2 : 0].filter(Boolean);
+        };
+        const mine = list.map(x => ({ ...x, can: canOf(x) })).filter(x => x.can.length);
+        if (body.action === 'rSave') {
+          const id = Number(body.id), slot = Number(body.slot), q = Math.round(Number(body.q));
+          const x = mine.find(m => m.id === id);
+          if (!x) return json({ ok: false, error: 'Bu o‘quvchi sizning ro‘yxatingizda emas' }, 403);
+          if (!x.can.includes(slot)) return json({ ok: false, error: '⛔ Faqat o‘zingiz o‘qitadigan fan natijasini o‘zgartira olasiz' }, 403);
+          const max = slot === 1 ? R.q1 : R.q2;
+          if (!Number.isFinite(q) || q < 0 || q > max) return json({ ok: false, error: `To‘g‘ri javoblar soni 0–${max} oralig‘ida bo‘lsin` });
+          const { data: cur } = await admin.from('crm_mock_students').select('data').eq('id', id).maybeSingle();
+          const d: any = cur?.data || {};
+          const key = slot === 1 ? 'q1' : 'q2', from = Number(d[key]) || 0;
+          if (from === q) return json({ ok: true, unchanged: true });
+          const q1 = slot === 1 ? q : Number(d.q1) || 0, q2 = slot === 2 ? q : Number(d.q2) || 0;
+          const score = Math.round((q1 * R.w1 + q2 * R.w2) * 10) / 10;
+          const edits = [...(Array.isArray(d.edits) ? d.edits : []), { by: who, tg: chatId, subject: slot === 1 ? x.subject1 : x.subject2, from, to: q, at: new Date().toISOString() }].slice(-30);
+          const { error } = await admin.from('crm_mock_students').update({ data: { ...d, q1, q2, score, edits, resultSentAt: null, editedBy: who, editedAt: new Date().toISOString() } }).eq('id', id);
+          if (error) return json({ ok: false, error: error.message });
+          return json({ ok: true, q1, q2, score });
+        }
+        return json({ ok: true, session, title: (await kmTitleOf(session)).full, who, mgr, rules: R, absent, list: mine.map(({ sid, ...x }) => x) });
+      }
+
       // ================= 🧒 KIDS MOCK NATIJALARINI YUBORISH (ustoz / nazoratchi) =================
       case 'mList':
       case 'mSend':
-      case 'mSave': {
+      case 'mTest':
+      case 'mScan':
+      case 'mSave':
+      case 'mExcel':
+      case 'mAttend':
+      case 'mTeach': {
         const p = await getProctor();
         if (!p) return json({ ok: false, error: 'Bu bo‘lim ustoz va nazoratchilar uchun. Botda “👮 Nazorat” orqali raqamingizni tasdiqlang.' }, 403);
         const session = String(body.session || '');
         const room = String(body.room || '');
+        // ✅ Davomat: imtihon kuni keldi / kelmadi (CRM'dagi status maydoni)
+        if (body.action === 'mAttend') {
+          const ids = (Array.isArray(body.regIds) ? body.regIds : []).map(Number).filter((x: number) => Number.isFinite(x) && x > 0).slice(0, 200);
+          const v = String(body.v || '');
+          const status = v === 'y' ? 'Keldi' : v === 'n' ? 'Kelmadi' : 'Tasdiqlandi';
+          if (!session || !ids.length) return json({ ok: false, error: 'O‘quvchi tanlanmagan' });
+          const { data: upd, error } = await admin.from('crm_mock_registrations').update({ status }).in('id', ids).eq('session', session).neq('status', 'Bekor').select('id');
+          if (error) return json({ ok: false, error: error.message });
+          // 📋 Xona to'liq belgilansa — kmAttendChats (bo'lmasa admin) ga hisobot
+          try {
+            const { data: ch } = await admin.from('crm_mock_registrations').select('id,room').in('id', ids);
+            const { data: all0 } = await admin.from('crm_mock_registrations').select('full_name,room,status,confirm').eq('session', session).not('status', 'in', '("Bekor","Daraja kutilmoqda")');
+            const exp = ((all0 || []) as any[]).filter(r => r.confirm !== 'Bora olmayman' && r.room && r.room !== 'Navbatda');
+            const done = (rn: string) => exp.filter(r => r.room === rn).every(r => r.status === 'Keldi' || r.status === 'Kelmadi');
+            const rooms = [...new Set(((ch || []) as any[]).map(r => r.room).filter(Boolean))].filter(done);
+            if (rooms.length) {
+              const cnt = (L: any[]) => ({ y: L.filter(r => r.status === 'Keldi').length, n: L.filter(r => r.status === 'Kelmadi').length, t: L.length });
+              const allRooms = [...new Set(exp.map(r => r.room))].sort();
+              const T = cnt(exp), left = T.t - T.y - T.n;
+              let text = rooms.map(rn => { const c = cnt(exp.filter(r => r.room === rn)); return `📋 <b>Kids Mock davomati · ${esc(rn)} tayyor</b> (👮 ${esc(p.full_name)})\n✅ Keldi <b>${c.y}</b> · ❌ Kelmadi <b>${c.n}</b> / ${c.t}`; }).join('\n\n');
+              text += `\n\nJami: ✅ <b>${T.y}</b> · ❌ ${T.n} · ⏳ ${left} belgilanmagan (${T.t} dan)\n` +
+                allRooms.map(rn => { const c = cnt(exp.filter(r => r.room === rn)); return done(rn) ? `${esc(rn)} ✅${c.y} ❌${c.n}` : `${esc(rn)} ⏳ ${c.t - c.y - c.n}/${c.t}`; }).join(' · ');
+              if (!left) {
+                const no = exp.filter(r => r.status === 'Kelmadi');
+                text += `\n\n🏁 <b>Davomat yakunlandi:</b> ${T.y} ta keldi, ${T.n} ta kelmadi.` + (no.length ? '\n' + no.map((r, i) => `${i + 1}. ${esc(r.full_name)} · ${esc(r.room)}`).join('\n') : '');
+              }
+              const chats = await getSetting<(string | number)[]>('kmAttendChats', []);
+              if (chats.length) for (const c of chats) await tg(token, 'sendMessage', { chat_id: c, text, parse_mode: 'HTML' }).catch(() => {});
+              else await notifyAdmin(token, text);
+            }
+          } catch (_e) { /* hisobot ixtiyoriy */ }
+          return json({ ok: true, n: (upd || []).length, status });
+        }
         const rules = await getSetting<any>('mockRules', { q1: 40, q2: 40, w1: 1.5, w2: 1 });
         const [{ data: rows }, { data: sregs }] = await Promise.all([
           admin.from('crm_mock_students').select('id,data'),
@@ -271,8 +527,10 @@ Deno.serve(async req => {
         const haveReg = new Set(all.map(m => Number(m.regId)).filter(Boolean));
         for (const g of sregs || []) if (!haveReg.has(Number(g.id))) all.push({ id: 700000000 + Number(g.id), fullName: g.full_name, room: g.room, session: g.session, phone: g.phone, regId: g.id, subject1: g.subject1, level: g.level, subject2: g.subject2, level2: g.level2, teacher: g.teacher, q1: 0, q2: 0, score: 0, _new: true });
         const regIds = [...new Set(all.map(m => Number(m.regId)).filter(Boolean))];
-        const { data: regs } = regIds.length ? await admin.from('crm_mock_registrations').select('id,chat_id,full_name,status,subject1,level,subject2,level2').in('id', regIds) : { data: [] as any[] };
+        const { data: regs } = regIds.length ? await admin.from('crm_mock_registrations').select('id,chat_id,full_name,status,subject1,level,subject2,level2,grade,teacher,phone,room').in('id', regIds) : { data: [] as any[] };
         const regBy = new Map((regs || []).map((r: any) => [Number(r.id), r]));
+        // Xona va ism — arizadan (eski natija yozuvidagi xona eskirgan bo'lishi mumkin)
+        for (const m of all) { const r = regBy.get(Number(m.regId)); if (r) { if (r.room) m.room = r.room; if (r.full_name) m.fullName = r.full_name; } }
         const hasScore = (m: any) => (Number(m.q1) || 0) + (Number(m.q2) || 0) > 0 || (Number(m.score) || 0) > 0;
         // O'rinlar: sessiya va xona bo'yicha (bir xil ball — bir xil o'rin)
         const rankIn = (list: any[]) => { const sorted = [...list].filter(hasScore).sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0)); const map = new Map<number, number>(); sorted.forEach((m, i) => map.set(m.id, i && Number(sorted[i - 1].score) === Number(m.score) ? map.get(sorted[i - 1].id)! : i + 1)); return { map, n: sorted.length }; };
@@ -283,7 +541,8 @@ Deno.serve(async req => {
           const reg = regBy.get(Number(m.regId));
           return { id: m.id, name: m.fullName, room: m.room || '', q1: Number(m.q1) || 0, q2: Number(m.q2) || 0, score: Number(m.score) || 0,
             subject1: m.subject1 || reg?.subject1 || 'Matematika', level: m.level || reg?.level || '', subject2: m.subject2 || reg?.subject2 || 'Ingliz tili', level2: m.level2 || reg?.level2 || '',
-            regId: m.regId || null, chat: reg?.chat_id || null, cancelled: reg?.status === 'Bekor', hasScore: hasScore(m), sentAt: m.resultSentAt || null,
+            grade: m.grade || reg?.grade || '', teacher: m.teacher || reg?.teacher || '', phone: m.phone || reg?.phone || '',
+            regId: m.regId || null, chat: reg?.chat_id || null, cancelled: reg?.status === 'Bekor', att: reg?.status === 'Keldi' ? 'y' : reg?.status === 'Kelmadi' ? 'n' : null, hasScore: hasScore(m), sentAt: m.resultSentAt || null, src: m.source || '', by: m.enteredBy || '',
             rank: sessRank.map.get(m.id) || null, rankN: sessRank.n, roomRank: roomRanks.get(m.room || '')?.map.get(m.id) || null, roomN: roomRanks.get(m.room || '')?.n || 0 };
         }).sort((a, b) => b.score - a.score || String(a.name).localeCompare(String(b.name)));
         const maxScore = Math.round(((Number(rules.q1) || 40) * (Number(rules.w1) || 1.5) + (Number(rules.q2) || 40) * (Number(rules.w2) || 1)) * 10) / 10;
@@ -296,6 +555,36 @@ Deno.serve(async req => {
           `🏆 Umumiy ball: <b>${x.score}</b> / ${maxScore}\n` +
           (x.rank ? `${medal(x.rank)} Imtihonda: <b>${x.rank}-o‘rin</b> (${x.rankN} ta ishtirokchi)${x.roomRank ? `\n🚪 Xonada: ${x.roomRank}-o‘rin (${x.roomN} ta)` : ''}\n` : '') +
           `\n${x.rank && x.rank <= 3 ? '🎉 Tabriklaymiz! Farzandingiz eng yaxshi natija ko‘rsatganlar qatorida!' : '👏 Ishtirokingiz uchun rahmat! Keyingi imtihonda yanada yuqori natija tilaymiz.'}\n\n<i>Registan LC — you belong here! 🧡</i>\nSavollar bo‘lsa: /aloqa`;
+        // 📸 Titul skaneri: o'quvchining arizasidagi fanlar va darajalar bo'yicha test tanlanadi
+        if (body.action === 'mTest' || body.action === 'mScan') {
+          const id = Number(body.id);
+          const m = all.find(x => x.id === id);
+          if (!m) return json({ ok: false, error: 'O‘quvchi topilmadi' }, 404);
+          const { data: reg } = m.regId ? await admin.from('crm_mock_registrations').select('*').eq('id', Number(m.regId)).maybeSingle() : { data: null };
+          if (!reg) return json({ ok: false, error: 'O‘quvchining arizasi topilmadi — natijani ✍️ qo‘lda kiriting' });
+          const exact = variantOf(reg.subject1, reg.level, reg.subject2, reg.level2);
+          const { data: ts } = await admin.from('crm_tests').select('*').eq('active', true).in('variant', [exact, baseVariant(reg.subject1, reg.level)]).order('created_at', { ascending: false });
+          const test: any = pickKmTest(ts || [], exact, reg);
+          const who = `${reg.subject1 || 'Matematika'} (${reg.level || 'Oson'}) + ${reg.subject2 || 'Ingliz tili'} (${reg.level2 || 'Oson'})`;
+          if (!test) return json({ ok: false, error: `${who} uchun faol test (javob kaliti) hali kiritilmagan` });
+          if (body.action === 'mTest') return json({ ok: true, test: { num_questions: test.num_questions, num_options: test.num_options || 4, title: test.title, variant: test.variant }, who });
+          const answers = String(body.answers || '').toUpperCase().replace(/[^A-E*\-]/g, '').slice(0, test.num_questions);
+          if (answers.length !== Number(test.num_questions)) return json({ ok: false, error: 'Varaq to‘liq o‘qilmadi' });
+          const g = gradeAnswers(answers, test);
+          const q1 = Number(test.q1_count) ? g.q1 : g.correct, q2 = Number(test.q1_count) ? g.q2 : 0;
+          const { data: cur } = await admin.from('crm_mock_students').select('data').eq('id', id).maybeSingle();
+          const prev: any = cur?.data || {};
+          const changed = Number(prev.q1) !== q1 || Number(prev.q2) !== q2;
+          const { _new, ...base } = m as any;
+          const dataNew = { ...base, ...prev, room: m.room, fullName: m.fullName, id, q1, q2, score: g.score, source: 'miniapp-scan', testCode: test.code, enteredBy: p.full_name, enteredAt: new Date().toISOString(),
+            subject1: reg.subject1 || 'Matematika', level: reg.level || 'Oson', subject2: reg.subject2 || 'Ingliz tili', level2: reg.level2 || 'Oson', ...(changed ? { resultSentAt: null } : {}) };
+          const { error } = await admin.from('crm_mock_students').upsert({ id, data: dataNew });
+          if (error) return json({ ok: false, error: error.message });
+          await admin.from('crm_omr_submissions').insert({ test_code: test.code, source: 'miniapp-proctor-km', chat_id: chatId, student_name: reg.full_name, answers,
+            correct: g.correct, q1_correct: g.q1, q2_correct: g.q2, score: g.score, proctor_id: p.id, mock_student_id: id, details: { wrong: g.wrong, regId: reg.id } });
+          return json({ ok: true, who, q1, q2, score: g.score, correct: g.correct, total: g.total, changed,
+            wrong: g.wrong.map(w => ({ q: w.q, given: w.given, right: w.right })) });
+        }
         if (body.action === 'mSave') {
           const id = Number(body.id);
           const m = all.find(x => x.id === id);
@@ -308,17 +597,107 @@ Deno.serve(async req => {
           const prev: any = cur?.data || {};
           const changed = Number(prev.q1) !== q1 || Number(prev.q2) !== q2;
           const { _new, ...base } = m as any;
-          const dataNew = { ...base, ...prev, id, q1, q2, score, source: prev.source || 'miniapp-manual', enteredBy: p.full_name, enteredAt: new Date().toISOString(), ...(changed ? { resultSentAt: null } : {}) };
+          const dataNew = { ...base, ...prev, room: m.room, fullName: m.fullName, id, q1, q2, score, source: prev.source || 'miniapp-manual', enteredBy: p.full_name, enteredAt: new Date().toISOString(), ...(changed ? { resultSentAt: null } : {}) };
           const { error } = await admin.from('crm_mock_students').upsert({ id, data: dataNew });
           if (error) return json({ ok: false, error: error.message });
           return json({ ok: true, q1, q2, score, changed });
         }
+        // 📥 Tayyor natijalar — Excel fayl so'ragan odamning bot chatiga
+
+        // 👩‍🏫 Natijalarni fan ustozlariga yuborish: matematika → matematika ustozi, ingliz tili → ingliz tili ustozi
+        if (body.action === 'mTeach') {
+          const { R, list } = await kmResults(session);
+          const links = await kmLinks(list.map(x => x.sid));
+          const T = new Map<string, { name: string; subj: Set<string>; items: string[] }>();
+          for (const x of list) for (const [slot, sub, q, max] of [[1, x.subject1, x.q1, R.q1], [2, x.subject2, x.q2, R.q2]] as [number, string, number, number][]) {
+            const ts = (links.get(x.sid) || []).filter(l => l.subject === sub);
+            for (const l of new Map(ts.map(t => [t.teacherId, t])).values()) {
+              const e = T.get(l.teacherId) || { name: l.teacher, subj: new Set<string>(), items: [] };
+              e.subj.add(sub); e.items.push(`<b>${esc(x.name)}</b> · 🚪 ${esc(x.room)}\n    ${sIco(sub)} ${esc(sub)}: <b>${q}</b>/${max} · 🏆 jami ${x.score} · ${x.rank}-o‘rin`);
+              T.set(l.teacherId, e); void slot;
+            }
+          }
+          const ids = [...T.keys()];
+          const [{ data: ex }, { data: st }] = await Promise.all([
+            ids.length ? admin.from('crm_exam_teachers').select('chat_id,edu_teacher_id').in('edu_teacher_id', ids).eq('status', 'active') : { data: [] as any[] },
+            ids.length ? admin.from('crm_edu_bot_users').select('tg_id,employee_id').in('employee_id', ids) : { data: [] as any[] }]);
+          const app = await getSetting<string>('miniAppUrl', '');
+          const tt = await kmTitleOf(session);
+          const ctx = body.dry ? null : await kmStatsCtx();
+          let sent = 0; const miss: string[] = [];
+          if (body.dry) return json({ ok: true, dry: true, teachers: ids.length, list: ids.map(i => ({ name: T.get(i)!.name, n: T.get(i)!.items.length, inBot: ((ex || []) as any[]).some(r => r.edu_teacher_id === i) || ((st || []) as any[]).some(r => r.employee_id === i) })) });
+          for (const id of ids) {
+            const e = T.get(id)!;
+            const sum = ctx ? kmStatsText(await kmStatsFor(ctx, id, session).catch(() => null)) : '';
+            const chats = [...new Set([...((ex || []) as any[]).filter(r => r.edu_teacher_id === id).map(r => Number(r.chat_id)), ...((st || []) as any[]).filter(r => r.employee_id === id).map(r => Number(r.tg_id))])].filter(Boolean);
+            let ok = false;
+            for (const c of chats) {
+              for (let i = 0; i < e.items.length; i += 30) {
+                const head = i ? '' : `📊 <b>${esc(tt.full)}</b>\n👩‍🏫 ${esc(e.name)} · ${[...e.subj].map(s => sIco(s) + ' ' + esc(s)).join(', ')} — ${e.items.length} ta o‘quvchingiz:\n\n`;
+                const last = i + 30 >= e.items.length;
+                const r = await tg(token, 'sendMessage', { chat_id: c, parse_mode: 'HTML', text: head + e.items.slice(i, i + 30).map((t, k) => `${i + k + 1}. ${t}`).join('\n') +
+                  (last ? sum + '\n\n✏️ Xato bo‘lsa — o‘z faningiz sonini ilovada tuzating, umumiy ball va o‘rin avtomatik qayta hisoblanadi. 📈 To‘liq statistika ham ilovada.' : ''),
+                  ...(last && app ? { reply_markup: { inline_keyboard: [[{ text: '✏️ Natijalar va 📈 statistika', web_app: { url: app.split('#')[0] + '#natija' } }]] } } : {}) }).catch(() => null);
+                if (r?.ok) ok = true;
+              }
+            }
+            if (ok) sent++; else miss.push(e.name);
+          }
+          return json({ ok: true, sent, teachers: ids.length, miss });
+        }
+        if (body.action === 'mExcel') {
+          const done = list.filter(x => x.hasScore && !x.cancelled);
+          if (!done.length) return json({ ok: false, error: 'Hali tayyor natija yo‘q' });
+          const max1 = Number(rules.q1) || 40, max2 = Number(rules.q2) || 40, w1 = Number(rules.w1) || 1.5, w2 = Number(rules.w2) || 1;
+          const rowsOf = (L: any[]) => L.map((x, i) => ({
+            '№': i + 1, 'O‘rin': x.rank || '', 'Xonada o‘rin': x.roomRank || '', 'F.I.Sh.': x.name, 'Sinf': x.grade || '', 'Xona': x.room || '', 'Ustoz': x.teacher || '',
+            '1-fan': `${x.subject1}${x.level ? ` (${x.level})` : ''}`, [`1-fan to‘g‘ri /${max1}`]: x.q1, [`1-fan ball (×${w1})`]: +(Number(x.q1 || 0) * w1).toFixed(1),
+            '2-fan': `${x.subject2}${x.level2 ? ` (${x.level2})` : ''}`, [`2-fan to‘g‘ri /${max2}`]: x.q2, [`2-fan ball (×${w2})`]: +(Number(x.q2 || 0) * w2).toFixed(1),
+            [`Jami ball /${maxScore}`]: x.score, 'Davomat': x.att === 'y' ? 'Keldi' : x.att === 'n' ? 'Kelmadi' : '', 'Ota-ona tel.': x.phone || '',
+            'Kiritilgan': /scan|omr/.test(x.src) ? 'skaner' : x.src ? 'qo‘lda' : '', 'Kim kiritdi': x.by || ''
+          }));
+          const title = (await kmTitleOf(session)).full;
+          const sheet = (L: any[], all = true, rn = '') => {
+            const ws = XLSX.utils.aoa_to_sheet([[title + (rn ? ' · ' + rn : '')]]), n = L.length + 2;
+            XLSX.utils.sheet_add_json(ws, rowsOf(L), { origin: 'A2' });
+            ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 17 } }];
+            // Formulalar: ball = I×w1 + K×w2; o'rin va xonada o'rin ball bo'yicha (son o'zgarsa — hammasi qayta hisoblanadi)
+            L.forEach((x, i) => {
+              const r = i + 3;
+              // I=1-fan to'g'ri, J=1-fan ball, L=2-fan to'g'ri, M=2-fan ball, N=jami
+              ws[`J${r}`] = { t: 'n', v: +(Number(x.q1 || 0) * w1).toFixed(1), f: `I${r}*${w1}` };
+              ws[`M${r}`] = { t: 'n', v: +(Number(x.q2 || 0) * w2).toFixed(1), f: `L${r}*${w2}` };
+              ws[`N${r}`] = { t: 'n', v: x.score, f: `ROUND(J${r}+M${r},1)` };
+              if (all) ws[`B${r}`] = { t: 'n', v: x.rank || 0, f: `RANK(N${r},$N$3:$N$${n})` }; // xona varag'ida umumiy o'rin — tayyor son
+              ws[`C${r}`] = { t: 'n', v: x.roomRank || 0, f: `COUNTIFS($F$3:$F$${n},F${r},$N$3:$N$${n},">"&N${r})+1` };
+            });
+            ws['!cols'] = [4, 6, 7, 30, 6, 9, 22, 22, 10, 10, 22, 10, 10, 10, 9, 15, 10, 20].map(wch => ({ wch })); return ws; };
+          const wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, sheet(done, true, room || ''), room ? room.slice(0, 31).replace(/[\\/?*[\]:]/g, ' ') : 'Hammasi');
+          if (!room) for (const rn of [...new Set(done.map(x => x.room || ''))].filter(Boolean).sort()) {
+            const L = done.filter(x => x.room === rn).sort((a, b) => (a.roomRank || 999) - (b.roomRank || 999));
+            XLSX.utils.book_append_sheet(wb, sheet(L, false, rn), rn.slice(0, 31).replace(/[\\/?*[\]:]/g, ' '));
+          }
+          const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+          const fname = `KidsMock_${(session.match(/\d{4}-\d{2}-\d{2}/) || ['natija'])[0]}${room ? '_' + room.replace(/\s+/g, '') : ''}_natijalar.xlsx`;
+          const form = new FormData();
+          form.append('chat_id', String(chatId));
+          form.append('caption', `🏆 ${title}${room ? ' · ' + room : ''} · ${done.length} ta`);
+          form.append('document', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname);
+          const r = await tg(token, 'sendDocument', form).catch(e => ({ ok: false, description: String(e) }));
+          if (!r?.ok) return json({ ok: false, error: 'Fayl yuborilmadi: ' + (r?.description || '') + ' — botni oching (/start) va qayta urinib ko‘ring' });
+          return json({ ok: true, n: done.length });
+        }
         if (body.action === 'mList') {
           const sessions = await getSetting<string[]>('mockSessions', ['2026-11 (Noyabr Mock)']);
-          return json({ ok: true, sessions, rooms: [...new Set(all.map(m => m.room || '').filter(Boolean))].sort(), list, maxScore, rules: { q1: Number(rules.q1) || 40, q2: Number(rules.q2) || 40, w1: Number(rules.w1) || 1.5, w2: Number(rules.w2) || 1 },
+          const sessionBranches = Object.fromEntries(await Promise.all(sessions.map(async x => [x, (await kmBranchOf(x)).name])));
+          return json({ ok: true, sessions, sessionBranches, rooms: [...new Set(all.map(m => m.room || '').filter(Boolean))].sort(), list, maxScore, rules: { q1: Number(rules.q1) || 40, q2: Number(rules.q2) || 40, w1: Number(rules.w1) || 1.5, w2: Number(rules.w2) || 1 },
             preview: list.find(x => x.hasScore) ? textOf(list.find(x => x.hasScore)) : null,
-            summary: { total: list.length, withScore: list.filter(x => x.hasScore).length, sent: list.filter(x => x.sentAt).length, noChat: list.filter(x => !x.chat).length } });
+            summary: { total: list.length, withScore: list.filter(x => x.hasScore).length, sent: list.filter(x => x.sentAt).length, noChat: list.filter(x => !x.chat).length,
+              came: list.filter(x => x.att === 'y').length, absent: list.filter(x => x.att === 'n').length, unmarked: list.filter(x => !x.att && !x.cancelled).length } });
         }
+        // 🔒 Admin ruxsat bermaguncha natijalar ota-onaga yuborilmaydi (crm_settings.kmSendLocked)
+        if (await getSetting<boolean>('kmSendLocked', false)) return json({ ok: false, error: '🔒 Natijalarni ota-onaga yuborish hozircha yopiq — administrator ruxsat bergach yuboriladi.' });
         // mSend: tanlanganlar yoki yuborilmagan (ball bor, Telegram bor) hammasi
         const ids = Array.isArray(body.ids) && body.ids.length ? new Set(body.ids.map(Number)) : null;
         const targets = list.filter(x => (ids ? ids.has(x.id) : !x.sentAt || body.force) && x.hasScore && x.chat && !x.cancelled);

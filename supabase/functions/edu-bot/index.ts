@@ -6,6 +6,7 @@
 // =========================================================
 import Anthropic from 'npm:@anthropic-ai/sdk@1.8.0';
 import { betaTool } from 'npm:@anthropic-ai/sdk@1.8.0/helpers/beta/json-schema';
+import { Mp3Encoder } from 'npm:@breezystack/lamejs@1.2.7';
 import { daysLabel, schedulePdf, toLessons } from '../_shared/schedule.ts';
 import { approveProctor, examSend, olqLine, OLQ_ST, proctorRequests, PR_ROLE, rejectProctor, schoolsList } from '../_shared/proctors.ts';
 import { cycleOf, inkassaReport, inkTx, isMoveOut, P_INK, type InkP } from '../_shared/inkassa.ts';
@@ -34,6 +35,8 @@ const B_LVT = '📈 Darajalar jadvali';
 const B_CARDS = '📄 To‘lov kartochkalari';
 const B_DMY = '✅ Bugungi vazifalarim';
 const B_DT = '📋 Xodimlar vazifalari';
+const B_HIRE = '🧑‍💼 Yangi xodim so‘rovi';
+const B_LEAVE = '🚪 Sinovdan o‘tmagan xodim';
 const B_P25 = '🎯 25-sana rejasi';
 const B_AC = '🤖 Avto-qo‘ng‘iroq';
 // Ixcham menyu: 5 ta katta bo'lim (top va katta menejer)
@@ -84,22 +87,22 @@ const persist = (rows: string[][], ph = 'Bo‘limni tanlang…') => ({ ...kb(row
 const MENU_SECTIONS = persist([[B_CHAL], [S_FIN, S_EDU], [S_SALE, S_BOOK], [S_ADM]]);
 const MENU = MENU_SECTIONS;
 const MENU_SENIOR = MENU_SECTIONS;
-const MENU_SERVICE = persist([[B_DMY, B_CHAL], [B_FCALL, B_FPROM], [B_ATT, B_RISK], [B_NEW, B_MY], [B_FIND, B_DEBT], [B_LEAD, B_ORDER], [B_LREQ, B_CALL], [B_SCHED, B_AI], [B_PHONES]]);
+const MENU_SERVICE = persist([[B_DMY, B_CHAL], [B_FCALL, B_FPROM], [B_ATT, B_RISK], [B_NEW, B_MY], [B_FIND, B_DEBT], [B_LEAD, B_ORDER], [B_LREQ, B_CALL], [B_SCHED, B_AI], [B_PHONES, B_HIRE], [B_LEAVE]]);
 const MENU_TEACHER = persist([[B_DMY], [B_MY, B_MYTASK], [B_MYDEBT, B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
-const MENU_DIRECTOR = persist([[B_REPORTS, B_FDAY], [B_STATS, B_EXP], [B_INK, B_INKD], [B_ATT], [B_TEACH, B_NEW], [B_RISK, B_STOCK], [B_SCHED, B_AI], [B_PHONES]]);
+const MENU_DIRECTOR = persist([[B_REPORTS, B_FDAY], [B_STATS, B_EXP], [B_INK, B_INKD], [B_ATT], [B_TEACH, B_NEW], [B_RISK, B_STOCK], [B_SCHED, B_AI], [B_PHONES, B_HIRE], [B_LEAVE]]);
 const MENU_FINANCE = persist([[B_DMY, B_P25], [B_FCALL, B_FPROM], [B_FDAY, B_FKPI], [B_DEBT, B_FIND], [B_CARDS, B_AC], [B_RENT, B_FBR]]);
 const MENU_MEDIA = persist([[B_DMY], [B_MEDIA, B_AI], [B_SCHED, B_PHONES]]);
 const MENU_TEACHER_BOOK = persist([[B_DMY], [B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 // Bosh sahifadagi bosib tanlanadigan (inline) bo'limlar — rolga qarab
-const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT, chal: B_CHAL, daraja: B_LVT, kartochka: B_CARDS, dmy: B_DMY, dt: B_DT, p25: B_P25, avto: B_AC };
+const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT, chal: B_CHAL, daraja: B_LVT, kartochka: B_CARDS, dmy: B_DMY, dt: B_DT, xodim: B_HIRE, ketdi: B_LEAVE, p25: B_P25, avto: B_AC };
 const GO_ROWS: Record<string, string[][]> = {
   top: [['kirim', 'chiqim'], ['fcall', 'fday'], ['fprom', 'fkpi'], ['inkassa', 'inkchek'], ['xarajat'], ['bell', 'narx'], ['yangi', 'mgr'], ['davomat', 'xavf'], ['stat', 'jadval'], ['kitob', 'kitoblar'], ['nashriyot', 'ombor'], ['montaj', 'ai'], ['hisobot', 'raqam'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon'], ['admin']],
   senior: [['davomat', 'xavf'], ['yangi', 'mgr'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['jadval'], ['ombor', 'montaj'], ['ai', 'hisobot'], ['raqam'], ['bell', 'narx'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon']],
-  service: [['dmy', 'chal'], ['davomat', 'xavf'], ['yangi', 'natijam'], ['qidir', 'qarz'], ['lid', 'buyurtma'], ['lidsorov', 'call'], ['jadval', 'ai'], ['raqam']],
+  service: [['dmy', 'chal'], ['davomat', 'xavf'], ['yangi', 'natijam'], ['qidir', 'qarz'], ['lid', 'buyurtma'], ['lidsorov', 'call'], ['jadval', 'ai'], ['raqam', 'xodim'], ['ketdi']],
   teacher: [['dmy'], ['natijam', 'myvazifa'], ['myqarz', 'pdf'], ['jadval', 'raqam'], ['ai']],
   media: [['dmy'], ['montaj', 'ai'], ['jadval', 'raqam']],
   finance: [['dmy', 'p25'], ['fcall', 'fprom'], ['fday', 'fkpi'], ['qarz', 'qidir'], ['kartochka', 'avto'], ['arenda', 'ffil']],
-  director: [['hisobot'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['davomat'], ['ustoz', 'yangi'], ['xavf', 'ombor'], ['jadval', 'ai'], ['raqam']],
+  director: [['hisobot'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['davomat'], ['ustoz', 'yangi'], ['xavf', 'ombor'], ['jadval', 'ai'], ['raqam', 'xodim'], ['ketdi']],
   teacherBook: [['dmy'], ['natijam', 'myvazifa'], ['myqarz', 'kitob'], ['pdf'], ['jadval', 'raqam'], ['ai']]
 };
 // Katta bo'limlar: har biri ichidagi tugmalar (GO kalitlari); rolga ruxsat yo'qlari ko'rinmaydi
@@ -108,7 +111,7 @@ const SECTIONS: Record<string, { label: string; title: string; items: string[] }
   edu: { label: S_EDU, title: '🎓 <b>O‘quv jarayoni</b> — davomat, xavf ostidagilar, o‘qituvchilar, vazifalar, jadval, imtihon boti', items: ['davomat', 'xavf', 'ustoz', 'vazifa', 'jadval', 'bell', 'imtihon'] },
   sale: { label: S_SALE, title: '🎧 <b>Sotuv va lidlar</b> — yangi talabalar, menejerlar, lidlar, buyurtmalar, call center, vaucherlar', items: ['chal', 'yangi', 'mgr', 'lid', 'buyurtma', 'lidsorov', 'call', 'vaucher'] },
   book: { label: S_BOOK, title: '📚 <b>Kitob va media</b> — kitob buyurtmalari, nashriyotlar, ombor, video montaj', items: ['kitob', 'kitoblar', 'daraja', 'nashriyot', 'ombor', 'montaj'] },
-  adm: { label: S_ADM, title: '⚙️ <b>Boshqaruv va hisobot</b> — hisobotlar, statistika, rollar va sozlamalar, AI, raqamlar', items: ['dt', 'dmy', 'hisobot', 'stat', 'admin', 'ai', 'raqam'] }
+  adm: { label: S_ADM, title: '⚙️ <b>Boshqaruv va hisobot</b> — hisobotlar, statistika, rollar va sozlamalar, AI, raqamlar', items: ['dt', 'xodim', 'ketdi', 'dmy', 'hisobot', 'stat', 'admin', 'ai', 'raqam'] }
 };
 const SECTION_ROLES = ['top', 'senior'];
 const SEC_BY_LABEL: Record<string, string> = Object.fromEntries(Object.entries(SECTIONS).map(([k, v]) => [v.label, k]));
@@ -1614,6 +1617,58 @@ async function bonusVouchersView(chatId: number) {
 }
 
 // Top menejer: buyurtmalar ro'yxati va kitoblar ro'yxatini boshqarish
+// 🔗 Kitob bo'limi — tashqi (RegistonBooks) uchun FAQAT O'QISH havolasi: GET ?books=<kalit>[&pdf=id][&sup=nashriyot]
+const BOOKS_API = `${SUPABASE_URL}/functions/v1/edu-bot`;
+async function booksKey(renew = false): Promise<string> {
+  let k = renew ? '' : await getSecret('books_feed_key');
+  if (!k) {
+    k = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
+    await admin.from('crm_secrets').upsert({ key: 'books_feed_key', value: k });
+  }
+  return k;
+}
+async function booksFeed(url: URL): Promise<Response> {
+  const H = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
+  const key = await getSecret('books_feed_key');
+  const given = url.searchParams.get('books') || '';
+  if (!key || given.length < 20 || given !== key) return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...H, 'Content-Type': 'application/json' } });
+  const pdfId = Number(url.searchParams.get('pdf'));
+  if (pdfId) {
+    const { data: x } = await admin.from('crm_edu_book_pdfs').select('file_id,file_name,title').eq('id', pdfId).maybeSingle();
+    const bytes = x?.file_id ? await tgFileBytes(x.file_id).catch(() => null) : null;
+    if (!bytes) return new Response('not found', { status: 404, headers: H });
+    const name = String(x!.file_name || `${x!.title || 'kitob'}.pdf`).replace(/[^\w.\- ]+/g, '_');
+    return new Response(bytes, { headers: { ...H, 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${name}"` } });
+  }
+  const sup = (url.searchParams.get('sup') || '').trim();
+  let q = admin.from('crm_edu_book_orders').select('id,created_at,status,accepted_at,decided_at,subject,book,qty,unit_price,pay_type,due_date,paid_at,supplier,teacher_name,group_name,kind,level_from,level_to,students').order('created_at', { ascending: false }).limit(200);
+  if (sup) q = q.ilike('supplier', sup.replace(/^@/, ''));
+  const [{ data: ord }, cat, { data: pdfs }] = await Promise.all([q, getCatalog(), admin.from('crm_edu_book_pdfs').select('id,title,note,teacher_name,supplier,file_size,created_at').order('created_at', { ascending: false }).limit(100)]);
+  const orders = (ord || []).map((o: any) => ({
+    id: o.id, sana: o.created_at, holat: o.status, qabul_qilingan: o.accepted_at, tasdiqlangan: o.decided_at, fan: o.subject, kitob: o.book, soni: o.qty,
+    narx: o.unit_price, jami: o.unit_price ? o.unit_price * o.qty : null, tolov: o.pay_type, muddat: o.due_date, tolangan: o.paid_at, nashriyot: o.supplier,
+    ustoz: o.teacher_name, guruh: o.group_name, tur: o.kind || 'new', daraja: o.kind === 'level' ? `${o.level_from || ''} → ${o.level_to || ''}` : null, oquvchilar_soni: Array.isArray(o.students) ? o.students.length : 0
+  }));
+  const debtMap: Record<string, { nashriyot: string; soni: number; summa: number; eng_yaqin_muddat: string | null }> = {};
+  for (const o of ord || []) {
+    if (o.pay_type !== 'debt' || o.paid_at || !o.unit_price || ['rejected', 'cancelled'].includes(o.status) || o.status === 'pending') continue;
+    const k = o.supplier || '—'; const d = debtMap[k] ||= { nashriyot: k, soni: 0, summa: 0, eng_yaqin_muddat: null };
+    d.soni++; d.summa += o.unit_price * o.qty; if (o.due_date && (!d.eng_yaqin_muddat || o.due_date < d.eng_yaqin_muddat)) d.eng_yaqin_muddat = o.due_date;
+  }
+  const catalog = cat.filter(c => !sup || sameSup(itemSup(c), sup)).map(c => ({ nomi: c.title, fan: subjLabel(c), nashriyot: itemSup(c), darajalar: c.levels, komplektlar: c.kits.map(k => ({ nomi: k.name, narx: k.price })) }));
+  const body = { ok: true, yangilangan: new Date().toISOString(), markaz: 'Registan LC', orders, catalog, debts: Object.values(debtMap), pdfs: (pdfs || []).filter((x: any) => !sup || !x.supplier || sameSup(x.supplier, sup)).map((x: any) => ({ id: x.id, nomi: x.title, izoh: x.note, ustoz: x.teacher_name, nashriyot: x.supplier, hajm: x.file_size, sana: x.created_at })) };
+  return new Response(JSON.stringify(body), { headers: { ...H, 'Content-Type': 'application/json; charset=utf-8' } });
+}
+async function booksLinkSend(chatId: number, renew = false) {
+  if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer uchun.');
+  const k = await booksKey(renew);
+  const page = await getSetting<string>('booksPageUrl', '');
+  const api = `${BOOKS_API}?books=${k}`;
+  await send(chatId, `🔗 <b>Kitob bo‘limi — faqat ko‘rish havolasi</b>${renew ? '\n♻️ Yangi havola yaratildi, eskisi endi ishlamaydi.' : ''}\n\nBu havola orqali buyurtmalar, kitoblar va narxlar, nashriyot qarzlari va PDF’larni <b>faqat ko‘rish</b> mumkin — hech narsani o‘zgartirib bo‘lmaydi. O‘quvchi ismlari ko‘rsatilmaydi.\n\n${page ? `📱 Sahifa (odam uchun):\n${esc(`${page}#k=${k}`)}\n\n` : ''}🤖 JSON (@RegistonBooks_Bot dasturchisi uchun):\n<code>${esc(api)}</code>\nFaqat bitta nashriyot: oxiriga <code>&amp;sup=MarsKitob</code>\n\n⚠️ Havolani faqat ishonchli odamga bering.`, {
+    reply_markup: { inline_keyboard: [[ib('🔄 Yangi havola (eskisini bekor qilish)', 'bkf:new')], [ib('⬅️ Kitob buyurtmalari', 'bko:list')]] }
+  });
+}
+
 async function bookOrdersTop(chatId: number, all = false) {
   let q = admin.from('crm_edu_book_orders').select('*').order('created_at', { ascending: false }).limit(25);
   if (!all) q = q.in('status', ['pending', 'approved']);
@@ -1627,6 +1682,7 @@ async function bookOrdersTop(chatId: number, all = false) {
   rows.push([ib(all ? '⏳ Faqat faollari' : '🗂 Hammasi (oxirgi 25)', all ? 'bko:list' : 'bko:all'), ib('📦 Kitoblar ombori', 'om:v')]);
   rows.push([ib('📘 Kitoblar va narxlar (katalog)', 'sup:cat'), ib('➕ Buyurtma berish', 'bkt:tp')]);
   rows.push([ib('💳 Nashriyot qarzlari', 'bkd:all')]);
+  if (role() === 'top') rows.push([ib('🔗 RegistonBooks havolasi', 'bkf:get')]);
   await send(chatId, list.length
     ? `📚 <b>Kitob buyurtmalari</b>${all ? '' : ` · faol (${pend} ta kutilmoqda)`}\n\n${list.map(o => orderLine(o, true)).join('\n\n')}`.slice(0, 4000)
     : '📚 Faol kitob buyurtmasi yo‘q.', { reply_markup: { inline_keyboard: rows } });
@@ -2039,6 +2095,100 @@ async function renderDispatch(): Promise<boolean> {
   return !!r?.ok;
 }
 
+// 🎤 Ovozli yordamchi: ovozli xabar → Google Gemini (matnga aylantirish) → AI yordamchi / ochiq qadam
+const STT_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+// Gemini so'rovi: model band/limit/timeout bo'lsa keyingisiga o'tadi
+async function gemCall(models: string[], body: any, timeoutMs = 40_000): Promise<any> {
+  const key = await getSecret('gemini_api_key');
+  if (!key) throw Object.assign(new Error('no gemini key'), { status: 0 });
+  let last: any = null;
+  for (const model of models) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(timeoutMs), body: JSON.stringify(body)
+      });
+      const j: any = await r.json().catch(() => ({}));
+      if (r.ok) return j;
+      last = Object.assign(new Error(`gemini ${model} ${r.status}: ${JSON.stringify(j).slice(0, 200)}`), { status: r.status });
+      if (![404, 429, 500, 503, 504].includes(r.status)) throw last;
+    } catch (e: any) { if (e?.status && ![404, 429, 500, 503, 504].includes(e.status)) throw e; last = e; }
+    console.error('gemini fallback', model, String(last).slice(0, 200));
+  }
+  throw last || new Error('gemini');
+}
+async function voiceToText(m: any): Promise<{ text?: string; error?: string }> {
+  const v = m.voice || m.audio || m.video_note;
+  const key = await getSecret('gemini_api_key');
+  if (!key) return { error: 'Ovozni tushunish uchun Gemini kaliti kiritilmagan — top menejer CRM → 🤖 Telegram Bot → “Ovozli yordamchi (Gemini)” bo‘limida kiritadi.' };
+  if ((v.duration || 0) > 300 || (v.file_size || 0) > 18_000_000) return { error: 'Ovozli xabar juda uzun — 5 daqiqagacha yuboring.' };
+  const bytes = await tgFileBytes(v.file_id);
+  if (!bytes) return { error: 'Ovozli xabarni Telegramdan yuklab bo‘lmadi.' };
+  const mime = m.video_note ? 'video/mp4' : (v.mime_type || 'audio/ogg');
+  try {
+    const j: any = await gemCall(STT_MODELS, {
+      contents: [{ parts: [{ text: "Bu audio yozuvni so'zma-so'z matnga aylantiring. Asosan o'zbek tili (lotin yozuvida yozing), ba'zan rus yoki ingliz so'zlari aralashadi — ularni eshitilgandek yozing. Raqam va summalarni raqam bilan yozing (masalan 500 000). Faqat matnning o'zini qaytaring, izohsiz. Nutq bo'lmasa bo'sh qaytaring." }, { inline_data: { mime_type: mime, data: b64(bytes) } }] }],
+      generationConfig: { temperature: 0 }
+    }, 15_000);
+    const t = String((j.candidates?.[0]?.content?.parts || []).filter((x: any) => !x.thought).map((x: any) => x.text || '').join('')).trim();
+    return t ? { text: t.slice(0, 2000) } : { error: 'Ovozli xabarda nutq aniqlanmadi — aniqroq gapirib qayta yuboring.' };
+  } catch (e: any) { console.error('stt', String(e)); return { error: e?.status === 429 ? 'Bepul Gemini limiti tugadi, birozdan so‘ng urinib ko‘ring.' : [400, 401, 403].includes(e?.status) ? 'Gemini kaliti noto‘g‘ri — CRM’da yangilang.' : 'Ovozni aniqlab bo‘lmadi — qayta yuboring.' }; }
+}
+
+// 🔊 Ovozli javob: AI javobi → Gemini TTS (PCM/WAV) → MP3 → Telegram ovozli xabar
+const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts'];
+function speechText(t: string) {
+  return stripHtml(t).replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>|]/g, '').replace(/\p{Extended_Pictographic}|️|‍/gu, '')
+    .replace(/^\s*[-•]\s*/gm, '').replace(/https?:\/\/\S+/g, 'havola').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+}
+function pcmFrom(b64data: string, mime: string): { pcm: Int16Array; rate: number } | null {
+  const bin = atob(b64data), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  let off = 0, len = u8.length, rate = Number(/rate=(\d+)/.exec(mime)?.[1]) || 24000;
+  if (/wav/i.test(mime) && String.fromCharCode(...u8.subarray(0, 4)) === 'RIFF') {
+    const dv = new DataView(u8.buffer); let p = 12;
+    while (p + 8 <= u8.length) {
+      const id = String.fromCharCode(...u8.subarray(p, p + 4)), sz = dv.getUint32(p + 4, true);
+      if (id === 'fmt ') rate = dv.getUint32(p + 12, true);
+      if (id === 'data') { off = p + 8; len = Math.min(sz, u8.length - off); break; }
+      p += 8 + sz + (sz & 1);
+    }
+    if (!off) return null;
+  }
+  const n = Math.floor(len / 2), pcm = new Int16Array(n), dv = new DataView(u8.buffer, off, n * 2);
+  for (let i = 0; i < n; i++) pcm[i] = dv.getInt16(i * 2, true);
+  return { pcm, rate };
+}
+async function sendVoiceReply(chatId: number, reply: string) {
+  try {
+    const key = await getSecret('gemini_api_key');
+    let t = speechText(reply);
+    if (!key || t.length < 2) return;
+    if (t.length > 1200) t = t.slice(0, 1200).replace(/[^.!?\n]*$/, '') + ' Batafsil javob yuqorida yozilgan.';
+    await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
+    let audio: { pcm: Int16Array; rate: number } | null = null;
+    for (const model of TTS_MODELS) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(90_000),
+        body: JSON.stringify({ contents: [{ parts: [{ text: `O'zbek tilida, tabiiy va xushmuomala ohangda, ravon o'qing:\n${t}` }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } } })
+      });
+      const j: any = await r.json().catch(() => ({}));
+      const part = (j.candidates?.[0]?.content?.parts || []).find((x: any) => x.inlineData?.data);
+      if (r.ok && part) { audio = pcmFrom(part.inlineData.data, part.inlineData.mimeType || ''); if (audio) break; }
+      console.error('tts', model, r.status, JSON.stringify(j).slice(0, 200));
+    }
+    if (!audio?.pcm.length) return;
+    const enc = new Mp3Encoder(1, audio.rate, 48), chunks: Uint8Array[] = [];
+    for (let i = 0; i < audio.pcm.length; i += 1152) { const b = enc.encodeBuffer(audio.pcm.subarray(i, i + 1152)); if (b.length) chunks.push(new Uint8Array(b)); }
+    const fl = enc.flush(); if (fl.length) chunks.push(new Uint8Array(fl));
+    const fd = new FormData();
+    fd.append('chat_id', String(chatId));
+    fd.append('duration', String(Math.round(audio.pcm.length / audio.rate)));
+    fd.append('voice', new Blob(chunks, { type: 'audio/mpeg' }), 'javob.mp3');
+    const res = await fetch(`https://api.telegram.org/bot${await token()}/sendVoice`, { method: 'POST', body: fd });
+    if (!res.ok) console.error('sendVoice', res.status, (await res.text()).slice(0, 200));
+  } catch (e) { console.error('voice reply', String(e)); }
+}
+
 async function aiStart(chatId: number) {
   const key = await getSecret('anthropic_api_key');
   await setSession(chatId, 'ai', {});
@@ -2047,7 +2197,7 @@ async function aiStart(chatId: number) {
     : r === 'teacher' ? '• “Bugun qaysi darslarim bor?”\n• “Shu oy konversiyam qanday?”'
     : r === 'service' ? '• “Bugun kim kelmadi va sababi?”\n• “Ali Valiyevning balansi qancha?”'
     : '• “Bu hafta eng katta xarajatlar qaysi?”\n• “Juma kuni bankka qancha topshiriladi?”\n• “Qaysi ustozning konversiyasi past?”\n• Rasm/video yuboring: “Reels qil”';
-  await send(chatId, `🤖 <b>AI yordamchi</b> (Claude)\n\nSavolingizni oddiy so‘z bilan yozing. Markaz ma’lumotlarini o‘zi tekshirib javob beradi.\n\n<b>Masalan:</b>\n${ex}${key ? '' : '\n\n⚠️ Claude API kaliti hali kiritilmagan — top menejer CRM → 🤖 Telegram Bot → “Claude AI yordamchi” bo‘limida kiritadi.'}\n\nChiqish: ❌ Bekor qilish yoki menyudagi istalgan tugma.`, {
+  await send(chatId, `🤖 <b>AI yordamchi</b> (Claude)\n\nSavolingizni oddiy so‘z bilan yozing yoki 🎤 ovozli xabar yuboring. Markaz ma’lumotlarini o‘zi tekshirib javob beradi.\n\n<b>Masalan:</b>\n${ex}${key ? '' : '\n\n⚠️ Claude API kaliti hali kiritilmagan — top menejer CRM → 🤖 Telegram Bot → “Claude AI yordamchi” bo‘limida kiritadi.'}\n\nChiqish: ❌ Bekor qilish yoki menyudagi istalgan tugma.`, {
     reply_markup: { inline_keyboard: [[ib('🧹 Yangi suhbat', 'ai:new')]] }
   });
   await send(chatId, '✍️ Savolingizni yozing…', { reply_markup: CANCEL_KB });
@@ -2080,9 +2230,38 @@ async function aiMedia(chatId: number, m: any) {
     await send(chatId, `📎 Qabul qilindi (${list.length + 1} ta media). Endi nima qilishni yozing, masalan: “20 soniyalik reels, mavzu — yangi IELTS guruhi”.`);
 }
 
-async function aiAsk(chatId: number, text: string, from: any) {
+// 🆓 Bepul rejim: Claude balansi tugasa yoki kalit bo'lmasa — Google Gemini (bepul limit) o'sha vositalar bilan javob beradi
+const GEM_MODELS = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'];
+let claudeDownUntil = 0;
+async function geminiAgent(system: string, history: any[], content: any[], tools: any[]): Promise<string> {
+  const parts = content.map((c: any) => c.type === 'image' ? { inline_data: { mime_type: c.source.media_type, data: c.source.data } } : { text: String(c.text || '') });
+  const contents: any[] = [
+    ...history.map((h: any) => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: typeof h.content === 'string' ? h.content : JSON.stringify(h.content) }] })),
+    { role: 'user', parts }
+  ];
+  const decl = tools.map((t: any) => ({ name: t.name, description: t.description, parametersJsonSchema: t.input_schema || t.inputSchema }));
+  for (let step = 0; step < 8; step++) {
+    const j: any = await gemCall(GEM_MODELS, { systemInstruction: { parts: [{ text: system }] }, contents, ...(decl.length ? { tools: [{ functionDeclarations: decl }] } : {}), generationConfig: { temperature: 0.3 } }, 25_000);
+    const cand = j.candidates?.[0], cp: any[] = cand?.content?.parts || [];
+    const calls = cp.filter(x => x.functionCall);
+    if (!calls.length) return cp.filter(x => !x.thought && x.text).map(x => x.text).join('').trim() || (cand?.finishReason === 'SAFETY' ? 'Kechirasiz, bu so‘rovga javob bera olmayman.' : '');
+    contents.push(cand.content);
+    const resp: any[] = [];
+    for (const c of calls) {
+      const t = tools.find((x: any) => x.name === c.functionCall.name);
+      let out: any;
+      try { out = t ? await t.run(c.functionCall.args || {}) : 'Bunday vosita yo‘q'; } catch (e) { out = 'Xato: ' + String(e); }
+      resp.push({ functionResponse: { name: c.functionCall.name, ...(c.functionCall.id ? { id: c.functionCall.id } : {}), response: { result: typeof out === 'string' ? out : JSON.stringify(out) } } });
+    }
+    contents.push({ role: 'user', parts: resp });
+  }
+  return 'Javob tayyorlanmadi — savolni soddaroq yozib ko‘ring.';
+}
+
+async function aiAsk(chatId: number, text: string, from: any, voice = false) {
   const client = await aiClientGet();
-  if (!client) return void send(chatId, '⚠️ Claude API kaliti kiritilmagan. Top menejer CRM → 🤖 Telegram Bot → “Claude AI yordamchi” bo‘limida kiritadi.', { reply_markup: menu() });
+  const hasGem = !!(await getSecret('gemini_api_key'));
+  if (!client && !hasGem) return void send(chatId, '⚠️ AI kaliti kiritilmagan. Top menejer CRM → 🤖 Telegram Bot bo‘limida Claude yoki Gemini (bepul) kalitini kiritadi.', { reply_markup: menu() });
   const r = role();
   const today = new Date(Date.now() + TZ).toISOString().slice(0, 10);
   const limit = Number(await getSetting<number>('aiDailyLimit', 60)) || 60;
@@ -2111,8 +2290,9 @@ async function aiAsk(chatId: number, text: string, from: any) {
   const ctx: { project?: string; caption?: string } = {};
   let reply = '';
   let usage = { input: 0, output: 0 };
-  try {
-    const final: any = await client.beta.messages.toolRunner({
+  let useGem = !client || (hasGem && Date.now() < claudeDownUntil);
+  if (!useGem) try {
+    const final: any = await client!.beta.messages.toolRunner({
       model: AI_MODEL,
       max_tokens: 16000,
       betas: ['server-side-fallback-2026-07-01'],
@@ -2128,6 +2308,12 @@ async function aiAsk(chatId: number, text: string, from: any) {
     if (final.stop_reason === 'refusal') reply = 'Kechirasiz, bu so‘rovga javob bera olmayman. Savolni boshqacha yozib ko‘ring.';
     if (!reply) reply = ctx.project ? '🎬 Montaj loyihasi tayyor.' : 'Javob bo‘sh qaytdi — savolni boshqacha yozib ko‘ring.';
   } catch (e) {
+    console.error('ai error', e);
+    const down = e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError || (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message));
+    if (hasGem && (down || e instanceof Anthropic.RateLimitError || e instanceof Anthropic.InternalServerError)) {
+      if (down) claudeDownUntil = Date.now() + 30 * 60_000;
+      useGem = true;
+    } else {
     clearInterval(typingTimer);
     const msg = e instanceof Anthropic.AuthenticationError ? 'Claude API kaliti noto‘g‘ri yoki bekor qilingan — CRM’da yangilang.'
       : e instanceof Anthropic.PermissionDeniedError ? 'Claude akkauntida bu modelga ruxsat yo‘q yoki balans yetarli emas.'
@@ -2135,8 +2321,18 @@ async function aiAsk(chatId: number, text: string, from: any) {
       : e instanceof Anthropic.RateLimitError ? 'Claude hozir band (limit). Bir daqiqadan so‘ng qayta yozing.'
       : e instanceof Anthropic.APIError ? `Claude xatosi (${e.status}). Birozdan so‘ng urinib ko‘ring.`
       : 'Claude bilan bog‘lanib bo‘lmadi. Birozdan so‘ng urinib ko‘ring.';
-    console.error('ai error', e);
     return void send(chatId, `⚠️ ${msg}`);
+    }
+  }
+  if (useGem) {
+    try {
+      reply = await geminiAgent(AI_SYSTEM, history.slice(-12), content, aiTools(r, from.id, ctx));
+      if (!reply) reply = ctx.project ? '🎬 Montaj loyihasi tayyor.' : 'Javob bo‘sh qaytdi — savolni boshqacha yozib ko‘ring.';
+    } catch (e: any) {
+      clearInterval(typingTimer);
+      console.error('gemini ai', String(e));
+      return void send(chatId, `⚠️ ${e?.status === 429 ? 'Bepul AI (Gemini) limiti hozircha tugadi — bir necha daqiqadan so‘ng yoki ertaga urinib ko‘ring.' : e?.status === 0 ? 'Gemini kaliti kiritilmagan.' : 'AI javob bera olmadi. Birozdan so‘ng urinib ko‘ring.'}`);
+    }
   }
   clearInterval(typingTimer);
   const newHist = [...history, { role: 'user', content: media.length && ['top', 'senior', 'media'].includes(r) ? `[${media.length} ta media yuborilgan] ${text}` : text }, { role: 'assistant', content: reply }].slice(-12);
@@ -2150,6 +2346,7 @@ async function aiAsk(chatId: number, text: string, from: any) {
   }
   const parts = reply.match(/[\s\S]{1,3900}(?=\n|$)|[\s\S]{1,3900}/g) || [reply];
   for (let i = 0; i < parts.length; i++) await tg(await token(), 'sendMessage', { chat_id: chatId, text: parts[i], ...(i === parts.length - 1 ? extra : {}) });
+  if (voice) await sendVoiceReply(chatId, reply);
 }
 
 // =========================================================
@@ -6509,10 +6706,153 @@ async function myStats(chatId: number, which: 'm' | 'pm' = 'm') {
 // =========================================================
 // Router
 // =========================================================
+
+// ================= 📝 Google Forma'larni botda to'ldirish =================
+// 🧑‍💼 Yangi xodim so'rovi — "Jamoaga yangi qabul qilingan xodim ma'lumotlari"
+// 🚪 Sinovdan o'tmagan / ketgan xodim — "Ishdan ketgan xodimni baholash"
+// Savollar tartibi va entry raqamlari formalardan olingan. Bot birma-bir so'raydi, oxirida formaga (formResponse)
+// yuboradi, nusxasini crm_edu_hire_requests ga yozadi va top menejerlarga xabar beradi.
+type FQ = { k: string; entry: string; q: string; hint?: string; req: boolean; opts?: string[]; kind?: 'text' | 'phone' | 'date' | 'bdate' | 'long' | 'multi'; other?: boolean; me?: boolean; when?: (d: any) => boolean };
+type FormDef = { key: string; title: string; url: string; qs: FQ[]; pages: (d: any) => string };
+const HIRE_HQ = "Head office(markaz) HR bo'limi", HIRE_BR = "Filialning o'zi";
+const LV_CO = 'Kompaniya tashabbusi bilan', LV_EMP = 'Xodim tashabbusi bilan';
+const BRANCH_OPTS = ['Registan Qarshi Globus', 'Registan Qarshi Imperial', 'Registan Koson'];
+const POS_OPTS = ['Ingliz tili ustozi', 'Matematika ustozi', 'Rus tili ustozi', 'Kids ustozi', 'Servis menejer', 'Sotuv menejeri'];
+const GFORMS: Record<string, FormDef> = {
+  hire: {
+    key: 'hire', title: '🧑‍💼 Yangi xodim', url: 'https://docs.google.com/forms/d/e/1FAIpQLSeBygD2jbg-lZIlmRXiI84WcmFxDBWEzU1j560ZWEJo8JeRuA',
+    // bo'limlar: 0 — asosiy, 1 — "Filial o'zi topgan nomzod", 2 — "Xodim ma'lumotlari"
+    pages: d => (d.by === HIRE_BR ? '0,1,2' : '0,2'),
+    qs: [
+      { k: 'name', entry: '1265361239', q: '👤 Yangi ishga olingan xodim ism-sharifi:', hint: 'Namuna: Botir Toirov', req: true },
+      { k: 'branch', entry: '1193832867', q: '🏢 Filial:', hint: 'Tugmadan tanlang yoki yozing', req: true, opts: BRANCH_OPTS, other: true },
+      { k: 'position', entry: '987738017', q: '💼 Lavozimi:', hint: 'Namuna: Ingliz tili ustozi', req: true, opts: POS_OPTS, other: true },
+      { k: 'phone', entry: '1002442996', q: '📱 Telefon raqami:', hint: 'Namuna: 931234567', req: true, kind: 'phone' },
+      { k: 'start', entry: '414885908', q: '📅 Ish boshlagan sanasi (kompaniyaga kelgan birinchi kun):', hint: 'Namuna: 06.12.2026 yoki “Bugun”', req: true, kind: 'date', opts: ['Bugun'], other: true },
+      { k: 'by', entry: '951695207', q: '🤝 Kim tarafidan ishga yollangan?', req: true, opts: [HIRE_HQ, HIRE_BR] },
+      { k: 'hrReq', entry: '923567718', q: '📝 Bu xodim uchun HR bo‘limiga zayavka berilganmidi?', req: true, opts: ['Ha', "Yo'q"], when: d => d.by === HIRE_BR },
+      { k: 'cert', entry: '977249654', q: '🎓 Ingliz tili sertifikati (agar bo‘lsa):', hint: 'Namuna: IELTS 7.0', req: false },
+      { k: 'lang', entry: '2034652380', q: '🗣 Qaysi tilda dars o‘tadi?', req: false, opts: ["O'zbek tili", 'Rus tili'] },
+      { k: 'address', entry: '521889068', q: '🏠 Doimiy yashash manzili:', hint: 'Namuna: Qashqadaryo, Qarshi shahri', req: true },
+      { k: 'birth', entry: '1592767937', q: '🎂 Tug‘ilgan sanasi:', hint: 'Namuna: 20.08.2001', req: true, kind: 'bdate' },
+      { k: 'pct', entry: '1915591978', q: '💰 Agar ustoz bo‘lsa, oylik maosh foizi qancha?', hint: 'Namuna: 25%', req: false },
+      { k: 'note', entry: '561798648', q: '✍️ Qo‘shimcha:', req: false, kind: 'long' }
+    ]
+  },
+  leave: {
+    key: 'leave', title: '🚪 Ketgan / sinovdan o‘tmagan xodim', url: 'https://docs.google.com/forms/d/e/1FAIpQLScAt26U_ji7iZCCreWFWXthWFIkvV9OX71GhROqfET7MmQIPg',
+    // bo'limlar: 0 — asosiy, 1 — "Xodim tashabbusi bilan" (so'ng yuboriladi), 2 — "Kompaniya tashabbusi bilan"
+    pages: d => (d.type === LV_EMP ? '0,1' : '0,2'),
+    qs: [
+      { k: 'reporter', entry: '1168027482', q: '🙋 Ism-familiyangiz:', hint: 'Namuna: Qodir Baxtiyorov', req: true, me: true },
+      { k: 'branch', entry: '1973225291', q: '🏢 Filial nomi:', hint: 'Tugmadan tanlang yoki yozing', req: true, opts: BRANCH_OPTS, other: true },
+      { k: 'name', entry: '319000133', q: '👤 Xodimning ism-familiyasi:', hint: 'Namuna: Sobir Baxtiyorov', req: true },
+      { k: 'phone', entry: '1065325708', q: '📱 Xodimning telefon raqami:', hint: 'Namuna: 901234567', req: true, kind: 'phone' },
+      { k: 'position', entry: '776346661', q: '💼 Ketayotgan xodim vazifasi:', hint: 'Namuna: Matematika ustozi', req: true, opts: POS_OPTS, other: true },
+      { k: 'last', entry: '336789244', q: '📅 Kompaniyadagi oxirgi ish kuni:', hint: 'Namuna: 06.12.2026 yoki “Bugun”', req: true, kind: 'date', opts: ['Bugun'], other: true },
+      { k: 'back', entry: '60863566', q: '🔁 Xodim qaytishi mumkinmi?', hint: 'Tanlang yoki o‘z javobingizni yozing', req: true, opts: ["Ha, ma'lum sabablarga ko'ra vaqtingcha to'xtatyapti. Qaytadi", "Yo'q, qaytmaydi"], other: true },
+      { k: 'official', entry: '1545911069', q: '📄 Ushbu xodim rasmiy ishga olinganmidi?', req: true, opts: ['Ha, rasmiy ishlar edi. Mehnat.uzdan chiqarish kerak', "Yo'q, bu xodim rasmiy ishga olinmagan"] },
+      { k: 'type', entry: '259021520', q: '🚪 Xodimning ishni tark etish turi:', req: true, opts: [LV_CO, LV_EMP] },
+      { k: 'reason', entry: '979918429', q: '❓ Xodimning ishdan ketish sababi:', req: true, when: d => d.type === LV_EMP, opts: ["O'sish va rivojlanish sharoitlari qoniqarli emasligi", 'Rahbar bilan murakkab munosabatlar', 'Lavozimdagi funksional vazifalardan qoniqmaslik', 'Juda katta ish hajmi', 'Oylik maosh', 'Boshqa joydan yaxshiroq taklif', 'Jamoaga moslasha olmaslik', 'Jarayonlar tushunarli emas edi', 'Kompaniyada ichki jarayonlarning yetarli darajada yo‘lga qo‘yilmaganligi', 'Ish grafik', 'Ish joyining noqulayligi', "Shaxsiy sabablar - rejalarini o'zgarishi, sog'ligi, ko'chib ketish, oilaviy vaziyat...", "Guruh yig'ib berilmaganligi", 'Shartnoma bandlari nomzodga mos kelmadi'] },
+      { k: 'fired', entry: '186555886', q: '❓ Xodimning ishdan ketkazilish sabablari (bir nechtasini tanlash mumkin):', req: true, kind: 'multi', when: d => d.type === LV_CO, opts: ["Lavozim uchun talab qilinadigan bilim va ko'nikma yetishmadi", 'O‘qitish / onboarding jarayonini o‘zlashtira olmadi', 'Intizomiy muammolar', 'KPI / natijalar bajarilmadi', 'Kompaniya qadriyatlariga mos kelmadi', 'Jamoa bilan ishlash ko‘nikmasi past', 'Motivatsiya past', 'Mijozlar / o‘quvchilar bilan ishlash sifati past', 'Tanqidiy fikr / fikr bildirgan paytda noto‘g‘ri munosabat', 'Lavozim unga mos emasligi sezildi', 'Shaxsiy sabablari yoki tashqi omillar ta’sir qildi'] }
+    ]
+  }
+};
+const B_GF_OK = '✅ Formaga yuborish', B_GF_RE = '✏️ Qaytadan to‘ldirish', B_GF_DONE = '✔️ Tanlab bo‘ldim';
+const gfActive = (F: FormDef, d: any) => F.qs.filter(x => !x.when || x.when(d));
+const gfNext = (F: FormDef, d: any, from: number) => { for (let i = from; i < F.qs.length; i++) if (!F.qs[i].when || F.qs[i].when!(d)) return i; return -1; };
+const ymdUz = (y: string) => { const [a, b, c] = y.split('-'); return `${c}.${b}.${a}`; };
+const numList = (o: string[]) => o.map((x, i) => `${i + 1}. ${esc(x)}`).join('\n');
+async function gfAsk(chatId: number, F: FormDef, d: any, i: number) {
+  const q = F.qs[i], act = gfActive(F, d), n = act.indexOf(q) + 1;
+  const long = (q.opts?.length || 0) > 6;
+  const opts = q.me && me()?.full_name ? [String(me().full_name)] : q.opts || [];
+  const rows = q.kind === 'multi' ? [[B_GF_DONE], [B_CANCEL]] : [...(long ? opts.map((_, j) => [String(j + 1)]).reduce((a: string[][], x, j) => (j % 4 ? a[a.length - 1].push(x[0]) : a.push([x[0]]), a), []) : opts.length > 2 || opts.some(o => o.length > 22) ? opts.map(o => [o]) : opts.length ? [opts] : []), ...(q.req ? [] : [[B_SKIP]]), [B_CANCEL]];
+  const sel = q.kind === 'multi' ? (d[q.k] || []) as string[] : [];
+  await setSession(chatId, 'gform', { ...d, _f: F.key, _i: i });
+  await send(chatId, `<b>${F.title}</b> · ${n}/${act.length}${q.req ? '' : ' · <i>ixtiyoriy</i>'}\n\n<b>${esc(q.q)}</b>${q.hint ? `\n<i>${esc(q.hint)}</i>` : ''}` +
+    (long || q.kind === 'multi' ? `\n\n${numList(q.opts!)}\n\n${q.kind === 'multi' ? `Raqamlarini vergul bilan yozing (masalan: <code>1, 4</code>), keyin “${B_GF_DONE}”.${sel.length ? `\nTanlangan: <b>${sel.map(esc).join('; ')}</b>` : ''}` : 'Raqamini tanlang 👇'}` : ''),
+    { reply_markup: kb(rows) });
+}
+async function gfStart(chatId: number, key: string) { const F = GFORMS[key]; return gfAsk(chatId, F, {}, 0); }
+function gfSummary(F: FormDef, d: any) {
+  return gfActive(F, d).filter(q => d[q.k] && (!Array.isArray(d[q.k]) || d[q.k].length)).map(q => {
+    const v = d[q.k]; return `• ${esc(q.q.replace(/^\S+\s/, '').replace(/\s*\(.*\)/, '').replace(/[:?]$/, ''))}: <b>${esc(Array.isArray(v) ? v.join('; ') : q.kind === 'date' ? ymdUz(v) : v)}</b>`;
+  }).join('\n');
+}
+async function gfAnswer(chatId: number, d: any, text: string, m: any) {
+  const F = GFORMS[d._f || 'hire'];
+  if (!F) { await setSession(chatId, null); return void send(chatId, '⚠️ Sessiya eskirgan, qaytadan boshlang.', { reply_markup: menu() }); }
+  if (d._i === 'confirm') {
+    if (text === B_GF_RE) return gfStart(chatId, F.key);
+    if (text !== B_GF_OK) return void send(chatId, 'Pastdagi tugmadan tanlang 👇', { reply_markup: kb([[B_GF_OK], [B_GF_RE], [B_CANCEL]]) });
+    return gfSubmit(chatId, F, d, m.from);
+  }
+  const i = Number(d._i) || 0, q = F.qs[i];
+  if (!q) return gfStart(chatId, F.key);
+  let v: any = String(m.contact?.phone_number || text || '').trim();
+  if (q.kind === 'multi') {
+    const cur: string[] = [...(d[q.k] || [])];
+    if (text === B_GF_DONE) { if (!cur.length) return void send(chatId, '⚠️ Kamida bittasini tanlang.'); v = cur; }
+    else {
+      const nums = v.split(/[^\d]+/).filter(Boolean).map(Number).filter((x: number) => x >= 1 && x <= q.opts!.length);
+      if (!nums.length) return void send(chatId, `⚠️ Raqamlarni yozing, masalan: <code>1, 4</code> (1–${q.opts!.length})`);
+      nums.forEach((x: number) => { const o = q.opts![x - 1]; if (!cur.includes(o)) cur.push(o); });
+      return gfAsk(chatId, F, { ...d, [q.k]: cur }, i);
+    }
+  } else if (text === B_SKIP) { if (q.req) return void send(chatId, '⚠️ Bu savol majburiy.'); v = ''; }
+  else {
+    if (!v) return void send(chatId, '⚠️ Javobni matn ko‘rinishida yozing.');
+    if (q.opts && q.opts.length > 6 && /^\d{1,2}$/.test(v) && q.opts[Number(v) - 1]) v = q.opts[Number(v) - 1];
+    if (q.opts && !q.other && !q.me && !q.opts.includes(v)) return void send(chatId, '⚠️ Pastdagi tugmalardan birini tanlang 👇');
+    if (q.kind === 'phone') { const ph = normPhone(v); if (!ph) return void send(chatId, '⚠️ Telefon raqamini to‘g‘ri yozing, masalan: 931234567'); v = ph.slice(-9); }
+    if (q.kind === 'date') {
+      if (/^bugun$/i.test(v)) v = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+      else { const mm = v.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/); const dt = mm ? new Date(`${mm[3]}-${mm[2].padStart(2, '0')}-${mm[1].padStart(2, '0')}T00:00:00Z`) : null;
+        if (!dt || isNaN(+dt) || dt.getUTCDate() !== Number(mm![1])) return void send(chatId, '⚠️ Sanani <code>06.12.2026</code> ko‘rinishida yozing.'); v = dt.toISOString().slice(0, 10); }
+    }
+    if (q.kind === 'bdate') { const mm = v.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/); if (!mm || Number(mm[1]) > 31 || Number(mm[2]) > 12 || Number(mm[3]) < 1940 || Number(mm[3]) > 2015) return void send(chatId, '⚠️ Sanani <code>20.08.2001</code> ko‘rinishida yozing.'); v = `${mm[1].padStart(2, '0')}.${mm[2].padStart(2, '0')}.${mm[3]}`; }
+    if ((q.k === 'name' || q.k === 'reporter') && v.length < 5) return void send(chatId, '⚠️ Ism-familiyani to‘liq yozing.');
+    v = v.replace(/\s+/g, ' ').slice(0, q.kind === 'long' ? 1000 : 200);
+  }
+  const nd: any = { ...d, [q.k]: v };
+  for (const x of F.qs) if (x.when && !x.when(nd)) delete nd[x.k];
+  const nx = gfNext(F, nd, i + 1);
+  if (nx >= 0) return gfAsk(chatId, F, nd, nx);
+  await setSession(chatId, 'gform', { ...nd, _i: 'confirm' });
+  return void send(chatId, `<b>${F.title} — tekshiring</b>\n\n${gfSummary(F, nd)}\n\nHammasi to‘g‘rimi? “${B_GF_OK}” bosilsa Google Formaga yuboriladi.`, { reply_markup: kb([[B_GF_OK], [B_GF_RE], [B_CANCEL]]) });
+}
+async function gfSubmit(chatId: number, F: FormDef, d: any, from: any) {
+  const f = new URLSearchParams();
+  for (const q of gfActive(F, d)) {
+    const v = d[q.k]; if (!v || (Array.isArray(v) && !v.length)) continue;
+    if (q.kind === 'date') { const [y, mo, da] = String(v).split('-'); f.append(`entry.${q.entry}_year`, y); f.append(`entry.${q.entry}_month`, String(Number(mo))); f.append(`entry.${q.entry}_day`, String(Number(da))); }
+    else if (Array.isArray(v)) v.forEach((x: string) => f.append(`entry.${q.entry}`, x));
+    // radio/checkbox: ro'yxatda yo'q javob — formadagi "Boshqa" (agar bor bo'lsa) yoki matn maydoni
+    else if (q.opts && q.other && !q.opts.includes(v) && q.k === 'back') { f.append(`entry.${q.entry}`, '__other_option__'); f.append(`entry.${q.entry}.other_option_response`, String(v)); }
+    else f.append(`entry.${q.entry}`, String(v));
+  }
+  f.append('pageHistory', F.pages(d));
+  f.append('fvv', '1');
+  let status = 0, ok = false;
+  try {
+    const r = await fetch(`${F.url}/formResponse`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: f.toString(), redirect: 'follow' });
+    status = r.status; const html = await r.text().catch(() => '');
+    ok = r.ok && !/accounts\.google\.com\/(ServiceLogin|v3\/signin)/.test(r.url) && !/freebirdFormviewerViewItemsItemErrorMessage|Kerakli savol|required question/i.test(html);
+  } catch (e) { console.error('gform', F.key, String(e)); }
+  const who = me()?.full_name || [from?.first_name, from?.last_name].filter(Boolean).join(' ') || String(from?.id || '');
+  const { _i, _f, ...data } = d;
+  const { data: row } = await admin.from('crm_edu_hire_requests').insert({ by_tg: from?.id || chatId, by_name: who, data: { form: F.key, ...data }, form_status: status, form_ok: ok }).select('id').maybeSingle();
+  await setSession(chatId, null);
+  await send(chatId, ok ? `✅ <b>${F.title} — formaga yuborildi</b> (#${row?.id || '—'})\n\n${gfSummary(F, d)}` :
+    `⚠️ Google Forma qabul qilmadi (HTTP ${status || '—'}). Ma’lumot saqlandi (#${row?.id || '—'}) va top menejerga yuborildi — formaga qo‘lda kiritiladi.\n\n${gfSummary(F, d)}`, { reply_markup: menu() });
+  await notifyTops(`<b>${F.title}</b> #${row?.id || '—'} · ${esc(who)}\n${ok ? '✅ Google Formaga yuborildi' : '⚠️ Formaga yuborilmadi — qo‘lda kiriting'}\n\n${gfSummary(F, d)}`, {}, chatId);
+}
+
 const ACCESS: Record<string, Role[]> = {
   // matn tugmalari
   [B_IN]: ['top'], [B_OUT]: ['top'], [B_STATS]: ['top', 'senior'], [B_EXP]: ['top', 'senior'], [B_INK]: ['top', 'senior'], [B_INKD]: ['top', 'senior'], [B_SCHED]: ['top', 'senior', 'service', 'teacher', 'media'], [B_PHONES]: ['top', 'senior', 'service', 'teacher', 'media'], [B_BOOK]: ['teacher', 'top'], [B_BOOKS]: ['top'], [B_PUB]: ['top'], [B_STOCK]: ['top', 'senior'], [B_MEDIA]: ['top', 'senior', 'media'], [B_REPORTS]: ['top', 'senior'], [B_AI]: ['top', 'senior', 'service', 'teacher', 'media'], [B_TEACH]: ['top', 'senior'], [B_TASKS]: ['top', 'senior'], [B_ADMIN]: ['top'], [B_BELL]: ['top', 'senior'], [B_PRICE]: ['top', 'senior'], [B_NEW]: ['top', 'senior', 'service'], [B_MGR]: ['top', 'senior'],
-  [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_RENT]: ['top', 'senior', 'finance'], [B_CHAL]: ['top', 'senior', 'service'], [B_LVT]: ['top', 'senior'], [B_CARDS]: ['top', 'senior', 'finance'], [B_DMY]: ['finance', 'service', 'teacher', 'senior', 'media'], [B_DT]: ['top', 'senior'], [B_P25]: ['top', 'senior', 'finance'], [B_AC]: ['top', 'senior', 'finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
+  [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_RENT]: ['top', 'senior', 'finance'], [B_CHAL]: ['top', 'senior', 'service'], [B_LVT]: ['top', 'senior'], [B_CARDS]: ['top', 'senior', 'finance'], [B_DMY]: ['finance', 'service', 'teacher', 'senior', 'media'], [B_DT]: ['top', 'senior'], [B_HIRE]: ['top', 'senior', 'service'], [B_LEAVE]: ['top', 'senior', 'service'], [B_P25]: ['top', 'senior', 'finance'], [B_AC]: ['top', 'senior', 'finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
   [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher'], [B_PDF]: ['teacher']
 };
 function cbAllowed(data: string, r: Role) {
@@ -6577,6 +6917,13 @@ async function startMsg(chatId: number, m: any) {
 
 async function onMessage(m: any) {
   const chatId = m.chat.id as number;
+  if (m.chat.type === 'private' && (m.voice || m.audio || m.video_note) && !m.text && (ACCESS[B_AI] || []).includes(role())) {
+    await typing(chatId);
+    const v = await voiceToText(m);
+    if (!v.text) return void send(chatId, '🎤 ' + esc(v.error || 'Ovoz aniqlanmadi.'));
+    await send(chatId, `🎤 <i>${esc(v.text)}</i>`);
+    m = { ...m, text: v.text, _voice: true };
+  }
   if (m.chat.type !== 'private') {
     // Hisobotlar guruhi: top menejer guruhda /hisobot_guruh yozsa — avtomatik hisobotlar shu guruhga ham boradi
     const gcmd = String(m.text || '').trim().split(/\s+/)[0].split('@')[0].toLowerCase();
@@ -6700,7 +7047,12 @@ async function onMessage(m: any) {
   if (r === 'teacher' && (text === B_MYDEBT || cmd === '/qarzim')) return myDebtors(chatId);
   if (r === 'teacher' && (text === B_PDF || cmd === '/pdf')) return pdfStart(chatId);
 
+  if (isStaff && (text === B_HIRE || cmd === '/xodim')) return gfStart(chatId, 'hire');
+  if (isStaff && (text === B_LEAVE || cmd === '/ketdi')) return gfStart(chatId, 'leave');
   const s = await getSession(chatId);
+  if ((s.step === 'gform' || s.step === 'hire') && isStaff) return gfAnswer(chatId, s.data, text, m);
+  // ovozli xabar, ochiq qadam yo'q — AI yordamchiga savol sifatida
+  if (m._voice && !s.step) { await setSession(chatId, 'ai', {}); return aiAsk(chatId, text, m.from, true); }
   if (s.step === 'fa_hook') {
     const t = text.trim();
     const hooks = (await getSetting<Record<string, string>>('callHooks', {})) || {};
@@ -6826,7 +7178,7 @@ async function onMessage(m: any) {
     case 'ai':
       if (m.photo || m.video || m.document) return aiMedia(chatId, m);
       if (!text) return;
-      return aiAsk(chatId, text, m.from);
+      return aiAsk(chatId, text, m.from, !!m._voice);
     case 'ue_edit':
       if (!isTop) break;
       return userEditSave(chatId, s, text);
@@ -6940,6 +7292,7 @@ async function onCallback(q: any) {
   if (data.startsWith('p25:')) return p25Callback(chatId, data);
   if (data === 'x') { await setSession(chatId, null); return void send(chatId, '❌ Bekor qilindi.', { reply_markup: menu() }); }
   // Bosh sahifa tugmalari → xuddi menyu tugmasi bosilgandek
+  if (data === 'bkf:get' || data === 'bkf:new') return booksLinkSend(chatId, data === 'bkf:new');
   if (data.startsWith('go:') && GO[data.slice(3)]) {
     await setSession(chatId, null);
     return onMessage({ chat: { id: chatId, type: 'private' }, from: q.from, text: GO[data.slice(3)] });
@@ -7185,6 +7538,8 @@ async function handle(update: any) {
 }
 
 Deno.serve(async req => {
+  if (req.method === 'GET') { const u = new URL(req.url); if (u.searchParams.has('books')) return booksFeed(u); }
+  if (req.method === 'OPTIONS') return new Response(null, { headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': '*' } });
   if (req.method !== 'POST') return new Response('ok');
   const t = await token();
   if (!t) return new Response('edu bot token not set', { status: 503 });
