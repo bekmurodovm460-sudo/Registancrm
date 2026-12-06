@@ -2041,6 +2041,31 @@ async function renderDispatch(): Promise<boolean> {
   return !!r?.ok;
 }
 
+// 🎤 Ovozli yordamchi: ovozli xabar → Google Gemini (matnga aylantirish) → AI yordamchi / ochiq qadam
+const STT_MODEL = 'gemini-2.5-flash';
+async function voiceToText(m: any): Promise<{ text?: string; error?: string }> {
+  const v = m.voice || m.audio || m.video_note;
+  const key = await getSecret('gemini_api_key');
+  if (!key) return { error: 'Ovozni tushunish uchun Gemini kaliti kiritilmagan — top menejer CRM → 🤖 Telegram Bot → “Ovozli yordamchi (Gemini)” bo‘limida kiritadi.' };
+  if ((v.duration || 0) > 300 || (v.file_size || 0) > 18_000_000) return { error: 'Ovozli xabar juda uzun — 5 daqiqagacha yuboring.' };
+  const bytes = await tgFileBytes(v.file_id);
+  if (!bytes) return { error: 'Ovozli xabarni Telegramdan yuklab bo‘lmadi.' };
+  const mime = m.video_note ? 'video/mp4' : (v.mime_type || 'audio/ogg');
+  try {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${STT_MODEL}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: "Bu audio yozuvni so'zma-so'z matnga aylantiring. Asosan o'zbek tili (lotin yozuvida yozing), ba'zan rus yoki ingliz so'zlari aralashadi — ularni eshitilgandek yozing. Raqam va summalarni raqam bilan yozing (masalan 500 000). Faqat matnning o'zini qaytaring, izohsiz. Nutq bo'lmasa bo'sh qaytaring." }, { inline_data: { mime_type: mime, data: b64(bytes) } }] }],
+        generationConfig: { temperature: 0, thinkingConfig: { thinkingBudget: 0 } }
+      })
+    });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) { console.error('stt', r.status, JSON.stringify(j).slice(0, 300)); return { error: r.status === 400 && /API key/i.test(JSON.stringify(j)) ? 'Gemini kaliti noto‘g‘ri — CRM’da yangilang.' : r.status === 429 ? 'Gemini limiti tugadi, birozdan so‘ng urinib ko‘ring.' : `Ovozni aniqlab bo‘lmadi (Gemini ${r.status}).` }; }
+    const t = String((j.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || '').join('')).trim();
+    return t ? { text: t.slice(0, 2000) } : { error: 'Ovozli xabarda nutq aniqlanmadi — aniqroq gapirib qayta yuboring.' };
+  } catch (e) { console.error('stt', String(e)); return { error: 'Ovozni aniqlashda xato, qayta urinib ko‘ring.' }; }
+}
+
 async function aiStart(chatId: number) {
   const key = await getSecret('anthropic_api_key');
   await setSession(chatId, 'ai', {});
@@ -2049,7 +2074,7 @@ async function aiStart(chatId: number) {
     : r === 'teacher' ? '• “Bugun qaysi darslarim bor?”\n• “Shu oy konversiyam qanday?”'
     : r === 'service' ? '• “Bugun kim kelmadi va sababi?”\n• “Ali Valiyevning balansi qancha?”'
     : '• “Bu hafta eng katta xarajatlar qaysi?”\n• “Juma kuni bankka qancha topshiriladi?”\n• “Qaysi ustozning konversiyasi past?”\n• Rasm/video yuboring: “Reels qil”';
-  await send(chatId, `🤖 <b>AI yordamchi</b> (Claude)\n\nSavolingizni oddiy so‘z bilan yozing. Markaz ma’lumotlarini o‘zi tekshirib javob beradi.\n\n<b>Masalan:</b>\n${ex}${key ? '' : '\n\n⚠️ Claude API kaliti hali kiritilmagan — top menejer CRM → 🤖 Telegram Bot → “Claude AI yordamchi” bo‘limida kiritadi.'}\n\nChiqish: ❌ Bekor qilish yoki menyudagi istalgan tugma.`, {
+  await send(chatId, `🤖 <b>AI yordamchi</b> (Claude)\n\nSavolingizni oddiy so‘z bilan yozing yoki 🎤 ovozli xabar yuboring. Markaz ma’lumotlarini o‘zi tekshirib javob beradi.\n\n<b>Masalan:</b>\n${ex}${key ? '' : '\n\n⚠️ Claude API kaliti hali kiritilmagan — top menejer CRM → 🤖 Telegram Bot → “Claude AI yordamchi” bo‘limida kiritadi.'}\n\nChiqish: ❌ Bekor qilish yoki menyudagi istalgan tugma.`, {
     reply_markup: { inline_keyboard: [[ib('🧹 Yangi suhbat', 'ai:new')]] }
   });
   await send(chatId, '✍️ Savolingizni yozing…', { reply_markup: CANCEL_KB });
@@ -6722,6 +6747,13 @@ async function startMsg(chatId: number, m: any) {
 
 async function onMessage(m: any) {
   const chatId = m.chat.id as number;
+  if (m.chat.type === 'private' && (m.voice || m.audio || m.video_note) && !m.text && (ACCESS[B_AI] || []).includes(role())) {
+    await typing(chatId);
+    const v = await voiceToText(m);
+    if (!v.text) return void send(chatId, '🎤 ' + esc(v.error || 'Ovoz aniqlanmadi.'));
+    await send(chatId, `🎤 <i>${esc(v.text)}</i>`);
+    m = { ...m, text: v.text, _voice: true };
+  }
   if (m.chat.type !== 'private') {
     // Hisobotlar guruhi: top menejer guruhda /hisobot_guruh yozsa — avtomatik hisobotlar shu guruhga ham boradi
     const gcmd = String(m.text || '').trim().split(/\s+/)[0].split('@')[0].toLowerCase();
@@ -6840,6 +6872,8 @@ async function onMessage(m: any) {
   if (isStaff && (text === B_LEAVE || cmd === '/ketdi')) return gfStart(chatId, 'leave');
   const s = await getSession(chatId);
   if ((s.step === 'gform' || s.step === 'hire') && isStaff) return gfAnswer(chatId, s.data, text, m);
+  // ovozli xabar, ochiq qadam yo'q — AI yordamchiga savol sifatida
+  if (m._voice && !s.step) { await setSession(chatId, 'ai', {}); return aiAsk(chatId, text, m.from); }
   if (s.step === 'fa_hook') {
     const t = text.trim();
     const hooks = (await getSetting<Record<string, string>>('callHooks', {})) || {};

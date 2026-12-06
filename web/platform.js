@@ -41,9 +41,21 @@ async function crmAiKeyStatus() {
   box.innerHTML = st.anthropic_api_key ? '✅ Kalit kiritilgan' : '⚪ Kalit kiritilmagan — AI yordamchi o‘chiq';
   const smsBox = document.getElementById('sms-key-status');
   if (smsBox) smsBox.innerHTML = st.eskiz_email && st.eskiz_password ? '✅ Eskiz ulangan' : '⚪ Eskiz kiritilmagan — SMS yuborilmaydi';
+  const gem = document.getElementById('gem-key-status');
+  if (gem) gem.innerHTML = st.gemini_api_key ? '✅ Kalit kiritilgan — ovozli xabarlar ishlaydi' : '⚪ Kalit kiritilmagan — ovozli xabarlar o‘chiq';
   const gh = document.getElementById('gh-key-status');
   if (gh) gh.innerHTML = st.github_dispatch_token ? '✅ Kiritilgan — video 1–3 daqiqada' : '⚪ Kiritilmagan — video 5–10 daqiqada';
 }
+async function crmSaveGemKey(remove = false) {
+  const el = document.getElementById('gem-key');
+  const v = remove ? '' : (el?.value || '').trim();
+  if (!remove && !/^AIza[\w-]{30,}$/.test(v)) return showToast('Gemini kaliti “AIza” bilan boshlanadi', '⚠️');
+  try { await setSecret('gemini_api_key', v); } catch (e) { return showToast(e.message, '⚠️'); }
+  if (el) el.value = '';
+  showToast(remove ? 'Gemini kaliti o‘chirildi' : 'Gemini kaliti saqlandi', '✅');
+  crmAiKeyStatus();
+}
+window.crmSaveGemKey = crmSaveGemKey;
 async function crmSaveGhKey(remove = false) {
   const el = document.getElementById('gh-key');
   const v = remove ? '' : (el?.value || '').trim();
@@ -1619,6 +1631,16 @@ async function renderTelegramTab() {
           <input id="ai-key" type="password" autocomplete="off" placeholder="sk-ant-..." class="${input} flex-1 min-w-[200px] font-mono">
           <button onclick="crmSaveAiKey()" class="${btn('slate-900')}">💾 Saqlash</button>
           <button onclick="crmSaveAiKey(true)" class="${btn('rose-600')}">🗑 O‘chirish</button>
+        </div>
+      </div>
+      <div class="mt-3 pt-3 border-t border-slate-200">
+        <div class="text-sm font-black text-slate-800">🎤 Ovozli yordamchi (Gemini)</div>
+        <p class="text-[11px] text-slate-500 mb-2">Botga yuborilgan ovozli xabarlarni matnga aylantiradi, keyin AI yordamchi javob beradi. Kalit: aistudio.google.com → Get API key. Faqat serverda saqlanadi.</p>
+        <div id="gem-key-status" class="text-xs mb-2">⏳</div>
+        <div class="flex flex-wrap gap-2 text-xs">
+          <input id="gem-key" type="password" autocomplete="off" placeholder="AIza..." class="${input} flex-1 min-w-[200px] font-mono">
+          <button onclick="crmSaveGemKey()" class="${btn('slate-900')}">💾 Saqlash</button>
+          <button onclick="crmSaveGemKey(true)" class="${btn('rose-600')}">🗑 O‘chirish</button>
         </div>
       </div>
       <div class="mt-3 pt-3 border-t border-slate-200">
