@@ -136,10 +136,10 @@ async function kmStatsFor(ctx: { S: any[]; links: Map<string, any[]> }, tid: str
   const cur = [...people.values()].map(p => p.pts[fi]).filter(Boolean);
   const mistakes: any[] = [];
   if (cur.length) {
-    const { data: subs } = await admin.from('crm_omr_submissions').select('mock_student_id,test_code,details,created_at').in('mock_student_id', cur.map((v: any) => v.id)).order('created_at', { ascending: false }).limit(2000);
+    const { data: subs } = await admin.from('crm_omr_submissions').select('mock_student_id,test_code,answers,created_at').in('mock_student_id', cur.map((v: any) => v.id)).order('created_at', { ascending: false }).limit(2000);
     const first = new Map<number, any>(); ((subs || []) as any[]).forEach(r => { if (!first.has(Number(r.mock_student_id))) first.set(Number(r.mock_student_id), r); });
     const codes = [...new Set([...first.values()].map(r => r.test_code))];
-    const { data: ts } = codes.length ? await admin.from('crm_tests').select('code,variant,title,q1_count,num_questions,grades').in('code', codes) : { data: [] as any[] };
+    const { data: ts } = codes.length ? await admin.from('crm_tests').select('code,variant,title,q1_count,num_questions,grades,answer_key,w1,w2').in('code', codes) : { data: [] as any[] };
     const T = new Map(((ts || []) as any[]).map(t => [t.code, t]));
     const agg = new Map<string, any>(), tot = new Map<string, number>();
     for (const v of cur as any[]) {
@@ -147,7 +147,8 @@ async function kmStatsFor(ctx: { S: any[]; links: Map<string, any[]> }, tid: str
       const n = Number(t.num_questions) || 80, q1c = Number(t.q1_count) || n, parts = String(t.variant || '').split('+');
       const slots = [v.subs.includes(v.x.subject1) ? 1 : 0, v.subs.includes(v.x.subject2) && q1c < n ? 2 : 0].filter(Boolean);
       for (const sl of slots) tot.set(`${t.code}|${sl}`, (tot.get(`${t.code}|${sl}`) || 0) + 1);
-      for (const w of (r.details?.wrong || []) as any[]) {
+      // xatolar — hozirgi (rasmiy) kalit bo'yicha qayta hisoblanadi
+      for (const w of gradeAnswers(String(r.answers || ''), t).wrong as any[]) {
         const q = Number(w.q), sl = q <= q1c ? 1 : 2;
         if (!slots.includes(sl)) continue;
         const k = `${t.code}|${q}`, e = agg.get(k) || { code: t.code, slot: sl, q: sl === 1 ? q : q - q1c, part: parts[sl - 1] || (sl === 1 ? v.x.subject1 : v.x.subject2),
