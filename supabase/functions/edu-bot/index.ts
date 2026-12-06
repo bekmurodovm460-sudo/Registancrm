@@ -1617,6 +1617,58 @@ async function bonusVouchersView(chatId: number) {
 }
 
 // Top menejer: buyurtmalar ro'yxati va kitoblar ro'yxatini boshqarish
+// 🔗 Kitob bo'limi — tashqi (RegistonBooks) uchun FAQAT O'QISH havolasi: GET ?books=<kalit>[&pdf=id][&sup=nashriyot]
+const BOOKS_API = `${SUPABASE_URL}/functions/v1/edu-bot`;
+async function booksKey(renew = false): Promise<string> {
+  let k = renew ? '' : await getSecret('books_feed_key');
+  if (!k) {
+    k = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
+    await admin.from('crm_secrets').upsert({ key: 'books_feed_key', value: k });
+  }
+  return k;
+}
+async function booksFeed(url: URL): Promise<Response> {
+  const H = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
+  const key = await getSecret('books_feed_key');
+  const given = url.searchParams.get('books') || '';
+  if (!key || given.length < 20 || given !== key) return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: { ...H, 'Content-Type': 'application/json' } });
+  const pdfId = Number(url.searchParams.get('pdf'));
+  if (pdfId) {
+    const { data: x } = await admin.from('crm_edu_book_pdfs').select('file_id,file_name,title').eq('id', pdfId).maybeSingle();
+    const bytes = x?.file_id ? await tgFileBytes(x.file_id).catch(() => null) : null;
+    if (!bytes) return new Response('not found', { status: 404, headers: H });
+    const name = String(x!.file_name || `${x!.title || 'kitob'}.pdf`).replace(/[^\w.\- ]+/g, '_');
+    return new Response(bytes, { headers: { ...H, 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${name}"` } });
+  }
+  const sup = (url.searchParams.get('sup') || '').trim();
+  let q = admin.from('crm_edu_book_orders').select('id,created_at,status,accepted_at,decided_at,subject,book,qty,unit_price,pay_type,due_date,paid_at,supplier,teacher_name,group_name,kind,level_from,level_to,students').order('created_at', { ascending: false }).limit(200);
+  if (sup) q = q.ilike('supplier', sup.replace(/^@/, ''));
+  const [{ data: ord }, cat, { data: pdfs }] = await Promise.all([q, getCatalog(), admin.from('crm_edu_book_pdfs').select('id,title,note,teacher_name,supplier,file_size,created_at').order('created_at', { ascending: false }).limit(100)]);
+  const orders = (ord || []).map((o: any) => ({
+    id: o.id, sana: o.created_at, holat: o.status, qabul_qilingan: o.accepted_at, tasdiqlangan: o.decided_at, fan: o.subject, kitob: o.book, soni: o.qty,
+    narx: o.unit_price, jami: o.unit_price ? o.unit_price * o.qty : null, tolov: o.pay_type, muddat: o.due_date, tolangan: o.paid_at, nashriyot: o.supplier,
+    ustoz: o.teacher_name, guruh: o.group_name, tur: o.kind || 'new', daraja: o.kind === 'level' ? `${o.level_from || ''} → ${o.level_to || ''}` : null, oquvchilar_soni: Array.isArray(o.students) ? o.students.length : 0
+  }));
+  const debtMap: Record<string, { nashriyot: string; soni: number; summa: number; eng_yaqin_muddat: string | null }> = {};
+  for (const o of ord || []) {
+    if (o.pay_type !== 'debt' || o.paid_at || !o.unit_price || ['rejected', 'cancelled'].includes(o.status) || o.status === 'pending') continue;
+    const k = o.supplier || '—'; const d = debtMap[k] ||= { nashriyot: k, soni: 0, summa: 0, eng_yaqin_muddat: null };
+    d.soni++; d.summa += o.unit_price * o.qty; if (o.due_date && (!d.eng_yaqin_muddat || o.due_date < d.eng_yaqin_muddat)) d.eng_yaqin_muddat = o.due_date;
+  }
+  const catalog = cat.filter(c => !sup || sameSup(itemSup(c), sup)).map(c => ({ nomi: c.title, fan: subjLabel(c), nashriyot: itemSup(c), darajalar: c.levels, komplektlar: c.kits.map(k => ({ nomi: k.name, narx: k.price })) }));
+  const body = { ok: true, yangilangan: new Date().toISOString(), markaz: 'Registan LC', orders, catalog, debts: Object.values(debtMap), pdfs: (pdfs || []).filter((x: any) => !sup || !x.supplier || sameSup(x.supplier, sup)).map((x: any) => ({ id: x.id, nomi: x.title, izoh: x.note, ustoz: x.teacher_name, nashriyot: x.supplier, hajm: x.file_size, sana: x.created_at })) };
+  return new Response(JSON.stringify(body), { headers: { ...H, 'Content-Type': 'application/json; charset=utf-8' } });
+}
+async function booksLinkSend(chatId: number, renew = false) {
+  if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer uchun.');
+  const k = await booksKey(renew);
+  const page = await getSetting<string>('booksPageUrl', '');
+  const api = `${BOOKS_API}?books=${k}`;
+  await send(chatId, `🔗 <b>Kitob bo‘limi — faqat ko‘rish havolasi</b>${renew ? '\n♻️ Yangi havola yaratildi, eskisi endi ishlamaydi.' : ''}\n\nBu havola orqali buyurtmalar, kitoblar va narxlar, nashriyot qarzlari va PDF’larni <b>faqat ko‘rish</b> mumkin — hech narsani o‘zgartirib bo‘lmaydi. O‘quvchi ismlari ko‘rsatilmaydi.\n\n${page ? `📱 Sahifa (odam uchun):\n${esc(`${page}#k=${k}`)}\n\n` : ''}🤖 JSON (@RegistonBooks_Bot dasturchisi uchun):\n<code>${esc(api)}</code>\nFaqat bitta nashriyot: oxiriga <code>&amp;sup=MarsKitob</code>\n\n⚠️ Havolani faqat ishonchli odamga bering.`, {
+    reply_markup: { inline_keyboard: [[ib('🔄 Yangi havola (eskisini bekor qilish)', 'bkf:new')], [ib('⬅️ Kitob buyurtmalari', 'bko:list')]] }
+  });
+}
+
 async function bookOrdersTop(chatId: number, all = false) {
   let q = admin.from('crm_edu_book_orders').select('*').order('created_at', { ascending: false }).limit(25);
   if (!all) q = q.in('status', ['pending', 'approved']);
@@ -1630,6 +1682,7 @@ async function bookOrdersTop(chatId: number, all = false) {
   rows.push([ib(all ? '⏳ Faqat faollari' : '🗂 Hammasi (oxirgi 25)', all ? 'bko:list' : 'bko:all'), ib('📦 Kitoblar ombori', 'om:v')]);
   rows.push([ib('📘 Kitoblar va narxlar (katalog)', 'sup:cat'), ib('➕ Buyurtma berish', 'bkt:tp')]);
   rows.push([ib('💳 Nashriyot qarzlari', 'bkd:all')]);
+  if (role() === 'top') rows.push([ib('🔗 RegistonBooks havolasi', 'bkf:get')]);
   await send(chatId, list.length
     ? `📚 <b>Kitob buyurtmalari</b>${all ? '' : ` · faol (${pend} ta kutilmoqda)`}\n\n${list.map(o => orderLine(o, true)).join('\n\n')}`.slice(0, 4000)
     : '📚 Faol kitob buyurtmasi yo‘q.', { reply_markup: { inline_keyboard: rows } });
@@ -7230,6 +7283,7 @@ async function onCallback(q: any) {
   if (data.startsWith('p25:')) return p25Callback(chatId, data);
   if (data === 'x') { await setSession(chatId, null); return void send(chatId, '❌ Bekor qilindi.', { reply_markup: menu() }); }
   // Bosh sahifa tugmalari → xuddi menyu tugmasi bosilgandek
+  if (data === 'bkf:get' || data === 'bkf:new') return booksLinkSend(chatId, data === 'bkf:new');
   if (data.startsWith('go:') && GO[data.slice(3)]) {
     await setSession(chatId, null);
     return onMessage({ chat: { id: chatId, type: 'private' }, from: q.from, text: GO[data.slice(3)] });
@@ -7475,6 +7529,8 @@ async function handle(update: any) {
 }
 
 Deno.serve(async req => {
+  if (req.method === 'GET') { const u = new URL(req.url); if (u.searchParams.has('books')) return booksFeed(u); }
+  if (req.method === 'OPTIONS') return new Response(null, { headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': '*' } });
   if (req.method !== 'POST') return new Response('ok');
   const t = await token();
   if (!t) return new Response('edu bot token not set', { status: 503 });

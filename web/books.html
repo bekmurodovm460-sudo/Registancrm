@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Registan kitoblari</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1b; --mute:#6b6a66; --line:#e6e3dc; --acc:#f2642a; --ok:#1f8a4c; --warn:#b26a00; --bad:#c0392b; --chip:#f0ede6; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#141413; --card:#1f1e1c; --ink:#f1efe9; --mute:#a19e96; --line:#33312d; --acc:#ff8250; --ok:#4cc27f; --warn:#f0a83c; --bad:#ef6b5b; --chip:#2a2825; } }
+  :root[data-theme="dark"] { --bg:#141413; --card:#1f1e1c; --ink:#f1efe9; --mute:#a19e96; --line:#33312d; --acc:#ff8250; --ok:#4cc27f; --warn:#f0a83c; --bad:#ef6b5b; --chip:#2a2825; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { position:sticky; top:0; z-index:2; background:var(--bg); border-bottom:1px solid var(--line); padding:12px 16px 0; }
+  h1 { margin:0; font-size:18px; }
+  .sub { color:var(--mute); font-size:12px; margin:2px 0 10px; }
+  nav { display:flex; gap:6px; overflow-x:auto; padding-bottom:10px; }
+  nav button, .flt button, .ref { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:999px; padding:7px 13px; font:inherit; font-size:13px; white-space:nowrap; cursor:pointer; }
+  nav button[aria-selected="true"], .flt button.on { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  main { padding:12px 16px 40px; max-width:760px; margin:0 auto; }
+  .flt { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:10px; }
+  .row { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
+  .t { font-weight:700; }
+  .m { color:var(--mute); font-size:13px; }
+  .chip { display:inline-block; background:var(--chip); border-radius:999px; padding:2px 9px; font-size:12px; margin:4px 4px 0 0; }
+  .st { font-size:12px; font-weight:700; padding:2px 9px; border-radius:999px; background:var(--chip); white-space:nowrap; }
+  .st.pending { color:var(--warn); } .st.approved, .st.ready { color:var(--acc); } .st.done { color:var(--ok); } .st.rejected, .st.cancelled { color:var(--bad); }
+  .num { font-variant-numeric: tabular-nums; }
+  .empty, .err { text-align:center; color:var(--mute); padding:40px 10px; }
+  .err { color:var(--bad); }
+  a { color:var(--acc); }
+  .tot { font-size:22px; font-weight:800; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row"><h1>📚 Registan LC — kitoblar</h1><button class="ref" id="ref" type="button">🔄</button></div>
+  <div class="sub" id="sub">Faqat ko‘rish uchun</div>
+  <nav role="tablist">
+    <button role="tab" data-t="o" aria-selected="true">📦 Buyurtmalar</button>
+    <button role="tab" data-t="c">📘 Kitoblar va narxlar</button>
+    <button role="tab" data-t="d">💳 Qarzlar</button>
+    <button role="tab" data-t="p">📄 PDF</button>
+  </nav>
+</header>
+<main id="main"><div class="empty">⏳ Yuklanmoqda…</div></main>
+<script>
+const API = 'https://bbnakgvgoydahagiwltn.supabase.co/functions/v1/edu-bot';
+const K = new URLSearchParams(location.hash.slice(1)).get('k') || '';
+const ST = { pending: '⏳ Kutilmoqda', approved: '✅ Tasdiqlangan', ready: '📦 Tayyor', done: '✔️ Yetkazilgan', rejected: '❌ Rad etilgan', cancelled: '⛔ Bekor' };
+let D = null, tab = 'o', flt = 'all';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const som = n => n == null ? '—' : Math.round(n).toLocaleString('ru-RU').replace(/,/g, ' ') + ' so‘m';
+const dt = s => { if (!s) return '—'; const d = new Date(s.length <= 10 ? s + 'T00:00:00' : s); return d.toLocaleDateString('ru-RU'); };
+const $m = document.getElementById('main');
+function render() {
+  if (!D) return;
+  if (tab === 'o') {
+    const L = D.orders.filter(o => flt === 'all' || (flt === 'act' ? ['pending', 'approved', 'ready'].includes(o.holat) : o.holat === flt));
+    $m.innerHTML = `<div class="flt">${[['all', 'Hammasi'], ['act', 'Faol'], ['pending', 'Kutilmoqda'], ['approved', 'Tasdiqlangan'], ['done', 'Yetkazilgan']].map(([k, v]) => `<button data-f="${k}" class="${flt === k ? 'on' : ''}">${v}</button>`).join('')}</div>` +
+      (L.map(o => `<div class="card"><div class="row"><span class="t">#${o.id} · ${esc(o.kitob)}</span><span class="st ${esc(o.holat)}">${ST[o.holat] || esc(o.holat)}</span></div>
+        <div class="m">${dt(o.sana)} · ${esc(o.fan || '')}${o.daraja ? ' · ' + esc(o.daraja) : ''}</div>
+        <div class="row" style="margin-top:6px"><span><b class="num">${o.soni} ta</b>${o.narx ? ` × <span class="num">${som(o.narx)}</span>` : ''}</span><b class="num">${o.jami ? som(o.jami) : ''}</b></div>
+        <div><span class="chip">👩‍🏫 ${esc(o.ustoz)}</span>${o.guruh ? `<span class="chip">👥 ${esc(o.guruh)}</span>` : ''}${o.nashriyot ? `<span class="chip">🏪 @${esc(o.nashriyot)}</span>` : ''}${o.tolov === 'debt' ? `<span class="chip">💳 qarzga${o.muddat ? ' · ' + dt(o.muddat) : ''}${o.tolangan ? ' · to‘langan' : ''}</span>` : o.narx ? '<span class="chip">💵 naqd</span>' : ''}${o.qabul_qilingan ? '<span class="chip">📥 nashriyot qabul qildi</span>' : ''}</div></div>`).join('') || '<div class="empty">Buyurtma yo‘q</div>');
+  } else if (tab === 'c') {
+    $m.innerHTML = D.catalog.map(c => `<div class="card"><div class="row"><span class="t">${esc(c.nomi)}</span><span class="m">${esc(c.fan)}</span></div>
+      <div class="m">🏪 @${esc(c.nashriyot)}${c.darajalar?.length ? ' · ' + esc(c.darajalar.join(', ')) : ''}</div>
+      ${(c.komplektlar || []).map(k => `<div class="row" style="margin-top:6px"><span>${esc(k.nomi)}</span><b class="num">${som(k.narx)}</b></div>`).join('') || '<div class="m">Komplekt yo‘q</div>'}</div>`).join('') || '<div class="empty">Katalog bo‘sh</div>';
+  } else if (tab === 'd') {
+    const tot = D.debts.reduce((a, x) => a + x.summa, 0);
+    $m.innerHTML = `<div class="card"><div class="m">Jami to‘lanmagan qarz</div><div class="tot num">${som(tot)}</div></div>` +
+      (D.debts.map(x => `<div class="card"><div class="row"><span class="t">🏪 @${esc(x.nashriyot)}</span><b class="num">${som(x.summa)}</b></div><div class="m">${x.soni} ta buyurtma${x.eng_yaqin_muddat ? ' · eng yaqin muddat: ' + dt(x.eng_yaqin_muddat) : ''}</div></div>`).join('') || '<div class="empty">Qarz yo‘q ✅</div>');
+  } else {
+    $m.innerHTML = D.pdfs.map(p => `<div class="card"><div class="row"><span class="t">📄 ${esc(p.nomi)}</span><a href="${API}?books=${encodeURIComponent(K)}&pdf=${p.id}">Yuklab olish</a></div><div class="m">👩‍🏫 ${esc(p.ustoz || '')} · ${dt(p.sana)}${p.hajm ? ' · ' + (p.hajm / 1048576).toFixed(1) + ' MB' : ''}</div>${p.izoh ? `<div class="m">💬 ${esc(p.izoh)}</div>` : ''}</div>`).join('') || '<div class="empty">PDF yo‘q</div>';
+  }
+}
+async function load() {
+  if (!K) { $m.innerHTML = '<div class="err">Havola noto‘liq — kalit yo‘q.</div>'; return; }
+  try {
+    const r = await fetch(`${API}?books=${encodeURIComponent(K)}`, { cache: 'no-store' });
+    if (r.status === 403) { $m.innerHTML = '<div class="err">⛔ Havola eskirgan yoki noto‘g‘ri. Registan LC dan yangisini so‘rang.</div>'; return; }
+    D = await r.json();
+    document.getElementById('sub').textContent = `Faqat ko‘rish uchun · yangilandi ${new Date(D.yangilangan).toLocaleString('ru-RU')}`;
+    render();
+  } catch (e) { $m.innerHTML = '<div class="err">Yuklab bo‘lmadi. Internetni tekshirib 🔄 bosing.</div>'; }
+}
+document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (!b) return; tab = b.dataset.t; document.querySelectorAll('nav button').forEach(x => x.setAttribute('aria-selected', x === b)); render(); });
+$m.addEventListener('click', e => { const b = e.target.closest('button[data-f]'); if (b) { flt = b.dataset.f; render(); } });
+document.getElementById('ref').addEventListener('click', load);
+load();
+</script>
+</body>
+</html>
