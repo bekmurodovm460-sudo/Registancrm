@@ -2043,7 +2043,26 @@ async function renderDispatch(): Promise<boolean> {
 }
 
 // 🎤 Ovozli yordamchi: ovozli xabar → Google Gemini (matnga aylantirish) → AI yordamchi / ochiq qadam
-const STT_MODEL = 'gemini-flash-latest';
+const STT_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+// Gemini so'rovi: model band/limit/timeout bo'lsa keyingisiga o'tadi
+async function gemCall(models: string[], body: any, timeoutMs = 40_000): Promise<any> {
+  const key = await getSecret('gemini_api_key');
+  if (!key) throw Object.assign(new Error('no gemini key'), { status: 0 });
+  let last: any = null;
+  for (const model of models) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(timeoutMs), body: JSON.stringify(body)
+      });
+      const j: any = await r.json().catch(() => ({}));
+      if (r.ok) return j;
+      last = Object.assign(new Error(`gemini ${model} ${r.status}: ${JSON.stringify(j).slice(0, 200)}`), { status: r.status });
+      if (![404, 429, 500, 503, 504].includes(r.status)) throw last;
+    } catch (e: any) { if (e?.status && ![404, 429, 500, 503, 504].includes(e.status)) throw e; last = e; }
+    console.error('gemini fallback', model, String(last).slice(0, 200));
+  }
+  throw last || new Error('gemini');
+}
 async function voiceToText(m: any): Promise<{ text?: string; error?: string }> {
   const v = m.voice || m.audio || m.video_note;
   const key = await getSecret('gemini_api_key');
@@ -2053,18 +2072,13 @@ async function voiceToText(m: any): Promise<{ text?: string; error?: string }> {
   if (!bytes) return { error: 'Ovozli xabarni Telegramdan yuklab bo‘lmadi.' };
   const mime = m.video_note ? 'video/mp4' : (v.mime_type || 'audio/ogg');
   try {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${STT_MODEL}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(90_000),
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: "Bu audio yozuvni so'zma-so'z matnga aylantiring. Asosan o'zbek tili (lotin yozuvida yozing), ba'zan rus yoki ingliz so'zlari aralashadi — ularni eshitilgandek yozing. Raqam va summalarni raqam bilan yozing (masalan 500 000). Faqat matnning o'zini qaytaring, izohsiz. Nutq bo'lmasa bo'sh qaytaring." }, { inline_data: { mime_type: mime, data: b64(bytes) } }] }],
-        generationConfig: { temperature: 0 }
-      })
-    });
-    const j: any = await r.json().catch(() => ({}));
-    if (!r.ok) { console.error('stt', r.status, JSON.stringify(j).slice(0, 300)); return { error: [400, 401, 403].includes(r.status) && /API key|PERMISSION|UNAUTHENTICATED/i.test(JSON.stringify(j)) ? 'Gemini kaliti noto‘g‘ri — CRM’da yangilang.' : r.status === 429 ? 'Gemini limiti tugadi, birozdan so‘ng urinib ko‘ring.' : `Ovozni aniqlab bo‘lmadi (Gemini ${r.status}).` }; }
+    const j: any = await gemCall(STT_MODELS, {
+      contents: [{ parts: [{ text: "Bu audio yozuvni so'zma-so'z matnga aylantiring. Asosan o'zbek tili (lotin yozuvida yozing), ba'zan rus yoki ingliz so'zlari aralashadi — ularni eshitilgandek yozing. Raqam va summalarni raqam bilan yozing (masalan 500 000). Faqat matnning o'zini qaytaring, izohsiz. Nutq bo'lmasa bo'sh qaytaring." }, { inline_data: { mime_type: mime, data: b64(bytes) } }] }],
+      generationConfig: { temperature: 0 }
+    }, 15_000);
     const t = String((j.candidates?.[0]?.content?.parts || []).filter((x: any) => !x.thought).map((x: any) => x.text || '').join('')).trim();
     return t ? { text: t.slice(0, 2000) } : { error: 'Ovozli xabarda nutq aniqlanmadi — aniqroq gapirib qayta yuboring.' };
-  } catch (e) { console.error('stt', String(e)); return { error: 'Ovozni aniqlashda xato, qayta urinib ko‘ring.' }; }
+  } catch (e: any) { console.error('stt', String(e)); return { error: e?.status === 429 ? 'Bepul Gemini limiti tugadi, birozdan so‘ng urinib ko‘ring.' : [400, 401, 403].includes(e?.status) ? 'Gemini kaliti noto‘g‘ri — CRM’da yangilang.' : 'Ovozni aniqlab bo‘lmadi — qayta yuboring.' }; }
 }
 
 // 🔊 Ovozli javob: AI javobi → Gemini TTS (PCM/WAV) → MP3 → Telegram ovozli xabar
@@ -2164,11 +2178,9 @@ async function aiMedia(chatId: number, m: any) {
 }
 
 // 🆓 Bepul rejim: Claude balansi tugasa yoki kalit bo'lmasa — Google Gemini (bepul limit) o'sha vositalar bilan javob beradi
-const GEM_MODEL = 'gemini-flash-latest';
+const GEM_MODELS = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'];
 let claudeDownUntil = 0;
 async function geminiAgent(system: string, history: any[], content: any[], tools: any[]): Promise<string> {
-  const key = await getSecret('gemini_api_key');
-  if (!key) throw Object.assign(new Error('no gemini key'), { status: 0 });
   const parts = content.map((c: any) => c.type === 'image' ? { inline_data: { mime_type: c.source.media_type, data: c.source.data } } : { text: String(c.text || '') });
   const contents: any[] = [
     ...history.map((h: any) => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: typeof h.content === 'string' ? h.content : JSON.stringify(h.content) }] })),
@@ -2176,12 +2188,7 @@ async function geminiAgent(system: string, history: any[], content: any[], tools
   ];
   const decl = tools.map((t: any) => ({ name: t.name, description: t.description, parametersJsonSchema: t.input_schema || t.inputSchema }));
   for (let step = 0; step < 8; step++) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEM_MODEL}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(100_000),
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, ...(decl.length ? { tools: [{ functionDeclarations: decl }] } : {}), generationConfig: { temperature: 0.3 } })
-    });
-    const j: any = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(`gemini ${r.status}: ${JSON.stringify(j).slice(0, 300)}`), { status: r.status });
+    const j: any = await gemCall(GEM_MODELS, { systemInstruction: { parts: [{ text: system }] }, contents, ...(decl.length ? { tools: [{ functionDeclarations: decl }] } : {}), generationConfig: { temperature: 0.3 } }, 25_000);
     const cand = j.candidates?.[0], cp: any[] = cand?.content?.parts || [];
     const calls = cp.filter(x => x.functionCall);
     if (!calls.length) return cp.filter(x => !x.thought && x.text).map(x => x.text).join('').trim() || (cand?.finishReason === 'SAFETY' ? 'Kechirasiz, bu so‘rovga javob bera olmayman.' : '');
