@@ -2053,7 +2053,7 @@ async function voiceToText(m: any): Promise<{ text?: string; error?: string }> {
   const mime = m.video_note ? 'video/mp4' : (v.mime_type || 'audio/ogg');
   try {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${STT_MODEL}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(90_000),
       body: JSON.stringify({
         contents: [{ parts: [{ text: "Bu audio yozuvni so'zma-so'z matnga aylantiring. Asosan o'zbek tili (lotin yozuvida yozing), ba'zan rus yoki ingliz so'zlari aralashadi — ularni eshitilgandek yozing. Raqam va summalarni raqam bilan yozing (masalan 500 000). Faqat matnning o'zini qaytaring, izohsiz. Nutq bo'lmasa bo'sh qaytaring." }, { inline_data: { mime_type: mime, data: b64(bytes) } }] }],
         generationConfig: { temperature: 0 }
@@ -2061,7 +2061,7 @@ async function voiceToText(m: any): Promise<{ text?: string; error?: string }> {
     });
     const j: any = await r.json().catch(() => ({}));
     if (!r.ok) { console.error('stt', r.status, JSON.stringify(j).slice(0, 300)); return { error: [400, 401, 403].includes(r.status) && /API key|PERMISSION|UNAUTHENTICATED/i.test(JSON.stringify(j)) ? 'Gemini kaliti noto‘g‘ri — CRM’da yangilang.' : r.status === 429 ? 'Gemini limiti tugadi, birozdan so‘ng urinib ko‘ring.' : `Ovozni aniqlab bo‘lmadi (Gemini ${r.status}).` }; }
-    const t = String((j.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || '').join('')).trim();
+    const t = String((j.candidates?.[0]?.content?.parts || []).filter((x: any) => !x.thought).map((x: any) => x.text || '').join('')).trim();
     return t ? { text: t.slice(0, 2000) } : { error: 'Ovozli xabarda nutq aniqlanmadi — aniqroq gapirib qayta yuboring.' };
   } catch (e) { console.error('stt', String(e)); return { error: 'Ovozni aniqlashda xato, qayta urinib ko‘ring.' }; }
 }
