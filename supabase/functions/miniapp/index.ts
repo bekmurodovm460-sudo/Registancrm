@@ -57,9 +57,11 @@ async function kmResults(session: string) {
 async function kmLinks(sids: string[]) {
   const map = new Map<string, { subject: string; teacherId: string; teacher: string }[]>();
   const u = [...new Set(sids.filter(Boolean))];
+  // kmTeachExclude — natija yuborilmaydigan / tahrir qila olmaydigan ustozlar (Edutizim teacher id)
+  const skip = new Set(((await getSetting<string[]>('kmTeachExclude', [])) || []).map(String));
   for (let i = 0; i < u.length; i += 10) await Promise.all(u.slice(i, i + 10).map(async sid => {
     const { data } = await admin.rpc('crm_edu_links', { p_teacher: null, p_student: sid });
-    map.set(sid, ((data || []) as any[]).filter(l => l.subject && l.teacher_id).map(l => ({ subject: String(l.subject), teacherId: String(l.teacher_id), teacher: String(l.teacher_name || '').trim() })));
+    map.set(sid, ((data || []) as any[]).filter(l => l.subject && l.teacher_id && !skip.has(String(l.teacher_id))).map(l => ({ subject: String(l.subject), teacherId: String(l.teacher_id), teacher: String(l.teacher_name || '').trim() })));
   }));
   return map;
 }
