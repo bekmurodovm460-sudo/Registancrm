@@ -6627,6 +6627,15 @@ async function onMessage(m: any) {
   if ((r === 'top' || r === 'senior') && (text === B_DT || cmd === '/xodimlar_vazifa')) { await setSession(chatId, null); return dtBoss(chatId); }
   if (['top', 'senior', 'finance'].includes(r) && (text === B_P25 || cmd === '/reja')) { await setSession(chatId, null); return p25View(chatId); }
   if (['top', 'senior', 'finance'].includes(r) && (text === B_AC || cmd === '/avto')) { await setSession(chatId, null); return acView(chatId); }
+  if (['top', 'senior', 'finance'].includes(r) && cmd === '/telfon') {
+    // /telfon +998901234567 Ism: xabar matni — bitta raqamga qo'lda qo'ng'iroq (telefon agenti)
+    const m2 = text.replace(/^\/\S+\s*/, '').match(/^(\+?[\d\s()-]{9,17})\s*(?:([^:]{1,40}):)?\s*([\s\S]*)$/);
+    const phone = m2?.[1]?.trim(), nm = m2?.[2]?.trim() || '', msg = m2?.[3]?.trim();
+    if (!phone || !msg) return void send(chatId, '📞 Bitta raqamga qo‘ng‘iroq:\n<code>/telfon +998901234567 Ali: Farzandingiz ertaga darsga keladimi?</code>\n\n“Ali:” — ism (ixtiyoriy), undan keyin agent aytadigan xabar.');
+    const rr = await ac('create', { kind: 'test', title: `📞 Qo‘lda · ${nm || phone}`, template: msg, items: [{ name: nm || 'Ota-ona', phone, vars: {} }], by: me()?.full_name || m.from?.first_name || '', tg: chatId });
+    if (!rr?.ok || !rr.id) return void send(chatId, `⚠️ ${esc(rr?.error || 'Raqam noto‘g‘ri yoki “qo‘ng‘iroq qilmang” ro‘yxatida')}`);
+    return void send(chatId, `📞 <b>Qo‘ng‘iroq tayyor</b>\n👤 ${esc(nm || '—')} · ${esc(phone)}\n🗣 <i>${esc(msg.slice(0, 300))}</i>\n\nQo‘ng‘iroqni kompyuterdagi telefon agenti qiladi (yoqilgan bo‘lishi kerak).`, { reply_markup: { inline_keyboard: [[ib('▶️ Qo‘ng‘iroq qilish', `aq:go:${rr.id}`), ib('✖️ Bekor', `aq:x:${rr.id}`)]] } });
+  }
   if (SEC_BY_LABEL[text] && SECTION_ROLES.includes(r)) { await setSession(chatId, null); return sectionOpen(chatId, SEC_BY_LABEL[text]); }
   if (ACCESS[text] && !ACCESS[text].includes(r)) return void send(chatId, '⛔ Bu bo‘lim sizning rolingiz uchun yopiq.', { reply_markup: menu() });
   const isTop = r === 'top', isMgr = r === 'top' || r === 'senior', isStaff = isMgr || r === 'service';
