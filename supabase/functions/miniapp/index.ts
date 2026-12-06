@@ -307,8 +307,10 @@ Deno.serve(async req => {
         const haveReg = new Set(all.map(m => Number(m.regId)).filter(Boolean));
         for (const g of sregs || []) if (!haveReg.has(Number(g.id))) all.push({ id: 700000000 + Number(g.id), fullName: g.full_name, room: g.room, session: g.session, phone: g.phone, regId: g.id, subject1: g.subject1, level: g.level, subject2: g.subject2, level2: g.level2, teacher: g.teacher, q1: 0, q2: 0, score: 0, _new: true });
         const regIds = [...new Set(all.map(m => Number(m.regId)).filter(Boolean))];
-        const { data: regs } = regIds.length ? await admin.from('crm_mock_registrations').select('id,chat_id,full_name,status,subject1,level,subject2,level2,grade,teacher,phone').in('id', regIds) : { data: [] as any[] };
+        const { data: regs } = regIds.length ? await admin.from('crm_mock_registrations').select('id,chat_id,full_name,status,subject1,level,subject2,level2,grade,teacher,phone,room').in('id', regIds) : { data: [] as any[] };
         const regBy = new Map((regs || []).map((r: any) => [Number(r.id), r]));
+        // Xona va ism — arizadan (eski natija yozuvidagi xona eskirgan bo'lishi mumkin)
+        for (const m of all) { const r = regBy.get(Number(m.regId)); if (r) { if (r.room) m.room = r.room; if (r.full_name) m.fullName = r.full_name; } }
         const hasScore = (m: any) => (Number(m.q1) || 0) + (Number(m.q2) || 0) > 0 || (Number(m.score) || 0) > 0;
         // O'rinlar: sessiya va xona bo'yicha (bir xil ball — bir xil o'rin)
         const rankIn = (list: any[]) => { const sorted = [...list].filter(hasScore).sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0)); const map = new Map<number, number>(); sorted.forEach((m, i) => map.set(m.id, i && Number(sorted[i - 1].score) === Number(m.score) ? map.get(sorted[i - 1].id)! : i + 1)); return { map, n: sorted.length }; };
@@ -354,7 +356,7 @@ Deno.serve(async req => {
           const prev: any = cur?.data || {};
           const changed = Number(prev.q1) !== q1 || Number(prev.q2) !== q2;
           const { _new, ...base } = m as any;
-          const dataNew = { ...base, ...prev, id, q1, q2, score: g.score, source: 'miniapp-scan', testCode: test.code, enteredBy: p.full_name, enteredAt: new Date().toISOString(),
+          const dataNew = { ...base, ...prev, room: m.room, fullName: m.fullName, id, q1, q2, score: g.score, source: 'miniapp-scan', testCode: test.code, enteredBy: p.full_name, enteredAt: new Date().toISOString(),
             subject1: reg.subject1 || 'Matematika', level: reg.level || 'Oson', subject2: reg.subject2 || 'Ingliz tili', level2: reg.level2 || 'Oson', ...(changed ? { resultSentAt: null } : {}) };
           const { error } = await admin.from('crm_mock_students').upsert({ id, data: dataNew });
           if (error) return json({ ok: false, error: error.message });
@@ -375,7 +377,7 @@ Deno.serve(async req => {
           const prev: any = cur?.data || {};
           const changed = Number(prev.q1) !== q1 || Number(prev.q2) !== q2;
           const { _new, ...base } = m as any;
-          const dataNew = { ...base, ...prev, id, q1, q2, score, source: prev.source || 'miniapp-manual', enteredBy: p.full_name, enteredAt: new Date().toISOString(), ...(changed ? { resultSentAt: null } : {}) };
+          const dataNew = { ...base, ...prev, room: m.room, fullName: m.fullName, id, q1, q2, score, source: prev.source || 'miniapp-manual', enteredBy: p.full_name, enteredAt: new Date().toISOString(), ...(changed ? { resultSentAt: null } : {}) };
           const { error } = await admin.from('crm_mock_students').upsert({ id, data: dataNew });
           if (error) return json({ ok: false, error: error.message });
           return json({ ok: true, q1, q2, score, changed });
