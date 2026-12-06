@@ -49,7 +49,7 @@ async function crmAiKeyStatus() {
 async function crmSaveGemKey(remove = false) {
   const el = document.getElementById('gem-key');
   const v = remove ? '' : (el?.value || '').trim();
-  if (!remove && !/^AIza[\w-]{30,}$/.test(v)) return showToast('Gemini kaliti “AIza” bilan boshlanadi', '⚠️');
+  if (!remove && !/^(AIza[\w-]{30,}|AQ\.[\w.-]{20,})$/.test(v)) return showToast('Gemini kaliti “AIza” yoki “AQ.” bilan boshlanadi', '⚠️');
   try { await setSecret('gemini_api_key', v); } catch (e) { return showToast(e.message, '⚠️'); }
   if (el) el.value = '';
   showToast(remove ? 'Gemini kaliti o‘chirildi' : 'Gemini kaliti saqlandi', '✅');
@@ -1638,7 +1638,7 @@ async function renderTelegramTab() {
         <p class="text-[11px] text-slate-500 mb-2">Botga yuborilgan ovozli xabarlarni matnga aylantiradi, keyin AI yordamchi javob beradi. Kalit: aistudio.google.com → Get API key. Faqat serverda saqlanadi.</p>
         <div id="gem-key-status" class="text-xs mb-2">⏳</div>
         <div class="flex flex-wrap gap-2 text-xs">
-          <input id="gem-key" type="password" autocomplete="off" placeholder="AIza..." class="${input} flex-1 min-w-[200px] font-mono">
+          <input id="gem-key" type="password" autocomplete="off" placeholder="AIza... yoki AQ...." class="${input} flex-1 min-w-[200px] font-mono">
           <button onclick="crmSaveGemKey()" class="${btn('slate-900')}">💾 Saqlash</button>
           <button onclick="crmSaveGemKey(true)" class="${btn('rose-600')}">🗑 O‘chirish</button>
         </div>

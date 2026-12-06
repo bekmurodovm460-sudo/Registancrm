@@ -2042,7 +2042,7 @@ async function renderDispatch(): Promise<boolean> {
 }
 
 // 🎤 Ovozli yordamchi: ovozli xabar → Google Gemini (matnga aylantirish) → AI yordamchi / ochiq qadam
-const STT_MODEL = 'gemini-2.5-flash';
+const STT_MODEL = 'gemini-flash-latest';
 async function voiceToText(m: any): Promise<{ text?: string; error?: string }> {
   const v = m.voice || m.audio || m.video_note;
   const key = await getSecret('gemini_api_key');
@@ -2056,11 +2056,11 @@ async function voiceToText(m: any): Promise<{ text?: string; error?: string }> {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
         contents: [{ parts: [{ text: "Bu audio yozuvni so'zma-so'z matnga aylantiring. Asosan o'zbek tili (lotin yozuvida yozing), ba'zan rus yoki ingliz so'zlari aralashadi — ularni eshitilgandek yozing. Raqam va summalarni raqam bilan yozing (masalan 500 000). Faqat matnning o'zini qaytaring, izohsiz. Nutq bo'lmasa bo'sh qaytaring." }, { inline_data: { mime_type: mime, data: b64(bytes) } }] }],
-        generationConfig: { temperature: 0, thinkingConfig: { thinkingBudget: 0 } }
+        generationConfig: { temperature: 0 }
       })
     });
     const j: any = await r.json().catch(() => ({}));
-    if (!r.ok) { console.error('stt', r.status, JSON.stringify(j).slice(0, 300)); return { error: r.status === 400 && /API key/i.test(JSON.stringify(j)) ? 'Gemini kaliti noto‘g‘ri — CRM’da yangilang.' : r.status === 429 ? 'Gemini limiti tugadi, birozdan so‘ng urinib ko‘ring.' : `Ovozni aniqlab bo‘lmadi (Gemini ${r.status}).` }; }
+    if (!r.ok) { console.error('stt', r.status, JSON.stringify(j).slice(0, 300)); return { error: [400, 401, 403].includes(r.status) && /API key|PERMISSION|UNAUTHENTICATED/i.test(JSON.stringify(j)) ? 'Gemini kaliti noto‘g‘ri — CRM’da yangilang.' : r.status === 429 ? 'Gemini limiti tugadi, birozdan so‘ng urinib ko‘ring.' : `Ovozni aniqlab bo‘lmadi (Gemini ${r.status}).` }; }
     const t = String((j.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || '').join('')).trim();
     return t ? { text: t.slice(0, 2000) } : { error: 'Ovozli xabarda nutq aniqlanmadi — aniqroq gapirib qayta yuboring.' };
   } catch (e) { console.error('stt', String(e)); return { error: 'Ovozni aniqlashda xato, qayta urinib ko‘ring.' }; }
