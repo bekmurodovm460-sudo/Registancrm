@@ -391,9 +391,9 @@ Deno.serve(async req => {
           const max1 = Number(rules.q1) || 40, max2 = Number(rules.q2) || 40, w1 = Number(rules.w1) || 1.5, w2 = Number(rules.w2) || 1;
           const rowsOf = (L: any[]) => L.map((x, i) => ({
             '№': i + 1, 'O‘rin': x.rank || '', 'Xonada o‘rin': x.roomRank || '', 'F.I.Sh.': x.name, 'Sinf': x.grade || '', 'Xona': x.room || '', 'Ustoz': x.teacher || '',
-            '1-fan': `${x.subject1}${x.level ? ` (${x.level})` : ''}`, [`1-fan to‘g‘ri /${max1}`]: x.q1,
-            '2-fan': `${x.subject2}${x.level2 ? ` (${x.level2})` : ''}`, [`2-fan to‘g‘ri /${max2}`]: x.q2,
-            [`Ball /${maxScore} (=1-fan×${w1} + 2-fan×${w2})`]: x.score, 'Davomat': x.att === 'y' ? 'Keldi' : x.att === 'n' ? 'Kelmadi' : '', 'Ota-ona tel.': x.phone || '',
+            '1-fan': `${x.subject1}${x.level ? ` (${x.level})` : ''}`, [`1-fan to‘g‘ri /${max1}`]: x.q1, [`1-fan ball (×${w1})`]: +(Number(x.q1 || 0) * w1).toFixed(1),
+            '2-fan': `${x.subject2}${x.level2 ? ` (${x.level2})` : ''}`, [`2-fan to‘g‘ri /${max2}`]: x.q2, [`2-fan ball (×${w2})`]: +(Number(x.q2 || 0) * w2).toFixed(1),
+            [`Jami ball /${maxScore}`]: x.score, 'Davomat': x.att === 'y' ? 'Keldi' : x.att === 'n' ? 'Kelmadi' : '', 'Ota-ona tel.': x.phone || '',
             'Kiritilgan': /scan|omr/.test(x.src) ? 'skaner' : x.src ? 'qo‘lda' : '', 'Kim kiritdi': x.by || ''
           }));
           const sheet = (L: any[], all = true) => {
@@ -401,11 +401,14 @@ Deno.serve(async req => {
             // Formulalar: ball = I×w1 + K×w2; o'rin va xonada o'rin ball bo'yicha (son o'zgarsa — hammasi qayta hisoblanadi)
             L.forEach((x, i) => {
               const r = i + 2;
-              ws[`L${r}`] = { t: 'n', v: x.score, f: `ROUND(I${r}*${w1}+K${r}*${w2},1)` };
-              if (all) ws[`B${r}`] = { t: 'n', v: x.rank || 0, f: `RANK(L${r},$L$2:$L$${n})` }; // xona varag'ida umumiy o'rin — tayyor son
-              ws[`C${r}`] = { t: 'n', v: x.roomRank || 0, f: `COUNTIFS($F$2:$F$${n},F${r},$L$2:$L$${n},">"&L${r})+1` };
+              // I=1-fan to'g'ri, J=1-fan ball, L=2-fan to'g'ri, M=2-fan ball, N=jami
+              ws[`J${r}`] = { t: 'n', v: +(Number(x.q1 || 0) * w1).toFixed(1), f: `I${r}*${w1}` };
+              ws[`M${r}`] = { t: 'n', v: +(Number(x.q2 || 0) * w2).toFixed(1), f: `L${r}*${w2}` };
+              ws[`N${r}`] = { t: 'n', v: x.score, f: `ROUND(J${r}+M${r},1)` };
+              if (all) ws[`B${r}`] = { t: 'n', v: x.rank || 0, f: `RANK(N${r},$N$2:$N$${n})` }; // xona varag'ida umumiy o'rin — tayyor son
+              ws[`C${r}`] = { t: 'n', v: x.roomRank || 0, f: `COUNTIFS($F$2:$F$${n},F${r},$N$2:$N$${n},">"&N${r})+1` };
             });
-            ws['!cols'] = [4, 6, 7, 30, 6, 9, 22, 22, 10, 22, 10, 9, 9, 15, 10, 20].map(wch => ({ wch })); return ws; };
+            ws['!cols'] = [4, 6, 7, 30, 6, 9, 22, 22, 10, 10, 22, 10, 10, 10, 9, 15, 10, 20].map(wch => ({ wch })); return ws; };
           const wb = XLSX.utils.book_new();
           XLSX.utils.book_append_sheet(wb, sheet(done), room ? room.slice(0, 31).replace(/[\\/?*[\]:]/g, ' ') : 'Hammasi');
           if (!room) for (const rn of [...new Set(done.map(x => x.room || ''))].filter(Boolean).sort()) {
