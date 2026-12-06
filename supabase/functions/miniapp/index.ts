@@ -389,6 +389,8 @@ Deno.serve(async req => {
             summary: { total: list.length, withScore: list.filter(x => x.hasScore).length, sent: list.filter(x => x.sentAt).length, noChat: list.filter(x => !x.chat).length,
               came: list.filter(x => x.att === 'y').length, absent: list.filter(x => x.att === 'n').length, unmarked: list.filter(x => !x.att && !x.cancelled).length } });
         }
+        // 🔒 Admin ruxsat bermaguncha natijalar ota-onaga yuborilmaydi (crm_settings.kmSendLocked)
+        if (await getSetting<boolean>('kmSendLocked', false)) return json({ ok: false, error: '🔒 Natijalarni ota-onaga yuborish hozircha yopiq — administrator ruxsat bergach yuboriladi.' });
         // mSend: tanlanganlar yoki yuborilmagan (ball bor, Telegram bor) hammasi
         const ids = Array.isArray(body.ids) && body.ids.length ? new Set(body.ids.map(Number)) : null;
         const targets = list.filter(x => (ids ? ids.has(x.id) : !x.sentAt || body.force) && x.hasScore && x.chat && !x.cancelled);
