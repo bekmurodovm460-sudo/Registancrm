@@ -388,20 +388,29 @@ Deno.serve(async req => {
         if (body.action === 'mExcel') {
           const done = list.filter(x => x.hasScore && !x.cancelled);
           if (!done.length) return json({ ok: false, error: 'Hali tayyor natija yo‘q' });
-          const max1 = Number(rules.q1) || 40, max2 = Number(rules.q2) || 40;
+          const max1 = Number(rules.q1) || 40, max2 = Number(rules.q2) || 40, w1 = Number(rules.w1) || 1.5, w2 = Number(rules.w2) || 1;
           const rowsOf = (L: any[]) => L.map((x, i) => ({
             '№': i + 1, 'O‘rin': x.rank || '', 'Xonada o‘rin': x.roomRank || '', 'F.I.Sh.': x.name, 'Sinf': x.grade || '', 'Xona': x.room || '', 'Ustoz': x.teacher || '',
             '1-fan': `${x.subject1}${x.level ? ` (${x.level})` : ''}`, [`1-fan to‘g‘ri /${max1}`]: x.q1,
             '2-fan': `${x.subject2}${x.level2 ? ` (${x.level2})` : ''}`, [`2-fan to‘g‘ri /${max2}`]: x.q2,
-            [`Ball /${maxScore}`]: x.score, 'Davomat': x.att === 'y' ? 'Keldi' : x.att === 'n' ? 'Kelmadi' : '', 'Ota-ona tel.': x.phone || '',
+            [`Ball /${maxScore} (=1-fan×${w1} + 2-fan×${w2})`]: x.score, 'Davomat': x.att === 'y' ? 'Keldi' : x.att === 'n' ? 'Kelmadi' : '', 'Ota-ona tel.': x.phone || '',
             'Kiritilgan': /scan|omr/.test(x.src) ? 'skaner' : x.src ? 'qo‘lda' : '', 'Kim kiritdi': x.by || ''
           }));
-          const sheet = (L: any[]) => { const ws = XLSX.utils.json_to_sheet(rowsOf(L)); ws['!cols'] = [4, 6, 7, 30, 6, 9, 22, 22, 10, 22, 10, 9, 9, 15, 10, 20].map(wch => ({ wch })); return ws; };
+          const sheet = (L: any[], all = true) => {
+            const ws = XLSX.utils.json_to_sheet(rowsOf(L)), n = L.length + 1;
+            // Formulalar: ball = I×w1 + K×w2; o'rin va xonada o'rin ball bo'yicha (son o'zgarsa — hammasi qayta hisoblanadi)
+            L.forEach((x, i) => {
+              const r = i + 2;
+              ws[`L${r}`] = { t: 'n', v: x.score, f: `ROUND(I${r}*${w1}+K${r}*${w2},1)` };
+              if (all) ws[`B${r}`] = { t: 'n', v: x.rank || 0, f: `RANK(L${r},$L$2:$L$${n})` }; // xona varag'ida umumiy o'rin — tayyor son
+              ws[`C${r}`] = { t: 'n', v: x.roomRank || 0, f: `COUNTIFS($F$2:$F$${n},F${r},$L$2:$L$${n},">"&L${r})+1` };
+            });
+            ws['!cols'] = [4, 6, 7, 30, 6, 9, 22, 22, 10, 22, 10, 9, 9, 15, 10, 20].map(wch => ({ wch })); return ws; };
           const wb = XLSX.utils.book_new();
           XLSX.utils.book_append_sheet(wb, sheet(done), room ? room.slice(0, 31).replace(/[\\/?*[\]:]/g, ' ') : 'Hammasi');
           if (!room) for (const rn of [...new Set(done.map(x => x.room || ''))].filter(Boolean).sort()) {
             const L = done.filter(x => x.room === rn).sort((a, b) => (a.roomRank || 999) - (b.roomRank || 999));
-            XLSX.utils.book_append_sheet(wb, sheet(L), rn.slice(0, 31).replace(/[\\/?*[\]:]/g, ' '));
+            XLSX.utils.book_append_sheet(wb, sheet(L, false), rn.slice(0, 31).replace(/[\\/?*[\]:]/g, ' '));
           }
           const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
           const fname = `KidsMock_${(session.match(/\d{4}-\d{2}-\d{2}/) || ['natija'])[0]}${room ? '_' + room.replace(/\s+/g, '') : ''}_natijalar.xlsx`;
