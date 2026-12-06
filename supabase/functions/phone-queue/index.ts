@@ -29,6 +29,7 @@ const goalOf = (kind: string, text: string) =>
   `Quyidagi xabarni suhbatdoshga yetkazing va javobini oling: «${text}»\n${RULE[kind] || RULE.custom}\nrefused — "boshqa qo‘ng‘iroq qilmang" dedi.`;
 
 async function next() {
+  await admin.from('crm_settings').upsert({ key: 'phoneAgentSeen', value: Date.now() }); // agent ulangani (botda 🟢/🔴)
   const c = { ...DEF, ...((await getSetting<any>('autocall', {})) || {}) };
   const now = new Date(Date.now() + TZ), h = now.getUTCHours();
   if (h < c.startHour || h >= c.endHour || (!c.sundays && now.getUTCDay() === 0)) return { ok: true, job: null, why: 'hours' };

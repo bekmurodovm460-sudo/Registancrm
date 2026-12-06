@@ -5340,11 +5340,13 @@ async function acView(chatId: number) {
   const head = `🤖 <b>Avto-qo‘ng‘iroq</b> — robot o‘zi qo‘ng‘iroq qiladi, o‘zbekcha gapiradi va javobni (1 · 2 · 3 tugma) CRM’ga yozadi.\n` +
     `1 — to‘layman / keladi · 2 — operator kerak (sizga darhol xabar keladi) · 3 — boshqa qo‘ng‘iroq qilmang.\n\n`;
   if (!c?.ok) return void send(chatId, head + `⚠️ Xizmat javob bermadi: ${esc(c?.error || '')}`);
-  const status = c.cfg?.provider === 'phone' ? `📱 <b>Telefon agenti</b> — qo‘ng‘iroqlarni kompyuterdagi agent (SIM-karta) qiladi; agent yoqilgan bo‘lishi kerak. ${c.cfg.startHour}:00–${c.cfg.endHour}:00` + (role() === 'top' ? `\n🔑 Agent kaliti: <code>${esc(await getSecret('phone_agent_key'))}</code>` : '') : c.ready ? `✅ Ulangan · ${c.cfg.startHour}:00–${c.cfg.endHour}:00 · bir vaqtda ${c.cfg.concurrency} ta` : `⏳ <b>Hali ulanmagan</b> — kalitlar kiritilmagan: ${esc((c.missing || []).join(', '))}\n(ro‘yxat va qoralama tayyorlash mumkin, qo‘ng‘iroq ketmaydi)`;
+  const seen = Number(await getSetting<number>('phoneAgentSeen', 0)) || 0, ago = seen ? Math.round((Date.now() - seen) / 1000) : -1;
+  const agentLine = ago >= 0 && ago < 90 ? '🟢 agent ulangan' : ago >= 0 ? `🔴 agent o‘chiq (${Math.max(1, Math.round(ago / 60))} daq. oldin ko‘rilgan)` : '🔴 agent hali ulanmagan — kompyuterda yoqing';
+  const status = c.cfg?.provider === 'phone' ? `📱 <b>Telefon agenti</b> — qo‘ng‘iroqlarni kompyuterdagi agent (SIM-karta) qiladi\n${agentLine} · ${c.cfg.startHour}:00–${c.cfg.endHour}:00` + (role() === 'top' ? `\n🔑 Agent kaliti: <code>${esc(await getSecret('phone_agent_key'))}</code>` : '') : c.ready ? `✅ Ulangan · ${c.cfg.startHour}:00–${c.cfg.endHour}:00 · bir vaqtda ${c.cfg.concurrency} ta` : `⏳ <b>Hali ulanmagan</b> — kalitlar kiritilmagan: ${esc((c.missing || []).join(', '))}\n(ro‘yxat va qoralama tayyorlash mumkin, qo‘ng‘iroq ketmaydi)`;
   const rows: any[] = [
     [ib('💸 Qarzdorlarga', 'aq:new:debt'), ib('🚫 Bugun kelmaganlarga', 'aq:new:absence')],
     [ib('☎️ “Kelmaydi” lidlarga', 'aq:new:lead'), ib('🔊 Menga sinov qo‘ng‘irog‘i', 'aq:me')],
-    [ib('📋 Kampaniyalar', 'aq:list')]
+    [ib('📞 Bitta raqamga qo‘ng‘iroq', 'aq:one'), ib('📋 Kampaniyalar', 'aq:list')]
   ];
   await send(chatId, head + status + (last?.[0] ? `\n\nOxirgi: ${esc(last[0].title)} · ${AC_ST[last[0].status] || last[0].status}` : ''), { reply_markup: { inline_keyboard: rows } });
 }
@@ -5387,6 +5389,7 @@ async function acCallback(chatId: number, data: string, s: any, from: any) {
   const [, act, arg] = data.split(':');
   const id = Number(arg) || 0;
   const who = me()?.full_name || from?.first_name || '';
+  if (act === 'one') return void send(chatId, '📞 <b>Bitta raqamga qo‘ng‘iroq</b>\n\nShu ko‘rinishda yozing (nusxalab o‘zgartiring):\n<code>/telfon +998901234567 Ali: Farzandingiz ertaga darsga keladimi?</code>\n\n“Ali:” — ism (ixtiyoriy), undan keyin agent aytadigan xabar. Yozgach “▶️ Qo‘ng‘iroq qilish” tugmasi chiqadi.');
   if (act === 'new') {
     await typing(chatId);
     const b = role() === 'finance' ? finBOf(me()) : await viewBranch();
