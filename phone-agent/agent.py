@@ -10,6 +10,10 @@ Ishlatish:  GEMINI_API_KEY=... python agent.py +998901234567 "Farzandingiz ertag
 import argparse, asyncio, io, json, os, subprocess, sys, tempfile, time, wave
 import numpy as np, requests, sounddevice as sd, speech_recognition as sr, edge_tts
 
+# .exe yonida / platform-tools papkasidagi adb ni PATH ga qo'shamiz (Python o'rnatilmagan kompyuter uchun)
+_BASE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
+os.environ["PATH"] = os.path.join(_BASE, "platform-tools") + os.pathsep + os.environ.get("PATH", "")
+
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
 VOICE = os.environ.get("TTS_VOICE", "uz-UZ-MadinaNeural")
 LANG = os.environ.get("STT_LANG", "uz-UZ")
@@ -40,11 +44,22 @@ def call_active():
     return "mCallState=2" in adb("shell", "dumpsys", "telephony.registry")
 
 
+def play_mp3(path):
+    if os.name == "nt":  # Windows: ffmpeg kerak emas (o'rnatilgan winmm)
+        import ctypes
+        mci = ctypes.windll.winmm.mciSendStringW
+        mci(f'open "{path}" type mpegvideo alias agentsnd', None, 0, 0)
+        mci("play agentsnd wait", None, 0, 0)
+        mci("close agentsnd", None, 0, 0)
+    else:
+        subprocess.run(["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", path])
+
+
 def speak(text):
     print("🤖", text)
     path = tempfile.mktemp(suffix=".mp3")
     asyncio.run(edge_tts.Communicate(text, VOICE).save(path))
-    subprocess.run(["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", path])
+    play_mp3(path)
     os.unlink(path)
 
 

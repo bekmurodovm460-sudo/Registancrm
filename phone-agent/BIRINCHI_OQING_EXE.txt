@@ -1,0 +1,7 @@
+TELEFON AGENTI (Windows, hech narsa o'rnatish shart emas)
+1) Zipni oching. Ichida: Registan-Telefon-Agenti.exe va platform-tools papkasi (birga turishi kerak).
+2) Telefon: Sozlamalar > Telefon haqida > "Build raqami" 7 marta bosing > Dasturchi parametrlari > USB debugging (yoki Wireless debugging). Telefonni ulang, "Ruxsat" bosing.
+3) Bepul Gemini kalit: https://aistudio.google.com/apikey
+4) Registan-Telefon-Agenti.exe ni oching > kalit, telefon, topshiriqni yozing > "Qo'ng'iroq qilish". Ko'tarilgach "Ko'tardi" tugmasi.
+   Botlar navbati: markaz botidagi "Agent kaliti"ni kiriting > "Botlar navbati".
+Telefonni kompyuter mikrofoni va karnayi yoniga qo'ying.

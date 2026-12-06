@@ -3,7 +3,8 @@
 import json, os, subprocess, sys, threading, tkinter as tk
 from tkinter import scrolledtext, messagebox
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
+SELF = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(__file__)]
 CFG = os.path.join(HERE, "config.json")
 proc = None
 
@@ -40,8 +41,8 @@ def start(server=False):
     if not server and not (v["key"] and v["phone"] and v["goal"]):
         return messagebox.showwarning("Diqqat", "Kalit, telefon va topshiriqni kiriting")
     json.dump({"key": v["key"], "name": v["name"], "goal": v["goal"], "agentkey": v["agentkey"]}, open(CFG, "w", encoding="utf-8"), ensure_ascii=False)
-    env = {**os.environ, "GEMINI_API_KEY": v["key"], "PHONE_AGENT_KEY": v["agentkey"], "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
-    cmd = [sys.executable, "-u", os.path.join(HERE, "agent.py"), "--server"] if server else [sys.executable, "-u", os.path.join(HERE, "agent.py"), v["phone"], v["goal"], "--name", v["name"]]
+    env = {**os.environ, "GEMINI_API_KEY": v["key"], "PHONE_AGENT_KEY": v["agentkey"], "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
+    cmd = SELF + ["--agent", "--server"] if server else SELF + ["--agent", v["phone"], v["goal"], "--name", v["name"]]
     cmd += ["--log", os.path.join(HERE, "calls.jsonl")]
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", env=env, cwd=HERE)

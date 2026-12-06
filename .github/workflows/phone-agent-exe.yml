@@ -1,0 +1,31 @@
+name: phone-agent-exe
+# Windows uchun tayyor dastur: Python o'rnatish shart emas. Natija: Actions → Artifacts → Registan-Telefon-Agenti
+on:
+  workflow_dispatch:
+  push:
+    paths: ['phone-agent/**', '.github/workflows/phone-agent-exe.yml']
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Build exe
+        shell: pwsh
+        working-directory: phone-agent
+        run: |
+          pip install -r requirements.txt pyinstaller
+          pyinstaller --onefile --windowed --name Registan-Telefon-Agenti --collect-all speech_recognition --collect-all sounddevice --collect-all edge_tts --hidden-import agent gui.py
+      - name: Add adb
+        shell: pwsh
+        working-directory: phone-agent
+        run: |
+          Invoke-WebRequest https://dl.google.com/android/repository/platform-tools-latest-windows.zip -OutFile pt.zip
+          Expand-Archive pt.zip -DestinationPath dist
+          Copy-Item royxat_namuna.csv dist/
+          Copy-Item BIRINCHI_OQING_EXE.txt dist/BIRINCHI_OQING.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Registan-Telefon-Agenti
+          path: phone-agent/dist
