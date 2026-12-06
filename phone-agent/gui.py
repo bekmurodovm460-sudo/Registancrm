@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Telefon agenti — oddiy oyna (agent.py ni ishga tushiradi)."""
-import json, os, subprocess, sys, threading, tkinter as tk
+import json, os, subprocess, sys, threading
+if len(sys.argv) > 1 and sys.argv[1] == "--agent":  # .exe o'zini agent sifatida ishga tushiradi (Python kerak emas)
+    import agent
+    sys.argv = ["agent"] + sys.argv[2:]
+    agent.main()
+    sys.exit(0)
+import tkinter as tk
 from tkinter import scrolledtext, messagebox
 
 HERE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
