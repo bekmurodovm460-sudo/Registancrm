@@ -245,6 +245,7 @@
           <button type="button" class="chip" data-pmf="done">🏆 Tayyor natijalar</button>
         </div>
         <button id="pm-excel" type="button" class="btn hidden">📥 Excel yuklab olish</button>
+        <button id="pm-teach" type="button" class="chip on hidden w-full">👩‍🏫 Natijalarni fan ustozlariga yuborish</button>
         <button id="pm-absent" type="button" class="chip hidden w-full">❌ Qolgan belgilanmaganlarni “Kelmadi”</button>
         <div id="pm-list" class="space-y-2"></div>
         <details><summary class="text-sm font-extrabold cursor-pointer">👁 Ota-onaga boradigan xabar namunasi</summary>
@@ -255,6 +256,12 @@
       </div>
     </section>
     <section id="v-teacher" class="space-y-4 hidden">
+      <div id="r-card" class="card p-5 space-y-2">
+        <div class="text-lg font-black">📊 Kids Mock natijalari — o‘z fanim</div>
+        <div id="r-head" class="text-xs muted">⏳ Yuklanmoqda…</div>
+        <input id="r-q" class="inp" placeholder="🔍 Ism bo‘yicha qidirish" />
+        <div id="r-list" class="space-y-2"></div>
+      </div>
       <div class="card p-5 space-y-2">
         <div class="text-lg font-black">👩‍🏫 Kids Mock — o‘quvchilarim</div>
         <div id="t-mgr" class="hidden space-y-1"><div class="text-xs font-extrabold muted">👔 Menejer: qaysi ustoz ro‘yxati?</div><select id="t-mgr-sel" class="inp"></select></div>
@@ -348,6 +355,7 @@
       document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b));
       ['mock', 'check', 'keys', 'proctor', 'km', 'teacher'].forEach(t => $('v-' + t).classList.toggle('hidden', t !== b.dataset.tab));
       if (b.dataset.tab === 'teacher' && !tData) loadTeacher();
+      if (b.dataset.tab === 'teacher' && !rData) loadResults();
       if (b.dataset.tab === 'km' && data?.proctor && !pmData) pmLoad();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -622,6 +630,19 @@
         haptic(res.ok ? 'ok' : 'err');
         $('pm-msg').innerHTML = res.ok ? `✅ Excel fayl (${res.n} ta) botga yuborildi — bot chatini oching.` : '⚠️ ' + esc(res.error || 'Xato');
         ex.disabled = false; ex.textContent = res.ok ? '✅ Yuborildi · yana yuklab olish' : '📥 Excel yuklab olish';
+      };
+      const tb = $('pm-teach'); tb.classList.toggle('hidden', pmFilter !== 'done' || !done.length);
+      tb.onclick = async () => {
+        haptic(); tb.disabled = true; tb.textContent = '⏳ Ustozlar aniqlanmoqda…';
+        const ses = $('pm-session').value, d = await api('mTeach', { session: ses, dry: true });
+        tb.disabled = false; tb.textContent = '👩‍🏫 Natijalarni fan ustozlariga yuborish';
+        if (!d.ok) { $('pm-msg').innerHTML = '⚠️ ' + esc(d.error || 'Xato'); return; }
+        const inBot = d.list.filter(x => x.inBot).length;
+        if (!confirm(`Matematika → matematika ustoziga, ingliz tili → ingliz tili ustoziga.\n\n${d.teachers} ta ustoz (${inBot} tasi botga ulangan):\n` + d.list.map(x => `${x.inBot ? '✅' : '❌'} ${x.name} — ${x.n} ta`).join('\n') + '\n\nYuborilsinmi?')) return;
+        tb.disabled = true; tb.textContent = '⏳ Yuborilmoqda…';
+        const r = await api('mTeach', { session: ses });
+        haptic(r.ok ? 'ok' : 'err'); tb.disabled = false; tb.textContent = '👩‍🏫 Natijalarni fan ustozlariga yuborish';
+        $('pm-msg').innerHTML = r.ok ? `✅ ${r.sent} / ${r.teachers} ta ustozga yuborildi.` + (r.miss.length ? `<br>📵 Botga ulanmagan: ${r.miss.map(esc).join(', ')}` : '') : '⚠️ ' + esc(r.error || 'Xato');
       };
       $('pm-sum').innerHTML = `📋 Davomat: ✅ Keldi <b>${s.came || 0}</b> · ❌ Kelmadi <b>${s.absent || 0}</b> · ⏳ Belgilanmagan <b>${s.unmarked || 0}</b><br>👥 ${s.total} ta · 🏆 natijasi bor: ${s.withScore} · ✅ yuborilgan: ${s.sent}${s.noChat ? ` · 📵 Telegram yo‘q: ${s.noChat}` : ''}`;
       const ab = $('pm-absent'); ab.classList.toggle('hidden', !$('pm-room').value || !unm.length);
@@ -993,6 +1014,46 @@
     // ---------- 👩‍🏫 USTOZ (Kids Mock ro'yxati va darajalar) ----------
     // Qatorda: sinf chipi (taklif) + 🟢/🔴 — bir bosishda saqlanadi, faqat shu qator yangilanadi
     let tData = null, tFilter = 'u';
+    // ---------- 📊 Natijalar: ustoz faqat o'z fanini tahrirlaydi ----------
+    let rData = null;
+    const rIco = s => (/rus/i.test(s) ? '🇷🇺' : /ingliz/i.test(s) ? '🇬🇧' : '📐');
+    async function loadResults() {
+      if (!rData) $('r-head').textContent = '⏳ Yuklanmoqda…';
+      const r = await api('rList');
+      if (!r.ok) { $('r-head').textContent = r.error || 'Xatolik'; $('r-list').innerHTML = ''; return; }
+      rData = r; renderResults();
+    }
+    function renderResults() {
+      const r = rData, q = $('r-q').value.trim().toLowerCase();
+      $('r-head').innerHTML = `<b>${esc(r.title)}</b> · ${esc(r.who)}${r.mgr ? ' (menejer — barcha fanlar)' : ''}<br>👥 ${r.list.length} ta o‘quvchi · ball = 1-fan×${r.rules.w1} + 2-fan×${r.rules.w2}` +
+        `<br>✏️ O‘z faningiz sonini o‘zgartiring — jami ball va o‘rin avtomatik qayta hisoblanadi.`;
+      const L = r.list.filter(x => !q || String(x.name).toLowerCase().includes(q));
+      const cell = (x, slot, sub, lvl, v, max) => {
+        const lab = `${rIco(sub)} ${esc(sub)}${lvl ? ` (${esc(lvl)})` : ''}`;
+        return x.can.includes(slot)
+          ? `<label class="flex items-center justify-between gap-2"><span>${lab}</span><span class="flex items-center gap-1"><input type="number" inputmode="numeric" min="0" max="${max}" value="${v}" data-rq="${x.id}" data-slot="${slot}" class="inp text-center font-black" style="width:5rem;padding-top:.35rem;padding-bottom:.35rem" /><span class="muted text-xs">/${max}</span></span></label>`
+          : `<div class="flex justify-between muted"><span>${lab}</span><span>${v}/${max} 🔒</span></div>`;
+      };
+      $('r-list').innerHTML = L.map(x => {
+        const e = (x.edits || [])[x.edits.length - 1];
+        return `<div class="rounded-2xl p-3 space-y-1 text-sm" style="background:var(--soft)">
+          <div class="flex justify-between gap-2"><b>${esc(x.name)}</b><span class="text-xs muted">🚪 ${esc(x.room || '—')}</span></div>
+          ${cell(x, 1, x.subject1, x.level, x.q1, r.rules.q1)}${cell(x, 2, x.subject2, x.level2, x.q2, r.rules.q2)}
+          <div class="flex justify-between font-extrabold pt-1"><span>🏆 Jami: ${x.score}</span><span>${x.rank}-o‘rin / ${x.rankN}${x.roomRank ? ` · xonada ${x.roomRank}` : ''}</span></div>
+          <div class="text-xs muted" data-rmsg="${x.id}">${e ? `✏️ ${esc(e.by)}: ${esc(e.subject)} ${e.from} → ${e.to}` : ''}</div>
+        </div>`;
+      }).join('') || '<div class="muted text-sm">Natijasi bor o‘quvchingiz topilmadi.</div>';
+    }
+    $('r-list').addEventListener('change', async e => {
+      const inp = e.target.closest('[data-rq]'); if (!inp) return;
+      const msg = document.querySelector(`[data-rmsg="${inp.dataset.rq}"]`);
+      msg.textContent = '⏳ Saqlanmoqda…'; inp.disabled = true;
+      const r = await api('rSave', { id: Number(inp.dataset.rq), slot: Number(inp.dataset.slot), q: Number(inp.value), session: rData.session });
+      inp.disabled = false;
+      if (!r.ok) { haptic('err'); msg.textContent = '❌ ' + (r.error || 'Xato'); return; }
+      haptic('ok'); await loadResults();
+    });
+    $('r-q').oninput = () => rData && renderResults();
     const lvI = l => (l === 'Qiyin' ? '🔴' : '🟢');
     const SUBJ = { MAT: '📐 Matematika', RUS: '🇷🇺 Rus tili', ENG: '🇬🇧 Ingliz tili' };
     const askConfirm = msg => new Promise(res => { try { if (tg?.showConfirm) return tg.showConfirm(msg, ok => res(!!ok)); } catch (e) {} res(window.confirm(msg)); });
@@ -1192,7 +1253,7 @@
       if (location.hash === '#check') document.querySelector('[data-tab="check"]').click();
       if (location.hash === '#keys') document.querySelector('[data-tab="keys"]').click();
       if (r.teacher) { document.querySelector('[data-tab="teacher"]').classList.remove('hidden'); $('nav').classList.replace('grid-cols-5', 'grid-cols-6'); }
-      if (r.teacher && location.hash === '#teacher') document.querySelector('[data-tab="teacher"]').click();
+      if (r.teacher && (location.hash === '#teacher' || location.hash === '#natija')) document.querySelector('[data-tab="teacher"]').click();
     })();
   </script>
 </body>
