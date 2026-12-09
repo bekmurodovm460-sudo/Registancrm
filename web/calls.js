@@ -125,7 +125,7 @@ async function loadLogs() {
   const from = new Date(now() - 40 * 86400000).toISOString();
   const out = [];
   for (let off = 0; off < 40000; off += 1000) {
-    const { data, error } = await crm().sb.from('crm_call_log').select('id,at,op,k,st,xp,note,student_id,school_id').gte('at', from).order('at').range(off, off + 999);
+    const { data, error } = await crm().sb.from('crm_call_log').select('id,at,op,k,st,xp,note,student_id,school_id,audio,audio_sec,ai').gte('at', from).order('at').range(off, off + 999);
     if (error) { C.logsLoading = false; return; }
     (data || []).forEach(r => out.push(rowToLog(r)));
     if (!data || data.length < 1000) break;
@@ -135,7 +135,7 @@ async function loadLogs() {
   subscribeLive();
   if (currentTab === 'calls') render(false);
 }
-const rowToLog = r => ({ id: r.id, t: r.at, by: r.op, k: r.k, st: r.st, xp: r.xp || 0, note: r.note || '', sid: r.student_id, school: r.school_id });
+const rowToLog = r => ({ id: r.id, t: r.at, by: r.op, k: r.k, st: r.st, xp: r.xp || 0, note: r.note || '', sid: r.student_id, school: r.school_id, audio: r.audio || null, sec: r.audio_sec || 0, ai: r.ai || null });
 async function loadGames() {
   const { data } = await crm().sb.from('crm_call_games').select('*').gte('ends_at', new Date(now() - 14 * 86400000).toISOString()).order('created_at', { ascending: false }).limit(200);
   C.games = data || [];
@@ -160,7 +160,7 @@ async function pushLog(entry) {
   const tmp = { ...entry, tmp: true };
   C.logs.push(tmp);
   if (!crm().sb) return;
-  const { data, error } = await crm().sb.from('crm_call_log').insert({ op: entry.by, student_id: entry.sid ?? null, school_id: entry.school ?? crm().schoolId ?? null, k: entry.k, st: entry.st || null, xp: entry.xp || 0, note: entry.note || null }).select('id,at,op,k,st,xp,note,student_id,school_id').single();
+  const { data, error } = await crm().sb.from('crm_call_log').insert({ op: entry.by, student_id: entry.sid ?? null, school_id: entry.school ?? crm().schoolId ?? null, k: entry.k, st: entry.st || null, xp: entry.xp || 0, note: entry.note || null, audio: entry.audio || null, audio_sec: entry.sec || null }).select('id,at,op,k,st,xp,note,student_id,school_id,audio,audio_sec,ai').single();
   if (error) { console.warn('call log', error.message); return; }
   const i = C.logs.indexOf(tmp);
   if (C.logs.some(x => x.id === data.id)) { if (i >= 0) C.logs.splice(i, 1); }
@@ -259,6 +259,7 @@ function autoRetry(s) {
 }
 function record(id, k, opts = {}) {
   if (!canEdit()) return showToast('Faqat operator yoki admin yozishi mumkin', '🔒');
+  if (REC.state === 'rec' && !opts._rec) { const o0 = OUTCOMES.find(x => x.k === k); if (!(o0?.next === 'ask' && !(opts.nextAt ?? C.nextAt) && !opts.noNext)) { stopRec().then(() => record(id, k, { ...opts, _rec: true })); return; } }
   if (!me()) return showToast('Avval kim ekaningizni tanlang (yuqorida)', '🙋');
   const s = (state.students || []).find(x => x.id === id);
   const o = OUTCOMES.find(x => x.k === k);
@@ -276,7 +277,8 @@ function record(id, k, opts = {}) {
   const mult = C.combo >= 10 ? 2 : C.combo >= 5 ? 1.5 : C.combo >= 3 ? 1.2 : 1;
   const xp = Math.round(o.xp * mult);
   const before = statsFor(me());
-  const entry = { t: new Date(t).toISOString(), by: me(), k, st: o.st || s.callStatus || 'Yangi', note, xp };
+  const entry = { t: new Date(t).toISOString(), by: me(), k, st: o.st || s.callStatus || 'Yangi', note, xp, ...(REC.path && REC.sid === s.id ? { audio: REC.path, sec: REC.sec } : {}) };
+  if (REC.sid === s.id) { REC.path = null; REC.sid = null; }
   s.callLog = [...(s.callLog || []), entry].slice(-50);
   pushLog({ ...entry, sid: s.id, school: s.schoolId || crm().schoolId });
   bumpCombo();
@@ -365,6 +367,7 @@ function comboFlash(n) {
 function toastBig(title, sub) {
   const el = document.createElement('div');
   el.className = 'cc-bigtoast';
+  el.style.bottom = `${28 + document.querySelectorAll('.cc-bigtoast').length * 78}px`;
   el.innerHTML = `<div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div>`;
   document.body.appendChild(el);
   setTimeout(() => el.classList.add('out'), 2600);
@@ -490,6 +493,9 @@ function injectStyles() {
   .cc-invite{position:fixed;inset:0;z-index:9997;display:grid;place-items:center;background:rgba(15,23,42,.55);backdrop-filter:blur(5px);animation:ccfade .3s}
   .cc-invite .box{background:#fff;border-radius:28px;padding:26px;max-width:360px;text-align:center;animation:ccpop .5s cubic-bezier(.2,1.4,.4,1)}
   body.cc-opmode #crm-side, body.cc-opmode #crm-side-ov, body.cc-opmode .crm-actions, body.cc-opmode #crm-search-box, body.cc-opmode #header-count-badge, body.cc-opmode header button[onclick="crmToggleSide(true)"]{display:none!important}
+  .cc-recdot{width:12px;height:12px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 0 rgba(239,68,68,.6);animation:ccrec 1.2s infinite}
+  @keyframes ccrec{70%{box-shadow:0 0 0 10px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}
+  .cc-spin{display:inline-block;animation:ccspin 1.2s linear infinite}
   @media (prefers-reduced-motion: reduce){.cc *,.cc-float,.cc-combo{animation:none!important;transition:none!important}}
   `;
   document.head.appendChild(st);
@@ -511,7 +517,7 @@ function render(force) {
   if (!C2.eduLinks && window.crmLoadEduLinks) window.crmLoadEduLinks().then(m => { if (m && Object.keys(m).length && currentTab === 'calls') render(true); });
   applyOperatorMode(); loadLogs(); duelInvites();
   if (C.view === 'ops' && !isAdmin()) C.view = 'work';
-  const body = { work: workHtml, list: listHtml, board: boardHtml, games: gamesHtml, ops: opsHtml }[C.view] || workHtml;
+  const body = { work: workHtml, list: listHtml, board: boardHtml, games: gamesHtml, ops: opsHtml, orders: ordersHtml }[C.view] || workHtml;
   el.innerHTML = `<div class="cc space-y-4">${heroHtml()}${gameBanners()}${tabsHtml()}${body()}</div>`;
   if (C.view === 'work') { const n = document.getElementById('cc-note'); if (n && C.note) n.value = C.note; }
 }
@@ -556,7 +562,7 @@ function heroHtml() {
 }
 function tabsHtml() {
   const t = (k, l) => `<button class="${C.view === k ? 'on' : ''}" onclick="callCrm.setView('${k}')">${l}</button>`;
-  return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="cc-tabs">${t('work', '🎧 Ish rejimi')}${t('list', '📋 Ro‘yxat')}${t('games', `🎮 Musobaqa${activeGames().length ? ` <span class="cc-dot">${activeGames().length}</span>` : ''}`)}${t('board', '🏆 Reyting')}${isAdmin() ? t('ops', '👥 Operatorlar') : ''}</div>
+  return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="cc-tabs">${t('work', '🎧 Ish rejimi')}${t('list', '📋 Ro‘yxat')}${t('games', `🎮 Musobaqa${activeGames().length ? ` <span class="cc-dot">${activeGames().length}</span>` : ''}`)}${t('orders', '📦 Buyurtmalar')}${t('board', '🏆 Reyting')}${isAdmin() ? t('ops', '👥 Operatorlar') : ''}</div>
     <div class="text-[11px] text-slate-500 font-bold hidden md:block">Klaviatura: <b>C</b> qo‘ng‘iroq · <b>1–6</b> natija · <b>S</b> o‘tkazib yuborish</div></div>`;
 }
 const stBadge = st => { const [bg, fg, ic] = ST_STYLE[st || 'Yangi'] || ST_STYLE['Yangi']; return `<span class="cc-badge" style="background:${bg};color:${fg}">${ic} ${esc(st || 'Yangi')}</span>`; };
@@ -566,7 +572,7 @@ function timelineHtml(s) {
   if (!L.length) return '<div class="text-xs text-slate-400 font-bold">Hali qo‘ng‘iroq qilinmagan — birinchi bo‘ling! ✨</div>';
   return `<div class="cc-tl">${L.slice(0, 8).map(l => { const o = OUTCOMES.find(x => x.k === l.k); return `
     <div style="--c:${o?.color || '#cbd5e1'}"><div class="text-xs font-black text-slate-800">${o?.icon || '📞'} ${esc(o?.label || l.st)} <span class="text-slate-400 font-bold">· ${esc(l.by || '')} · ${fmtWhen(new Date(l.t).getTime())}</span> ${l.xp ? `<span class="text-[10px] font-black" style="color:${o?.color}">+${l.xp}</span>` : ''}</div>
-    ${l.note ? `<div class="text-xs text-slate-600 font-semibold mt-0.5">“${esc(l.note)}”</div>` : ''}</div>`; }).join('')}</div>`;
+    ${l.note ? `<div class="text-xs text-slate-600 font-semibold mt-0.5">“${esc(l.note)}”</div>` : ''}${audioOf(s, l)}</div>`; }).join('')}</div>`;
 }
 
 function nextPanelHtml() {
@@ -611,7 +617,8 @@ function workHtml() {
           ${s.note ? `<div class="mt-2 text-xs font-semibold text-slate-600 bg-slate-50 rounded-xl px-3 py-2 inline-block">🗒 ${esc(s.note)}</div>` : ''}
         </div>
         <div class="text-right">
-          <a href="${telHref(ph)}" onclick="callCrm.dialed()" class="cc-call">📞 ${esc(ph)}</a>
+          <a href="${telHref(ph)}" onclick="callCrm.dialed(${s.id})" class="cc-call">📞 ${esc(ph)}</a>
+          <div class="mt-2 flex justify-end">${recHtml(s.id)}</div>
           <div class="mt-2 flex justify-end gap-2"><button class="cc-chip" onclick="navigator.clipboard.writeText('${esc(ph)}');showToast('Nusxalandi','📋')">📋 Nusxa</button>
           ${s.parentPhone && s.parentPhone !== ph ? `<a class="cc-chip" href="${telHref(s.parentPhone)}">👪 ${esc(s.parentPhone)}</a>` : ''}</div>
         </div>
@@ -626,7 +633,7 @@ function workHtml() {
       </div>
       <div class="mt-4 flex flex-wrap justify-between gap-2">
         <button class="cc-btn bg-slate-100 text-slate-600" onclick="callCrm.skip(${s.id})">⏭ O‘tkazib yuborish</button>
-        <button class="cc-btn bg-slate-100 text-slate-600" onclick="callCrm.open(${s.id})">🗂 To‘liq tarix</button>
+        <span class="flex gap-2"><button class="cc-btn text-white" style="background:linear-gradient(135deg,#2563eb,#7c3aed)" onclick="callCrm.order(${s.id})">📦 Buyurtma</button><button class="cc-btn bg-slate-100 text-slate-600" onclick="callCrm.open(${s.id})">🗂 To‘liq tarix</button></span>
       </div>
     </div>
     <div class="space-y-4">
@@ -672,6 +679,7 @@ function boardHtml() {
       <div class="cc-card p-5"><div class="font-black mb-3">🎯 Voronka</div>
         ${fun.map(([l, v, c], i) => { const w = fun[0][1] ? Math.max(4, v / fun[0][1] * 100) : 0; return `<div class="mb-2"><div class="flex justify-between text-xs font-black"><span>${l}</span><span>${nf(v)}${i ? ` · ${fun[0][1] ? Math.round(v / fun[0][1] * 100) : 0}%` : ''}</span></div><div class="h-3 rounded-full bg-slate-100 overflow-hidden mt-1"><div style="width:${w}%;background:${c};height:100%;border-radius:99px;transition:width 1s"></div></div></div>`; }).join('')}
       </div>
+      ${coachHtml()}
       <div class="cc-card p-5"><div class="font-black mb-3">🎖 Nishonlarim <span class="text-xs text-slate-400">(${got.size}/${BADGES.length})</span></div>
         <div class="grid grid-cols-3 sm:grid-cols-4 gap-2">${BADGES.map(bd => { const ok = got.has(bd.id) || bd.test(st); return `<div class="rounded-2xl p-2 text-center border ${ok ? 'border-orange-200 bg-orange-50' : 'border-slate-100 bg-slate-50 opacity-50 grayscale'}" title="${esc(bd.name)}"><div class="text-2xl">${bd.icon}</div><div class="text-[10px] font-black leading-tight mt-1">${esc(bd.name)}</div></div>`; }).join('')}</div>
       </div>
@@ -755,7 +763,7 @@ function rowHtml(s, ops) {
     <td class="px-2">${ed ? `<select class="cc-in !py-1 !px-2 !text-xs" onchange="callCrm.setStatus(${s.id},this.value)">${STATUSES.map(st => `<option ${(s.callStatus || 'Yangi') === st ? 'selected' : ''}>${st}</option>`).join('')}</select>` : stBadge(s.callStatus)}</td>
     <td class="px-2">${l ? `<div class="font-bold">${OUTCOMES.find(o => o.k === l.k)?.icon || '📞'} ${ago(new Date(l.t).getTime())} <span class="text-slate-400">· ${esc(l.by || '')}</span></div>${l.note ? `<div class="text-[11px] text-slate-500 truncate max-w-[200px]" title="${esc(l.note)}">“${esc(l.note)}”</div>` : ''}` : '<span class="text-slate-400">—</span>'}</td>
     <td class="px-2 font-bold ${late ? 'text-red-600' : 'text-slate-700'}">${nc ? `${late ? '⏰ ' : '📅 '}${fmtWhen(nc)}` : '—'}</td>
-    <td class="px-2 text-right whitespace-nowrap">${ed ? `<button class="cc-btn !py-1.5 !px-2.5 bg-orange-500 text-white" onclick="callCrm.open(${s.id})">📝</button>
+    <td class="px-2 text-right whitespace-nowrap">${ed ? `<button class="cc-btn !py-1.5 !px-2.5 bg-orange-500 text-white" onclick="callCrm.open(${s.id})">📝</button><button class="cc-btn !py-1.5 !px-2.5 text-white" style="background:#4f46e5" title="Buyurtma" onclick="callCrm.order(${s.id})">📦</button>
       ${s.callStatus !== 'Keldi' ? `<button class="cc-btn !py-1.5 !px-2.5 bg-emerald-500 text-white" title="Keldi" onclick="callCrm.came(${s.id})">✅ Keldi</button>` : '<span class="cc-badge" style="background:#d1fae5;color:#065f46">✅</span>'}` : ''}</td>
   </tr>`;
 }
@@ -799,7 +807,7 @@ Object.assign(C, {
     C.curId = null; render(true); if (v) { toastBig(`Xush kelibsiz, ${v}! 👋`, 'Bugun ham rekord qo‘yamiz 🚀'); sound('badge'); }
   },
   toggleSound() { C.sound = !C.sound; try { localStorage.setItem('callSound', C.sound ? '1' : '0'); } catch {} render(true); if (C.sound) sound('tick'); },
-  out(id, k) { const o = OUTCOMES.find(x => x.k === k); if (o.next === 'ask') { C.pending = k; render(true); setTimeout(() => document.getElementById('cc-next-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); return; } record(id, k); },
+  out(id, k) { const o = OUTCOMES.find(x => x.k === k); if (k === 'trial' && !C.skipOrder) { C.order(id, true); return; } C.skipOrder = false; if (o.next === 'ask') { C.pending = k; render(true); setTimeout(() => document.getElementById('cc-next-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); return; } record(id, k); },
   finish(kind) {
     if (!C.pending || C.curId == null) return;
     let nextAt = '';
@@ -809,7 +817,7 @@ Object.assign(C, {
   },
   cancelPending() { C.pending = null; render(true); },
   addNote(n) { C.note = (C.note ? C.note + ', ' : '') + n; const t = document.getElementById('cc-note'); if (t) { t.value = C.note; t.focus(); } },
-  dialed() { const s = (state.students || []).find(x => x.id === C.curId); if (s) { s.callLock = { by: me(), until: new Date(now() + 10 * 60000).toISOString() }; saveState(); } },
+  dialed(id) { const s = (state.students || []).find(x => x.id === (id ?? C.curId)); if (s) { s.callLock = { by: me(), until: new Date(now() + 10 * 60000).toISOString() }; saveState(); if (LS.get('callAutoRec', false) && REC.state !== 'rec') startRec(s.id); } },
   skip(id) { C.skipped.add(id); const s = (state.students || []).find(x => x.id === id); if (s && s.callLock?.by === me()) { delete s.callLock; saveState(); } C.curId = null; render(true); },
   unskip() { C.skipped.clear(); render(true); },
   jump(id) { const cur = (state.students || []).find(x => x.id === C.curId); if (cur && cur.callLock?.by === me()) delete cur.callLock; pickLead(id); render(true); },
@@ -1278,6 +1286,270 @@ Object.assign(C, {
     const r = await opsCall({ action: 'remove', id });
     if (!r.ok) return showToast(r.error, '⚠️');
     C.opsList = null; loadOps(); showToast('O‘chirildi', '🗑');
+  }
+});
+
+// =========================================================
+// 🎙 QO'NG'IROQNI YOZIB OLISH (mikrofon orqali) → call-recordings bucket
+// =========================================================
+const REC = { state: 'idle', sid: null, path: null, sec: 0, t0: 0, mr: null, chunks: [], stream: null, an: null, raf: 0 };
+function recHtml(sid) {
+  const on = REC.state === 'rec' && REC.sid === sid, up = REC.state === 'up' && REC.sid === sid, done = REC.path && REC.sid === sid;
+  const auto = LS.get('callAutoRec', false);
+  if (on) return `<div class="flex items-center gap-2"><span class="cc-recdot"></span><canvas id="cc-wave" width="90" height="26"></canvas><span class="cc-rectime font-black text-red-600 text-sm" data-t0="${REC.t0}">0:00</span><button class="cc-chip !bg-red-600 !text-white" onclick="callCrm.recStop()">⏹ To‘xtatish</button></div>`;
+  if (up) return `<span class="cc-chip">⏳ Yozuv saqlanmoqda…</span>`;
+  return `<div class="flex items-center gap-2">${done ? `<span class="cc-badge" style="background:#dcfce7;color:#166534">🎙 ${fmtSec(REC.sec)} yozildi — natijaga biriktiriladi</span>` : ''}<button class="cc-chip" onclick="callCrm.recStart(${sid})">🎙 Yozib olish</button>
+    <label class="cc-chip cursor-pointer" title="📞 bosilganda avtomatik yozadi"><input type="checkbox" ${auto ? 'checked' : ''} onchange="callCrm.autoRec(this.checked)"> avto</label></div>`;
+}
+const fmtSec = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+async function startRec(sid) {
+  if (REC.state === 'rec') return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return showToast('Bu brauzer ovoz yozishni qo‘llamaydi', '⚠️');
+  try { REC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } }); }
+  catch { return showToast('Mikrofonga ruxsat bering (brauzer manzil satrida 🎙)', '🎙'); }
+  const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(m => MediaRecorder.isTypeSupported(m)) || '';
+  REC.mr = new MediaRecorder(REC.stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
+  REC.chunks = []; REC.mr.ondataavailable = e => e.data.size && REC.chunks.push(e.data);
+  REC.mr.start(1000); REC.state = 'rec'; REC.sid = sid; REC.path = null; REC.t0 = now();
+  try { const ac = new (window.AudioContext || window.webkitAudioContext)(); const src = ac.createMediaStreamSource(REC.stream); REC.an = ac.createAnalyser(); REC.an.fftSize = 64; src.connect(REC.an); REC.ac = ac; } catch {}
+  sound('tick'); render(true); drawWave();
+}
+function drawWave() {
+  cancelAnimationFrame(REC.raf);
+  const loop = () => {
+    const cv = document.getElementById('cc-wave'), tm = document.querySelector('.cc-rectime');
+    if (tm) tm.textContent = fmtSec((now() - REC.t0) / 1000);
+    if (cv && REC.an) { const ctx = cv.getContext('2d'), d = new Uint8Array(REC.an.frequencyBinCount); REC.an.getByteFrequencyData(d); ctx.clearRect(0, 0, cv.width, cv.height); const n = 14, w = cv.width / n; for (let i = 0; i < n; i++) { const v = (d[i + 1] || 0) / 255, h = Math.max(3, v * cv.height); ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.roundRect(i * w + 1, (cv.height - h) / 2, w - 3, h, 2); ctx.fill(); } }
+    if (REC.state === 'rec') REC.raf = requestAnimationFrame(loop);
+  };
+  loop();
+}
+function stopRec() {
+  return new Promise(resolve => {
+    if (REC.state !== 'rec' || !REC.mr) return resolve(null);
+    REC.mr.onstop = async () => {
+      REC.stream?.getTracks().forEach(t => t.stop()); try { REC.ac?.close(); } catch {}
+      REC.sec = Math.round((now() - REC.t0) / 1000); REC.state = 'up'; render(true);
+      const blob = new Blob(REC.chunks, { type: REC.mr.mimeType || 'audio/webm' });
+      const ext = /ogg/.test(blob.type) ? 'ogg' : /mp4/.test(blob.type) ? 'm4a' : 'webm';
+      const path = `${dayKey()}/${String(me() || 'op').replace(/[^\w-]+/g, '_')}-${REC.sid}-${now()}.${ext}`;
+      let ok = false;
+      if (crm().sb?.storage && REC.sec >= 2) { const { error } = await crm().sb.storage.from('call-recordings').upload(path, blob, { contentType: blob.type.split(';')[0] }); ok = !error; if (error) showToast('Yozuv saqlanmadi: ' + error.message, '⚠️'); }
+      REC.path = ok ? path : null; REC.state = 'idle'; render(true); resolve(REC.path);
+    };
+    REC.mr.stop();
+  });
+}
+function audioOf(s, l) {
+  const log = l.id ? l : allLogs().find(x => x.sid === s.id && x.t === l.t && x.by === l.by);
+  const path = l.audio || log?.audio;
+  if (!path) return '';
+  const id = log?.id, ai = log?.ai;
+  return `<div class="mt-1.5 flex flex-wrap items-center gap-1.5"><button class="cc-chip !py-1" onclick="callCrm.play('${esc(path)}', this)">▶️ Tinglash ${l.sec || log?.sec ? fmtSec(l.sec || log.sec) : ''}</button>
+    ${id ? (ai ? `<button class="cc-chip !py-1" style="background:${scoreCol(ai.score)}22;color:${scoreCol(ai.score)}" onclick="callCrm.showAi(${id})">🤖 ${ai.score}/100</button>` : `<button class="cc-chip !py-1" onclick="callCrm.analyze(${id}, this)">🤖 AI tahlil</button>`) : ''}</div>`;
+}
+const scoreCol = v => v >= 80 ? '#059669' : v >= 60 ? '#d97706' : '#dc2626';
+
+// =========================================================
+// 🤖 AI TAHLIL va AI MURABBIY
+// =========================================================
+async function analyze(id, btn, force = false) {
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="cc-spin">🤖</span> Tahlil qilinmoqda…'; }
+  const { data, error } = await crm().sb.functions.invoke('call-ai', { body: { logId: id, force } });
+  const r = error ? { ok: false, error: error.message } : data;
+  if (!r?.ok) { showToast(r?.error || 'AI xatosi', '⚠️'); if (btn) { btn.disabled = false; btn.textContent = '🤖 AI tahlil'; } return; }
+  const l = C.logs.find(x => x.id === id); if (l) l.ai = r.ai;
+  showAi(id); render(true);
+}
+function showAi(id) {
+  const l = (C.logs || []).find(x => x.id === id); const a = l?.ai;
+  if (!a) return;
+  const c = scoreCol(a.score);
+  modal(`<div class="flex items-center gap-4"><div class="cc-ring" style="--p:${a.score};background:conic-gradient(${c} calc(var(--p)*1%),#f1f5f9 0)"><div style="background:#fff"><div class="text-2xl font-black" style="color:${c}">${a.score}</div><div class="text-[9px] font-black text-slate-400">/ 100</div></div></div>
+    <div class="flex-1"><div class="text-lg font-black">🤖 AI tahlil</div><div class="text-xs font-bold text-slate-500">${esc(l.by)} · ${fmtWhen(tms(l.t))} · ${esc(a.result || '')}</div><div class="text-sm font-semibold text-slate-700 mt-1">${esc(a.summary || '')}</div></div></div>
+    ${a.good?.length ? `<div class="mt-4"><div class="font-black text-sm text-emerald-700">✅ Yaxshi tomonlar</div>${a.good.map(g => `<div class="text-xs font-semibold mt-1">• ${esc(g)}</div>`).join('')}</div>` : ''}
+    ${a.mistakes?.length ? `<div class="mt-4"><div class="font-black text-sm text-rose-700">⚠️ Xatolar va to‘g‘ri variant</div>${a.mistakes.map(m => `<div class="mt-2 rounded-xl border border-rose-100 bg-rose-50/60 p-2.5"><div class="text-xs font-black text-rose-800">${esc(m.what)}</div><div class="text-xs font-semibold text-emerald-800 mt-1">💡 “${esc(m.better)}”</div></div>`).join('')}</div>` : ''}
+    ${a.objections?.length ? `<div class="mt-4"><div class="font-black text-sm text-indigo-700">🛡 E’tirozlar</div>${a.objections.map(o => `<div class="mt-2 text-xs"><div class="font-black">Mijoz: “${esc(o.said)}”</div><div class="font-semibold text-indigo-800">Javob: “${esc(o.answer)}”</div></div>`).join('')}</div>` : ''}
+    ${a.tip ? `<div class="mt-4 rounded-2xl p-3 text-sm font-black text-white" style="background:linear-gradient(135deg,#F2642A,#db2777)">🎯 ${esc(a.tip)}</div>` : ''}
+    ${a.transcript ? `<details class="mt-4"><summary class="text-xs font-black text-slate-500 cursor-pointer">📄 Suhbat matni</summary><div class="mt-2 text-xs whitespace-pre-wrap font-semibold text-slate-700 bg-slate-50 rounded-xl p-3 max-h-64 overflow-y-auto">${esc(a.transcript)}</div></details>` : ''}
+    <div class="mt-4 flex justify-between"><button class="cc-chip" onclick="callCrm.analyze(${id}, this, true)">🔄 Qayta tahlil</button><button class="cc-btn bg-slate-900 text-white" onclick="callCrm.closeM()">Yopish</button></div>`);
+}
+function coachHtml() {
+  const rows = new Map();
+  (C.logs || []).filter(l => l.ai && tms(l.t) >= now() - 14 * 86400000).forEach(l => {
+    const r = rows.get(l.by) || { name: l.by, n: 0, sum: 0, tags: new Map(), tips: [] };
+    r.n++; r.sum += l.ai.score; (l.ai.tags || []).forEach(t => r.tags.set(t, (r.tags.get(t) || 0) + 1)); if (l.ai.tip) r.tips.push(l.ai.tip);
+    rows.set(l.by, r);
+  });
+  const list = [...rows.values()].sort((a, b) => b.sum / b.n - a.sum / a.n);
+  const pending = (C.logs || []).filter(l => l.audio && !l.ai && (isAdmin() || l.by === me())).length;
+  return `<div class="cc-card p-5"><div class="flex items-center justify-between gap-2"><div class="font-black">🤖 AI murabbiy <span class="text-xs text-slate-400">(14 kun, tahlil qilingan yozuvlar)</span></div>
+    ${pending ? `<button class="cc-chip" onclick="callCrm.analyzeAll(this)">🤖 ${pending} ta yozuvni tahlil qilish</button>` : ''}</div>
+    ${list.length ? list.map(r => { const avg = Math.round(r.sum / r.n), top = [...r.tags.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3); return `<div class="mt-3 rounded-2xl border border-slate-100 p-3 ${r.name === me() ? 'bg-orange-50/50' : ''}">
+      <div class="flex items-center gap-3"><div class="font-black flex-1">${esc(r.name)}</div><span class="text-[11px] font-bold text-slate-400">${r.n} ta suhbat</span><span class="cc-badge" style="background:${scoreCol(avg)}1f;color:${scoreCol(avg)}">⭐ ${avg}/100</span></div>
+      <div class="h-2 rounded-full bg-slate-100 mt-2 overflow-hidden"><div style="width:${avg}%;height:100%;background:${scoreCol(avg)};border-radius:99px;transition:width 1s"></div></div>
+      ${top.length ? `<div class="mt-2 flex flex-wrap gap-1">${top.map(([t, c]) => `<span class="cc-badge" style="background:#fee2e2;color:#991b1b">⚠️ ${esc(t)} ×${c}</span>`).join('')}</div>` : '<div class="text-[11px] font-bold text-emerald-700 mt-2">Takrorlanuvchi xato yo‘q 👏</div>'}
+      ${r.tips[0] ? `<div class="text-[11px] font-semibold text-slate-600 mt-2">🎯 ${esc(r.tips[r.tips.length - 1])}</div>` : ''}</div>`; }).join('') : `<div class="text-xs text-slate-400 font-bold mt-2">Hali tahlil yo‘q. Qo‘ng‘iroqni 🎙 yozib oling va tarixda “🤖 AI tahlil”ni bosing.</div>`}
+  </div>`;
+}
+
+// =========================================================
+// 📦 BUYURTMA: filial → fan → ustoz → guruh → sinov sanasi (Edutizim guruhlaridan)
+// =========================================================
+const DAY_UZ = ['', 'Yak', 'Du', 'Se', 'Chor', 'Pay', 'Ju', 'Shan']; // Edutizim: 1 = yakshanba
+async function loadGroups() {
+  if (C.groups || C.groupsLoading || !crm().sb) return C.groups;
+  C.groupsLoading = true;
+  const { data } = await crm().sb.from('crm_edu_groups').select('id,name,data');
+  C.groupsLoading = false;
+  C.groups = (data || []).filter(g => (g.data?.state || 'active') === 'active').map(g => {
+    const d = g.data || {}, t = d.teacher || {};
+    return { id: String(g.id), name: g.name || d.name || '', branchId: String(d._branch?.id || d.branch?._id || ''), branch: String(d._branch?.name || d.branch?.name || '').replace(/\s*filiali?\s*$/i, ''),
+      course: d.course?.name || 'Boshqa', level: d.subCourse?.name || '', teacher: [t.firstName, t.lastName].filter(Boolean).join(' ') || '—',
+      days: d.courseDay?.days || [], dayTitle: d.courseDay?.title || '', start: d.courseShift?.startHour || '', end: d.courseShift?.endHour || '',
+      room: d.room?.name || '', seats: Number(d.room?.seats) || 0, students: Number(d.students) || 0, type: d.type || '' };
+  });
+  return C.groups;
+}
+function nextLessons(g, n = 4) {
+  const out = []; const [hh, mm] = String(g.start || '09:00').split(':').map(Number);
+  for (let i = 0; i < 21 && out.length < n; i++) {
+    const d = new Date(); d.setDate(d.getDate() + i); d.setHours(hh || 9, mm || 0, 0, 0);
+    if (g.days.includes(d.getDay() + 1) && d.getTime() > now()) out.push(d.getTime());
+  }
+  return out;
+}
+const daysTxt = g => g.days.length ? g.days.map(x => DAY_UZ[x]).join(', ') : g.dayTitle;
+async function orderModal(id, fromTrial = false) {
+  const s = (state.students || []).find(x => x.id === id);
+  if (!s) return;
+  C.ord = { id, fromTrial, br: '', course: '', teacher: '', gid: '', at: '' };
+  modal(`<div class="text-center py-8 text-sm font-black text-slate-500"><span class="cc-spin">📦</span> Edutizim guruhlari yuklanmoqda…</div>`);
+  await loadGroups();
+  drawOrder();
+}
+function drawOrder() {
+  const o = C.ord, s = (state.students || []).find(x => x.id === o.id), G = C.groups || [];
+  const brs = [...new Set(G.map(g => g.branch))].filter(Boolean);
+  if (!o.br && brs.length === 1) o.br = brs[0];
+  const g1 = G.filter(g => !o.br || g.branch === o.br);
+  const courses = [...new Set(g1.map(g => g.course))].sort();
+  const g2 = g1.filter(g => !o.course || g.course === o.course);
+  const teachers = [...new Set(g2.map(g => g.teacher))].sort();
+  const g3 = g2.filter(g => !o.teacher || g.teacher === o.teacher).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  const sel = G.find(g => g.id === o.gid);
+  const chip = (on, label, js) => `<button class="cc-chip ${on ? 'on' : ''}" onclick="${js}">${label}</button>`;
+  const step = (n, t, done, body) => `<div class="mt-4"><div class="flex items-center gap-2 text-xs font-black text-slate-500"><span class="w-5 h-5 rounded-full grid place-items-center text-[10px] text-white" style="background:${done ? '#10b981' : '#cbd5e1'}">${done ? '✓' : n}</span>${t}</div><div class="mt-2 flex flex-wrap gap-1.5">${body}</div></div>`;
+  const el = document.querySelector('#cc-m2 .cc-card');
+  if (!el) return;
+  el.classList.add('sm:max-w-2xl'); el.style.maxWidth = '680px';
+  el.innerHTML = `<div class="flex items-start justify-between gap-2"><div><div class="text-lg font-black">📦 Buyurtma · ${esc(s.fullName)}</div><div class="text-xs font-bold text-slate-500">${esc(s.className || '')} · 📞 ${esc(phoneOf(s))} · ma’lumotlar Edutizimdan</div></div><button class="text-2xl text-slate-400" onclick="callCrm.closeM()">✕</button></div>
+    ${!G.length ? '<div class="mt-4 text-sm font-bold text-rose-600">Edutizim guruhlari topilmadi (sinxronni tekshiring)</div>' : ''}
+    ${brs.length > 1 ? step(1, 'Filial', !!o.br, brs.map(b => chip(o.br === b, `🏢 ${esc(b)}`, `callCrm.ordSet('br','${esc(b)}')`)).join('')) : ''}
+    ${step(2, 'Fan / kurs', !!o.course, courses.map(c => chip(o.course === c, `📚 ${esc(c)}`, `callCrm.ordSet('course','${esc(c)}')`)).join(''))}
+    ${o.course ? step(3, 'Ustoz', !!o.teacher, teachers.map(t => { const n = g2.filter(g => g.teacher === t).length; return chip(o.teacher === t, `👩‍🏫 ${esc(t)} <span class="opacity-60">· ${n} guruh</span>`, `callCrm.ordSet('teacher','${esc(t)}')`); }).join('')) : ''}
+    ${o.teacher ? `<div class="mt-4"><div class="flex items-center gap-2 text-xs font-black text-slate-500"><span class="w-5 h-5 rounded-full grid place-items-center text-[10px] text-white" style="background:${sel ? '#10b981' : '#cbd5e1'}">${sel ? '✓' : 4}</span>Guruh</div>
+      <div class="mt-2 grid sm:grid-cols-2 gap-2">${g3.map(g => { const free = g.seats ? g.seats - g.students : null, full = free !== null && free <= 0, pct = g.seats ? Math.min(100, g.students / g.seats * 100) : 0; return `<button onclick="callCrm.ordSet('gid','${g.id}')" class="text-left rounded-2xl border-2 p-3 transition ${o.gid === g.id ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 hover:border-indigo-300'}">
+        <div class="text-xs font-black truncate">${esc(g.name)}</div><div class="text-[11px] font-bold text-slate-500 mt-0.5">🗓 ${esc(daysTxt(g))} · ⏰ ${esc(g.start)}–${esc(g.end)}</div>
+        <div class="text-[11px] font-bold text-slate-500">${g.level ? `🎓 ${esc(g.level)} · ` : ''}🚪 ${esc(g.room || '—')}</div>
+        <div class="mt-1.5 h-1.5 rounded-full bg-slate-100 overflow-hidden"><div style="width:${pct}%;height:100%;background:${full ? '#ef4444' : pct > 75 ? '#f59e0b' : '#10b981'}"></div></div>
+        <div class="text-[10px] font-black mt-1 ${full ? 'text-red-600' : 'text-emerald-700'}">${g.seats ? (full ? '🔴 To‘la' : `🟢 ${free} ta bo‘sh joy`) + ` · ${g.students}/${g.seats}` : `${g.students} o‘quvchi`}</div></button>`; }).join('')}</div></div>` : ''}
+    ${sel ? step(5, 'Sinov darsi', !!o.at, nextLessons(sel).map(t => chip(o.at == t, `📅 ${new Date(t).toLocaleDateString('uz-UZ', { weekday: 'short', day: '2-digit', month: '2-digit' })} ${sel.start}`, `callCrm.ordSet('at',${t})`)).join('') || '<span class="text-xs text-slate-400 font-bold">Dars kunlari aniqlanmadi</span>') : ''}
+    ${sel ? `<textarea id="ord-note" rows="2" class="cc-in w-full mt-3" placeholder="Izoh (masalan: onasi olib keladi)"></textarea>` : ''}
+    <div class="mt-4 flex flex-wrap justify-between gap-2">${o.fromTrial ? `<button class="cc-chip" onclick="callCrm.ordSkip()">Guruhsiz, faqat sana</button>` : '<span></span>'}
+      <button class="cc-btn text-white ${sel && o.at ? '' : 'opacity-40'}" style="background:linear-gradient(135deg,#2563eb,#7c3aed)" ${sel && o.at ? '' : 'disabled'} onclick="callCrm.ordSave()">✅ Buyurtma berish ${o.fromTrial ? '+30 XP' : ''}</button></div>`;
+}
+async function loadOrders() {
+  if (C.ordersLoading || !crm().sb) return;
+  C.ordersLoading = true;
+  const { data } = await crm().sb.from('crm_call_orders').select('*').gte('created_at', new Date(now() - 60 * 86400000).toISOString()).order('trial_at', { ascending: true }).limit(2000);
+  C.orders = data || []; C.ordersLoading = false;
+  if (!C.ordLive) C.ordLive = crm().sb.channel('call-orders').on('postgres_changes', { event: '*', schema: 'public', table: 'crm_call_orders' }, () => { C.ordersLoading = false; loadOrders(); }).subscribe();
+  if (currentTab === 'calls' && C.view === 'orders') render(false);
+}
+const ORD_ST = { new: ['🆕 Yangi', '#e0e7ff', '#3730a3'], came: ['✅ Keldi', '#d1fae5', '#065f46'], no_show: ['🙈 Kelmadi', '#fee2e2', '#991b1b'], enrolled: ['🎓 O‘qishga yozildi', '#fef3c7', '#92400e'], cancelled: ['✕ Bekor', '#f1f5f9', '#64748b'] };
+function ordersHtml() {
+  if (!C.orders) { loadOrders(); return '<div class="cc-card p-8 text-center text-sm font-black text-slate-400"><span class="cc-spin">📦</span> Yuklanmoqda…</div>'; }
+  const f = C.ordF || (C.ordF = { when: 'up', st: 'ALL', teacher: 'ALL' });
+  const d0 = startOfDay(), d1 = endOfDay();
+  let arr = C.orders.slice();
+  if (f.when === 'today') arr = arr.filter(o => o.trial_at && tms(o.trial_at) >= d0 && tms(o.trial_at) <= d1);
+  if (f.when === 'tom') arr = arr.filter(o => o.trial_at && tms(o.trial_at) > d1 && tms(o.trial_at) <= d1 + 86400000);
+  if (f.when === 'up') arr = arr.filter(o => !o.trial_at || tms(o.trial_at) >= d0);
+  if (f.when === 'past') arr = arr.filter(o => o.trial_at && tms(o.trial_at) < d0).reverse();
+  if (f.st !== 'ALL') arr = arr.filter(o => o.status === f.st);
+  if (f.teacher !== 'ALL') arr = arr.filter(o => o.teacher === f.teacher);
+  const teachers = [...new Set(C.orders.map(o => o.teacher).filter(Boolean))].sort();
+  const all = C.orders, cnt = st => all.filter(o => o.status === st).length;
+  const conv = all.length ? Math.round((cnt('came') + cnt('enrolled')) / all.length * 100) : 0;
+  const byT = new Map(); all.filter(o => o.trial_at && tms(o.trial_at) >= d0).forEach(o => byT.set(o.teacher, (byT.get(o.teacher) || 0) + 1));
+  const chip = (k, l) => `<button class="cc-chip ${f.when === k ? 'on' : ''}" onclick="callCrm.ordF.when='${k}';callCrm.render()">${l}</button>`;
+  return `
+  <div class="grid sm:grid-cols-4 gap-3">${[['📦', all.length, 'jami buyurtma', '#4f46e5'], ['📅', all.filter(o => o.trial_at && tms(o.trial_at) >= d0 && tms(o.trial_at) <= d1).length, 'bugun sinov', '#F2642A'], ['✅', cnt('came') + cnt('enrolled'), 'keldi', '#059669'], ['📈', conv + '%', 'kelish foizi', '#db2777']].map(([i, v, l, c]) => `<div class="cc-card p-4"><div class="text-2xl font-black" style="color:${c}">${i} ${v}</div><div class="text-[11px] font-black text-slate-500 uppercase">${l}</div></div>`).join('')}</div>
+  <div class="cc-card p-4 sm:p-5 space-y-3">
+    <div class="flex flex-wrap gap-2 items-center">${chip('up', 'Kelgusi')}${chip('today', 'Bugun')}${chip('tom', 'Ertaga')}${chip('past', 'O‘tgan')}${chip('all', 'Hammasi')}
+      <select class="cc-in" onchange="callCrm.ordF.st=this.value;callCrm.render()"><option value="ALL">Barcha holat</option>${Object.entries(ORD_ST).map(([k, [l]]) => `<option value="${k}" ${f.st === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <select class="cc-in" onchange="callCrm.ordF.teacher=this.value;callCrm.render()"><option value="ALL">Barcha ustozlar</option>${teachers.map(t => `<option ${f.teacher === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <button class="cc-btn bg-emerald-600 text-white ml-auto" onclick="callCrm.ordExcel()">📊 Excel</button></div>
+    ${byT.size ? `<div class="flex flex-wrap gap-1.5">${[...byT.entries()].sort((a, b) => b[1] - a[1]).map(([t, n]) => `<span class="cc-badge" style="background:#eef2ff;color:#3730a3">👩‍🏫 ${esc(t)}: ${n} ta sinov</span>`).join('')}</div>` : ''}
+    <div class="overflow-x-auto -mx-4 sm:mx-0"><table class="w-full text-xs min-w-[900px]"><thead><tr class="text-slate-400 uppercase text-[10px] border-b border-slate-200 text-left"><th class="py-2 px-2">Sinov</th><th class="px-2">O‘quvchi</th><th class="px-2">Fan / ustoz</th><th class="px-2">Guruh</th><th class="px-2">Operator</th><th class="px-2">Holat</th></tr></thead><tbody>
+      ${arr.map(o => { const [l, bg, fg] = ORD_ST[o.status] || ORD_ST.new; return `<tr class="cc-row border-b border-slate-100">
+        <td class="py-2 px-2 font-black whitespace-nowrap">${o.trial_at ? fmtWhen(tms(o.trial_at)) : '—'}</td>
+        <td class="px-2"><div class="font-black">${esc(o.student_name)}</div><a class="text-emerald-700 font-bold" href="${telHref(o.phone)}">📞 ${esc(o.phone || '')}</a> <span class="text-slate-400">${esc(o.class_name || '')}</span></td>
+        <td class="px-2"><div class="font-bold">${esc(o.course || '')}${o.level ? ` · ${esc(o.level)}` : ''}</div><div class="text-slate-500">👩‍🏫 ${esc(o.teacher || '')}</div></td>
+        <td class="px-2"><div class="font-bold">${esc(o.group_name || '—')}</div><div class="text-slate-500">${esc(o.days || '')} ${esc(o.time || '')} · ${esc(o.branch || '')} ${o.room ? '· 🚪 ' + esc(o.room) : ''}</div>${o.note ? `<div class="text-slate-500">“${esc(o.note)}”</div>` : ''}</td>
+        <td class="px-2 font-bold">${esc(o.op || '')}</td>
+        <td class="px-2"><select class="cc-in !py-1 !px-2 !text-xs" style="background:${bg};color:${fg}" onchange="callCrm.ordStatus(${o.id},this.value)">${Object.entries(ORD_ST).map(([k, [lb]]) => `<option value="${k}" ${o.status === k ? 'selected' : ''}>${lb}</option>`).join('')}</select></td></tr>`; }).join('') || '<tr><td colspan="6" class="py-10 text-center text-slate-400 font-bold">Buyurtma yo‘q</td></tr>'}
+    </tbody></table></div>
+  </div>`;
+}
+
+Object.assign(C, {
+  recStart: id => startRec(id),
+  recStop: () => stopRec(),
+  autoRec(v) { LS.set('callAutoRec', !!v); showToast(v ? '📞 bosilganda avtomatik yoziladi' : 'Avto-yozish o‘chirildi', '🎙'); },
+  async play(path, btn) {
+    const { data, error } = await crm().sb.storage.from('call-recordings').createSignedUrl(path, 3600);
+    if (error) return showToast(error.message, '⚠️');
+    const a = document.createElement('audio'); a.src = data.signedUrl; a.controls = true; a.autoplay = true; a.className = 'w-full mt-1 h-9';
+    btn.replaceWith(a);
+  },
+  analyze: (id, btn, force) => analyze(id, btn, force),
+  showAi,
+  async analyzeAll(btn) {
+    const list = (C.logs || []).filter(l => l.audio && !l.ai && (isAdmin() || l.by === me())).slice(-20);
+    for (let i = 0; i < list.length; i++) { btn.textContent = `🤖 ${i + 1}/${list.length}…`; const { data } = await crm().sb.functions.invoke('call-ai', { body: { logId: list[i].id } }); if (data?.ok) list[i].ai = data.ai; }
+    render(true); toastBig('🤖 Tahlil tugadi', `${list.length} ta suhbat`);
+  },
+  order: (id, fromTrial) => orderModal(id, fromTrial),
+  ordSet(k, v) { const o = C.ord; o[k] = v; if (k === 'br') { o.course = o.teacher = o.gid = ''; o.at = ''; } if (k === 'course') { o.teacher = o.gid = ''; o.at = ''; } if (k === 'teacher') { o.gid = ''; o.at = ''; const g = (C.groups || []).filter(g => g.teacher === v && g.course === o.course && (!o.br || g.branch === o.br)); if (g.length === 1) { o.gid = g[0].id; o.at = nextLessons(g[0])[0] || ''; } } if (k === 'gid') { const g = (C.groups || []).find(x => x.id === v); o.at = g ? nextLessons(g)[0] || '' : ''; } drawOrder(); },
+  ordSkip() { closeM(); C.skipOrder = true; C.out(C.ord.id, 'trial'); },
+  async ordSave() {
+    const o = C.ord, s = (state.students || []).find(x => x.id === o.id), g = (C.groups || []).find(x => x.id === o.gid);
+    if (!s || !g || !o.at) return;
+    const note = document.getElementById('ord-note')?.value.trim() || '';
+    const row = { op: me() || null, student_id: s.id, school_id: s.schoolId || crm().schoolId || null, student_name: s.fullName, phone: phoneOf(s), class_name: s.className || null, branch_id: g.branchId, branch: g.branch, course: g.course, level: g.level || null, teacher: g.teacher, group_id: g.id, group_name: g.name, days: daysTxt(g), time: `${g.start}–${g.end}`, room: g.room || null, trial_at: new Date(Number(o.at)).toISOString(), note: note || null };
+    const { error } = await crm().sb.from('crm_call_orders').insert(row);
+    if (error) return showToast('Buyurtma saqlanmadi: ' + error.message, '⚠️');
+    s.order = { course: g.course, teacher: g.teacher, group: g.name, at: row.trial_at };
+    closeM();
+    const remind = Math.max(now() + 30 * 60000, Number(o.at) - 3 * 3600000);
+    if (o.fromTrial || s.callStatus !== 'Sinov darsiga yozildi') record(s.id, 'trial', { nextAt: new Date(remind).toISOString(), note: [`📦 ${g.course} · ${g.teacher} · ${g.name} · ${fmtWhen(Number(o.at))}`, note].filter(Boolean).join(' — ') });
+    else { saveState(); render(true); }
+    toastBig('📦 Buyurtma berildi!', `${g.teacher} · ${fmtWhen(Number(o.at))}`);
+    C.orders = null;
+  },
+  async ordStatus(id, st) {
+    const { error } = await crm().sb.from('crm_call_orders').update({ status: st, updated_at: new Date().toISOString() }).eq('id', id);
+    if (error) return showToast(error.message, '⚠️');
+    const o = C.orders.find(x => x.id === id); if (o) o.status = st;
+    if (st === 'came' || st === 'enrolled') { const s = (state.students || []).find(x => x.id === o?.student_id); if (s && s.callStatus !== 'Keldi') record(s.id, 'came', { noNext: true }); else { confetti(120); sound('win'); } }
+    render(true);
+  },
+  ordExcel() {
+    if (!window.XLSX) return alert('Excel kutubxonasi yuklanmadi');
+    const rows = (C.orders || []).map(o => ({ 'Sinov': o.trial_at ? new Date(o.trial_at).toLocaleString('uz-UZ') : '', 'O‘quvchi': o.student_name, 'Telefon': o.phone, 'Sinf': o.class_name, 'Filial': o.branch, 'Fan': o.course, 'Daraja': o.level, 'Ustoz': o.teacher, 'Guruh': o.group_name, 'Kunlar': o.days, 'Vaqt': o.time, 'Xona': o.room, 'Operator': o.op, 'Holat': (ORD_ST[o.status] || [o.status])[0], 'Izoh': o.note }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Buyurtmalar'); XLSX.writeFile(wb, `Buyurtmalar_${dayKey()}.xlsx`);
   }
 });
 
