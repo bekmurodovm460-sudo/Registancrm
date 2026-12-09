@@ -1,0 +1,207 @@
+// =========================================================
+// 💰 Edutizim aktiv o'quvchilardan to'lov olish (faqat admin)
+//   Ro'yxat: crm_edu_students (_state = active), summa = qarz (|balans|)
+//   Yozish: edutizim-sync → kassaPay (Edutizim kassasi + o'quvchi balansi)
+// =========================================================
+const crm = () => window.crm || {};
+const sb = () => crm().sb;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const som = n => Math.round(Number(n) || 0).toLocaleString('ru-RU').replace(/,/g, ' ');
+const LS = {
+  get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } }
+};
+const toast = (m, i = '💰') => (window.showToast ? showToast(m, i) : alert(m));
+const call = async (body) => {
+  if (window.crmInvoke) { const { data, error } = await crmInvoke('edutizim-sync', body); return data || { ok: false, error: error?.message || 'Xatolik' }; }
+  const { data, error } = await sb().functions.invoke('edutizim-sync', { body });
+  return data || { ok: false, error: error?.message || 'Xatolik' };
+};
+const MONTHS = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentyabr', 'Oktyabr', 'Noyabr', 'Dekabr'];
+const MAIN = { phone: '', name: 'Asosiy akkaunt' };
+
+const P = window.__eduPay = window.__eduPay || { rows: null, q: '', br: LS.get('epBr', ''), debtOnly: true, meta: {}, accs: null, paid: {}, cur: null, busy: false };
+
+async function loadRows() {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb().from('crm_edu_students')
+      .select('id,full_name,phone,groups,balance:data->balance,branch:data->_branch,lastPaid:data->>lastPaidAt')
+      .eq('data->>_state', 'active').order('full_name').range(from, from + 999);
+    if (error) { console.warn('edupay', error.message); break; }
+    out.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  P.rows = out.map(r => ({ ...r, balance: Number(r.balance) || 0, brId: String(r.branch?.id || ''), brName: String(r.branch?.name || '').replace(/^Qarshi\s*/i, '').replace(/\s*filiali$/i, '') }));
+}
+async function loadAccs() {
+  if (P.accs) return P.accs;
+  const r = await call({ action: 'eduAccounts' }).catch(() => ({}));
+  P.accs = (r.accounts || []).filter(a => a.ok);
+  return P.accs;
+}
+const accsFor = br => (P.accs || []).filter(a => !(a.branches || []).length || a.branches.some(b => String(b.id) === String(br)));
+// Asosiy akkaunt faqat Globus'ni ko'radi — boshqa filialda faqat xodim akkaunti
+const mainSees = br => !P.mainBranches || P.mainBranches.includes(String(br));
+const byList = br => [...(mainSees(br) ? [MAIN] : []), ...accsFor(br)];
+const byCur = br => { const ph = LS.get('epBy', ''); const l = byList(br); return l.find(a => a.phone === ph) || l[0] || null; };
+
+async function loadMeta(br) {
+  if (P.meta[br]) return P.meta[br];
+  const r = await call({ action: 'kassaMeta', branchId: br });
+  if (!r.ok) throw new Error(r.error || 'Kassa ma’lumoti olinmadi');
+  P.meta[br] = r;
+  return r;
+}
+
+// ---------- ro'yxat ----------
+function listHtml() {
+  if (!P.rows) return '<div class="text-sm font-bold text-slate-500">⏳ Aktiv o‘quvchilar yuklanmoqda…</div>';
+  const branches = [...new Map(P.rows.map(r => [r.brId, r.brName])).entries()].filter(([id]) => id);
+  const q = P.q.toLowerCase();
+  const nm = r => (window.crmPlainName ? (crmPlainName(r.full_name) || r.full_name) : r.full_name);
+  const scope = P.rows.filter(r => !P.br || r.brId === P.br);
+  const debtors = scope.filter(r => r.balance < 0);
+  const list = scope.filter(r => (!P.debtOnly || r.balance < 0) && (!q || `${r.full_name} ${nm(r)} ${r.phone} ${r.groups}`.toLowerCase().includes(q)))
+    .sort((a, b) => a.balance - b.balance);
+  const chip = (on, label, js) => `<button onclick="${js}" class="px-3 py-1.5 rounded-xl text-xs font-black border ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}">${label}</button>`;
+  return `
+    <div class="flex items-center justify-between gap-2 flex-wrap">
+      <h2 class="text-lg font-black text-slate-900">💰 To‘lov olish · aktiv o‘quvchilar</h2>
+      <button onclick="crmEduPay.reload()" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-black">🔄 Yangilash</button>
+    </div>
+    <div class="grid grid-cols-3 gap-2 mt-3">
+      <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200"><div class="text-[10px] font-black uppercase text-slate-500">Aktiv</div><div class="text-xl font-black">${scope.length}</div></div>
+      <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200"><div class="text-[10px] font-black uppercase text-rose-600">Qarzdor</div><div class="text-xl font-black text-rose-700">${debtors.length}</div></div>
+      <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200"><div class="text-[10px] font-black uppercase text-rose-600">Jami qarz</div><div class="text-xl font-black text-rose-700">${som(-debtors.reduce((a, r) => a + r.balance, 0))}</div></div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 mt-3">
+      ${chip(!P.br, 'Hammasi', "crmEduPay.setBr('')")}
+      ${branches.map(([id, n]) => chip(P.br === id, esc(n), `crmEduPay.setBr('${esc(id)}')`)).join('')}
+      <label class="flex items-center gap-1.5 text-xs font-bold ml-1"><input type="checkbox" ${P.debtOnly ? 'checked' : ''} onchange="crmEduPay.setDebt(this.checked)"> faqat qarzdorlar</label>
+      <input id="ep-q" value="${esc(P.q)}" oninput="crmEduPay.search(this.value)" placeholder="Ism / telefon / guruh" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white ml-auto">
+    </div>
+    <div class="overflow-x-auto max-h-[560px] mt-3"><table class="w-full text-xs">
+      <thead class="sticky top-0 bg-white"><tr class="text-left text-slate-500 border-b"><th class="py-2">O‘quvchi</th><th>Guruh</th><th>Telefon</th><th class="text-right">Balans</th><th>Oxirgi to‘lov</th><th></th></tr></thead>
+      <tbody>${list.slice(0, 400).map(r => {
+        const paid = P.paid[r.id];
+        return `<tr class="border-b border-slate-100 ${paid ? 'bg-emerald-50' : ''}">
+          <td class="py-1.5 font-black">${esc(nm(r))}<div class="text-[10px] text-slate-400 font-bold">${esc(r.brName)}</div></td>
+          <td class="max-w-[180px] truncate" title="${esc(r.groups)}">${esc(r.groups || '—')}</td>
+          <td class="font-mono whitespace-nowrap">${esc(r.phone || '')}</td>
+          <td class="text-right font-black whitespace-nowrap ${r.balance < 0 ? 'text-rose-600' : 'text-emerald-700'}">${som(r.balance)}</td>
+          <td class="text-slate-400 whitespace-nowrap">${r.lastPaid ? new Date(r.lastPaid).toLocaleDateString('ru-RU') : '—'}</td>
+          <td class="text-right whitespace-nowrap py-1">${paid ? `<span class="text-emerald-700 font-black">✅ ${som(paid)}</span> ` : ''}<button onclick="crmEduPay.open('${esc(r.id)}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-black">💰 To‘lov olish</button></td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="6" class="py-6 text-center text-slate-400 font-bold">Topilmadi</td></tr>'}</tbody>
+    </table></div>
+    ${list.length > 400 ? `<div class="text-[11px] text-slate-400 mt-1">Birinchi 400 tasi ko‘rsatildi — qidiruvdan foydalaning.</div>` : ''}`;
+}
+function draw() { const el = document.getElementById('edu-pay'); if (el) el.innerHTML = listHtml(); }
+
+// ---------- to'lov oynasi ----------
+function modalHtml() {
+  const c = P.cur, r = c.row, m = c.meta;
+  const chips = (list, key, sel) => list.map(x => `<button type="button" onclick="crmEduPay.set('${key}','${esc(x.id)}')" class="px-3 py-1.5 rounded-xl text-xs font-black border ${x.id === sel ? 'text-white border-transparent' : 'bg-white text-slate-700 border-slate-300'}" ${x.id === sel ? 'style="background:#059669"' : ''}>${x.id === sel ? '✓ ' : ''}${esc(x.name)}</button>`).join('');
+  const by = byList(r.brId), cur = byCur(r.brId);
+  const nm = window.crmPlainName ? (crmPlainName(r.full_name) || r.full_name) : r.full_name;
+  return `
+  <div class="bg-white w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl shadow-2xl p-5">
+    <div class="flex items-start justify-between gap-2"><h3 class="text-lg font-black">💰 To‘lovni Edutizimga yopish</h3><button onclick="crmEduPay.close()" class="w-8 h-8 rounded-xl bg-slate-100 font-black">✕</button></div>
+    <div class="mt-3 p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold space-y-1">
+      <div class="text-sm font-black">🎓 ${esc(nm)}</div>
+      <div>📞 ${esc(r.phone || '—')} · 🏢 ${esc(r.brName)}</div>
+      <div>👥 ${esc(r.groups || 'guruhsiz')}</div>
+      <div>Joriy balans: <b class="${r.balance < 0 ? 'text-rose-600' : 'text-emerald-700'}">${som(r.balance)} so‘m</b>${r.balance < 0 ? ` · qarz <b class="text-rose-600">${som(-r.balance)}</b>` : ''}</div>
+    </div>
+    ${!m ? `<div class="mt-4 text-sm font-bold ${c.err ? 'text-rose-600' : 'text-slate-500'}">${c.err ? '⚠️ ' + esc(c.err) : '⏳ Kassa ma’lumotlari yuklanmoqda…'}</div>` : `
+    <label class="block mt-4 text-[10px] font-black uppercase text-slate-500">Summa (so‘m)</label>
+    <input id="ep-amt" inputmode="numeric" value="${c.amount ? som(c.amount) : ''}" oninput="crmEduPay.amt(this)" class="mt-1 w-full px-3 py-3 rounded-xl border-2 border-slate-300 text-2xl font-black">
+    <div class="text-[11px] text-slate-500 font-bold mt-1">To‘lovdan keyingi balans: <b id="ep-after">${som(r.balance + (c.amount || 0))}</b></div>
+    <label class="block mt-3 text-[10px] font-black uppercase text-slate-500">To‘lov usuli</label>
+    <div class="flex flex-wrap gap-1.5 mt-1">${chips(m.methods, 'methodId', c.methodId)}</div>
+    <label class="block mt-3 text-[10px] font-black uppercase text-slate-500">Kirim turi</label>
+    <div class="flex flex-wrap gap-1.5 mt-1">${chips(m.types.filter(t => t.type === 'payIn'), 'typeId', c.typeId)}</div>
+    ${m.cashboxes.length > 1 ? `<label class="block mt-3 text-[10px] font-black uppercase text-slate-500">Kassa</label><div class="flex flex-wrap gap-1.5 mt-1">${chips(m.cashboxes.filter(x => !x.frozen), 'cashboxId', c.cashboxId)}</div>` : ''}
+    <label class="block mt-3 text-[10px] font-black uppercase text-slate-500">Izoh</label>
+    <input id="ep-com" value="${esc(c.comment)}" oninput="crmEduPay.com(this.value)" maxlength="200" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold">
+    <div class="mt-3 rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3 text-xs font-bold">
+      <div class="flex flex-wrap items-center gap-1.5"><span class="text-slate-600">👤 Kim tomondan kiritilsin:</span>
+      ${P.accs ? (by.length ? by.map(a => `<button type="button" onclick="crmEduPay.setBy('${esc(a.phone)}')" class="px-2.5 py-1 rounded-xl border text-xs font-black ${cur && a.phone === cur.phone ? 'text-white border-transparent' : 'bg-white border-slate-300'}" ${cur && a.phone === cur.phone ? 'style="background:#059669"' : ''}>${cur && a.phone === cur.phone ? '✓ ' : ''}${esc(a.name)}</button>`).join('') : '<span class="text-rose-600">Bu filialga ulangan akkaunt yo‘q</span>') : '<span class="text-slate-400">yuklanmoqda…</span>'}</div>
+    </div>
+    <div class="mt-3 text-[11px] text-slate-500 font-semibold">Edutizim kassasiga kirim yoziladi va summa o‘quvchi balansiga tushadi. Xato bo‘lsa Edutizim → Kassa’da bekor qilinadi.</div>
+    <div class="mt-4 flex justify-end gap-2">
+      <button onclick="crmEduPay.close()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-xs font-black">Bekor</button>
+      <button id="ep-go" onclick="crmEduPay.pay()" ${P.busy ? 'disabled' : ''} class="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black">${P.busy ? '⏳ Yozilmoqda…' : '✅ To‘lovni yopish'}</button>
+    </div>`}
+  </div>`;
+}
+function drawModal() {
+  let el = document.getElementById('ep-modal');
+  if (!P.cur) { el?.remove(); return; }
+  if (!el) {
+    document.body.insertAdjacentHTML('beforeend', '<div id="ep-modal" class="fixed inset-0 z-[95] bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target===this)crmEduPay.close()"></div>');
+    el = document.getElementById('ep-modal');
+  }
+  el.innerHTML = modalHtml();
+}
+function pickDefaults(c) {
+  const m = c.meta, saved = LS.get('epPick:' + c.row.brId, {});
+  const ins = m.types.filter(t => t.type === 'payIn');
+  const has = (list, id) => id && list.some(x => x.id === id);
+  c.methodId = has(m.methods, saved.methodId) ? saved.methodId : (m.methods.find(x => /naqd/i.test(x.name)) || m.methods[0] || {}).id;
+  c.typeId = has(ins, saved.typeId) ? saved.typeId : (ins.find(t => /student|course|o.?quvchi|kurs|to.?lov/i.test(`${t.subtype} ${t.name}`)) || ins[0] || {}).id;
+  const boxes = m.cashboxes.filter(x => !x.frozen);
+  c.cashboxId = has(boxes, saved.cashboxId) ? saved.cashboxId : (boxes.find(x => x.main) || boxes[0] || {}).id;
+}
+
+window.crmEduPay = {
+  async mount() {
+    if (crm().role !== 'admin') return;
+    draw();
+    if (!P.rows) { await loadRows(); draw(); }
+    if (!P.accs) loadAccs();
+    if (!P.mainBranches) call({ action: 'test' }).then(r => { if (r?.ok) P.mainBranches = (r.branches || []).map(b => String(b.id)); }).catch(() => {});
+  },
+  async reload() { P.rows = null; draw(); await loadRows(); draw(); },
+  setBr(id) { P.br = id; LS.set('epBr', id); draw(); },
+  setDebt(v) { P.debtOnly = v; draw(); },
+  search(v) { P.q = v; draw(); const i = document.getElementById('ep-q'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } },
+  async open(id) {
+    const row = (P.rows || []).find(r => r.id === id);
+    if (!row) return;
+    P.cur = { row, meta: null, err: '', amount: row.balance < 0 ? -row.balance : 0, comment: `${MONTHS[new Date().getMonth()]} to‘lovi · CRM` };
+    drawModal();
+    if (!P.accs) loadAccs().then(() => P.cur && drawModal());
+    try { const m = await loadMeta(row.brId); if (P.cur?.row === row) { P.cur.meta = m; pickDefaults(P.cur); drawModal(); } }
+    catch (e) { if (P.cur?.row === row) { P.cur.err = e.message; drawModal(); } }
+  },
+  close() { if (P.busy) return; P.cur = null; drawModal(); },
+  set(key, v) { const c = P.cur; if (!c) return; c[key] = v; LS.set('epPick:' + c.row.brId, { methodId: c.methodId, typeId: c.typeId, cashboxId: c.cashboxId }); drawModal(); },
+  setBy(ph) { LS.set('epBy', ph); drawModal(); },
+  amt(el) { const v = Number(String(el.value).replace(/\D/g, '')) || 0; P.cur.amount = v; el.value = v ? som(v) : ''; const a = document.getElementById('ep-after'); if (a) a.textContent = som(P.cur.row.balance + v); },
+  com(v) { P.cur.comment = v; },
+  async pay() {
+    const c = P.cur; if (!c || P.busy) return;
+    const r = c.row, by = byCur(r.brId);
+    if (!(c.amount >= 1000)) return toast('Summani kiriting (kamida 1 000)', '⚠️');
+    if (!c.methodId || !c.typeId || !c.cashboxId) return toast('To‘lov usuli, turi va kassani tanlang', '⚠️');
+    if (!by) return toast('Bu filialga ulangan Edutizim akkaunti yo‘q', '⚠️');
+    const method = c.meta.methods.find(x => x.id === c.methodId)?.name || '';
+    const nm = window.crmPlainName ? (crmPlainName(r.full_name) || r.full_name) : r.full_name;
+    if (!confirm(`${nm}\n${som(c.amount)} so‘m · ${method}\nKim tomondan: ${by.name}\n\nEdutizim kassasiga yoziladi. Tasdiqlaysizmi?`)) return;
+    P.busy = true; drawModal();
+    const body = { action: 'kassaPay', kind: 'in', branchId: r.brId, studentId: r.id, amount: c.amount, cashboxId: c.cashboxId, paymentTransactionId: c.typeId, paymentMethodId: c.methodId, comment: c.comment, asPhone: by.phone || undefined, byName: by.name, dry: !!window.__eduPayDry };
+    let res = await call(body).catch(e => ({ ok: false, error: e.message }));
+    if (!res.ok && res.duplicate && confirm(`${res.error}.\nBaribir yana yozilsinmi?`)) res = await call({ ...body, force: true }).catch(e => ({ ok: false, error: e.message }));
+    P.busy = false;
+    if (!res.ok) { drawModal(); return toast(res.error || 'Yozilmadi', '⚠️'); }
+    if (!res.dry) {
+      r.balance = res.balance != null ? Number(res.balance) : r.balance + c.amount;
+      r.lastPaid = new Date().toISOString();
+      P.paid[r.id] = (P.paid[r.id] || 0) + c.amount;
+    }
+    toast(`${res.dry ? '🧪 (sinov) ' : ''}To‘lov yopildi: ${nm} · ${som(c.amount)} so‘m · ${by.name}`, '✅');
+    P.cur = null; drawModal(); draw();
+  }
+};

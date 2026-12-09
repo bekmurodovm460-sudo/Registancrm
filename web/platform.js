@@ -1329,7 +1329,8 @@ async function renderEdutizimTab() {
           </div>
         `)}
       </div>
-      <div class="lg:col-span-2">
+      <div class="lg:col-span-2 space-y-5">
+        ${isAdmin() ? card('<div id="edu-pay"></div>') : ''}
         ${card(`
           <div class="flex items-center justify-between gap-2 flex-wrap mb-3">
             <h2 class="text-lg font-black text-slate-900">🎓 Edutizim o‘quvchilari (${eduRows.length})</h2>
@@ -1346,6 +1347,7 @@ async function renderEdutizimTab() {
         `)}
       </div>
     </div>`;
+  if (isAdmin()) window.crmEduPay?.mount();
 }
 window.crmEduSearch = v => { eduSearch = v; renderEdutizimTab().then(() => { const i = document.querySelector('#tab-edutizim input[oninput]'); i.focus(); i.setSelectionRange(v.length, v.length); }); };
 window.crmSaveEdu = async () => {
