@@ -31,7 +31,7 @@ const Q = window.__eduProm = window.__eduProm || { list: null, filter: 'pending'
 
 // ---------- ma'lumot ----------
 async function load(force = false) {
-  if (!crm().sb || crm().role !== 'admin') return Q.list;
+  if (!crm().sb || !['admin', 'finance'].includes(crm().role)) return Q.list;
   if (Q.list && !force) return Q.list;
   if (Q.loading) return Q.loading;
   Q.loading = (async () => {
@@ -261,7 +261,7 @@ function drawModal() {
 }
 
 window.crmEduPromise = {
-  load, chip, badge, viewHtml, afterDraw,
+  load, chip, badge, viewHtml, afterDraw, confetti,
   filter(k) { Q.filter = k; Q.day = null; window.crmEduPay?.redraw(); },
   day(d) { Q.day = Q.day === d ? null : d; window.crmEduPay?.redraw(); },
   open(id) {
