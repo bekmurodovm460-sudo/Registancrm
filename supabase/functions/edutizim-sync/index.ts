@@ -348,6 +348,41 @@ async function kassaPay(base: string, headers: Record<string, string>, b: any) {
   }
   return { ok: true, id: out?.data?._id || null, balance, by };
 }
+// 🤝 To'lov va'dasi: CRM'da yoziladi + Edutizimdagi "To'lov sanasi" (paymentDate) va'da kuniga o'rnatiladi
+async function promisePay(base: string, headers: Record<string, string>, b: any) {
+  const due = String(b.dueDate || '').slice(0, 10);
+  if (!b.studentId || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return { ok: false, error: 'O‘quvchi va sana kerak' };
+  const today = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+  if (due < today) return { ok: false, error: 'Sana o‘tib ketgan' };
+  const by = b.byName || null;
+  if (b.dry) {
+    const cur = await getStudent(base, headers, String(b.studentId));
+    return { ok: true, dry: true, by, payload: studentPutPayload(cur, new Date(`${due}T00:00:00+05:00`).toISOString()) };
+  }
+  await admin.from('crm_edu_promises').update({ status: 'replaced' }).eq('student_id', String(b.studentId)).eq('status', 'pending');
+  const { data: row, error } = await admin.from('crm_edu_promises').insert({
+    student_id: String(b.studentId), branch_id: b.branchId || null, full_name: b.fullName || null,
+    amount: Math.max(0, Math.round(Number(b.amount) || 0)), due_date: due, note: b.note || null, by_name: by, by_phone: b.asPhone || null
+  }).select('*').single();
+  if (error) return { ok: false, error: error.message };
+  let eduOk = false, eduErr: string | null = null;
+  if (b.writeEdu !== false) {
+    try {
+      const cur = await getStudent(base, headers, String(b.studentId));
+      const payload = studentPutPayload(cur, new Date(`${due}T00:00:00+05:00`).toISOString());
+      const r = await fetch(`${base}/student-list/student`, { method: 'PUT', headers, body: JSON.stringify(payload) });
+      const j = await r.json().catch(() => ({}));
+      eduOk = r.ok && (!j?.code || j.code === 0);
+      if (!eduOk) eduErr = `${r.status} ${j?.message || ''}`.trim();
+      else {
+        const { data: st } = await admin.from('crm_edu_students').select('data').eq('id', String(b.studentId)).maybeSingle();
+        if (st?.data) await admin.from('crm_edu_students').update({ data: { ...st.data, paymentDate: payload.paymentDate } }).eq('id', String(b.studentId));
+      }
+    } catch (e) { eduErr = String((e as Error).message || e).slice(0, 300); }
+    await admin.from('crm_edu_promises').update({ edu_date_ok: eduOk, edu_error: eduErr }).eq('id', row.id);
+  }
+  return { ok: true, promise: { ...row, edu_date_ok: eduOk, edu_error: eduErr }, eduOk, eduError: eduErr, by };
+}
 // Kassa tarixi: POST /cashbox/payments-pagin {page, limit, cashboxId, dateFrom, dateTo, type?}
 async function kassaTx(base: string, headers: Record<string, string>, b: any) {
   const filter: Record<string, unknown> = { cashboxId: b.cashboxId, dateFrom: b.dateFrom, dateTo: b.dateTo, type: b.type || undefined };
@@ -873,7 +908,10 @@ async function paymentDates(base: string, headers: Record<string, string>, b: an
   if (Array.isArray(b.ids) && b.ids.length) q = q.in('id', b.ids.map(String));
   const { data: all, error } = await q;
   if (error) throw error;
-  const act = (all || []).filter((x: any) => (x.data?.groupsList || []).some((g: any) => g?.state === 'active'));
+  // Kutilayotgan to'lov va'dasi bor o'quvchilar — "To'lov sanasi" va'da kuni bo'lib qoladi
+  const { data: prom } = await admin.from('crm_edu_promises').select('student_id').eq('status', 'pending');
+  const promised = new Set((prom || []).map((p: any) => String(p.student_id)));
+  const act = (all || []).filter((x: any) => !promised.has(String(x.id)) && (x.data?.groupsList || []).some((g: any) => g?.state === 'active'));
   const off = Number(b.offset) || 0;
   const studs = b.ids?.length ? act : act.slice(off, off + Math.min(Number(b.limit) || 20, 60));
   // Guruh narxi (1 dars) va holati — /teacher-students-pagin; dars kunlari — CRM'dagi guruh nusxasi
@@ -941,13 +979,13 @@ Deno.serve(async req => {
   const started = Date.now();
   try {
     // Yozuvchi amallar xodimning shaxsiy Edutizim akkaunti orqali (bo'lsa) — Edutizim'da uning nomi bilan tushadi
-    const WRITE = new Set(['comment', 'kassaPay', 'kassaCancel', 'sendSms', 'changePrice', 'bellDelete', 'pushLead', 'pushTrial']);
+    const WRITE = new Set(['comment', 'kassaPay', 'promise', 'kassaCancel', 'sendSms', 'changePrice', 'bellDelete', 'pushLead', 'pushTrial']);
     let personalAcc: any = null, personalErr = '';
     // Sinov darsi: admin/operator "kim tomondan kiritilsin" deb xodim akkauntini tanlaydi
     if (body.action === 'pushTrial' && body.asPhone && ['admin', 'operator'].includes(role)) body.requirePersonal = true;
     // To'lov olish: admin "kim tomondan kiritilsin" deb xodim akkauntini tanlaydi
-    if (body.action === 'kassaPay' && body.asPhone && role === 'admin') body.requirePersonal = true;
-    if ((role === 'cron' || (body.action === 'pushTrial' && ['admin', 'operator'].includes(role)) || (body.action === 'kassaPay' && role === 'admin')) && WRITE.has(body.action) && (body.asTg || body.asPhone)) {
+    if (['kassaPay', 'promise'].includes(body.action) && body.asPhone && role === 'admin') body.requirePersonal = true;
+    if ((role === 'cron' || (body.action === 'pushTrial' && ['admin', 'operator'].includes(role)) || (['kassaPay', 'promise'].includes(body.action) && role === 'admin')) && WRITE.has(body.action) && (body.asTg || body.asPhone)) {
       let digits = body.asPhone ? String(body.asPhone).replace(/\D/g, '').slice(-9) : '';
       if (!digits && body.asTg) {
         const { data: u } = await admin.from('crm_edu_bot_users').select('phone').eq('tg_id', Number(body.asTg)).maybeSingle();
@@ -996,10 +1034,10 @@ Deno.serve(async req => {
     const branches: { id: string; name: string }[] = auth.branches.map((b: any) => ({ id: String(b._id), name: b.name }));
     if (body.action === 'test') return json({ ok: true, branches });
     // 'cron' roli = ichki chaqiruv (pg_cron yoki Telegram bot admin bo'limi, x-cron-secret bilan)
-    if (['meta', 'pushLead', 'pushTrial', 'kassaMeta', 'kassaPay', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'smsMeta', 'sendSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice', 'paymentDates', 'studentTxMany', 'mustPayMany', 'employeeGet', 'studentGetMany', 'regPhones'].includes(body.action)) {
+    if (['meta', 'pushLead', 'pushTrial', 'kassaMeta', 'kassaPay', 'promise', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'smsMeta', 'sendSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice', 'paymentDates', 'studentTxMany', 'mustPayMany', 'employeeGet', 'studentGetMany', 'regPhones'].includes(body.action)) {
       let br = body.branchId ? branches.find(b => b.id === body.branchId) : branches[0];
       // Asosiy akkaunt ko'rmaydigan filial (masalan Imperial) — shu filial biriktirilgan shaxsiy akkaunt orqali (faqat o'qish va SMS)
-      if (!br && ['pushTrial', 'kassaPay'].includes(body.action) && personal) throw new Error('Tanlangan xodim akkauntida bu filial yo‘q');
+      if (!br && ['pushTrial', 'kassaPay', 'promise'].includes(body.action) && personal) throw new Error('Tanlangan xodim akkauntida bu filial yo‘q');
       if (!br && body.branchId && ['kassaMeta', 'kassaTx', 'teacherReport', 'smsMeta', 'sendSms', 'studentTxMany', 'mustPayMany', 'absences', 'absenceRisk', 'read', 'commentsFor', 'comment', 'pushTrial'].includes(body.action)) {
         const { data: accs } = await admin.from('crm_edu_accounts').select('phone,password,branches').eq('ok', true).not('branches', 'is', null);
         const acc = (accs || []).find((a: any) => ((a.branches || []) as any[]).some((b: any) => String(b?.id) === String(body.branchId)));
@@ -1013,6 +1051,10 @@ Deno.serve(async req => {
       const headers = { ...baseHeaders(site), Authorization: `Bearer ${auth.token}`, branch: br.id };
       if (body.action === 'meta') return json({ ok: true, branch: br, ...(await eduMeta(base, headers)), defaults: await getSetting('eduLeadDefaults', {}) });
       if (body.action === 'kassaMeta') return json({ ok: true, branch: br, ...(await kassaMeta(base, headers, !!body.raw)) });
+      if (body.action === 'promise') {
+        if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Faqat admin' }, 403);
+        return json(await promisePay(base, headers, body));
+      }
       if (body.action === 'kassaPay') {
         if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Faqat admin' }, 403);
         return json(await kassaPay(base, headers, body));
@@ -1188,6 +1230,8 @@ Deno.serve(async req => {
       const { error } = await admin.from('crm_edu_groups').upsert(gRows.slice(i, i + 500));
       if (error) throw error;
     }
+    // 🤝 Muddati o'tgan va'dalar → buzildi (to'langanlarini trigger allaqachon yopgan)
+    await admin.rpc('crm_edu_promises_overdue').then(() => {}, () => {});
     let payPlan: number | string = 0;
     // Har bir filial uchun (ikkinchi filial biriktirilsa — u ham)
     try {
