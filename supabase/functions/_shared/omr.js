@@ -289,10 +289,6 @@ export function readSheet(img, opts) {
   const pts = corners.map(c => ({ x: c.cx, y: c.cy }));
   if (Math.abs(quadArea(pts)) < w * h * 0.12) return { ok: false, error: 'Varaq rasmda juda kichik. Yaqinroqdan suratga oling.' };
 
-  // Bubble o'lchash uchun adaptiv binarizatsiya (soya va notekis yorug'likka chidamli)
-  const win = Math.max(15, Math.round(maxDim / 25) | 1);
-  const dark = adaptiveDark(gray, w, h, win, 18);
-
   // Yo'nalish: 4 ta aylantirishdan qaysi birida yo'nalish belgisi qora
   let best = null;
   for (let rot = 0; rot < 4; rot++) {
@@ -310,24 +306,83 @@ export function readSheet(img, opts) {
   const H = best.H;
 
   const L = getLayout(numQuestions, numOptions);
+  // Har doiracha: ichki qism to'q-ochligi qog'ozga nisbatan (kulrang, binar emas) — qalam/xira ruchka ham sezilsin
+  const scores = L.bubbles.map(b => b.opts.map(o => {
+    const c = H(o.x, o.y);
+    const e = H(o.x + L.r, o.y);
+    const rpx = Math.hypot(e.x - c.x, e.y - c.y);
+    const inner = diskMean(gray, w, h, c.x, c.y, rpx * 0.62);
+    const paper = ringPaper(gray, w, h, c.x, c.y, rpx * 1.3, rpx * 1.8);
+    return Math.max(0, (paper - inner) / Math.max(paper, 40));
+  }));
+  const T = markThreshold(scores.flat());
   const fills = [];
+  const uncertain = [];
   let answers = '';
-  const MARK = 0.42;
-  L.bubbles.forEach(b => {
-    const row = b.opts.map(o => {
-      const c = H(o.x, o.y);
-      const e = H(o.x + L.r, o.y);
-      const rpx = Math.hypot(e.x - c.x, e.y - c.y) * 0.62;
-      return diskFill(dark, w, h, c.x, c.y, rpx);
-    });
+  scores.forEach((row, qi) => {
     fills.push(row.map(v => Math.round(v * 100) / 100));
     const sorted = row.map((v, i) => [v, i]).sort((a, b2) => b2[0] - a[0]);
     const [top, second] = sorted;
-    if (top[0] < MARK) answers += '-';
-    else if (second && second[0] >= MARK && second[0] > top[0] * 0.75) answers += '*';
-    else answers += LETTERS[top[1]];
+    if (top[0] < T) {
+      answers += '-';
+      if (top[0] >= T * 0.75) uncertain.push(qi + 1);
+    } else if (second && second[0] >= T && second[0] > top[0] * 0.75) {
+      answers += '*';
+    } else {
+      answers += LETTERS[top[1]];
+      if (second && top[0] - second[0] < 0.1) uncertain.push(qi + 1);
+    }
   });
-  return { ok: true, answers, fills, rotation: best.rot, threshold: thr };
+  const blanks = [...answers].filter(ch => ch === '-').length;
+  return { ok: true, answers, fills, rotation: best.rot, threshold: Math.round(T * 100) / 100, uncertain, blankRate: numQuestions ? blanks / numQuestions : 0 };
+}
+
+function diskMean(gray, w, h, cx, cy, r) {
+  let n = 0, s = 0;
+  const r2 = r * r;
+  const x1 = Math.max(0, Math.floor(cx - r)), x2 = Math.min(w - 1, Math.ceil(cx + r));
+  const y1 = Math.max(0, Math.floor(cy - r)), y2 = Math.min(h - 1, Math.ceil(cy + r));
+  for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) {
+    const dx = x - cx, dy = y - cy;
+    if (dx * dx + dy * dy > r2) continue;
+    n++; s += gray[y * w + x];
+  }
+  return n ? s / n : 255;
+}
+// Doiracha atrofidagi qog'oz yorqinligi: halqadagi piksellarning 75-persentili (yozuv/chiziq ta'sir qilmasin)
+function ringPaper(gray, w, h, cx, cy, r0, r1) {
+  const v = [];
+  const a2 = r0 * r0, b2 = r1 * r1;
+  const x1 = Math.max(0, Math.floor(cx - r1)), x2 = Math.min(w - 1, Math.ceil(cx + r1));
+  const y1 = Math.max(0, Math.floor(cy - r1)), y2 = Math.min(h - 1, Math.ceil(cy + r1));
+  for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) {
+    const dx = x - cx, dy = y - cy, d = dx * dx + dy * dy;
+    if (d >= a2 && d <= b2) v.push(gray[y * w + x]);
+  }
+  if (!v.length) return 255;
+  v.sort((p, q) => p - q);
+  return v[Math.floor(v.length * 0.75)];
+}
+// Varaq bo'yicha chegara: barcha doirachalar ballari bo'yicha Otsu; belgilar yo'q bo'lsa — 0.30
+function markThreshold(vals) {
+  const B = 100, hist = new Float64Array(B);
+  vals.forEach(v => { hist[Math.min(B - 1, Math.floor(Math.min(1, v) * B))]++; });
+  const total = vals.length;
+  let sum = 0;
+  for (let i = 0; i < B; i++) sum += i * hist[i];
+  let sumB = 0, wB = 0, best = -1, t = 30, m0 = 0, m1 = 0;
+  for (let i = 0; i < B; i++) {
+    wB += hist[i];
+    if (!wB) continue;
+    const wF = total - wB;
+    if (!wF) break;
+    sumB += i * hist[i];
+    const mB = sumB / wB, mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) { best = between; t = i + 1; m0 = mB; m1 = mF; }
+  }
+  if ((m1 - m0) / B < 0.15) return 0.3;
+  return Math.min(0.4, Math.max(0.12, t / B));
 }
 
 /** Kalit bilan solishtirish */
