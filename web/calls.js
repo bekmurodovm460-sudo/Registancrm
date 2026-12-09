@@ -1461,7 +1461,7 @@ function drawOrder() {
         <div class="text-[10px] font-black mt-1 ${full ? 'text-red-600' : 'text-emerald-700'}">${g.seats ? (full ? '🔴 To‘la' : `🟢 ${free} ta bo‘sh joy`) + ` · ${g.students}/${g.seats}` : `${g.students} o‘quvchi`}</div></button>`; }).join('')}</div></div>` : ''}
     ${sel ? step(5, 'Sinov darsi', !!o.at, nextLessons(sel).map(t => chip(o.at == t, `📅 ${new Date(t).toLocaleDateString('uz-UZ', { weekday: 'short', day: '2-digit', month: '2-digit' })} ${sel.start}`, `callCrm.ordSet('at',${t})`)).join('') || '<span class="text-xs text-slate-400 font-bold">Dars kunlari aniqlanmadi</span>') : ''}
     ${sel ? `<textarea id="ord-note" rows="2" class="cc-in w-full mt-3" placeholder="Izoh (masalan: onasi olib keladi)"></textarea>
-      ${eduByHtml((state.students || []).find(x => x.id === o.id) || {})}` : ''}
+      ${eduByHtml((state.students || []).find(x => x.id === o.id) || {}, sel?.branchId)}` : ''}
     <div class="mt-4 flex flex-wrap justify-between gap-2">${o.fromTrial ? `<button class="cc-chip" onclick="callCrm.ordSkip()">Guruhsiz, faqat sana</button>` : '<span></span>'}
       <button class="cc-btn text-white ${sel && o.at ? '' : 'opacity-40'}" style="background:linear-gradient(135deg,#2563eb,#7c3aed)" ${sel && o.at ? '' : 'disabled'} onclick="callCrm.ordSave()">✅ Buyurtma berish ${o.fromTrial ? '+30 XP' : ''}</button></div>`;
 }
@@ -1476,20 +1476,21 @@ async function loadEduAccounts() {
   if (C.ord && document.getElementById('cc-modal')) drawOrder();
   return C.eduAccs;
 }
-const eduBy = () => { const ph = LS.get('ccEduBy', ''); return (C.eduAccs || []).find(a => a.phone === ph) || EDU_MAIN; };
-function eduByHtml(s) {
+const accsFor = br => (C.eduAccs || []).filter(a => !br || !(a.branches || []).length || a.branches.some(b => String(b.id) === String(br)));
+const eduBy = br => { const ph = LS.get('ccEduBy', ''); return accsFor(br).find(a => a.phone === ph) || EDU_MAIN; };
+function eduByHtml(s, br) {
   if (!C.eduAccs) loadEduAccounts();
-  const cur = eduBy(), list = [EDU_MAIN, ...(C.eduAccs || [])];
+  const cur = eduBy(br), list = [EDU_MAIN, ...accsFor(br)];
   return `<div class="mt-2 rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3 text-xs font-bold">
     <div>➡️ <b>Edutizimga avtomatik sinov darsiga yoziladi</b> <span class="text-slate-500 font-semibold">— “${esc(window.crmPrettyName ? crmPrettyName(s) : s.fullName || '')}”</span></div>
-    <div class="mt-2 flex flex-wrap items-center gap-1.5"><span class="text-slate-600">👤 Kim tomondan kiritilsin:</span>${list.map(a => `<button type="button" onclick="callCrm.setEduBy('${esc(a.phone)}')" class="cc-chip !py-1 ${a.phone === cur.phone ? '!bg-emerald-600 !text-white' : ''}">${esc(a.name)}</button>`).join('')}${C.eduAccs ? '' : '<span class="text-slate-400">yuklanmoqda…</span>'}</div></div>`;
+    <div class="mt-2 flex flex-wrap items-center gap-1.5"><span class="text-slate-600">👤 Kim tomondan kiritilsin:</span>${list.map(a => `<button type="button" onclick="callCrm.setEduBy('${esc(a.phone)}')" class="cc-chip !py-1" ${a.phone === cur.phone ? 'style="background:#059669;color:#fff"' : ''}>${a.phone === cur.phone ? '✓ ' : ''}${esc(a.name)}</button>`).join('')}${C.eduAccs ? '' : '<span class="text-slate-400">yuklanmoqda…</span>'}</div></div>`;
 }
 async function eduTrial(ord, s, force = false, auto = false) {
   s = s || (state.students || []).find(x => x.id === ord.student_id) || { fullName: ord.student_name, schoolId: ord.school_id };
   const parts = window.crmEduNameParts ? crmEduNameParts(s) : { firstName: s.fullName, lastName: '' };
   const g = (C.groups || []).find(x => x.id === String(ord.group_id));
   const label = `${parts.firstName} ${parts.lastName}`.trim();
-  const by = eduBy();
+  const by = eduBy(ord.branch_id);
   if (!auto && !force && !confirm(`Edutizimga sinov darsiga yozilsinmi?\n👤 Kim tomondan: ${by.name}\n\n👤 ${label}\n📞 ${ord.phone || '—'}\n👥 ${ord.group_name} (${ord.teacher})\n📅 ${ord.trial_at ? new Date(ord.trial_at).toLocaleString('uz-UZ') : ''}`)) return;
   showToast('Edutizimga yuborilmoqda…', '⏳');
   const { data: r, error } = await crm().sb.functions.invoke('edutizim-sync', { body: {
