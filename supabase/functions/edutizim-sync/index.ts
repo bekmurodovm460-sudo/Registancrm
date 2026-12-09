@@ -139,6 +139,10 @@ function splitName(full: string) {
   return { lastName: parts[0], firstName: parts.slice(1).join(' ') };
 }
 
+// Brauzer yagona ko'rinishdagi ismni yuborsa (Ism + "Familiya (maktab tarif)") — o'shani ishlatamiz
+const namePartsOf = (st: any, name: string) =>
+  st?.firstName ? { firstName: String(st.firstName).trim(), lastName: String(st.lastName || '').trim() } : splitName(name);
+
 async function eduMeta(base: string, headers: Record<string, string>) {
   const st = await fetch(`${base}/statuses`, { headers }).then(r => r.json()).catch(() => ({}));
   const cr = await fetch(`${base}/courses-pagin`, { method: 'POST', headers, body: JSON.stringify({ page: 1, limit: 100 }) }).then(r => r.json()).catch(() => ({}));
@@ -174,7 +178,7 @@ async function pushLeads(base: string, headers: Record<string, string>, body: an
             .gte('created_at', new Date(Date.now() - 14 * 86400_000).toISOString()).order('created_at', { ascending: false }).limit(1);
           if (rec?.length) { results.push({ ok: true, skipped: 'recent', message: `Oxirgi 14 kunda buyurtma ochilgan (${String(rec[0].created_at).slice(0, 10)})` }); continue; }
         }
-        const { firstName, lastName } = splitName(name);
+        const { firstName, lastName } = namePartsOf(st, name);
         const payload = {
           statusId, courseId, referredByStudentId: null, customFields: [], studentId: sid,
           studentParams: { _id: sid, firstName, lastName, phoneNumber: phone9 ? '+998' + phone9 : '', customFields: [] }
@@ -196,7 +200,7 @@ async function pushLeads(base: string, headers: Record<string, string>, body: an
         const { data: ex } = await admin.from('crm_edu_students').select('id,full_name').eq('phone_digits', phone9).limit(1);
         if (ex?.length && !body.force) { results.push({ crmId: st.crmId, ok: true, skipped: 'exists', message: `Edutizimda bor: ${ex[0].full_name}` }); continue; }
       }
-      const { firstName, lastName } = splitName(name);
+      const { firstName, lastName } = namePartsOf(st, name);
       const payload = {
         statusId, courseId, referredByStudentId: null, customFields: [],
         studentParams: { firstName, lastName, phoneNumber: phone9 ? '+998' + phone9 : '', customFields: [] }
@@ -217,6 +221,70 @@ async function pushLeads(base: string, headers: Record<string, string>, body: an
     await admin.from('crm_edu_pushes').insert(row);
   }
   return { ok: true, results, statusId, courseId: courseId || null };
+}
+
+// ---------------------------------------------------------
+// Call CRM -> Edutizim: sinov darsiga yozish
+//   1) POST /order (lid; mavjud o'quvchi bo'lsa studentId bilan)  2) PUT /order-set-group {groupId, _id, activatesAt}
+//   Edutizim saytining o'zi ham buyurtmani guruhga shunday biriktiradi.
+// ---------------------------------------------------------
+async function putJson(base: string, headers: Record<string, string>, path: string, body: unknown) {
+  const res = await fetch(`${base}${path}`, { method: 'PUT', headers, body: JSON.stringify(body) });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok || (out?.code && out.code !== 0)) throw new Error(`${path}: ${res.status} ${out?.message || out?.messages?.uz || ''}`.trim());
+  return out;
+}
+async function pushTrial(base: string, headers: Record<string, string>, body: any, userId: string | null) {
+  const s = body.student || {};
+  const firstName = String(s.firstName || '').trim().slice(0, 120);
+  const lastName = String(s.lastName || '').trim().slice(0, 160);
+  const phone9 = last9(s.phone);
+  const groupId = String(body.groupId || '').trim();
+  if (!firstName) return { ok: false, error: 'Ism yo‘q' };
+  if (!groupId) return { ok: false, error: 'Guruh tanlanmagan' };
+  const orderRowId = body.orderId ? Number(body.orderId) : null;
+  if (orderRowId && !body.force) {
+    const { data: o } = await admin.from('crm_call_orders').select('edu_order_id').eq('id', orderRowId).maybeSingle();
+    if (o?.edu_order_id) return { ok: true, skipped: 'already', message: 'Bu buyurtma Edutizimga avval yuborilgan', orderId: o.edu_order_id };
+  }
+  let statusId = body.statusId || await getSetting<any>('eduTrialStatusId', null);
+  let statusName = '';
+  if (!statusId) {
+    const meta = await eduMeta(base, headers);
+    const st = meta.statuses.find((x: any) => /sinov|trial|probn|пробн/i.test(x.name)) || meta.statuses.find((x: any) => x.position === 0) || meta.statuses[0];
+    statusId = st?.id; statusName = st?.name || '';
+  }
+  let eduStudentId = s.eduStudentId ? String(s.eduStudentId) : null;
+  if (!eduStudentId && phone9) {
+    const { data: ex } = await admin.from('crm_edu_students').select('id').eq('phone_digits', phone9).limit(1);
+    eduStudentId = ex?.[0]?.id ? String(ex[0].id) : null;
+  }
+  const phone = phone9 ? '+998' + phone9 : '';
+  const activatesAt = body.trialAt ? new Date(body.trialAt).toISOString() : undefined;
+  const orderPayload: any = {
+    statusId, courseId: body.courseId || undefined, referredByStudentId: null, customFields: [],
+    ...(eduStudentId ? { studentId: eduStudentId } : {}),
+    studentParams: { ...(eduStudentId ? { _id: eduStudentId } : {}), firstName, lastName, phoneNumber: phone, customFields: [] }
+  };
+  if (body.dry) return { ok: true, dry: true, order: orderPayload, setGroup: { groupId, _id: '<buyurtma id>', activatesAt }, statusName, existingStudent: !!eduStudentId };
+  const row: any = { crm_student_id: s.crmId || null, school_id: s.schoolId || null, full_name: `${firstName} ${lastName}`.trim(), phone, created_by: userId, edu_student_id: eduStudentId };
+  let orderId: string | null = null;
+  try {
+    const out = await postJson(base, headers, '/order', orderPayload);
+    if (out?.code && out.code !== 0) throw new Error(`/order: ${out?.message || out?.messages?.uz || out.code}`);
+    orderId = out?.data?._id || null;
+    row.edu_order_id = orderId;
+    row.edu_student_id = row.edu_student_id || out?.data?.studentId || out?.data?.student?._id || null;
+    if (!orderId) throw new Error('Edutizim buyurtma id qaytarmadi');
+    await putJson(base, headers, '/order-set-group', { groupId, _id: orderId, activatesAt });
+    row.ok = true; row.message = `Sinov darsi: guruhga biriktirildi${activatesAt ? ' (' + activatesAt.slice(0, 10) + ')' : ''}`;
+  } catch (e) {
+    row.ok = false; row.message = String((e as Error).message || e).slice(0, 300);
+    if (orderId) row.message = 'Lid yaratildi, lekin guruhga biriktirilmadi: ' + row.message;
+  }
+  await admin.from('crm_edu_pushes').insert(row);
+  if (orderRowId) await admin.from('crm_call_orders').update({ edu_order_id: orderId, edu_student_id: row.edu_student_id, edu_pushed_at: new Date().toISOString(), edu_error: row.ok ? null : row.message }).eq('id', orderRowId);
+  return { ok: row.ok, orderId, studentId: row.edu_student_id, message: row.message, error: row.ok ? undefined : row.message };
 }
 
 // ---------------------------------------------------------
@@ -849,7 +917,7 @@ Deno.serve(async req => {
   const started = Date.now();
   try {
     // Yozuvchi amallar xodimning shaxsiy Edutizim akkaunti orqali (bo'lsa) — Edutizim'da uning nomi bilan tushadi
-    const WRITE = new Set(['comment', 'kassaPay', 'kassaCancel', 'sendSms', 'changePrice', 'bellDelete', 'pushLead']);
+    const WRITE = new Set(['comment', 'kassaPay', 'kassaCancel', 'sendSms', 'changePrice', 'bellDelete', 'pushLead', 'pushTrial']);
     let personalAcc: any = null, personalErr = '';
     if (role === 'cron' && WRITE.has(body.action) && (body.asTg || body.asPhone)) {
       let digits = body.asPhone ? String(body.asPhone).replace(/\D/g, '').slice(-9) : '';
@@ -895,10 +963,10 @@ Deno.serve(async req => {
     const branches: { id: string; name: string }[] = auth.branches.map((b: any) => ({ id: String(b._id), name: b.name }));
     if (body.action === 'test') return json({ ok: true, branches });
     // 'cron' roli = ichki chaqiruv (pg_cron yoki Telegram bot admin bo'limi, x-cron-secret bilan)
-    if (['meta', 'pushLead', 'kassaMeta', 'kassaPay', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'smsMeta', 'sendSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice', 'paymentDates', 'studentTxMany', 'mustPayMany', 'employeeGet', 'studentGetMany', 'regPhones'].includes(body.action)) {
+    if (['meta', 'pushLead', 'pushTrial', 'kassaMeta', 'kassaPay', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'smsMeta', 'sendSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice', 'paymentDates', 'studentTxMany', 'mustPayMany', 'employeeGet', 'studentGetMany', 'regPhones'].includes(body.action)) {
       let br = body.branchId ? branches.find(b => b.id === body.branchId) : branches[0];
       // Asosiy akkaunt ko'rmaydigan filial (masalan Imperial) — shu filial biriktirilgan shaxsiy akkaunt orqali (faqat o'qish va SMS)
-      if (!br && body.branchId && ['kassaMeta', 'kassaTx', 'teacherReport', 'smsMeta', 'sendSms', 'studentTxMany', 'mustPayMany', 'absences', 'absenceRisk', 'read', 'commentsFor', 'comment'].includes(body.action)) {
+      if (!br && body.branchId && ['kassaMeta', 'kassaTx', 'teacherReport', 'smsMeta', 'sendSms', 'studentTxMany', 'mustPayMany', 'absences', 'absenceRisk', 'read', 'commentsFor', 'comment', 'pushTrial'].includes(body.action)) {
         const { data: accs } = await admin.from('crm_edu_accounts').select('phone,password,branches').eq('ok', true).not('branches', 'is', null);
         const acc = (accs || []).find((a: any) => ((a.branches || []) as any[]).some((b: any) => String(b?.id) === String(body.branchId)));
         if (acc) {
@@ -1020,6 +1088,7 @@ Deno.serve(async req => {
       let userId: string | null = null;
       const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer /, '');
       if (jwt) { const { data: u } = await admin.auth.getUser(jwt); userId = u?.user?.id || null; }
+      if (body.action === 'pushTrial') return json({ ...(await pushTrial(base, headers, body, userId)), branch: br, personal });
       return json({ ...(await pushLeads(base, headers, body, userId)), personal });
     }
     if (!branches.length) throw new Error('Hisobga filial biriktirilmagan');

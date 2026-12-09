@@ -611,7 +611,7 @@
                     return `
                       <tr class="hover:bg-slate-50">
                         <td class="py-2 px-2 font-bold">${idx + 1}</td>
-                        <td class="py-2 px-2 font-extrabold text-slate-900">${escapeHtml(st.fullName)}</td>
+                        <td class="py-2 px-2 font-extrabold text-slate-900">${escapeHtml((window.crmPrettyName ? crmPrettyName(st) : st.fullName))} ${window.crmCopyBtn ? crmCopyBtn(st.id) : ''}</td>
                         <td class="py-2 px-2 text-slate-600">${escapeHtml(st.phone || '—')}</td>
                         <td class="py-2 px-2 font-semibold">${st.q1}</td>
                         <td class="py-2 px-2 font-semibold">${st.q2}</td>
@@ -753,7 +753,7 @@
       const rankMap = getParallelRankMap();
       const filtered = (state.students || [])
         .filter(s => studentClassFilter === 'ALL' || s.className === studentClassFilter)
-        .filter(s => !studentSearch || s.fullName.toLowerCase().includes(studentSearch.toLowerCase()) || (s.phone || '').includes(studentSearch))
+        .filter(s => !studentSearch || (window.crmNameMatch ? crmNameMatch(s, studentSearch.toLowerCase()) : s.fullName.toLowerCase().includes(studentSearch.toLowerCase())) || (s.phone || '').includes(studentSearch))
         .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
 
       const pageSize = 30;
@@ -791,7 +791,7 @@
                   return `
                     <tr class="hover:bg-slate-50">
                       <td class="py-2 px-2 font-bold text-slate-500">#${st.id}</td>
-                      <td class="py-2 px-2 font-extrabold text-slate-900">${escapeHtml(st.fullName)}</td>
+                      <td class="py-2 px-2 font-extrabold text-slate-900">${escapeHtml((window.crmPrettyName ? crmPrettyName(st) : st.fullName))} ${window.crmCopyBtn ? crmCopyBtn(st.id) : ''}</td>
                       <td class="py-2 px-2 font-bold text-indigo-700">${escapeHtml(st.className)}</td>
                       <td class="py-2 px-2 text-slate-600">${escapeHtml(st.phone || '—')}</td>
                       <td class="py-2 px-2 font-black text-slate-900">${st.score}</td>

@@ -169,7 +169,7 @@ function wireSearch() {
     const d = q.replace(/\D/g, '');
     if (t.length < 2 && d.length < 3) return [];
     return (state.students || []).filter(s =>
-      norm(s.fullName).includes(t) || (d.length >= 3 && (String(s.phone || '').replace(/\D/g, '').includes(d) || String(s.studentPhone || '').replace(/\D/g, '').includes(d)))
+      norm(s.fullName).includes(t) || (window.crmPrettyName && norm(crmPrettyName(s)).includes(t)) || (d.length >= 3 && (String(s.phone || '').replace(/\D/g, '').includes(d) || String(s.studentPhone || '').replace(/\D/g, '').includes(d)))
     ).slice(0, 10);
   };
   const draw = () => {
@@ -177,7 +177,7 @@ function wireSearch() {
     if (!inp.value.trim()) return res.classList.add('hidden');
     res.classList.remove('hidden');
     res.innerHTML = list.length
-      ? list.map((s, i) => `<button data-id="${s.id}" class="${i === sel ? 'on' : ''}"><span><b>${esc(s.fullName)}</b><span class="block text-[10px] text-slate-500">${esc(s.className)} · ${esc(s.phone || 'raqamsiz')}</span></span><b class="text-[#F2642A]">${Number(s.score) || 0}</b></button>`).join('')
+      ? list.map((s, i) => `<button data-id="${s.id}" class="${i === sel ? 'on' : ''}"><span><b>${esc((window.crmPrettyName ? crmPrettyName(s) : s.fullName))}</b><span class="block text-[10px] text-slate-500">${esc(s.className)} · ${esc(s.phone || 'raqamsiz')}</span></span><b class="text-[#F2642A]">${Number(s.score) || 0}</b></button>`).join('')
       : '<div class="p-3 text-xs text-slate-500 font-bold">Topilmadi</div>';
   };
   inp.addEventListener('input', () => { sel = 0; draw(); });
@@ -222,7 +222,7 @@ window.crmOpenStudent = id => {
       <div class="p-5 sm:p-6 text-white bg-gradient-to-br from-[#5C1608] via-[#9A3412] to-[#F2642A] rounded-t-3xl relative">
         <button onclick="document.getElementById('crm-student-modal').remove()" class="absolute top-4 right-4 w-9 h-9 rounded-xl bg-white/20 hover:bg-white/30 font-black">✕</button>
         <div class="text-[11px] font-bold uppercase tracking-wider text-orange-100">👁 O‘quvchi kartochkasi · ID ${st.id}</div>
-        <div class="text-2xl font-black mt-1 pr-10">${esc(st.fullName)}</div>
+        <div class="text-2xl font-black mt-1 pr-10">${esc((window.crmPrettyName ? crmPrettyName(st) : st.fullName))} ${window.crmCopyBtn ? crmCopyBtn(st.id) : ''}</div>
         <div class="text-sm text-orange-100 font-semibold mt-0.5">${esc(st.className)} sinf · ${esc(typeof schoolName === 'function' ? schoolName() : '')}</div>
         <div class="grid grid-cols-3 gap-2 mt-4">
           <div class="bg-white/15 rounded-2xl p-3"><div class="text-[10px] font-bold uppercase text-orange-100">Ball</div><div class="text-2xl font-black">${Number(st.score) || 0}</div><div class="text-[10px] text-orange-100">${Number(st.q1) || 0} + ${Number(st.q2) || 0}</div></div>

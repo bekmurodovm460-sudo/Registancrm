@@ -243,9 +243,9 @@ async function loadEduPushes() {
 window.crmPushToEdu = async (id, force = false) => {
   const st = state.students.find(x => x.id === id);
   if (!st) return;
-  if (!force && !confirm(`${st.fullName} (${st.className}) Edutizimga yangi lid sifatida yuborilsinmi?\nTelefon: ${st.phone || '— (yo‘q)'}`)) return;
+  if (!force && !confirm(`${(window.crmPrettyName ? crmPrettyName(st) : st.fullName)} · ${st.className} Edutizimga yangi lid sifatida yuborilsinmi?\nTelefon: ${st.phone || '— (yo‘q)'}`)) return;
   showToast('Edutizimga yuborilmoqda…', '⏳');
-  const r = await invoke('edutizim-sync', { action: 'pushLead', force, students: [{ crmId: st.id, fullName: st.fullName, phone: st.phone, schoolId: crm().schoolId }] });
+  const r = await invoke('edutizim-sync', { action: 'pushLead', force, students: [{ crmId: st.id, fullName: st.fullName, phone: st.phone, schoolId: crm().schoolId, ...(window.crmEduNameParts ? crmEduNameParts(st) : {}) }] });
   if (!r.ok) return showToast('Edutizim: ' + (r.error || 'xato'), '⚠️');
   const res = r.results?.[0] || {};
   if (res.skipped && !force) {
@@ -255,7 +255,7 @@ window.crmPushToEdu = async (id, force = false) => {
   if (!res.ok) return showToast('Edutizim xatosi: ' + res.message, '⚠️');
   crm().eduPushed = crm().eduPushed || {};
   crm().eduPushed[id] = { ok: true, created_at: new Date().toISOString(), message: res.message };
-  showToast(`${st.fullName} Edutizimga lid sifatida qo‘shildi ✅`, '➡️');
+  showToast(`${(window.crmPrettyName ? crmPrettyName(st) : st.fullName)} Edutizimga lid sifatida qo‘shildi ✅`, '➡️');
   renderCurrentTab();
 };
 
@@ -313,7 +313,7 @@ window.crmPushKelmaydi = async () => {
   for (let i = 0; i < list.length; i += 20) {
     const chunk = list.slice(i, i + 20);
     showToast(`Edutizimga yuborilmoqda… ${i}/${list.length}`, '⏳');
-    const r = await invoke('edutizim-sync', { action: 'pushLead', students: chunk.map(s => ({ crmId: s.id, fullName: s.fullName, phone: anyPhone(s), schoolId: crm().schoolId })) });
+    const r = await invoke('edutizim-sync', { action: 'pushLead', students: chunk.map(s => ({ crmId: s.id, fullName: s.fullName, phone: anyPhone(s), schoolId: crm().schoolId, ...(window.crmEduNameParts ? crmEduNameParts(s) : {}) })) });
     if (!r.ok) { fail += chunk.length; errs.push(r.error || 'xato'); break; }
     (r.results || []).forEach((res, k) => {
       const s = chunk[k];
@@ -1231,6 +1231,11 @@ window.crmLoadEduMeta = async () => {
   box.innerHTML = `
     <label class="font-bold block">Lid bosqichi
       <select id="edu-def-status" class="${input} w-full mt-1">${r.statuses.filter(x => x.position >= 0).map(x => `<option value="${esc(x.id)}" ${x.id === defStatus ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <label class="font-bold block">🧪 Sinov darsi bosqichi (Call CRM → Edutizim)
+      <select id="edu-def-trial" class="${input} w-full mt-1"><option value="">— avtomatik (nomida “sinov”) —</option>${r.statuses.filter(x => x.position >= 0).map(x => `<option value="${esc(x.id)}" ${x.id === state.eduTrialStatusId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <label class="font-bold block">🪪 Ism ko‘rinishi: tarif (masalan 75/2)
+      <input id="edu-def-tag" value="${esc(state.studentTag ?? '75/2')}" oninput="crmTagPreview()" class="${input} w-full mt-1"></label>
+    <div id="edu-tag-prev" class="text-[11px] font-bold text-slate-600">${esc(window.crmPrettyName ? crmPrettyName({ fullName: 'SAMATOVA ISMIGUL', schoolId: crm().schoolId || '12-maktab' }) : '')}</div>
     <label class="font-bold block">Kurs (ixtiyoriy)
       <select id="edu-def-course" class="${input} w-full mt-1"><option value="">— tanlanmagan —</option>${r.courses.map(x => `<option value="${esc(x.id)}" ${x.id === d.courseId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
     ${isAdmin() ? `<button onclick="crmSaveEduDefaults()" class="${btn('indigo-600')} w-full">💾 Saqlash</button>` : '<div class="text-slate-400">Saqlashni admin qiladi.</div>'}
@@ -1238,8 +1243,17 @@ window.crmLoadEduMeta = async () => {
 };
 window.crmSaveEduDefaults = () => {
   state.eduLeadDefaults = { statusId: document.getElementById('edu-def-status').value, courseId: document.getElementById('edu-def-course').value || null };
+  state.eduTrialStatusId = document.getElementById('edu-def-trial')?.value || null;
+  state.studentTag = (document.getElementById('edu-def-tag')?.value ?? '75/2').trim();
   saveState();
   showToast('Edutizim lid sozlamalari saqlandi', '➡️');
+};
+
+window.crmTagPreview = () => {
+  const old = state.studentTag;
+  state.studentTag = document.getElementById('edu-def-tag').value.trim();
+  document.getElementById('edu-tag-prev').textContent = crmPrettyName({ fullName: 'SAMATOVA ISMIGUL', schoolId: crm().schoolId || '12-maktab' });
+  state.studentTag = old;
 };
 
 async function loadEdu() {
