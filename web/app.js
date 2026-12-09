@@ -1186,7 +1186,7 @@
     // =========================================================
     // 8. CALL CRM, YUTUQLI KARTALAR, KASSA, GRANTLAR, OTA-ONA PORTALI
     // =========================================================
-    const CALL_STATUS_LIST = ['Yangi', 'Bog‘lanildi', 'Sinov darsiga yozildi', 'Kelmaydi', 'Raqamsiz'];
+    const CALL_STATUS_LIST = ['Yangi', 'Bog‘lanildi', 'Sinov darsiga yozildi', 'Keldi', 'Kelmaydi', 'Raqamsiz'];
     let callHideEdu = true;
     function renderCallsTab() {
       const container = document.getElementById('tab-calls');

@@ -202,7 +202,7 @@ function wireSearch() {
 // ---------------------------------------------------------
 // 3) 👁 O'quvchi kartochkasi
 // ---------------------------------------------------------
-const CALL_STATUSES = ['Yangi', 'Bog‘lanildi', 'Sinov darsiga yozildi', 'Kelmaydi', 'Raqamsiz'];
+const CALL_STATUSES = ['Yangi', 'Bog‘lanildi', 'Sinov darsiga yozildi', 'Keldi', 'Kelmaydi', 'Raqamsiz'];
 window.crmOpenStudent = id => {
   const st = (state.students || []).find(s => s.id === id);
   if (!st) return showToast('O‘quvchi topilmadi', '⚠️');
