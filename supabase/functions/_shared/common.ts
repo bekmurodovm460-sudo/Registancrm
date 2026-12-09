@@ -35,6 +35,16 @@ export async function callerRole(req: Request): Promise<string> {
   return (data?.role as string) || '';
 }
 
+/** Chaqiruvchi: foydalanuvchi id va roli (token yaroqsiz bo'lsa userId = null) */
+export async function callerInfo(req: Request): Promise<{ userId: string | null; role: string }> {
+  const auth = req.headers.get('Authorization') || '';
+  if (!auth.startsWith('Bearer ')) return { userId: null, role: '' };
+  const { data: u } = await admin.auth.getUser(auth.slice(7));
+  if (!u?.user) return { userId: null, role: '' };
+  const { data } = await admin.from('crm_profiles').select('role').eq('id', u.user.id).maybeSingle();
+  return { userId: u.user.id, role: (data?.role as string) || '' };
+}
+
 export async function sha256Hex(s: string) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');

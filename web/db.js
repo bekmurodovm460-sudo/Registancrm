@@ -513,8 +513,38 @@ function showPending() {
   `);
 }
 
-window.crmLogout = async () => { if (crm.role === 'operator') { try { sessionStorage.setItem('crmStaffLogin', '1'); } catch (e) { /* */ } } await sb.auth.signOut(); location.reload(); };
-window.crmStaffLogin = async () => { try { sessionStorage.setItem('crmStaffLogin', '1'); } catch (e) { /* */ } await sb.auth.signOut(); location.reload(); };
+// scope: 'local' — faqat shu qurilmadan chiqish. Umumiy (Platforma) akkauntda global chiqish boshqa qurilmalardagi sessiyalarni ham o'chirib yuborardi.
+window.crmLogout = async () => { if (crm.role === 'operator') { try { sessionStorage.setItem('crmStaffLogin', '1'); } catch (e) { /* */ } } await sb.auth.signOut({ scope: 'local' }); location.reload(); };
+window.crmStaffLogin = async () => { try { sessionStorage.setItem('crmStaffLogin', '1'); } catch (e) { /* */ } await sb.auth.signOut({ scope: 'local' }); location.reload(); };
+
+// Sessiya serverda o'chgan bo'lsa (masalan boshqa qurilmadan chiqilgan) — o'zi tiklanadi
+window.crmEnsureSession = async () => {
+  const { data: u, error } = await sb.auth.getUser();
+  if (u?.user && !error) return true;
+  const { data: r } = await sb.auth.refreshSession().catch(() => ({ data: null }));
+  if (r?.session) { const { data: u2 } = await sb.auth.getUser(); if (u2?.user) return true; }
+  if (crm.isKiosk && crm.isKiosk() && (crm.accessMode || 'open') === 'open') {
+    const { data: cred } = await sb.rpc('crm_open_login');
+    if (cred?.email) { const { error: e2 } = await sb.auth.signInWithPassword({ email: cred.email, password: cred.password }); if (!e2) return true; }
+  }
+  showToast('Sessiya tugadi — qayta kiring', '🔐');
+  setTimeout(() => location.reload(), 1500);
+  return false;
+};
+// Edge funksiyani chaqirish: sessiya xatosida bir marta tiklab, qayta yuboradi
+window.crmInvoke = async (fn, body) => {
+  const call = () => sb.functions.invoke(fn, { body });
+  let { data, error } = await call();
+  const st = error?.context?.status;
+  if (error && (st === 401 || st === 403)) {
+    let j = null; try { j = await error.context.json(); } catch (e) { /* */ }
+    if (st === 401 || /sessiya|faqat admin|ruxsat/i.test(j?.error || '')) {
+      if (await window.crmEnsureSession()) ({ data, error } = await call());
+    } else return { data: j, error };
+  }
+  if (error && !data) { try { data = await error.context.json(); } catch (e) { /* */ } }
+  return { data, error };
+};
 
 function decorateHeader() {
   const badge = document.getElementById('cloud-status-badge');

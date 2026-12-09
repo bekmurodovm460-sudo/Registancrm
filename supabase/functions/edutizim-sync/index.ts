@@ -241,7 +241,8 @@ async function pushTrial(base: string, headers: Record<string, string>, body: an
   const phone9 = last9(s.phone);
   const groupId = String(body.groupId || '').trim();
   if (!firstName) return { ok: false, error: 'Ism yo‘q' };
-  if (!groupId) return { ok: false, error: 'Guruh tanlanmagan' };
+  const noGroup = !!body.noGroup;
+  if (!groupId && !noGroup) return { ok: false, error: 'Guruh tanlanmagan' };
   const orderRowId = body.orderId ? Number(body.orderId) : null;
   if (orderRowId && !body.force) {
     const { data: o } = await admin.from('crm_call_orders').select('edu_order_id').eq('id', orderRowId).maybeSingle();
@@ -266,7 +267,7 @@ async function pushTrial(base: string, headers: Record<string, string>, body: an
     ...(eduStudentId ? { studentId: eduStudentId } : {}),
     studentParams: { ...(eduStudentId ? { _id: eduStudentId } : {}), firstName, lastName, phoneNumber: phone, customFields: [] }
   };
-  if (body.dry) return { ok: true, dry: true, by: body.byName || 'Asosiy akkaunt', order: orderPayload, setGroup: { groupId, _id: '<buyurtma id>', activatesAt }, statusName, existingStudent: !!eduStudentId };
+  if (body.dry) return { ok: true, dry: true, by: body.byName || 'Asosiy akkaunt', order: orderPayload, setGroup: noGroup ? null : { groupId, _id: '<buyurtma id>', activatesAt }, statusName, existingStudent: !!eduStudentId };
   const row: any = { crm_student_id: s.crmId || null, school_id: s.schoolId || null, full_name: `${firstName} ${lastName}`.trim(), phone, created_by: userId, edu_student_id: eduStudentId };
   const by = String(body.byName || '').slice(0, 80) || 'Asosiy akkaunt';
   let orderId: string | null = null;
@@ -277,8 +278,11 @@ async function pushTrial(base: string, headers: Record<string, string>, body: an
     row.edu_order_id = orderId;
     row.edu_student_id = row.edu_student_id || out?.data?.studentId || out?.data?.student?._id || null;
     if (!orderId) throw new Error('Edutizim buyurtma id qaytarmadi');
-    await putJson(base, headers, '/order-set-group', { groupId, _id: orderId, activatesAt });
-    row.ok = true; row.message = `Sinov darsi: guruhga biriktirildi${activatesAt ? ' (' + activatesAt.slice(0, 10) + ')' : ''} · ${by}`;
+    if (noGroup) { row.ok = true; row.message = `Lid ochildi (o‘qishga yozildi) · ${by}`; }
+    else {
+      await putJson(base, headers, '/order-set-group', { groupId, _id: orderId, activatesAt });
+      row.ok = true; row.message = `Sinov darsi: guruhga biriktirildi${activatesAt ? ' (' + activatesAt.slice(0, 10) + ')' : ''} · ${by}`;
+    }
   } catch (e) {
     row.ok = false; row.message = String((e as Error).message || e).slice(0, 300);
     if (orderId) row.message = 'Lid yaratildi, lekin guruhga biriktirilmadi: ' + row.message;

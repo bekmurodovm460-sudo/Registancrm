@@ -1,6 +1,6 @@
 // 🎧 Call CRM operatorlari: admin login + parol bilan operator hisobini yaratadi (email kerak emas)
 // Login → ichki email: <login>@op.registan-crm.local
-import { admin, callerRole, cors, json } from '../_shared/common.ts';
+import { admin, callerInfo, cors, json } from '../_shared/common.ts';
 
 const DOMAIN = 'op.registan-crm.local';
 const loginOk = (s: string) => /^[a-z0-9._-]{3,32}$/.test(s);
@@ -16,7 +16,9 @@ async function addToOperatorList(name: string, remove = false) {
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
-    if ((await callerRole(req)) !== 'admin') return json({ ok: false, error: 'Faqat admin' }, 403);
+    const who = await callerInfo(req);
+    if (!who.userId) return json({ ok: false, session: true, error: 'Sessiya tugagan — sahifani yangilang (F5)' }, 401);
+    if (who.role !== 'admin') return json({ ok: false, error: 'Faqat admin' }, 403);
     const body = await req.json().catch(() => ({}));
     const a = String(body.action || 'list');
 

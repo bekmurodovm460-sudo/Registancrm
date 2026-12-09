@@ -1116,8 +1116,9 @@ const metricSel = id => `<select id="${id}" class="cc-in w-full">${Object.entrie
 // 👥 OPERATORLAR (admin)
 // =========================================================
 async function opsCall(body) {
-  const { data, error } = await crm().sb.functions.invoke('crm-operators', { body });
-  if (error) return { ok: false, error: error.message };
+  const { data, error } = window.crmInvoke ? await crmInvoke('crm-operators', body) : await crm().sb.functions.invoke('crm-operators', { body });
+  if (data && data.ok === false) return data;
+  if (error) return { ok: false, error: data?.error || error.message };
   return data || { ok: false, error: 'Javob yo‘q' };
 }
 async function loadOps() {
@@ -1461,7 +1462,7 @@ function drawOrder() {
         <div class="text-[10px] font-black mt-1 ${full ? 'text-red-600' : 'text-emerald-700'}">${g.seats ? (full ? '🔴 To‘la' : `🟢 ${free} ta bo‘sh joy`) + ` · ${g.students}/${g.seats}` : `${g.students} o‘quvchi`}</div></button>`; }).join('')}</div></div>` : ''}
     ${sel ? step(5, 'Sinov darsi', !!o.at, nextLessons(sel).map(t => chip(o.at == t, `📅 ${new Date(t).toLocaleDateString('uz-UZ', { weekday: 'short', day: '2-digit', month: '2-digit' })} ${sel.start}`, `callCrm.ordSet('at',${t})`)).join('') || '<span class="text-xs text-slate-400 font-bold">Dars kunlari aniqlanmadi</span>') : ''}
     ${sel ? `<textarea id="ord-note" rows="2" class="cc-in w-full mt-3" placeholder="Izoh (masalan: onasi olib keladi)"></textarea>
-      ${eduByHtml((state.students || []).find(x => x.id === o.id) || {}, sel?.branchId)}` : ''}
+` : ''}
     <div class="mt-4 flex flex-wrap justify-between gap-2">${o.fromTrial ? `<button class="cc-chip" onclick="callCrm.ordSkip()">Guruhsiz, faqat sana</button>` : '<span></span>'}
       <button class="cc-btn text-white ${sel && o.at ? '' : 'opacity-40'}" style="background:linear-gradient(135deg,#2563eb,#7c3aed)" ${sel && o.at ? '' : 'disabled'} onclick="callCrm.ordSave()">✅ Buyurtma berish ${o.fromTrial ? '+30 XP' : ''}</button></div>`;
 }
@@ -1470,40 +1471,61 @@ const EDU_MAIN = { phone: '', name: 'Asosiy akkaunt' };
 async function loadEduAccounts() {
   if (C.eduAccs || C.eduAccsLoading || !crm().sb) return C.eduAccs;
   C.eduAccsLoading = true;
-  const { data } = await crm().sb.functions.invoke('edutizim-sync', { body: { action: 'eduAccounts' } }).catch(() => ({}));
+  const { data } = await (window.crmInvoke ? crmInvoke('edutizim-sync', { action: 'eduAccounts' }) : crm().sb.functions.invoke('edutizim-sync', { body: { action: 'eduAccounts' } })).catch(() => ({}));
   C.eduAccsLoading = false;
   C.eduAccs = (data?.accounts || []).filter(a => a.ok);
-  if (C.ord && document.getElementById('cc-modal')) drawOrder();
+  if (C.eduAsk && document.getElementById('cc-m2')) eduAskDraw();
   return C.eduAccs;
 }
 const accsFor = br => (C.eduAccs || []).filter(a => !br || !(a.branches || []).length || a.branches.some(b => String(b.id) === String(br)));
 const eduBy = br => { const ph = LS.get('ccEduBy', ''); return accsFor(br).find(a => a.phone === ph) || EDU_MAIN; };
-function eduByHtml(s, br) {
-  if (!C.eduAccs) loadEduAccounts();
+function eduByHtml(br) {
   const cur = eduBy(br), list = [EDU_MAIN, ...accsFor(br)];
-  return `<div class="mt-2 rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3 text-xs font-bold">
-    <div>➡️ <b>Edutizimga avtomatik sinov darsiga yoziladi</b> <span class="text-slate-500 font-semibold">— “${esc(window.crmPrettyName ? crmPrettyName(s) : s.fullName || '')}”</span></div>
-    <div class="mt-2 flex flex-wrap items-center gap-1.5"><span class="text-slate-600">👤 Kim tomondan kiritilsin:</span>${list.map(a => `<button type="button" onclick="callCrm.setEduBy('${esc(a.phone)}')" class="cc-chip !py-1" ${a.phone === cur.phone ? 'style="background:#059669;color:#fff"' : ''}>${a.phone === cur.phone ? '✓ ' : ''}${esc(a.name)}</button>`).join('')}${C.eduAccs ? '' : '<span class="text-slate-400">yuklanmoqda…</span>'}</div></div>`;
+  return `<div class="mt-3 rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3 text-xs font-bold">
+    <div class="flex flex-wrap items-center gap-1.5"><span class="text-slate-600">👤 Kim tomondan kiritilsin:</span>${list.map(a => `<button type="button" onclick="callCrm.setEduBy('${esc(a.phone)}')" class="cc-chip !py-1" ${a.phone === cur.phone ? 'style="background:#059669;color:#fff"' : ''}>${a.phone === cur.phone ? '✓ ' : ''}${esc(a.name)}</button>`).join('')}${C.eduAccs ? '' : '<span class="text-slate-400">yuklanmoqda…</span>'}</div></div>`;
 }
-async function eduTrial(ord, s, force = false, auto = false) {
+// 🎓 O'qishga yozildi -> "Edutizimga yuborilsinmi?" (faqat lid/buyurtma ochiladi)
+function eduAsk(ord, trial = false) {
+  C.eduAsk = ord; C.eduAskTrial = trial;
+  if (!C.eduAccs) loadEduAccounts();
+  modal('<div id="cc-eduask"></div>');
+  eduAskDraw();
+}
+function eduAskDraw() {
+  const ord = C.eduAsk, box = document.getElementById('cc-eduask');
+  if (!ord || !box) return;
+  const s = (state.students || []).find(x => x.id === ord.student_id) || { fullName: ord.student_name, schoolId: ord.school_id };
+  const name = window.crmPrettyName && s.id ? crmPrettyName(s) : ord.student_name;
+  box.innerHTML = `<div class="flex items-start justify-between gap-2"><div class="text-lg font-black">➡️ Edutizimga yuborilsinmi?</div><button class="text-2xl text-slate-400" onclick="callCrm.closeM()">✕</button></div>
+    <div class="mt-2 rounded-2xl bg-slate-50 p-3 text-xs font-bold space-y-1">
+      <div class="text-sm font-black">🎓 ${esc(name)}</div>
+      <div class="text-slate-600">📞 ${esc(ord.phone || '—')} · ${esc(ord.class_name || '')}</div>
+      <div class="text-slate-600">📚 ${esc(ord.course || '')} · 👩‍🏫 ${esc(ord.teacher || '')} · 👥 ${esc(ord.group_name || '')}</div>
+      ${C.eduAskTrial && ord.trial_at ? `<div class="text-slate-600">📅 Birinchi dars: ${esc(new Date(ord.trial_at).toLocaleString('uz-UZ', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</div>` : ''}
+      <div class="text-slate-500 font-semibold">${C.eduAskTrial ? 'Edutizimda shu nom bilan lid ochiladi va shu guruhga birinchi (sinov) darsga biriktiriladi.' : 'Edutizimda shu nom bilan yangi lid (buyurtma) ochiladi. Guruhga qo‘shishni Edutizimda xodim o‘zi qiladi.'}</div></div>
+    ${eduByHtml(ord.branch_id)}${C.eduAccs ? '' : '<div class="text-[11px] text-slate-400 mt-1">Akkauntlar yuklanmoqda…</div>'}
+    <div class="mt-4 flex justify-end gap-2"><button class="cc-chip" onclick="callCrm.closeM()">Keyinroq</button>
+      <button class="cc-btn text-white" style="background:linear-gradient(135deg,#059669,#0d9488)" onclick="callCrm.eduAskYes()">✅ Ha, yuborish</button></div>`;
+}
+async function eduTrial(ord, s, force = false, auto = false, withGroup = false) {
   s = s || (state.students || []).find(x => x.id === ord.student_id) || { fullName: ord.student_name, schoolId: ord.school_id };
   const parts = window.crmEduNameParts ? crmEduNameParts(s) : { firstName: s.fullName, lastName: '' };
   const g = (C.groups || []).find(x => x.id === String(ord.group_id));
   const label = `${parts.firstName} ${parts.lastName}`.trim();
   const by = eduBy(ord.branch_id);
-  if (!auto && !force && !confirm(`Edutizimga sinov darsiga yozilsinmi?\n👤 Kim tomondan: ${by.name}\n\n👤 ${label}\n📞 ${ord.phone || '—'}\n👥 ${ord.group_name} (${ord.teacher})\n📅 ${ord.trial_at ? new Date(ord.trial_at).toLocaleString('uz-UZ') : ''}`)) return;
   showToast('Edutizimga yuborilmoqda…', '⏳');
-  const { data: r, error } = await crm().sb.functions.invoke('edutizim-sync', { body: {
-    action: 'pushTrial', asPhone: by.phone || undefined, byName: by.name, branchId: ord.branch_id, groupId: ord.group_id, courseId: ord.course_id || g?.courseId || undefined, trialAt: ord.trial_at, orderId: ord.id, force,
+  const inv = (fn, body) => window.crmInvoke ? crmInvoke(fn, body) : crm().sb.functions.invoke(fn, { body });
+  const { data: r, error } = await inv('edutizim-sync', {
+    action: 'pushTrial', noGroup: !withGroup, asPhone: by.phone || undefined, byName: by.name, branchId: ord.branch_id, groupId: ord.group_id, courseId: ord.course_id || g?.courseId || undefined, trialAt: ord.trial_at, orderId: ord.id, force,
     student: { crmId: s.id || ord.student_id, schoolId: s.schoolId || ord.school_id, phone: ord.phone || phoneOf(s), firstName: parts.firstName, lastName: parts.lastName }
-  } });
+  });
   const res = r || {};
   if (error || !res.ok) {
     if (res.skipped) return showToast(res.message, 'ℹ️');
     showToast('Edutizim: ' + (res.error || res.message || error?.message || 'xato'), '⚠️');
   } else if (res.skipped) {
     if (confirm(`${res.message}.\nQayta yuborilsinmi?`)) return eduTrial(ord, s, true);
-  } else toastBig('➡️ Edutizimga yozildi!', `${label} · ${ord.group_name} · 👤 ${by.name}`);
+  } else toastBig('➡️ Edutizimga yuborildi!', `${label} · ${withGroup ? 'birinchi darsga yozildi' : 'lid ochildi'} · 👤 ${by.name}`);
   C.ordersLoading = false; loadOrders();
 }
 
@@ -1546,7 +1568,7 @@ function ordersHtml() {
         <td class="px-2"><div class="font-black">${esc(o.student_name)}</div><a class="text-emerald-700 font-bold" href="${telHref(o.phone)}">📞 ${esc(o.phone || '')}</a> <span class="text-slate-400">${esc(o.class_name || '')}</span></td>
         <td class="px-2"><div class="font-bold">${esc(o.course || '')}${o.level ? ` · ${esc(o.level)}` : ''}</div><div class="text-slate-500">👩‍🏫 ${esc(o.teacher || '')}</div></td>
         <td class="px-2"><div class="font-bold">${esc(o.group_name || '—')}</div><div class="text-slate-500">${esc(o.days || '')} ${esc(o.time || '')} · ${esc(o.branch || '')} ${o.room ? '· 🚪 ' + esc(o.room) : ''}</div>${o.note ? `<div class="text-slate-500">“${esc(o.note)}”</div>` : ''}</td>
-        <td class="px-2 font-bold">${esc(o.op || '')}<div class="mt-1">${o.edu_order_id && !o.edu_error ? `<span class="cc-chip !py-0.5 !text-[10px]" style="background:#d1fae5;color:#065f46" title="${esc(o.edu_by || '')}">✅ Edutizimda${o.edu_by ? ' · ' + esc(o.edu_by) : ''}</span>` : `<button class="cc-chip !py-0.5 !text-[10px]" ${o.edu_error ? `title="${esc(o.edu_error)}" style="background:#fee2e2;color:#991b1b"` : ''} onclick="callCrm.eduTrial(${o.id})">${o.edu_error ? '🔁 Qayta (xato)' : '➡️ Edutizimga'}</button>`}</div></td>
+        <td class="px-2 font-bold">${esc(o.op || '')}<div class="mt-1">${o.edu_order_id && !o.edu_error ? `<span class="cc-chip !py-0.5 !text-[10px]" style="background:#d1fae5;color:#065f46" title="${esc(o.edu_by || '')}">✅ Edutizimda${o.edu_by ? ' · ' + esc(o.edu_by) : ''}</span>` : ['cancelled', 'no_show'].includes(o.status) ? '' : `<button class="cc-chip !py-0.5 !text-[10px]" ${o.edu_error ? `title="${esc(o.edu_error)}" style="background:#fee2e2;color:#991b1b"` : ''} onclick="callCrm.eduTrial(${o.id})">${o.edu_error ? '🔁 Qayta (xato)' : '➡️ Edutizimga'}</button>`}</div></td>
         <td class="px-2"><select class="cc-in !py-1 !px-2 !text-xs" style="background:${bg};color:${fg}" onchange="callCrm.ordStatus(${o.id},this.value)">${Object.entries(ORD_ST).map(([k, [lb]]) => `<option value="${k}" ${o.status === k ? 'selected' : ''}>${lb}</option>`).join('')}</select></td></tr>`; }).join('') || '<tr><td colspan="6" class="py-10 text-center text-slate-400 font-bold">Buyurtma yo‘q</td></tr>'}
     </tbody></table></div>
   </div>`;
@@ -1570,8 +1592,9 @@ Object.assign(C, {
     render(true); toastBig('🤖 Tahlil tugadi', `${list.length} ta suhbat`);
   },
   order: (id, fromTrial) => orderModal(id, fromTrial),
-  setEduBy(ph) { LS.set('ccEduBy', ph); drawOrder(); },
-  async eduTrial(id) { await Promise.all([loadGroups(), loadEduAccounts()]); const o = (C.orders || []).find(x => x.id === id); if (o) eduTrial(o); },
+  setEduBy(ph) { LS.set('ccEduBy', ph); eduAskDraw(); },
+  async eduTrial(id) { const o = (C.orders || []).find(x => x.id === id); if (o) eduAsk(o, o.status !== 'enrolled'); },
+  async eduAskYes() { const o = C.eduAsk, tr = C.eduAskTrial; closeM(); if (o) { await loadGroups(); eduTrial(o, null, false, true, tr && !!o.group_id); } },
   ordSet(k, v) { const o = C.ord; o[k] = v; if (k === 'br') { o.course = o.teacher = o.gid = ''; o.at = ''; } if (k === 'course') { o.teacher = o.gid = ''; o.at = ''; } if (k === 'teacher') { o.gid = ''; o.at = ''; const g = (C.groups || []).filter(g => g.teacher === v && g.course === o.course && (!o.br || g.branch === o.br)); if (g.length === 1) { o.gid = g[0].id; o.at = nextLessons(g[0])[0] || ''; } } if (k === 'gid') { const g = (C.groups || []).find(x => x.id === v); o.at = g ? nextLessons(g)[0] || '' : ''; } drawOrder(); },
   ordSkip() { closeM(); C.skipOrder = true; C.out(C.ord.id, 'trial'); },
   async ordSave() {
@@ -1581,13 +1604,13 @@ Object.assign(C, {
     const row = { op: me() || null, student_id: s.id, school_id: s.schoolId || crm().schoolId || null, student_name: (window.crmPrettyName ? crmPrettyName(s) : s.fullName), phone: phoneOf(s), class_name: s.className || null, branch_id: g.branchId, branch: g.branch, course: g.course, level: g.level || null, teacher: g.teacher, group_id: g.id, group_name: g.name, days: daysTxt(g), time: `${g.start}–${g.end}`, room: g.room || null, trial_at: new Date(Number(o.at)).toISOString(), note: note || null };
     const { data: ins, error } = await crm().sb.from('crm_call_orders').insert(row).select('id').single();
     if (error) return showToast('Buyurtma saqlanmadi: ' + error.message, '⚠️');
-    eduTrial({ ...row, id: ins?.id, course_id: g.courseId }, s, false, true);
     s.order = { course: g.course, teacher: g.teacher, group: g.name, at: row.trial_at };
     closeM();
     const remind = Math.max(now() + 30 * 60000, Number(o.at) - 3 * 3600000);
     if (o.fromTrial || s.callStatus !== 'Sinov darsiga yozildi') record(s.id, 'trial', { nextAt: new Date(remind).toISOString(), note: [`📦 ${g.course} · ${g.teacher} · ${g.name} · ${fmtWhen(Number(o.at))}`, note].filter(Boolean).join(' — ') });
     else { saveState(); render(true); }
     toastBig('📦 Buyurtma berildi!', `${g.teacher} · ${fmtWhen(Number(o.at))}`);
+    if (ins?.id) setTimeout(() => { document.querySelector('.cc-levelup')?.remove(); eduAsk({ ...row, id: ins.id, course_id: g.courseId }, true); }, 900);
     C.orders = null;
   },
   async ordStatus(id, st) {
@@ -1596,6 +1619,7 @@ Object.assign(C, {
     const o = C.orders.find(x => x.id === id); if (o) o.status = st;
     if (st === 'came' || st === 'enrolled') { const s = (state.students || []).find(x => x.id === o?.student_id); if (s && s.callStatus !== 'Keldi') record(s.id, 'came', { noNext: true }); else { confetti(120); sound('win'); } }
     render(true);
+    if (st === 'enrolled' && o && !(o.edu_order_id && !o.edu_error)) setTimeout(() => { document.querySelector('.cc-levelup')?.remove(); eduAsk(o); }, 700);
   },
   ordExcel() {
     if (!window.XLSX) return alert('Excel kutubxonasi yuklanmadi');
