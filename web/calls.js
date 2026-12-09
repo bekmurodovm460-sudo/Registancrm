@@ -197,8 +197,13 @@ function statsFor(name, logs = allLogs()) {
     combo: C.combo
   };
 }
+// 🏫 Tanlangan sinf bo'yicha qamrov (C.cls)
+function clsSids() { if (C.cls === 'ALL') return null; return new Set((state.students || []).filter(s => String(s.className) === C.cls).map(s => s.id)); }
+function scopedLogs() { const set = clsSids(), L = allLogs(); return set ? L.filter(l => set.has(l.sid)) : L; }
+const scopedOrders = () => (C.orders || []).filter(o => C.cls === 'ALL' || String(o.class_name) === C.cls);
+const clsTitle = () => C.cls === 'ALL' ? '' : `<span class="cc-badge ml-2" style="background:#ffedd5;color:#9a3412">🏫 ${esc(C.cls)}-sinf</span>`;
 function board(period = 'today') {
-  const logs = allLogs(), from = period === 'today' ? startOfDay() : weekStart();
+  const logs = scopedLogs(), from = period === 'today' ? startOfDay() : weekStart();
   const by = new Map();
   logs.forEach(l => {
     if (!l.by || new Date(l.t).getTime() < from) return;
@@ -216,7 +221,7 @@ const dailyGoal = () => Number(state.callDailyGoal) || 50;
 function lockedByOther(s) { return s.callLock && s.callLock.by !== me() && new Date(s.callLock.until).getTime() > now(); }
 function workQueue() {
   const name = me(), t = now();
-  const base = (state.students || []).filter(s => phoneOf(s) && !isStudying(s) && !['Keldi', 'Kelmaydi', 'Raqamsiz'].includes(s.callStatus) &&
+  const base = (state.students || []).filter(s => phoneOf(s) && !isStudying(s) && !['Keldi', 'Kelmaydi', 'Raqamsiz'].includes(s.callStatus) && (C.cls === 'ALL' || String(s.className) === C.cls) &&
     (!s.callOp || s.callOp === name) && !lockedByOther(s) && !C.skipped.has(s.id));
   const due = base.filter(s => s.nextCall && new Date(s.nextCall).getTime() <= t).sort((a, b) => new Date(a.nextCall) - new Date(b.nextCall));
   const fresh = base.filter(s => !s.nextCall && (s.callStatus || 'Yangi') === 'Yangi')
@@ -517,8 +522,8 @@ function render(force) {
   if (!C2.eduLinks && window.crmLoadEduLinks) window.crmLoadEduLinks().then(m => { if (m && Object.keys(m).length && currentTab === 'calls') render(true); });
   applyOperatorMode(); loadLogs(); duelInvites();
   if (C.view === 'ops' && !isAdmin()) C.view = 'work';
-  const body = { work: workHtml, list: listHtml, board: boardHtml, games: gamesHtml, ops: opsHtml, orders: ordersHtml }[C.view] || workHtml;
-  el.innerHTML = `<div class="cc space-y-4">${heroHtml()}${gameBanners()}${tabsHtml()}${body()}</div>`;
+  const body = { work: workHtml, list: listHtml, board: boardHtml, games: gamesHtml, ops: opsHtml, orders: ordersHtml, classes: classesHtml }[C.view] || workHtml;
+  el.innerHTML = `<div class="cc space-y-4">${heroHtml()}${gameBanners()}${tabsHtml()}${['work', 'list', 'board', 'orders'].includes(C.view) ? classStrip() : ''}${body()}</div>`;
   if (C.view === 'work') { const n = document.getElementById('cc-note'); if (n && C.note) n.value = C.note; }
 }
 
@@ -562,7 +567,7 @@ function heroHtml() {
 }
 function tabsHtml() {
   const t = (k, l) => `<button class="${C.view === k ? 'on' : ''}" onclick="callCrm.setView('${k}')">${l}</button>`;
-  return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="cc-tabs">${t('work', '🎧 Ish rejimi')}${t('list', '📋 Ro‘yxat')}${t('games', `🎮 Musobaqa${activeGames().length ? ` <span class="cc-dot">${activeGames().length}</span>` : ''}`)}${t('orders', '📦 Buyurtmalar')}${t('board', '🏆 Reyting')}${isAdmin() ? t('ops', '👥 Operatorlar') : ''}</div>
+  return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="cc-tabs">${t('work', '🎧 Ish rejimi')}${t('list', '📋 Ro‘yxat')}${t('classes', '🏫 Sinflar')}${t('games', `🎮 Musobaqa${activeGames().length ? ` <span class="cc-dot">${activeGames().length}</span>` : ''}`)}${t('orders', '📦 Buyurtmalar')}${t('board', '🏆 Reyting')}${isAdmin() ? t('ops', '👥 Operatorlar') : ''}</div>
     <div class="text-[11px] text-slate-500 font-bold hidden md:block">Klaviatura: <b>C</b> qo‘ng‘iroq · <b>1–6</b> natija · <b>S</b> o‘tkazib yuborish</div></div>`;
 }
 const stBadge = st => { const [bg, fg, ic] = ST_STYLE[st || 'Yangi'] || ST_STYLE['Yangi']; return `<span class="cc-badge" style="background:${bg};color:${fg}">${ic} ${esc(st || 'Yangi')}</span>`; };
@@ -663,12 +668,12 @@ function boardHtml() {
   const st = statsFor(me());
   const got = new Set(LS.get('callBadges:' + me(), []));
   // Voronka (shu maktab bo'yicha)
-  const S = (state.students || []).filter(s => phoneOf(s));
+  const S = (state.students || []).filter(s => phoneOf(s) && (C.cls === 'ALL' || String(s.className) === C.cls));
   const fun = [['Jami lid', S.length, '#6366f1'], ['Bog‘lanildi', S.filter(s => ['Bog‘lanildi', 'Sinov darsiga yozildi', 'Keldi'].includes(s.callStatus)).length, '#f59e0b'], ['Sinovga yozildi', S.filter(s => ['Sinov darsiga yozildi', 'Keldi'].includes(s.callStatus)).length, '#3b82f6'], ['Keldi', S.filter(s => s.callStatus === 'Keldi').length, '#10b981']];
   return `
   <div class="grid lg:grid-cols-2 gap-4">
     <div class="cc-card p-5">
-      <div class="flex items-center justify-between"><div class="font-black">🏆 Reyting</div>
+      <div class="flex items-center justify-between"><div class="font-black">🏆 Reyting${clsTitle()}</div>
         <div class="cc-tabs"><button class="${per === 'today' ? 'on' : ''}" onclick="callCrm.boardPer='today';callCrm.render()">Bugun</button><button class="${per === 'week' ? 'on' : ''}" onclick="callCrm.boardPer='week';callCrm.render()">Hafta</button></div></div>
       ${b.length ? `<div class="cc-pod mt-6">${top.map((r, i) => r ? `<div class="p"><div class="text-3xl">${md[i]}</div><div class="text-xs font-black truncate">${esc(r.name)}</div><div class="text-[11px] font-bold text-slate-500 mb-1">${nf(r.xp)} XP</div><div class="bar" style="height:${H[i]}px;background:linear-gradient(180deg,${col[i]},${col[i]}cc);animation-delay:${i * 0.12}s">${i === 1 ? 1 : i === 0 ? 2 : 3}</div></div>` : '<div class="p"></div>').join('')}</div>
       <table class="w-full text-xs mt-5"><thead><tr class="text-slate-400 text-[10px] uppercase"><th class="text-left py-1">#</th><th class="text-left">Operator</th><th>📞</th><th>📝</th><th>✅</th><th>Konv.</th><th class="text-right">XP</th></tr></thead><tbody>
@@ -676,7 +681,7 @@ function boardHtml() {
       </tbody></table>` : '<div class="py-10 text-center text-slate-400 font-bold">Hali natija yo‘q</div>'}
     </div>
     <div class="space-y-4">
-      <div class="cc-card p-5"><div class="font-black mb-3">🎯 Voronka</div>
+      <div class="cc-card p-5"><div class="font-black mb-3">🎯 Voronka${clsTitle()}</div>
         ${fun.map(([l, v, c], i) => { const w = fun[0][1] ? Math.max(4, v / fun[0][1] * 100) : 0; return `<div class="mb-2"><div class="flex justify-between text-xs font-black"><span>${l}</span><span>${nf(v)}${i ? ` · ${fun[0][1] ? Math.round(v / fun[0][1] * 100) : 0}%` : ''}</span></div><div class="h-3 rounded-full bg-slate-100 overflow-hidden mt-1"><div style="width:${w}%;background:${c};height:100%;border-radius:99px;transition:width 1s"></div></div></div>`; }).join('')}
       </div>
       ${coachHtml()}
@@ -885,7 +890,7 @@ Object.assign(C, {
     XLSX.utils.book_append_sheet(wb, ws, 'Call CRM');
     const b = board('week');
     if (b.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(b.map((r, i) => ({ '#': i + 1, 'Operator': r.name, 'Qo‘ng‘iroq': r.calls, 'Sinovga yozildi': r.trial, 'Keldi': r.came, 'Konversiya %': r.calls ? Math.round(r.trial / r.calls * 100) : 0, 'XP': r.xp }))), 'Haftalik reyting');
-    XLSX.writeFile(wb, `CallCRM_${(crm().schoolName || 'maktab').replace(/\s+/g, '_')}_${dayKey()}.xlsx`);
+    XLSX.writeFile(wb, `CallCRM_${(crm().schoolName || 'maktab').replace(/\s+/g, '_')}${C.cls !== 'ALL' ? '_' + C.cls + '-sinf' : ''}_${dayKey()}.xlsx`);
     showToast(`${rows.length} ta lid Excelga yuklandi`, '📊');
   },
   settings() {
@@ -1376,7 +1381,7 @@ function showAi(id) {
 }
 function coachHtml() {
   const rows = new Map();
-  (C.logs || []).filter(l => l.ai && tms(l.t) >= now() - 14 * 86400000).forEach(l => {
+  scopedLogs().filter(l => l.ai && tms(l.t) >= now() - 14 * 86400000).forEach(l => {
     const r = rows.get(l.by) || { name: l.by, n: 0, sum: 0, tags: new Map(), tips: [] };
     r.n++; r.sum += l.ai.score; (l.ai.tags || []).forEach(t => r.tags.set(t, (r.tags.get(t) || 0) + 1)); if (l.ai.tip) r.tips.push(l.ai.tip);
     rows.set(l.by, r);
@@ -1472,7 +1477,7 @@ function ordersHtml() {
   if (!C.orders) { loadOrders(); return '<div class="cc-card p-8 text-center text-sm font-black text-slate-400"><span class="cc-spin">📦</span> Yuklanmoqda…</div>'; }
   const f = C.ordF || (C.ordF = { when: 'up', st: 'ALL', teacher: 'ALL' });
   const d0 = startOfDay(), d1 = endOfDay();
-  let arr = C.orders.slice();
+  let arr = scopedOrders();
   if (f.when === 'today') arr = arr.filter(o => o.trial_at && tms(o.trial_at) >= d0 && tms(o.trial_at) <= d1);
   if (f.when === 'tom') arr = arr.filter(o => o.trial_at && tms(o.trial_at) > d1 && tms(o.trial_at) <= d1 + 86400000);
   if (f.when === 'up') arr = arr.filter(o => !o.trial_at || tms(o.trial_at) >= d0);
@@ -1480,7 +1485,7 @@ function ordersHtml() {
   if (f.st !== 'ALL') arr = arr.filter(o => o.status === f.st);
   if (f.teacher !== 'ALL') arr = arr.filter(o => o.teacher === f.teacher);
   const teachers = [...new Set(C.orders.map(o => o.teacher).filter(Boolean))].sort();
-  const all = C.orders, cnt = st => all.filter(o => o.status === st).length;
+  const all = scopedOrders(), cnt = st => all.filter(o => o.status === st).length;
   const conv = all.length ? Math.round((cnt('came') + cnt('enrolled')) / all.length * 100) : 0;
   const byT = new Map(); all.filter(o => o.trial_at && tms(o.trial_at) >= d0).forEach(o => byT.set(o.teacher, (byT.get(o.teacher) || 0) + 1));
   const chip = (k, l) => `<button class="cc-chip ${f.when === k ? 'on' : ''}" onclick="callCrm.ordF.when='${k}';callCrm.render()">${l}</button>`;
@@ -1548,9 +1553,81 @@ Object.assign(C, {
   },
   ordExcel() {
     if (!window.XLSX) return alert('Excel kutubxonasi yuklanmadi');
-    const rows = (C.orders || []).map(o => ({ 'Sinov': o.trial_at ? new Date(o.trial_at).toLocaleString('uz-UZ') : '', 'O‘quvchi': o.student_name, 'Telefon': o.phone, 'Sinf': o.class_name, 'Filial': o.branch, 'Fan': o.course, 'Daraja': o.level, 'Ustoz': o.teacher, 'Guruh': o.group_name, 'Kunlar': o.days, 'Vaqt': o.time, 'Xona': o.room, 'Operator': o.op, 'Holat': (ORD_ST[o.status] || [o.status])[0], 'Izoh': o.note }));
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Buyurtmalar'); XLSX.writeFile(wb, `Buyurtmalar_${dayKey()}.xlsx`);
+    const rows = scopedOrders().map(o => ({ 'Sinov': o.trial_at ? new Date(o.trial_at).toLocaleString('uz-UZ') : '', 'O‘quvchi': o.student_name, 'Telefon': o.phone, 'Sinf': o.class_name, 'Filial': o.branch, 'Fan': o.course, 'Daraja': o.level, 'Ustoz': o.teacher, 'Guruh': o.group_name, 'Kunlar': o.days, 'Vaqt': o.time, 'Xona': o.room, 'Operator': o.op, 'Holat': (ORD_ST[o.status] || [o.status])[0], 'Izoh': o.note }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Buyurtmalar'); XLSX.writeFile(wb, `Buyurtmalar${C.cls !== 'ALL' ? '_' + C.cls + '-sinf' : ''}_${dayKey()}.xlsx`);
   }
+});
+
+// =========================================================
+// 🏫 SINFLAR KESIMIDA
+// =========================================================
+const clsSort = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+function classStats() {
+  const m = new Map();
+  const logs = allLogs();
+  const opBySid = new Map();
+  logs.filter(isCall).forEach(l => { if (l.sid == null) return; const x = opBySid.get(l.sid) || new Map(); x.set(l.by, (x.get(l.by) || 0) + 1); opBySid.set(l.sid, x); });
+  (state.students || []).forEach(s => {
+    const c = String(s.className || '—');
+    const r = m.get(c) || { cls: c, total: 0, phone: 0, called: 0, talk: 0, trial: 0, came: 0, no: 0, studying: 0, due: 0, fresh: 0, ops: new Map() };
+    r.total++;
+    if (isStudying(s)) { r.studying++; m.set(c, r); return; }
+    if (phoneOf(s)) r.phone++;
+    const st = s.callStatus || 'Yangi';
+    if ((s.callLog || []).length || st !== 'Yangi') r.called++;
+    if (st === 'Bog‘lanildi') r.talk++;
+    if (st === 'Sinov darsiga yozildi') r.trial++;
+    if (st === 'Keldi') r.came++;
+    if (st === 'Kelmaydi') r.no++;
+    if (s.nextCall && tms(s.nextCall) <= endOfDay() && !['Keldi', 'Kelmaydi'].includes(st)) r.due++;
+    if (phoneOf(s) && st === 'Yangi' && !(s.callLog || []).length) r.fresh++;
+    (opBySid.get(s.id) || new Map()).forEach((n, op) => r.ops.set(op, (r.ops.get(op) || 0) + n));
+    m.set(c, r);
+  });
+  return [...m.values()].sort((a, b) => clsSort(a.cls, b.cls));
+}
+function classStrip() {
+  const cs = classStats();
+  if (cs.length < 2) return '';
+  const chip = (k, label, pct, sub) => `<button onclick="callCrm.pickCls('${esc(k)}')" class="shrink-0 flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-2xl border-2 transition ${C.cls === k ? 'border-orange-500 bg-orange-50' : 'border-slate-200 bg-white hover:border-orange-300'}">
+      <span class="w-8 h-8 rounded-full grid place-items-center text-[10px] font-black" style="background:conic-gradient(#F2642A ${pct}%,#f1f5f9 0)"><span class="w-6 h-6 rounded-full bg-white grid place-items-center">${pct}%</span></span>
+      <span class="text-left leading-tight"><span class="block text-xs font-black">${label}</span><span class="block text-[10px] font-bold text-slate-500">${sub}</span></span></button>`;
+  const all = cs.reduce((a, r) => ({ phone: a.phone + r.phone, called: a.called + r.called, fresh: a.fresh + r.fresh }), { phone: 0, called: 0, fresh: 0 });
+  return `<div class="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" style="scrollbar-width:thin">
+    ${chip('ALL', '🏫 Barcha sinflar', all.phone ? Math.round(all.called / all.phone * 100) : 0, `${all.fresh} ta yangi`)}
+    ${cs.map(r => chip(r.cls, `${esc(r.cls)}-sinf`, r.phone ? Math.min(100, Math.round(r.called / r.phone * 100)) : 0, `${r.fresh} yangi · 📝${r.trial + r.came}${r.due ? ` · ⏰${r.due}` : ''}`)).join('')}</div>`;
+}
+function classesHtml() {
+  const cs = classStats();
+  const grades = [...new Set(cs.map(r => (String(r.cls).match(/\d+/) || ['Boshqa'])[0]))].sort(clsSort);
+  const f = C.grade || 'ALL';
+  const list = cs.filter(r => f === 'ALL' || (String(r.cls).match(/\d+/) || ['Boshqa'])[0] === f);
+  const best = cs.filter(r => r.phone >= 3).map(r => ({ ...r, conv: (r.trial + r.came) / r.phone })).sort((a, b) => b.conv - a.conv).slice(0, 3);
+  const tot = cs.reduce((a, r) => { ['phone', 'called', 'trial', 'came', 'fresh'].forEach(k => a[k] += r[k]); return a; }, { phone: 0, called: 0, trial: 0, came: 0, fresh: 0 });
+  return `
+  <div class="grid sm:grid-cols-4 gap-3">${[['🏫', cs.length, 'sinf', '#4f46e5'], ['📞', `${tot.phone ? Math.round(tot.called / tot.phone * 100) : 0}%`, 'qamrab olindi', '#F2642A'], ['📝', tot.trial + tot.came, 'sinovga yozildi', '#2563eb'], ['🆕', tot.fresh, 'hali qo‘ng‘iroq qilinmagan', '#059669']].map(([i, v, l, c]) => `<div class="cc-card p-4"><div class="text-2xl font-black" style="color:${c}">${i} ${v}</div><div class="text-[11px] font-black text-slate-500 uppercase">${l}</div></div>`).join('')}</div>
+  ${best.length ? `<div class="cc-card p-4"><div class="font-black text-sm mb-2">🏆 Eng yaxshi natijali sinflar (sinovga yozilish foizi)</div><div class="flex flex-wrap gap-2">${best.map((r, i) => `<span class="cc-badge !text-xs !py-1.5 !px-3" style="background:${['#fef3c7', '#f1f5f9', '#ffedd5'][i]};color:#0f172a">${['🥇', '🥈', '🥉'][i]} ${esc(r.cls)}-sinf · ${Math.round(r.conv * 100)}%</span>`).join('')}</div></div>` : ''}
+  <div class="flex flex-wrap gap-2"><button class="cc-chip ${f === 'ALL' ? 'on' : ''}" onclick="callCrm.grade='ALL';callCrm.render()">Hammasi</button>${grades.map(g => `<button class="cc-chip ${f === g ? 'on' : ''}" onclick="callCrm.grade='${esc(g)}';callCrm.render()">${esc(g)}${/\d/.test(g) ? '-sinflar' : ''}</button>`).join('')}</div>
+  <div class="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+    ${list.map((r, i) => { const pct = r.phone ? Math.min(100, Math.round(r.called / r.phone * 100)) : 0, conv = r.phone ? Math.round((r.trial + r.came) / r.phone * 100) : 0; const top = [...r.ops.entries()].sort((a, b) => b[1] - a[1])[0];
+      const seg = [['#f59e0b', r.talk], ['#3b82f6', r.trial], ['#10b981', r.came], ['#ef4444', r.no], ['#e2e8f0', Math.max(0, r.phone - r.talk - r.trial - r.came - r.no)]];
+      return `<div class="cc-card p-4 cc-lead" style="animation-delay:${Math.min(i, 12) * 0.03}s">
+      <div class="flex items-center gap-3">
+        <div class="cc-ring" style="--p:${pct};width:64px;height:64px;background:conic-gradient(#F2642A calc(var(--p)*1%),#f1f5f9 0)"><div style="width:50px;height:50px;background:#fff"><div class="text-sm font-black text-slate-900">${pct}%</div></div></div>
+        <div class="flex-1 min-w-0"><div class="text-xl font-black">${esc(r.cls)}-sinf</div><div class="text-[11px] font-bold text-slate-500">${r.total} o‘quvchi · ${r.phone} raqamli${r.studying ? ` · 🎓 ${r.studying} o‘qiydi` : ''}</div></div>
+        ${conv ? `<span class="cc-badge" style="background:#dbeafe;color:#1e40af">📈 ${conv}%</span>` : ''}
+      </div>
+      <div class="flex h-2.5 rounded-full overflow-hidden mt-3 bg-slate-100">${seg.map(([c, v]) => v ? `<div style="width:${r.phone ? v / r.phone * 100 : 0}%;background:${c}"></div>` : '').join('')}</div>
+      <div class="grid grid-cols-5 gap-1 mt-3 text-center">${[['🆕', r.fresh, 'yangi'], ['💬', r.talk, 'gaplashildi'], ['📝', r.trial, 'sinov'], ['✅', r.came, 'keldi'], ['🚫', r.no, 'rad']].map(([ic, v, l]) => `<div class="rounded-xl bg-slate-50 py-1.5"><div class="text-sm font-black">${ic} ${v}</div><div class="text-[9px] font-black text-slate-400 uppercase">${l}</div></div>`).join('')}</div>
+      <div class="mt-3 flex items-center gap-2 text-[11px] font-bold text-slate-500">${r.due ? `<span class="cc-badge" style="background:#fee2e2;color:#b91c1c">⏰ Bugun ${r.due} ta qayta qo‘ng‘iroq</span>` : ''}${top ? `<span class="ml-auto">🎧 ${esc(top[0])} · ${top[1]} 📞</span>` : ''}</div>
+      <div class="mt-3 flex gap-2"><button class="cc-btn flex-1 text-white" style="background:linear-gradient(135deg,#F2642A,#db2777)" onclick="callCrm.workCls('${esc(r.cls)}')">▶️ Shu sinf bilan ishlash</button><button class="cc-btn bg-slate-100" onclick="callCrm.listCls('${esc(r.cls)}')">📋</button></div>
+    </div>`; }).join('') || '<div class="text-slate-400 font-bold">Sinf topilmadi</div>'}
+  </div>`;
+}
+Object.assign(C, {
+  pickCls(c) { C.cls = c; C.page = 1; C.curId = null; render(true); },
+  workCls(c) { C.cls = c; C.curId = null; C.setView('work'); toastBig(`🏫 ${c}-sinf`, `Navbatda ${workQueue().length} ta lid — boshladik! 🚀`); },
+  listCls(c) { C.cls = c; C.page = 1; C.setView('list'); }
 });
 
 // Klaviatura: C — qo'ng'iroq, 1–6 natija, S — o'tkazish
