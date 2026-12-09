@@ -121,7 +121,7 @@ function modalHtml() {
     <label class="block mt-3 text-[10px] font-black uppercase text-slate-500">To‘lov usuli</label>
     <div class="flex flex-wrap gap-1.5 mt-1">${chips(m.methods, 'methodId', c.methodId)}</div>
     <label class="block mt-3 text-[10px] font-black uppercase text-slate-500">Kirim turi</label>
-    <div class="flex flex-wrap gap-1.5 mt-1">${chips(m.types.filter(t => t.type === 'payIn'), 'typeId', c.typeId)}</div>
+    <div class="flex flex-wrap gap-1.5 mt-1">${chips(m.types.filter(t => t.type === 'payIn' && (!t.subtype || t.subtype === 'student')), 'typeId', c.typeId)}</div>
     ${m.cashboxes.length > 1 ? `<label class="block mt-3 text-[10px] font-black uppercase text-slate-500">Kassa</label><div class="flex flex-wrap gap-1.5 mt-1">${chips(m.cashboxes.filter(x => !x.frozen), 'cashboxId', c.cashboxId)}</div>` : ''}
     <label class="block mt-3 text-[10px] font-black uppercase text-slate-500">Izoh</label>
     <input id="ep-com" value="${esc(c.comment)}" oninput="crmEduPay.com(this.value)" maxlength="200" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold">
@@ -147,7 +147,7 @@ function drawModal() {
 }
 function pickDefaults(c) {
   const m = c.meta, saved = LS.get('epPick:' + c.row.brId, {});
-  const ins = m.types.filter(t => t.type === 'payIn');
+  const ins = m.types.filter(t => t.type === 'payIn' && (!t.subtype || t.subtype === 'student'));
   const has = (list, id) => id && list.some(x => x.id === id);
   c.methodId = has(m.methods, saved.methodId) ? saved.methodId : (m.methods.find(x => /naqd/i.test(x.name)) || m.methods[0] || {}).id;
   c.typeId = has(ins, saved.typeId) ? saved.typeId : (ins.find(t => /student|course|o.?quvchi|kurs|to.?lov/i.test(`${t.subtype} ${t.name}`)) || ins[0] || {}).id;
