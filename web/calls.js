@@ -89,6 +89,7 @@ function operators() {
   const set = new Set((state.callOperators || []).map(x => String(x).trim()).filter(Boolean));
   (C.staff || []).filter(p => ['operator', 'admin'].includes(p.role) && p.full_name).forEach(p => set.add(p.full_name.trim()));
   (state.students || []).forEach(s => { if (s.callOp) set.add(s.callOp); });
+  (C.opsList || []).forEach(o => o.name && set.add(o.name));
   return [...set].sort((a, b) => a.localeCompare(b));
 }
 function me() {
@@ -111,19 +112,84 @@ function levelOf(xp) {
 // Statistika (callLog'dan hisoblanadi — hamma operatorlarda bir xil)
 // ---------------------------------------------------------
 function allLogs() {
+  if (C.logsLoaded) return C.logs;
   const out = [];
   (state.students || []).forEach(s => (s.callLog || []).forEach(l => out.push({ ...l, sid: s.id })));
   return out;
 }
+const isCall = l => l.k && l.k !== 'bonus';
+// Jurnal (crm_call_log) — barcha maktablar, 40 kun; realtime orqali jonli
+async function loadLogs() {
+  if (C.logsLoading || !crm().sb || !['admin', 'operator'].includes(crm().role)) return;
+  C.logsLoading = true;
+  const from = new Date(now() - 40 * 86400000).toISOString();
+  const out = [];
+  for (let off = 0; off < 40000; off += 1000) {
+    const { data, error } = await crm().sb.from('crm_call_log').select('id,at,op,k,st,xp,note,student_id,school_id').gte('at', from).order('at').range(off, off + 999);
+    if (error) { C.logsLoading = false; return; }
+    (data || []).forEach(r => out.push(rowToLog(r)));
+    if (!data || data.length < 1000) break;
+  }
+  C.logs = out; C.logsLoaded = true;
+  await loadGames();
+  subscribeLive();
+  if (currentTab === 'calls') render(false);
+}
+const rowToLog = r => ({ id: r.id, t: r.at, by: r.op, k: r.k, st: r.st, xp: r.xp || 0, note: r.note || '', sid: r.student_id, school: r.school_id });
+async function loadGames() {
+  const { data } = await crm().sb.from('crm_call_games').select('*').gte('ends_at', new Date(now() - 14 * 86400000).toISOString()).order('created_at', { ascending: false }).limit(200);
+  C.games = data || [];
+}
+function subscribeLive() {
+  if (C.live) return;
+  C.live = crm().sb.channel('call-crm-live')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'crm_call_log' }, p => {
+      const l = rowToLog(p.new);
+      if (C.logs.some(x => x.id === l.id)) return;
+      const tmp = C.logs.findIndex(x => x.tmp && x.by === l.by && x.k === l.k && x.sid === l.sid);
+      if (tmp >= 0) C.logs[tmp] = l; else {
+        C.logs.push(l);
+        if (l.by !== me() && (l.k === 'trial' || l.k === 'came')) { feedPop(`${l.k === 'came' ? '✅' : '📝'} ${l.by} — ${l.k === 'came' ? 'o‘quvchi keldi!' : 'sinovga yozdi!'} +${l.xp} XP`); }
+      }
+      if (currentTab === 'calls') render(false);
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'crm_call_games' }, async () => { await loadGames(); if (currentTab === 'calls') render(false); })
+    .subscribe();
+}
+async function pushLog(entry) {
+  const tmp = { ...entry, tmp: true };
+  C.logs.push(tmp);
+  if (!crm().sb) return;
+  const { data, error } = await crm().sb.from('crm_call_log').insert({ op: entry.by, student_id: entry.sid ?? null, school_id: entry.school ?? crm().schoolId ?? null, k: entry.k, st: entry.st || null, xp: entry.xp || 0, note: entry.note || null }).select('id,at,op,k,st,xp,note,student_id,school_id').single();
+  if (error) { console.warn('call log', error.message); return; }
+  const i = C.logs.indexOf(tmp);
+  if (C.logs.some(x => x.id === data.id)) { if (i >= 0) C.logs.splice(i, 1); }
+  else if (i >= 0) C.logs[i] = rowToLog(data);
+}
+async function bonus(xp, note) {
+  if (!me()) return;
+  await pushLog({ t: new Date().toISOString(), by: me(), k: 'bonus', xp, note });
+  floatXp(`+${xp} XP 🎁`, '#a855f7'); confetti(120); sound('win');
+  render(true);
+}
+function feedPop(text) {
+  const el = document.createElement('div');
+  el.className = 'cc-feedpop'; el.textContent = text;
+  document.body.appendChild(el);
+  setTimeout(() => el.classList.add('out'), 3200); setTimeout(() => el.remove(), 3700);
+  sound('tick');
+}
 function statsFor(name, logs = allLogs()) {
   const d0 = startOfDay(), w0 = weekStart();
-  const mine = logs.filter(l => l.by === name);
+  const mineAll = logs.filter(l => l.by === name), mine = mineAll.filter(isCall);
   const today = mine.filter(l => new Date(l.t).getTime() >= d0);
   const week = mine.filter(l => new Date(l.t).getTime() >= w0);
-  const cnt = (arr, st) => arr.filter(l => l.st === st).length;
+  const cnt = (arr, st) => arr.filter(l => l.k === ({ 'Sinov darsiga yozildi': 'trial', 'Keldi': 'came' })[st]).length;
+  const xpOf = arr => arr.reduce((a, l) => a + (l.xp || 0), 0);
+  const todayAll = mineAll.filter(l => new Date(l.t).getTime() >= d0), weekAll = mineAll.filter(l => new Date(l.t).getTime() >= w0);
   return {
     allCalls: mine.length, todayCalls: today.length, weekCalls: week.length,
-    allXp: mine.reduce((a, l) => a + (l.xp || 0), 0), todayXp: today.reduce((a, l) => a + (l.xp || 0), 0), weekXp: week.reduce((a, l) => a + (l.xp || 0), 0),
+    allXp: xpOf(mineAll), todayXp: xpOf(todayAll), weekXp: xpOf(weekAll),
     todayReached: today.filter(l => l.k && l.k !== 'noans' && l.k !== 'bad').length,
     allTrial: cnt(mine, 'Sinov darsiga yozildi'), todayTrial: cnt(today, 'Sinov darsiga yozildi'), weekTrial: cnt(week, 'Sinov darsiga yozildi'),
     allCame: cnt(mine, 'Keldi'), todayCame: cnt(today, 'Keldi'), weekCame: cnt(week, 'Keldi'),
@@ -137,7 +203,7 @@ function board(period = 'today') {
   logs.forEach(l => {
     if (!l.by || new Date(l.t).getTime() < from) return;
     const r = by.get(l.by) || { name: l.by, xp: 0, calls: 0, trial: 0, came: 0 };
-    r.xp += l.xp || 0; r.calls++; if (l.st === 'Sinov darsiga yozildi') r.trial++; if (l.st === 'Keldi') r.came++;
+    r.xp += l.xp || 0; if (isCall(l)) r.calls++; if (l.k === 'trial') r.trial++; if (l.k === 'came') r.came++;
     by.set(l.by, r);
   });
   return [...by.values()].sort((a, b) => b.xp - a.xp);
@@ -210,7 +276,10 @@ function record(id, k, opts = {}) {
   const mult = C.combo >= 10 ? 2 : C.combo >= 5 ? 1.5 : C.combo >= 3 ? 1.2 : 1;
   const xp = Math.round(o.xp * mult);
   const before = statsFor(me());
-  s.callLog = [...(s.callLog || []), { t: new Date(t).toISOString(), by: me(), k, st: o.st || s.callStatus || 'Yangi', note, xp }].slice(-50);
+  const entry = { t: new Date(t).toISOString(), by: me(), k, st: o.st || s.callStatus || 'Yangi', note, xp };
+  s.callLog = [...(s.callLog || []), entry].slice(-50);
+  pushLog({ ...entry, sid: s.id, school: s.schoolId || crm().schoolId });
+  bumpCombo();
   if (o.st) s.callStatus = o.st;
   if (o.k === 'came') s.cameAt = new Date(t).toISOString();
   if (!s.callOp) s.callOp = me();
@@ -396,6 +465,31 @@ function injectStyles() {
   .cc-shine{background:linear-gradient(110deg,#0f172a 45%,#F2642A 50%,#0f172a 55%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ccshine 4s linear infinite}
   @keyframes ccshine{to{background-position:-150% 0}}
   .cc-empty{animation:ccbounce 1.4s ease infinite alternate;display:inline-block}
+  .cc-dot{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#ef4444;color:#fff;font-size:10px;margin-left:4px;animation:ccbounce .8s ease infinite alternate}
+  .cc-feedpop{position:fixed;right:18px;top:90px;z-index:9996;background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff;font-weight:900;font-size:13px;padding:12px 16px;border-radius:16px;box-shadow:0 16px 30px -12px rgba(0,0,0,.5);border-left:4px solid #F2642A;animation:ccslide .45s cubic-bezier(.2,.8,.2,1)}
+  .cc-feedpop.out{opacity:0;transform:translateX(40px);transition:.4s}
+  @keyframes ccslide{from{opacity:0;transform:translateX(60px)}}
+  .cc-banner{position:relative;overflow:hidden;border-radius:20px;padding:12px 16px;color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+  .cc-banner:after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.25) 50%,transparent 70%);background-size:250% 100%;animation:ccshine 3s linear infinite;pointer-events:none}
+  .cc-timer{font-variant-numeric:tabular-nums;font-weight:900;font-size:18px;background:rgba(0,0,0,.25);padding:4px 10px;border-radius:12px}
+  .cc-tug{position:relative;height:34px;border-radius:99px;overflow:hidden;display:flex;background:#e2e8f0}
+  .cc-tug>div{display:flex;align-items:center;padding:0 12px;color:#fff;font-weight:900;font-size:12px;transition:width 1s cubic-bezier(.2,.8,.2,1);white-space:nowrap}
+  .cc-tug:after{content:"⚔️";position:absolute;left:var(--mid,50%);top:50%;transform:translate(-50%,-50%);font-size:20px;transition:left 1s;filter:drop-shadow(0 2px 4px rgba(0,0,0,.4))}
+  .cc-wheel-wrap{position:relative;width:240px;height:240px;margin:0 auto}
+  .cc-wheel{width:100%;height:100%;border-radius:50%;border:6px solid #fff;box-shadow:0 0 0 4px #F2642A,0 20px 40px -14px rgba(242,100,42,.7);transition:transform 4.2s cubic-bezier(.12,.75,.1,1);position:relative}
+  .cc-wheel span{position:absolute;left:50%;top:50%;transform-origin:0 0;font-weight:900;font-size:15px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+  .cc-wheel-pin{position:absolute;left:50%;top:-10px;transform:translateX(-50%);width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-top:26px solid #0f172a;z-index:2;filter:drop-shadow(0 3px 3px rgba(0,0,0,.3))}
+  .cc-wheel-hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:54px;height:54px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:22px;box-shadow:0 4px 10px rgba(0,0,0,.25);z-index:2}
+  .cc-mission{display:flex;align-items:center;gap:12px;padding:12px;border-radius:18px;border:2px solid #f1f5f9;transition:.2s}
+  .cc-mission.done{border-color:#fde68a;background:linear-gradient(135deg,#fffbeb,#fff)}
+  .cc-mission .bar{height:8px;border-radius:99px;background:#f1f5f9;overflow:hidden}
+  .cc-mission .bar i{display:block;height:100%;background:linear-gradient(90deg,#F2642A,#fbbf24);border-radius:99px;transition:width .8s}
+  .cc-claim{animation:ccwiggle 1.2s ease infinite}
+  @keyframes ccwiggle{0%,100%{transform:rotate(0)}10%{transform:rotate(-6deg) scale(1.06)}20%{transform:rotate(6deg) scale(1.06)}30%{transform:rotate(0)}}
+  .cc-vs{font-size:28px;font-weight:900;background:linear-gradient(135deg,#F2642A,#a855f7);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .cc-invite{position:fixed;inset:0;z-index:9997;display:grid;place-items:center;background:rgba(15,23,42,.55);backdrop-filter:blur(5px);animation:ccfade .3s}
+  .cc-invite .box{background:#fff;border-radius:28px;padding:26px;max-width:360px;text-align:center;animation:ccpop .5s cubic-bezier(.2,1.4,.4,1)}
+  body.cc-opmode #crm-side, body.cc-opmode #crm-side-ov, body.cc-opmode .crm-actions, body.cc-opmode #crm-search-box, body.cc-opmode #header-count-badge, body.cc-opmode header button[onclick="crmToggleSide(true)"]{display:none!important}
   @media (prefers-reduced-motion: reduce){.cc *,.cc-float,.cc-combo{animation:none!important;transition:none!important}}
   `;
   document.head.appendChild(st);
@@ -415,7 +509,10 @@ function render(force) {
   injectStyles(); loadStaff();
   const C2 = crm();
   if (!C2.eduLinks && window.crmLoadEduLinks) window.crmLoadEduLinks().then(m => { if (m && Object.keys(m).length && currentTab === 'calls') render(true); });
-  el.innerHTML = `<div class="cc space-y-4">${heroHtml()}${tabsHtml()}${C.view === 'work' ? workHtml() : C.view === 'list' ? listHtml() : boardHtml()}</div>`;
+  applyOperatorMode(); loadLogs(); duelInvites();
+  if (C.view === 'ops' && !isAdmin()) C.view = 'work';
+  const body = { work: workHtml, list: listHtml, board: boardHtml, games: gamesHtml, ops: opsHtml }[C.view] || workHtml;
+  el.innerHTML = `<div class="cc space-y-4">${heroHtml()}${gameBanners()}${tabsHtml()}${body()}</div>`;
   if (C.view === 'work') { const n = document.getElementById('cc-note'); if (n && C.note) n.value = C.note; }
 }
 
@@ -459,7 +556,7 @@ function heroHtml() {
 }
 function tabsHtml() {
   const t = (k, l) => `<button class="${C.view === k ? 'on' : ''}" onclick="callCrm.setView('${k}')">${l}</button>`;
-  return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="cc-tabs">${t('work', '🎧 Ish rejimi')}${t('list', '📋 Ro‘yxat')}${t('board', '🏆 Reyting')}</div>
+  return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="cc-tabs">${t('work', '🎧 Ish rejimi')}${t('list', '📋 Ro‘yxat')}${t('games', `🎮 Musobaqa${activeGames().length ? ` <span class="cc-dot">${activeGames().length}</span>` : ''}`)}${t('board', '🏆 Reyting')}${isAdmin() ? t('ops', '👥 Operatorlar') : ''}</div>
     <div class="text-[11px] text-slate-500 font-bold hidden md:block">Klaviatura: <b>C</b> qo‘ng‘iroq · <b>1–6</b> natija · <b>S</b> o‘tkazib yuborish</div></div>`;
 }
 const stBadge = st => { const [bg, fg, ic] = ST_STYLE[st || 'Yangi'] || ST_STYLE['Yangi']; return `<span class="cc-badge" style="background:${bg};color:${fg}">${ic} ${esc(st || 'Yangi')}</span>`; };
@@ -791,6 +888,396 @@ Object.assign(C, {
     const g = prompt('Kunlik qo‘ng‘iroq maqsadi (har bir operator uchun):', String(dailyGoal()));
     if (g != null && Number(g) > 0) state.callDailyGoal = Number(g);
     saveState(); render(true); showToast('Saqlandi', '⚙️');
+  }
+});
+
+// =========================================================
+// 🎮 MUSOBAQALAR: sprint, duel, jamoalar jangi, kunlik missiyalar, omad g'ildiragi, shon-sharaf zali
+// =========================================================
+const METRIC = { xp: ['XP', '⚡'], calls: ['qo‘ng‘iroq', '📞'], trial: ['sinov', '📝'], came: ['keldi', '✅'] };
+const tms = x => new Date(x).getTime();
+function scoreIn(name, from, to, metric) {
+  let v = 0;
+  for (const l of allLogs()) {
+    if (l.by !== name) continue;
+    const t = tms(l.t); if (t < from || t > to) continue;
+    if (metric === 'xp') v += l.xp || 0;
+    else if (metric === 'calls') v += isCall(l) ? 1 : 0;
+    else if (metric === 'trial') v += l.k === 'trial' ? 1 : 0;
+    else if (metric === 'came') v += l.k === 'came' ? 1 : 0;
+  }
+  return v;
+}
+const activeGames = () => (C.games || []).filter(g => g.status === 'active' && tms(g.ends_at) > now() && tms(g.starts_at) <= now());
+const finishedGames = () => (C.games || []).filter(g => g.status === 'active' && tms(g.ends_at) <= now());
+function gameRows(g) {
+  const from = tms(g.starts_at), to = tms(g.ends_at);
+  if (g.kind === 'duel') return [g.data?.from, g.data?.to].filter(Boolean).map(n => ({ name: n, v: scoreIn(n, from, to, g.metric) })).sort((a, b) => b.v - a.v);
+  if (g.kind === 'team') return (g.data?.teams || []).map(t => ({ name: t.name, members: t.members || [], v: (t.members || []).reduce((a, m) => a + scoreIn(m, from, to, g.metric), 0) })).sort((a, b) => b.v - a.v);
+  const names = new Set(allLogs().filter(l => tms(l.t) >= from && tms(l.t) <= to).map(l => l.by));
+  operators().forEach(n => names.add(n));
+  return [...names].filter(Boolean).map(n => ({ name: n, v: scoreIn(n, from, to, g.metric) })).sort((a, b) => b.v - a.v);
+}
+const gIcon = g => g.kind === 'duel' ? '⚔️' : g.kind === 'team' ? '🛡' : '⚡';
+const gName = g => g.title || (g.kind === 'duel' ? `Duel: ${g.data?.from} vs ${g.data?.to}` : g.kind === 'team' ? 'Jamoalar jangi' : 'Sprint');
+const fmtLeft = ms => { ms = Math.max(0, ms); const h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000), sec = Math.floor(ms % 60000 / 1000); return `${h ? h + ':' : ''}${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`; };
+const myInGame = g => g.kind === 'team' ? (g.data?.teams || []).find(t => (t.members || []).includes(me()))?.name : g.kind === 'duel' ? [g.data?.from, g.data?.to].includes(me()) ? me() : null : me();
+
+function gameBanners() {
+  celebrateFinished();
+  const act = activeGames();
+  if (!act.length) return '';
+  const grad = { sprint: 'linear-gradient(110deg,#7c3aed,#db2777)', duel: 'linear-gradient(110deg,#0f172a,#b91c1c)', team: 'linear-gradient(110deg,#0369a1,#059669)' };
+  return act.slice(0, 3).map(g => {
+    const rows = gameRows(g), mine = myInGame(g), pos = rows.findIndex(r => r.name === mine);
+    const [unit, ic] = METRIC[g.metric] || METRIC.xp;
+    return `<div class="cc-banner" style="background:${grad[g.kind]}" onclick="callCrm.setView('games')">
+      <span class="text-2xl">${gIcon(g)}</span>
+      <div class="flex-1 min-w-[160px]"><div class="font-black text-sm">${esc(gName(g))}</div>
+        <div class="text-[11px] font-bold opacity-90">${rows[0] ? `Yetakchi: ${esc(rows[0].name)} · ${rows[0].v} ${unit}` : ''}${pos >= 0 ? ` · Siz: #${pos + 1} (${rows[pos].v} ${ic})` : ''}${g.data?.prize ? ` · 🎁 ${esc(g.data.prize)}` : ''}</div></div>
+      <span class="cc-timer" data-end="${tms(g.ends_at)}">${fmtLeft(tms(g.ends_at) - now())}</span></div>`;
+  }).join('');
+}
+setInterval(() => {
+  document.querySelectorAll('.cc-timer[data-end]').forEach(el => {
+    const left = Number(el.dataset.end) - now();
+    el.textContent = fmtLeft(left);
+    if (left <= 0 && !el.dataset.done) { el.dataset.done = 1; setTimeout(() => currentTab === 'calls' && render(false), 1200); }
+  });
+}, 1000);
+function celebrateFinished() {
+  const seen = new Set(LS.get('callGamesSeen', []));
+  const fresh = finishedGames().filter(g => !seen.has(g.id) && tms(g.ends_at) > now() - 6 * 3600000);
+  if (!fresh.length) return;
+  fresh.forEach(g => seen.add(g.id)); LS.set('callGamesSeen', [...seen].slice(-200));
+  const g = fresh[0], rows = gameRows(g), w = rows[0];
+  if (!w || !w.v) return;
+  const iWon = w.name === myInGame(g);
+  setTimeout(() => {
+    confetti(iWon ? 320 : 160); sound(iWon ? 'level' : 'win');
+    const el = document.createElement('div');
+    el.className = 'cc-levelup';
+    el.innerHTML = `<div class="box"><div class="burst">${iWon ? '🏆' : '🎉'}</div><div class="k">${esc(gName(g))} YAKUNLANDI</div><div class="n">${esc(w.name)}</div><div class="nm">${iWon ? 'Siz g‘olibsiz! Tabriklaymiz!' : 'g‘olib bo‘ldi'} · ${w.v} ${(METRIC[g.metric] || METRIC.xp)[0]}${g.data?.prize ? `<br>🎁 ${esc(g.data.prize)}` : ''}</div><button>Zo‘r! 👏</button></div>`;
+    el.onclick = () => el.remove();
+    document.body.appendChild(el);
+  }, 500);
+}
+
+// ---------- Kunlik missiyalar ----------
+const MISSIONS = [
+  { id: 'c15', t: '15 ta qo‘ng‘iroq qiling', need: 15, m: 'calls', xp: 20, i: '📞' },
+  { id: 'c30', t: '30 ta qo‘ng‘iroq qiling', need: 30, m: 'calls', xp: 40, i: '🚀' },
+  { id: 'r8', t: '8 ta odam bilan gaplashing', need: 8, m: 'reached', xp: 25, i: '💬' },
+  { id: 't2', t: '2 ta lidni sinovga yozing', need: 2, m: 'trial', xp: 40, i: '📝' },
+  { id: 't4', t: '4 ta lidni sinovga yozing', need: 4, m: 'trial', xp: 70, i: '🎯' },
+  { id: 'k1', t: '1 ta o‘quvchi kelsin', need: 1, m: 'came', xp: 50, i: '✅' },
+  { id: 'cb5', t: 'Combo ×5 qiling', need: 5, m: 'combo', xp: 25, i: '🔥' },
+  { id: 'e5', t: '9:30 gacha 5 ta qo‘ng‘iroq', need: 5, m: 'early', xp: 30, i: '🌅' },
+  { id: 'n10', t: '10 ta yangi lidga birinchi qo‘ng‘iroq', need: 10, m: 'firsts', xp: 30, i: '🆕' }
+];
+function hash(str) { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+function todayMissions() {
+  const pool = [...MISSIONS], out = [];
+  let h = hash(dayKey() + '|' + me());
+  while (out.length < 3 && pool.length) { out.push(pool.splice(h % pool.length, 1)[0]); h = hash(String(h)); }
+  return out;
+}
+function bumpCombo() { const k = 'callBestCombo:' + dayKey(); if (C.combo > LS.get(k, 0)) LS.set(k, C.combo); }
+function missionProgress(m) {
+  const d0 = startOfDay(), mine = allLogs().filter(l => l.by === me() && tms(l.t) >= d0 && isCall(l));
+  if (m.m === 'calls') return mine.length;
+  if (m.m === 'reached') return mine.filter(l => !['noans', 'bad'].includes(l.k)).length;
+  if (m.m === 'trial') return mine.filter(l => l.k === 'trial').length;
+  if (m.m === 'came') return mine.filter(l => l.k === 'came').length;
+  if (m.m === 'combo') return LS.get('callBestCombo:' + dayKey(), 0);
+  if (m.m === 'early') { const lim = startOfDay() + 9.5 * 3600000; return mine.filter(l => tms(l.t) < lim).length; }
+  if (m.m === 'firsts') { const first = new Map(); allLogs().filter(isCall).forEach(l => { if (l.sid != null && !first.has(l.sid)) first.set(l.sid, l); }); return mine.filter(l => first.get(l.sid) === l).length; }
+  return 0;
+}
+const claimed = note => allLogs().some(l => l.by === me() && l.k === 'bonus' && l.note === note);
+
+// ---------- Omad g'ildiragi ----------
+const WHEEL = [5, 15, 10, 30, 5, 20, 10, 50];
+const WHEEL_COL = ['#F2642A', '#a855f7', '#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#ef4444'];
+function spinsLeft() {
+  const d0 = startOfDay(), mine = allLogs().filter(l => l.by === me() && tms(l.t) >= d0);
+  return Math.floor(mine.filter(isCall).length / 10) - mine.filter(l => l.k === 'bonus' && String(l.note || '').startsWith('spin')).length;
+}
+
+// ---------- Shon-sharaf zali ----------
+function hallOfFame() {
+  const days = new Map();
+  allLogs().forEach(l => { if (!l.by) return; const d = dayKey(tms(l.t)); const m = days.get(d) || new Map(); const r = m.get(l.by) || { xp: 0, calls: 0, trial: 0 }; r.xp += l.xp || 0; if (isCall(l)) r.calls++; if (l.k === 'trial') r.trial++; m.set(l.by, r); days.set(d, m); });
+  const champs = [], rec = { calls: null, trial: null, xp: null };
+  [...days.entries()].sort((a, b) => b[0].localeCompare(a[0])).forEach(([d, m]) => {
+    const arr = [...m.entries()].sort((a, b) => b[1].xp - a[1].xp);
+    if (arr[0] && d !== dayKey()) champs.push({ d, name: arr[0][0], xp: arr[0][1].xp });
+    arr.forEach(([n, r]) => ['calls', 'trial', 'xp'].forEach(k => { if (!rec[k] || r[k] > rec[k].v) rec[k] = { v: r[k], name: n, d }; }));
+  });
+  const wins = new Map(); champs.forEach(c => wins.set(c.name, (wins.get(c.name) || 0) + 1));
+  return { champs: champs.slice(0, 7), rec, crowns: [...wins.entries()].sort((a, b) => b[1] - a[1]) };
+}
+
+function gamesHtml() {
+  const act = activeGames(), fin = finishedGames().slice(0, 6);
+  const pending = (C.games || []).filter(g => g.kind === 'duel' && g.status === 'pending' && tms(g.ends_at) > now());
+  const ms = todayMissions(), sl = spinsLeft(), hof = hallOfFame();
+  const card = g => {
+    const rows = gameRows(g), [unit] = METRIC[g.metric] || METRIC.xp, live = tms(g.ends_at) > now();
+    let body;
+    if (g.kind === 'team' || g.kind === 'duel') {
+      const [a, b] = g.kind === 'team' ? (g.data?.teams || []).map(t => ({ name: t.name, v: rows.find(r => r.name === t.name)?.v || 0, members: t.members })) : [g.data?.from, g.data?.to].map(n => ({ name: n, v: rows.find(r => r.name === n)?.v || 0 }));
+      const tot = (a?.v || 0) + (b?.v || 0), pa = tot ? Math.max(12, Math.min(88, a.v / tot * 100)) : 50;
+      body = `<div class="flex items-center justify-between mt-3 text-center"><div class="flex-1"><div class="text-3xl font-black text-orange-600">${a?.v || 0}</div><div class="text-xs font-black">${esc(a?.name)}</div></div><div class="cc-vs px-3">VS</div><div class="flex-1"><div class="text-3xl font-black text-violet-600">${b?.v || 0}</div><div class="text-xs font-black">${esc(b?.name)}</div></div></div>
+        <div class="cc-tug mt-3" style="--mid:${pa}%"><div style="width:${pa}%;background:linear-gradient(90deg,#F2642A,#fb923c)">${esc(a?.name || '')}</div><div style="width:${100 - pa}%;background:linear-gradient(90deg,#8b5cf6,#a855f7);justify-content:flex-end">${esc(b?.name || '')}</div></div>
+        ${g.kind === 'team' ? `<div class="grid grid-cols-2 gap-2 mt-2 text-[11px] font-bold text-slate-500"><div>${(a?.members || []).map(esc).join(', ')}</div><div class="text-right">${(b?.members || []).map(esc).join(', ')}</div></div>` : ''}`;
+    } else {
+      body = `<div class="mt-3 space-y-1.5">${rows.slice(0, 6).map((r, i) => { const w = rows[0].v ? r.v / rows[0].v * 100 : 0; return `<div class="flex items-center gap-2 text-xs"><span class="w-6 text-center font-black">${['🥇', '🥈', '🥉'][i] || i + 1}</span><span class="w-24 truncate font-black ${r.name === me() ? 'text-orange-600' : ''}">${esc(r.name)}</span><div class="flex-1 h-5 rounded-full bg-slate-100 overflow-hidden"><div style="width:${Math.max(3, w)}%;height:100%;border-radius:99px;background:linear-gradient(90deg,#7c3aed,#db2777);transition:width 1s"></div></div><span class="w-12 text-right font-black">${r.v}</span></div>`; }).join('') || '<div class="text-xs text-slate-400 font-bold">Hali natija yo‘q</div>'}</div>`;
+    }
+    return `<div class="cc-card p-4 cc-lead"><div class="flex items-center gap-2"><span class="text-2xl">${gIcon(g)}</span><div class="flex-1 min-w-0"><div class="font-black truncate">${esc(gName(g))}</div><div class="text-[11px] font-bold text-slate-500">${(METRIC[g.metric] || METRIC.xp)[1]} ${unit} bo‘yicha${g.data?.prize ? ` · 🎁 ${esc(g.data.prize)}` : ''}${g.data?.stake ? ` · 🎲 ${esc(g.data.stake)}` : ''}</div></div>
+      ${live ? `<span class="cc-timer !text-sm text-white" style="background:#0f172a" data-end="${tms(g.ends_at)}">${fmtLeft(tms(g.ends_at) - now())}</span>` : `<span class="cc-badge" style="background:#fef3c7;color:#92400e">🏁 ${esc(rows[0]?.name || '—')}</span>`}
+      ${isAdmin() && live ? `<button class="text-slate-300 hover:text-red-500 text-sm" title="To‘xtatish" onclick="callCrm.stopGame(${g.id})">✕</button>` : ''}</div>${body}</div>`;
+  };
+  return `
+  <div class="grid lg:grid-cols-[1fr_340px] gap-4">
+    <div class="space-y-4">
+      <div class="cc-card p-4"><div class="flex flex-wrap items-center gap-2"><div class="font-black flex-1">🎮 Musobaqalar</div>
+        ${me() ? `<button class="cc-btn text-white" style="background:linear-gradient(135deg,#0f172a,#b91c1c)" onclick="callCrm.newDuel()">⚔️ Duelga chaqirish</button>` : ''}
+        ${isAdmin() ? `<button class="cc-btn text-white" style="background:linear-gradient(135deg,#7c3aed,#db2777)" onclick="callCrm.newGame('sprint')">⚡ Sprint boshlash</button><button class="cc-btn text-white" style="background:linear-gradient(135deg,#0369a1,#059669)" onclick="callCrm.newGame('team')">🛡 Jamoalar jangi</button>` : ''}</div>
+        ${pending.length ? `<div class="mt-3 space-y-2">${pending.map(g => `<div class="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-rose-50 border border-rose-100 text-xs font-black">⚔️ ${esc(g.data?.from)} → ${esc(g.data?.to)} · ${(METRIC[g.metric] || METRIC.xp)[0]} · ${Math.round((g.data?.dur || 0) / 60000)} daq
+          ${g.data?.to === me() ? `<button class="cc-btn !py-1 bg-emerald-500 text-white ml-auto" onclick="callCrm.duelAnswer(${g.id},true)">Qabul qilaman 💪</button><button class="cc-btn !py-1 bg-slate-200" onclick="callCrm.duelAnswer(${g.id},false)">Rad</button>` : '<span class="ml-auto text-slate-400">javob kutilmoqda…</span>'}</div>`).join('')}</div>` : ''}
+      </div>
+      ${act.length ? `<div class="grid md:grid-cols-2 gap-4">${act.map(card).join('')}</div>` : `<div class="cc-card p-8 text-center"><div class="text-5xl cc-empty">🏟</div><div class="font-black mt-2">Hozir faol musobaqa yo‘q</div><div class="text-xs text-slate-500 font-semibold mt-1">${isAdmin() ? 'Sprint yoki jamoalar jangini boshlang — operatorlar ekranida darhol taymer chiqadi.' : 'Hamkasbingizni duelga chaqiring yoki admin sprint boshlashini kuting!'}</div></div>`}
+      ${fin.length ? `<div><div class="font-black text-sm text-slate-500 mb-2">🏁 Yakunlanganlar</div><div class="grid md:grid-cols-2 gap-4">${fin.map(card).join('')}</div></div>` : ''}
+    </div>
+    <div class="space-y-4">
+      <div class="cc-card p-4"><div class="font-black mb-3">🎯 Bugungi missiyalar</div>
+        ${me() ? ms.map(m => { const p = missionProgress(m), done = p >= m.need, note = `mission:${m.id}:${dayKey()}`, got = claimed(note); return `<div class="cc-mission ${done ? 'done' : ''} mb-2"><span class="text-2xl">${got ? '🏅' : m.i}</span><div class="flex-1 min-w-0"><div class="text-xs font-black">${esc(m.t)}</div><div class="bar mt-1.5"><i style="width:${Math.min(100, p / m.need * 100)}%"></i></div><div class="text-[10px] font-bold text-slate-500 mt-1">${Math.min(p, m.need)} / ${m.need} · +${m.xp} XP</div></div>
+          ${got ? '<span class="cc-badge" style="background:#d1fae5;color:#065f46">Olindi ✓</span>' : done ? `<button class="cc-btn cc-claim text-white bg-gradient-to-r from-amber-400 to-orange-500" onclick="callCrm.claim('${m.id}')">🎁 Olish</button>` : ''}</div>`; }).join('') : '<div class="text-xs text-slate-400 font-bold">Avval ismingizni tanlang</div>'}
+      </div>
+      <div class="cc-card p-4 text-center"><div class="font-black mb-1">🎡 Omad g‘ildiragi</div><div class="text-[11px] font-bold text-slate-500 mb-3">Har 10 ta qo‘ng‘iroq = 1 aylantirish · Sizda: <b class="text-orange-600">${Math.max(0, sl)}</b></div>
+        <div class="cc-wheel-wrap"><div class="cc-wheel-pin"></div><div class="cc-wheel" id="cc-wheel" style="background:conic-gradient(${WHEEL.map((_, i) => `${WHEEL_COL[i]} ${i * 45}deg ${(i + 1) * 45}deg`).join(',')});transform:rotate(${C.wheelRot || 0}deg)">
+          ${WHEEL.map((v, i) => `<span style="transform:rotate(${i * 45 + 22.5 - 90}deg) translate(62px,-9px)">${v}</span>`).join('')}</div><div class="cc-wheel-hub">🎁</div></div>
+        <button class="cc-btn mt-4 text-white ${sl > 0 ? 'cc-claim' : 'opacity-40'}" style="background:linear-gradient(135deg,#F2642A,#db2777)" ${sl > 0 ? '' : 'disabled'} onclick="callCrm.spin()">🎰 Aylantirish</button>
+      </div>
+      <div class="cc-card p-4"><div class="font-black mb-3">👑 Shon-sharaf zali</div>
+        <div class="grid grid-cols-3 gap-2 text-center mb-3">${[['📞', 'calls', 'qo‘ng‘iroq'], ['📝', 'trial', 'sinov'], ['⚡', 'xp', 'XP']].map(([i, k, l]) => { const r = hof.rec[k]; return `<div class="rounded-2xl bg-gradient-to-b from-amber-50 to-white border border-amber-100 p-2"><div class="text-lg">${i}</div><div class="text-lg font-black">${r ? r.v : '—'}</div><div class="text-[9px] font-black text-slate-500 leading-tight">kunlik rekord ${l}${r ? `<br>${esc(r.name)}` : ''}</div></div>`; }).join('')}</div>
+        ${hof.champs.length ? `<div class="text-[11px] font-black text-slate-400 mb-1">Kun qahramonlari</div>${hof.champs.map(c => `<div class="flex items-center gap-2 py-1 text-xs"><span>👑</span><span class="font-black flex-1 truncate">${esc(c.name)}</span><span class="text-slate-400 font-bold">${c.d.slice(5).split('-').reverse().join('.')}</span><span class="font-black text-orange-600">${c.xp} XP</span></div>`).join('')}` : '<div class="text-xs text-slate-400 font-bold">Birinchi kun qahramoni ertaga aniqlanadi</div>'}
+        ${hof.crowns.length ? `<div class="mt-2 flex flex-wrap gap-1">${hof.crowns.slice(0, 5).map(([n, c]) => `<span class="cc-badge" style="background:#fef3c7;color:#92400e">${'👑'.repeat(Math.min(c, 5))} ${esc(n)}</span>`).join('')}</div>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+// ---------- Duel takliflari (opponentga popup) ----------
+function duelInvites() {
+  if (!me() || document.querySelector('.cc-invite')) return;
+  const seen = new Set(LS.get('callDuelSeen', []));
+  const g = (C.games || []).find(x => x.kind === 'duel' && x.status === 'pending' && x.data?.to === me() && !seen.has(x.id) && tms(x.ends_at) > now());
+  if (!g) return;
+  seen.add(g.id); LS.set('callDuelSeen', [...seen].slice(-100));
+  sound('badge');
+  const el = document.createElement('div');
+  el.className = 'cc cc-invite';
+  el.innerHTML = `<div class="box"><div class="text-6xl cc-empty">⚔️</div><div class="text-xl font-black mt-2">${esc(g.data.from)} sizni duelga chaqirdi!</div>
+    <div class="text-sm font-bold text-slate-500 mt-1">${(METRIC[g.metric] || METRIC.xp)[1]} ${(METRIC[g.metric] || METRIC.xp)[0]} bo‘yicha · ${Math.round(g.data.dur / 60000)} daqiqa${g.data.stake ? `<br>🎲 Garov: ${esc(g.data.stake)}` : ''}</div>
+    <div class="mt-4 flex gap-2 justify-center"><button class="cc-btn bg-emerald-500 text-white" onclick="callCrm.duelAnswer(${g.id},true);this.closest('.cc-invite').remove()">Qabul qilaman 💪</button><button class="cc-btn bg-slate-200" onclick="callCrm.duelAnswer(${g.id},false);this.closest('.cc-invite').remove()">Hozir emas</button></div></div>`;
+  document.body.appendChild(el);
+}
+
+// ---------- Modal yordamchisi ----------
+function modal(html) {
+  document.getElementById('cc-m2')?.remove();
+  const el = document.createElement('div');
+  el.id = 'cc-m2';
+  el.className = 'cc fixed inset-0 z-[95] bg-slate-950/60 backdrop-blur-sm grid place-items-center p-4';
+  el.onclick = e => { if (e.target === el) el.remove(); };
+  el.innerHTML = `<div class="cc-card cc-lead w-full max-w-md p-5 max-h-[92vh] overflow-y-auto">${html}</div>`;
+  document.body.appendChild(el);
+  return el;
+}
+const closeM = () => document.getElementById('cc-m2')?.remove();
+const metricSel = id => `<select id="${id}" class="cc-in w-full">${Object.entries(METRIC).map(([k, [l, i]]) => `<option value="${k}">${i} ${l}</option>`).join('')}</select>`;
+
+// =========================================================
+// 👥 OPERATORLAR (admin)
+// =========================================================
+async function opsCall(body) {
+  const { data, error } = await crm().sb.functions.invoke('crm-operators', { body });
+  if (error) return { ok: false, error: error.message };
+  return data || { ok: false, error: 'Javob yo‘q' };
+}
+async function loadOps() {
+  if (C.opsLoading) return;
+  C.opsLoading = true;
+  const r = await opsCall({ action: 'list' });
+  C.opsLoading = false;
+  C.opsList = r.ok ? r.operators : [];
+  C.opsErr = r.ok ? '' : r.error;
+  if (currentTab === 'calls' && C.view === 'ops') render(true);
+}
+function opsHtml() {
+  if (!C.opsList && !C.opsLoading) loadOps();
+  const link = `${location.origin}${location.pathname}?operator`;
+  const list = C.opsList || [];
+  return `
+  <div class="grid lg:grid-cols-[1fr_360px] gap-4">
+    <div class="cc-card p-5">
+      <div class="flex items-center justify-between gap-2"><div class="font-black text-lg">👥 Operatorlar <span class="text-slate-400 text-sm">(${list.length})</span></div><button class="cc-chip" onclick="callCrm.reloadOps()">🔄</button></div>
+      ${C.opsErr ? `<div class="mt-2 text-xs font-bold text-rose-600">⚠️ ${esc(C.opsErr)}</div>` : ''}
+      <div class="mt-4 grid sm:grid-cols-2 gap-3">
+        ${C.opsLoading && !list.length ? '<div class="text-sm text-slate-400 font-bold">⏳ Yuklanmoqda…</div>' : ''}
+        ${list.map(o => { const st = statsFor(o.name), lv = levelOf(st.allXp); return `<div class="rounded-2xl border border-slate-200 p-4 bg-gradient-to-br from-white to-orange-50/40">
+          <div class="flex items-center gap-3"><div class="w-12 h-12 rounded-2xl grid place-items-center text-2xl text-white" style="background:linear-gradient(135deg,#F2642A,#db2777)">${lv.icon}</div>
+            <div class="flex-1 min-w-0"><div class="font-black truncate">${esc(o.name)}</div><div class="text-[11px] font-bold text-slate-500">login: <b class="text-slate-800">${esc(o.login)}</b> · ${lv.n}-daraja</div></div></div>
+          <div class="grid grid-cols-4 gap-1 mt-3 text-center">${[['📞', st.todayCalls], ['📝', st.todayTrial], ['✅', st.todayCame], ['⚡', st.todayXp]].map(([i, v]) => `<div class="rounded-xl bg-white border border-slate-100 py-1"><div class="text-xs">${i}</div><div class="text-sm font-black">${v}</div></div>`).join('')}</div>
+          <div class="flex gap-1.5 mt-3"><button class="cc-chip flex-1" onclick="callCrm.opPass('${o.id}')">🔑 Parol</button><button class="cc-chip flex-1" onclick="callCrm.opRename('${o.id}','${esc(o.name)}')">✏️ Ism</button><button class="cc-chip" onclick="callCrm.opRemove('${o.id}','${esc(o.name)}')">🗑</button></div>
+        </div>`; }).join('')}
+        ${!C.opsLoading && !list.length && !C.opsErr ? '<div class="text-sm text-slate-400 font-bold">Hali operator yo‘q — o‘ng tomonda qo‘shing 👉</div>' : ''}
+      </div>
+    </div>
+    <div class="space-y-4">
+      <div class="cc-card p-5"><div class="font-black text-lg">➕ Yangi operator</div>
+        <div class="text-[11px] font-bold text-slate-500 mt-1">Operator faqat <b>Call CRM</b> bo‘limini ko‘radi. Email kerak emas — login va parol yetarli.</div>
+        <div class="space-y-2 mt-3">
+          <input id="op-name" class="cc-in w-full" placeholder="Ism Familiya">
+          <input id="op-login" class="cc-in w-full" placeholder="Login (masalan: gulnoza)" autocapitalize="none" oninput="this.value=this.value.toLowerCase().replace(/[^a-z0-9._-]/g,'')">
+          <div class="flex gap-2"><input id="op-pass" class="cc-in flex-1" placeholder="Parol (kamida 6)"><button class="cc-chip" onclick="document.getElementById('op-pass').value=callCrm.genPass()">🎲</button></div>
+          <button class="cc-btn w-full text-white" style="background:linear-gradient(135deg,#F2642A,#db2777)" onclick="callCrm.opCreate()">➕ Operator qo‘shish</button>
+        </div>
+        <div id="op-created"></div>
+      </div>
+      <div class="cc-card p-5"><div class="font-black">🔗 Operator kirish havolasi</div>
+        <div class="text-[11px] font-bold text-slate-500 mt-1">Operator shu havolani ochib, login va parolini kiritadi.</div>
+        <div class="mt-2 flex gap-2"><input class="cc-in flex-1 !text-[11px]" readonly value="${esc(link)}"><button class="cc-chip" onclick="navigator.clipboard.writeText('${esc(link)}');showToast('Nusxalandi','📋')">📋</button></div>
+        <div class="mt-3 text-[11px] font-bold text-slate-500">🎯 Kunlik maqsad: <b>${dailyGoal()}</b> ta qo‘ng‘iroq · <button class="text-orange-600 underline" onclick="callCrm.settings()">o‘zgartirish</button></div>
+      </div>
+    </div>
+  </div>`;
+}
+
+// =========================================================
+// 🎧 Operator rejimi: faqat Call CRM
+// =========================================================
+function applyOperatorMode() {
+  if (crm().role !== 'operator' || document.body.classList.contains('cc-opmode')) return;
+  document.body.classList.add('cc-opmode');
+}
+const prevSwitchCC = window.switchTab;
+window.switchTab = function (name) { return prevSwitchCC(crm().role === 'operator' ? 'calls' : name); };
+
+Object.assign(C, {
+  newGame(kind) {
+    const ops = operators();
+    modal(`<div class="text-lg font-black">${kind === 'team' ? '🛡 Jamoalar jangi' : '⚡ Sprint musobaqa'}</div>
+      <div class="space-y-2 mt-3 text-xs font-black">
+        <input id="g-title" class="cc-in w-full" placeholder="Nomi (masalan: Tushlikgacha sinov poygasi)" value="${kind === 'team' ? 'Jamoalar jangi' : 'Sprint'}">
+        <label class="block">Nima bo‘yicha ${metricSel('g-metric')}</label>
+        <label class="block">Davomiyligi <select id="g-dur" class="cc-in w-full"><option value="15">15 daqiqa</option><option value="30">30 daqiqa</option><option value="60" selected>1 soat</option><option value="120">2 soat</option><option value="day">Bugun oxirigacha</option><option value="week">Hafta oxirigacha</option></select></label>
+        <input id="g-prize" class="cc-in w-full" placeholder="🎁 Sovrin (masalan: 100 000 so‘m bonus)">
+        ${kind === 'team' ? `<div class="grid grid-cols-2 gap-2"><input id="g-ta" class="cc-in" value="🔥 Olovlar"><input id="g-tb" class="cc-in" value="⚡ Chaqmoqlar"></div>
+          <div class="space-y-1 max-h-48 overflow-y-auto">${ops.map((o, i) => `<div class="flex items-center gap-2 p-2 rounded-xl border border-slate-200"><span class="flex-1">${esc(o)}</span><select class="cc-in !py-1 g-tm" data-n="${esc(o)}"><option value="">—</option><option value="a" ${i % 2 === 0 ? 'selected' : ''}>1-jamoa</option><option value="b" ${i % 2 ? 'selected' : ''}>2-jamoa</option></select></div>`).join('')}</div>` : ''}
+      </div>
+      <div class="mt-4 flex justify-end gap-2"><button class="cc-btn bg-slate-100" onclick="callCrm.closeM()">Bekor</button><button class="cc-btn text-white" style="background:linear-gradient(135deg,#7c3aed,#db2777)" onclick="callCrm.startGame('${kind}')">Boshlash 🚀</button></div>`);
+  },
+  async startGame(kind) {
+    const v = id => document.getElementById(id)?.value || '';
+    const dur = v('g-dur');
+    const end = dur === 'day' ? endOfDay() : dur === 'week' ? weekStart() + 7 * 86400000 - 1 : now() + Number(dur) * 60000;
+    const data = { prize: v('g-prize').trim() };
+    if (kind === 'team') {
+      const a = [], b = [];
+      document.querySelectorAll('.g-tm').forEach(s => { if (s.value === 'a') a.push(s.dataset.n); if (s.value === 'b') b.push(s.dataset.n); });
+      if (!a.length || !b.length) return showToast('Ikkala jamoaga ham a’zo tanlang', '⚠️');
+      data.teams = [{ name: v('g-ta') || '1-jamoa', members: a }, { name: v('g-tb') || '2-jamoa', members: b }];
+    }
+    const { error } = await crm().sb.from('crm_call_games').insert({ kind, title: v('g-title').trim() || null, metric: v('g-metric'), starts_at: new Date().toISOString(), ends_at: new Date(end).toISOString(), created_by: me() || 'admin', status: 'active', data });
+    if (error) return showToast(error.message, '⚠️');
+    closeM(); await loadGames(); confetti(160); sound('level'); toastBig(`${kind === 'team' ? '🛡' : '⚡'} Musobaqa boshlandi!`, 'Hamma operatorlar ekranida taymer chiqdi');
+    C.view = 'games'; render(true);
+  },
+  async stopGame(id) {
+    if (!confirm('Musobaqani hozir yakunlaysizmi?')) return;
+    await crm().sb.from('crm_call_games').update({ ends_at: new Date().toISOString() }).eq('id', id);
+    await loadGames(); render(true);
+  },
+  newDuel() {
+    const ops = operators().filter(o => o !== me());
+    if (!ops.length) return showToast('Boshqa operator yo‘q', 'ℹ️');
+    modal(`<div class="text-lg font-black">⚔️ Duelga chaqirish</div>
+      <div class="space-y-2 mt-3 text-xs font-black">
+        <label class="block">Raqib <select id="d-to" class="cc-in w-full">${ops.map(o => `<option>${esc(o)}</option>`).join('')}</select></label>
+        <label class="block">Nima bo‘yicha ${metricSel('d-metric')}</label>
+        <label class="block">Davomiyligi <select id="d-dur" class="cc-in w-full"><option value="30">30 daqiqa</option><option value="60" selected>1 soat</option><option value="120">2 soat</option><option value="240">4 soat</option></select></label>
+        <input id="d-stake" class="cc-in w-full" placeholder="🎲 Garov (ixtiyoriy: masalan, yutqazgan choy olib keladi ☕)">
+      </div>
+      <div class="mt-4 flex justify-end gap-2"><button class="cc-btn bg-slate-100" onclick="callCrm.closeM()">Bekor</button><button class="cc-btn text-white" style="background:linear-gradient(135deg,#0f172a,#b91c1c)" onclick="callCrm.sendDuel()">Chaqirish ⚔️</button></div>`);
+  },
+  async sendDuel() {
+    const v = id => document.getElementById(id)?.value || '';
+    const dur = Number(v('d-dur')) * 60000;
+    const { error } = await crm().sb.from('crm_call_games').insert({ kind: 'duel', metric: v('d-metric'), starts_at: new Date().toISOString(), ends_at: new Date(now() + 3 * 3600000).toISOString(), created_by: me(), status: 'pending', data: { from: me(), to: v('d-to'), dur, stake: v('d-stake').trim() } });
+    if (error) return showToast(error.message, '⚠️');
+    closeM(); await loadGames(); sound('badge'); toastBig('⚔️ Chaqiruv yuborildi!', `${v('d-to')} javobini kutamiz`); render(true);
+  },
+  async duelAnswer(id, yes) {
+    const g = (C.games || []).find(x => x.id === id);
+    if (!g) return;
+    const patch = yes ? { status: 'active', starts_at: new Date().toISOString(), ends_at: new Date(now() + (g.data?.dur || 3600000)).toISOString() } : { status: 'declined' };
+    const { error } = await crm().sb.from('crm_call_games').update(patch).eq('id', id);
+    if (error) return showToast(error.message, '⚠️');
+    await loadGames();
+    if (yes) { confetti(140); sound('level'); toastBig('⚔️ Duel boshlandi!', 'Omad! 💪'); }
+    render(true);
+  },
+  async claim(mid) {
+    const m = MISSIONS.find(x => x.id === mid), note = `mission:${mid}:${dayKey()}`;
+    if (!m || claimed(note) || missionProgress(m) < m.need) return;
+    await bonus(m.xp, note);
+    toastBig('🏅 Missiya bajarildi!', `${m.t} · +${m.xp} XP`);
+  },
+  async spin() {
+    if (C.spinning || spinsLeft() <= 0) return;
+    C.spinning = true;
+    const idx = Math.floor(Math.random() * WHEEL.length), prize = WHEEL[idx];
+    const target = 360 * 6 + (360 - (idx * 45 + 22.5));
+    C.wheelRot = (Math.floor((C.wheelRot || 0) / 360) * 360) + target;
+    const w = document.getElementById('cc-wheel');
+    if (w) w.style.transform = `rotate(${C.wheelRot}deg)`;
+    sound('tick');
+    setTimeout(async () => { C.spinning = false; await bonus(prize, `spin:${prize}`); toastBig(`🎡 ${prize} XP yutdingiz!`, prize >= 30 ? 'Katta omad! 🍀' : 'Keyingi 10 ta qo‘ng‘iroqdan so‘ng yana!'); }, 4300);
+  },
+  closeM,
+  reloadOps() { C.opsList = null; loadOps(); render(true); },
+  genPass() { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; return Array.from({ length: 8 }, () => a[Math.floor(Math.random() * a.length)]).join(''); },
+  async opCreate() {
+    const name = document.getElementById('op-name').value.trim(), login = document.getElementById('op-login').value.trim(), password = document.getElementById('op-pass').value;
+    const r = await opsCall({ action: 'create', name, login, password });
+    if (!r.ok) return showToast(r.error, '⚠️');
+    confetti(120); sound('badge');
+    C.opsList = null; await loadOps();
+    const link = `${location.origin}${location.pathname}?operator`;
+    const text = `Registan Call CRM\\nHavola: ${link}\\nLogin: ${login}\\nParol: ${password}`;
+    setTimeout(() => { const box = document.getElementById('op-created'); if (box) box.innerHTML = `<div class="mt-3 p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold"><div class="font-black text-emerald-800">✅ ${esc(name)} qo‘shildi</div><div class="mt-1">Login: <b>${esc(login)}</b> · Parol: <b>${esc(password)}</b></div><button class="cc-chip mt-2" onclick="navigator.clipboard.writeText(\`${text}\`);showToast('Nusxalandi — operatorga yuboring','📋')">📋 Ma’lumotni nusxalash</button></div>`; }, 100);
+  },
+  async opPass(id) {
+    const p = prompt('Yangi parol (kamida 6 belgi):', C.genPass());
+    if (!p) return;
+    const r = await opsCall({ action: 'password', id, password: p });
+    r.ok ? alert(`✅ Parol yangilandi: ${p}`) : showToast(r.error, '⚠️');
+  },
+  async opRename(id, old) {
+    const n = prompt('Yangi ism:', old);
+    if (!n || n === old) return;
+    const r = await opsCall({ action: 'rename', id, name: n });
+    if (!r.ok) return showToast(r.error, '⚠️');
+    C.opsList = null; loadOps();
+  },
+  async opRemove(id, name) {
+    if (!confirm(`${name} — operatorni o‘chirasizmi? U endi tizimga kira olmaydi (statistikasi saqlanadi).`)) return;
+    const r = await opsCall({ action: 'remove', id });
+    if (!r.ok) return showToast(r.error, '⚠️');
+    C.opsList = null; loadOps(); showToast('O‘chirildi', '🗑');
   }
 });
 

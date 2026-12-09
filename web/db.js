@@ -419,6 +419,10 @@ crm.KIOSK_ID = KIOSK_ID;
 crm.isKiosk = () => crm.user?.id === KIOSK_ID;
 
 async function enterSite() {
+  // 🎧 Operator / xodim kirishi: ?operator havolasi yoki "Operator kirishi" tugmasi
+  let staffLogin = /[?&#]operator/.test(location.href);
+  try { staffLogin = staffLogin || sessionStorage.getItem('crmStaffLogin') === '1'; } catch (e) { /* */ }
+  if (staffLogin) { showLogin(); return; }
   authOverlay(`<div class="text-center text-sm font-bold text-slate-600">⏳ Ochilmoqda…</div>`);
   const { data: info } = await sb.rpc('crm_access_info');
   crm.accessMode = info?.mode || 'open';
@@ -441,7 +445,7 @@ function showSitePassword(msg = '') {
       <button class="w-full py-3 rounded-xl bg-[#F2642A] hover:bg-orange-600 text-white font-black text-sm">🔐 Kirish</button>
     </form>
     <div class="flex justify-between text-xs font-bold">
-      <button id="crm-staff-login" class="text-indigo-700">Xodim hisobi (email) bilan kirish</button>
+      <button id="crm-staff-login" class="text-indigo-700">🎧 Operator / xodim kirishi</button>
       <a href="parent.html" class="text-slate-500">👨‍👩‍👧 Ota-onalar</a>
     </div>
   `);
@@ -461,7 +465,7 @@ function showLogin(mode = 'login', msg = '') {
   authOverlay(`
     <form id="crm-auth-form" class="space-y-3">
       ${isSignup ? `<input id="crm-auth-name" required placeholder="F.I.Sh." class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" />` : ''}
-      <input id="crm-auth-email" type="email" required autocomplete="email" placeholder="Email" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" />
+      <input id="crm-auth-email" type="${isSignup ? 'email' : 'text'}" required autocomplete="username" autocapitalize="none" placeholder="${isSignup ? 'Email' : 'Login yoki email'}" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" />
       <input id="crm-auth-pass" type="password" required minlength="6" autocomplete="${isSignup ? 'new-password' : 'current-password'}" placeholder="Parol" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" />
       <div id="crm-auth-msg" class="text-xs font-bold ${msg.startsWith('✅') ? 'text-emerald-700' : 'text-rose-600'}">${escapeHtml(msg)}</div>
       <button class="w-full py-3 rounded-xl bg-[#F2642A] hover:bg-orange-600 text-white font-black text-sm">${isSignup ? '📝 Ro‘yxatdan o‘tish' : '🔐 Kirish'}</button>
@@ -473,7 +477,7 @@ function showLogin(mode = 'login', msg = '') {
     </div>
   `);
   document.getElementById('crm-auth-toggle').onclick = () => showLogin(isSignup ? 'login' : 'signup');
-  document.getElementById('crm-auth-site').onclick = () => enterSite();
+  document.getElementById('crm-auth-site').onclick = () => { try { sessionStorage.removeItem('crmStaffLogin'); } catch (e) { /* */ } history.replaceState(null, '', location.pathname); enterSite(); };
   document.getElementById('crm-auth-form').onsubmit = async e => {
     e.preventDefault();
     const email = document.getElementById('crm-auth-email').value.trim();
@@ -487,8 +491,10 @@ function showLogin(mode = 'login', msg = '') {
       if (error) return showLogin('signup', error.message);
       if (!data.session) return showLogin('login', '✅ Emailingizga tasdiqlash xati yuborildi. Tasdiqlab, so‘ng kiring.');
     } else {
-      const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) return showLogin('login', error.message === 'Invalid login credentials' ? 'Email yoki parol noto‘g‘ri' : error.message);
+      const login = email.includes('@') ? email : `${email.toLowerCase()}@op.registan-crm.local`;
+      const { error } = await sb.auth.signInWithPassword({ email: login, password });
+      if (error) return showLogin('login', error.message === 'Invalid login credentials' ? 'Login yoki parol noto‘g‘ri' : error.message);
+      try { sessionStorage.removeItem('crmStaffLogin'); } catch (e) { /* */ }
     }
   };
 }
@@ -507,7 +513,8 @@ function showPending() {
   `);
 }
 
-window.crmLogout = async () => { await sb.auth.signOut(); location.reload(); };
+window.crmLogout = async () => { if (crm.role === 'operator') { try { sessionStorage.setItem('crmStaffLogin', '1'); } catch (e) { /* */ } } await sb.auth.signOut(); location.reload(); };
+window.crmStaffLogin = async () => { try { sessionStorage.setItem('crmStaffLogin', '1'); } catch (e) { /* */ } await sb.auth.signOut(); location.reload(); };
 
 function decorateHeader() {
   const badge = document.getElementById('cloud-status-badge');
@@ -519,6 +526,7 @@ function decorateHeader() {
     const roleLabel = crm.isKiosk() ? '🌐 Umumiy kirish' : ({ admin: '👑 Admin', operator: '🎧 Operator', teacher: '👩‍🏫 O‘qituvchi' }[crm.role] || crm.role);
     badge.insertAdjacentHTML('afterend', `
       <span id="crm-user-chip" class="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-white/15 text-white border border-white/30" title="${escapeHtml(crm.user.email || '')}">${roleLabel} · ${escapeHtml(crm.profile?.full_name || crm.user.email || '')}</span>
+      ${crm.isKiosk() ? `<button onclick="crmStaffLogin()" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/30 text-xs font-bold transition">🎧 Operator kirishi</button>` : ''}
       <button onclick="crmLogout()" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/30 text-xs font-bold transition">🚪 Chiqish</button>
     `);
   }
@@ -562,7 +570,7 @@ async function boot(session) {
   decorateHeader();
   applySchoolLabels();
   loadState();
-  switchTab('dashboard');
+  switchTab(crm.role === 'operator' ? 'calls' : 'dashboard');
   subscribeRealtime();
   setStatus('ok');
 }
