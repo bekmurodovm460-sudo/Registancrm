@@ -165,6 +165,15 @@ async function pushLog(entry) {
   const i = C.logs.indexOf(tmp);
   if (C.logs.some(x => x.id === data.id)) { if (i >= 0) C.logs.splice(i, 1); }
   else if (i >= 0) C.logs[i] = rowToLog(data);
+  if (data.audio && (isAdmin() || crm().role === 'operator')) aiOffer(data.id);
+}
+// 🎙 Yozib olingan qo'ng'iroq saqlangach — 30 soniya "🤖 AI tahlil" tugmasi
+function aiOffer(id) {
+  document.getElementById('cc-aioffer')?.remove();
+  const el = document.createElement('div');
+  el.id = 'cc-aioffer'; el.className = 'cc fixed bottom-24 right-4 z-[90]';
+  el.innerHTML = `<div class="cc-card p-3 flex items-center gap-2 shadow-2xl" style="animation:ccin .3s"><span class="text-xs font-black">🎙 Yozuv saqlandi</span><button class="cc-btn text-white !py-2" style="background:linear-gradient(135deg,#7c3aed,#db2777)" onclick="document.getElementById('cc-aioffer')?.remove();callCrm.analyze(${id})">🤖 AI tahlil</button><button class="text-slate-400 font-black px-1" onclick="this.closest('#cc-aioffer').remove()">✕</button></div>`;
+  document.body.appendChild(el); setTimeout(() => el.remove(), 30000);
 }
 async function bonus(xp, note) {
   if (!me()) return;
@@ -1466,7 +1475,8 @@ function stopRec() {
   });
 }
 function audioOf(s, l) {
-  const log = l.id ? l : allLogs().find(x => x.sid === s.id && x.t === l.t && x.by === l.by);
+  // Yozuvni audio fayl nomi bo'yicha topamiz (lokal vaqt va server vaqti farq qiladi)
+  const log = l.id ? l : allLogs().find(x => x.id && ((l.audio && x.audio === l.audio) || (x.sid === s.id && x.t === l.t && x.by === l.by)));
   const path = l.audio || log?.audio;
   if (!path) return '';
   const id = log?.id, ai = log?.ai;
