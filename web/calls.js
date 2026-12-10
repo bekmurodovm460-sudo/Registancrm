@@ -743,7 +743,7 @@ function heroHtml() {
       ${name ? (() => { const a = brActive(name), L = brLeft(name); return a ? `<button onclick="callCrm.brShow()" class="cc-glass px-3 py-1.5 font-black">☕ Tanaffusda…</button>` : `<button onclick="callCrm.brStart()" class="cc-glass px-3 py-1.5 font-black ${L.std || L.bonus ? '' : 'opacity-60'}" title="Kuniga ${BR_STD} ta oddiy + har 10 ta sinov darsiga 1 ta bonus, ${BR_MIN} daqiqadan">☕ Coffee break · ${L.std}${L.bonus ? ` + 🎁${L.bonus}` : ''}</button>`; })() : ''}
       <button onclick="callCrm.toggleSound()" class="cc-glass px-3 py-1.5 font-black">${C.sound ? '🔊 Ovoz' : '🔇 Ovozsiz'}</button>
       ${isAdmin() ? `<button onclick="callCrm.settings()" class="cc-glass px-3 py-1.5 font-black">⚙️ Operatorlar va maqsad</button>` : ''}
-    </div>${brAdminHtml()}${ggHtml()}
+    </div>${brAdminHtml()}${ggHtml()}${window.crmBrCmp ? crmBrCmp.html('call', () => { if (currentTab === 'calls') render(false); }) : ''}
   </div>`;
 }
 function tabsHtml() {

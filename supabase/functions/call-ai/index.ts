@@ -65,6 +65,31 @@ function scriptText(sc: any) {
   return t.slice(0, 6000);
 }
 
+// Globus ↔ Imperial statistikasi bo'yicha AI maslahat (faqat umumiy raqamlar, o'quvchi ma'lumoti yuborilmaydi); 3 soat kesh
+async function advise(kind: 'fin' | 'call', force: boolean) {
+  const key = 'brAdvice:' + kind;
+  const { data: c } = await admin.from('crm_settings').select('value').eq('key', key).maybeSingle();
+  if (!force && c?.value?.at && Date.now() - Date.parse(c.value.at) < 3 * 3600_000) return { ok: true, ...c.value, cached: true };
+  const { data: st, error } = await admin.rpc('crm_branch_compare', { p_from: '2026-11-18' });
+  if (error || !st?.branches) return { ok: false, error: 'Statistika o‘qilmadi' };
+  const g = st.branches['668bda61c41ca0f9aa5e4b72'], im = st.branches['62e3d02744add00a582f1c27'];
+  if (!g || !im) return { ok: false, error: 'Filial statistikasi yo‘q' };
+  const line = (n: string, b: any) => `${n}: faol ${b.active} (yangi ${b.new}), qarzdor ${b.debtors} (${(b.debtors / Math.max(1, b.active) * 100).toFixed(1)}%), jami qarz ${b.debt} so‘m, 18-noyabrdan beri qo‘shilgan ${b.joined}, ketgan ${b.left}, shu oy to‘lagan ${b.paidMonth}, bugun to‘lagan ${b.paidToday}`;
+  const focus = kind === 'fin'
+    ? 'Sen o‘quv markazi MOLIYA bo‘limi (qarz undirish) uchun maslahatchisan. Maqsad: 20-dekabrgacha qarzdorlik 90% yopilsin va qarzdorlar foizi Imperialdan past bo‘lsin.'
+    : 'Sen o‘quv markazi CALL-markazi (lidlarga qo‘ng‘iroq, sinov darsiga yozish, o‘qishga yozish) uchun maslahatchisan. Maqsad: 18-dekabrgacha +50 o‘quvchi va o‘sish foizi bo‘yicha Imperialdan o‘zib ketish.';
+  const prompt = `${focus}\nBiz — Globus filiali. Imperial — taqqoslash uchun boshqa filial.\n${line('Globus', g)}\n${line('Imperial', im)}\nBugun: ${new Date().toISOString().slice(0, 10)}.\nO‘zbek tilida (lotin), aniq raqamlarga tayanib javob ber. 1 jumlali xulosa (summary) va 4–5 ta aniq, bugun bajarsa bo‘ladigan amaliy tavsiya (tips) ber; har tavsiya 1–2 jumla, raqamli maqsad bilan. Umumiy gaplar emas.`;
+  const j = await gemini({
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0.5, responseMimeType: 'application/json', responseJsonSchema: { type: 'object', properties: { summary: { type: 'string' }, tips: { type: 'array', items: { type: 'string' } } }, required: ['summary', 'tips'] } }
+  });
+  const text = (j.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('');
+  let r: any; try { r = JSON.parse(text); } catch { return { ok: false, error: 'AI javobini o‘qib bo‘lmadi' }; }
+  const value = { summary: String(r.summary || '').slice(0, 400), tips: (Array.isArray(r.tips) ? r.tips : []).slice(0, 6).map((x: any) => String(x).slice(0, 400)), at: new Date().toISOString() };
+  await admin.from('crm_settings').upsert({ key, value });
+  return { ok: true, ...value };
+}
+
 function b64(buf: ArrayBuffer) {
   const u = new Uint8Array(buf); let s = '';
   for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
@@ -78,8 +103,13 @@ Deno.serve(async req => {
     const { data: u } = await admin.auth.getUser(jwt);
     if (!u?.user) return json({ ok: false, error: 'Kirish kerak' }, 401);
     const { data: prof } = await admin.from('crm_profiles').select('role,full_name').eq('id', u.user.id).maybeSingle();
+    const reqBody: any = await req.json().catch(() => ({}));
+    if (reqBody.action === 'advise') {
+      if (!prof || !['admin', 'operator', 'finance'].includes(prof.role)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+      return json(await advise(reqBody.kind === 'fin' ? 'fin' : 'call', !!reqBody.force && prof.role === 'admin'));
+    }
     if (!prof || !['admin', 'operator'].includes(prof.role)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
-    const { logId, force, script } = await req.json().catch(() => ({}));
+    const { logId, force, script } = reqBody;
     const { data: log } = await admin.from('crm_call_log').select('*').eq('id', logId).maybeSingle();
     if (!log) return json({ ok: false, error: 'Yozuv topilmadi' });
     if (prof.role === 'operator' && log.user_id !== u.user.id && log.op !== prof.full_name) return json({ ok: false, error: 'Faqat o‘z qo‘ng‘irog‘ingiz' }, 403);

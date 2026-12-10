@@ -97,7 +97,7 @@ async function loadMeta(br) {
 const stageBadge = r => { const st = window.crmEduDebt?.stageOf(r); return st === 'heavy' ? ' <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-black">🔴 og‘ir</span>' : st === 'late' ? ' <span class="px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 text-[10px] font-black">🟠 kechikkan</span>' : ''; };
 function listHtml() {
   const tabs = `<div class="flex gap-1 p-1 rounded-2xl bg-slate-100 w-fit mb-3">${[['pay', '💰 To‘lov olish'], ...(window.crmEduDebt ? [['debt', '🎯 Bugungi ish']] : []), ['prom', '🤝 Va’dalar' + (window.crmEduPromise ? crmEduPromise.badge() : '')]].map(([k, l]) => `<button onclick="crmEduPay.tab('${k}')" class="px-4 py-2 rounded-xl text-xs font-black ${(P.tab || 'pay') === k ? 'bg-white shadow text-slate-900' : 'text-slate-500'}">${l}</button>`).join('')}</div>`;
-  const game = (window.crmEduDebt?.strictBarHtml ? crmEduDebt.strictBarHtml() : '') + (window.crmFinGame ? crmFinGame.headerHtml() : '');
+  const game = (window.crmEduDebt?.strictBarHtml ? crmEduDebt.strictBarHtml() : '') + (window.crmFinGame ? crmFinGame.headerHtml() : '') + (window.crmBrCmp ? crmBrCmp.html('fin', () => window.crmEduPay?.redraw()) : '');
   if (P.tab === 'prom' && window.crmEduPromise) return game + tabs + crmEduPromise.viewHtml();
   if (P.tab === 'debt' && window.crmEduDebt) return game + tabs + (P.rows ? crmEduDebt.viewHtml() : '<div class="text-sm font-bold text-slate-500">⏳ Yuklanmoqda…</div>');
   if (!P.rows) return game + tabs + '<div class="text-sm font-bold text-slate-500">⏳ Aktiv o‘quvchilar yuklanmoqda…</div>';
