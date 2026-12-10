@@ -318,7 +318,7 @@ function record(id, k, opts = {}) {
   // ✅ qo'ng'iroq sifati savollari
   const said = new Set(C.scr || []); C.scr = [];
   const aiAuto = !!entry.audio && !['noans', 'bad'].includes(k) && (entry.sec || 0) >= 15;
-  setTimeout(() => (aiAuto ? qcAi : qcOpen)({ k, entry, logP, said, price: priceFor(s), s, name: (window.crmPrettyName ? crmPrettyName(s) : s.fullName) }), la.n > lb.n ? 2200 : 700);
+  if (!['noans', 'bad'].includes(k)) setTimeout(() => (aiAuto ? qcAi : qcOpen)({ k, entry, logP, said, price: priceFor(s), s, name: (window.crmPrettyName ? crmPrettyName(s) : s.fullName) }), la.n > lb.n ? 2200 : 700);
   // keyingi lid
   C.note = ''; C.nextAt = ''; C.pending = null;
   if (C.view === 'work') { C.curId = null; }
@@ -900,6 +900,41 @@ const SCRIPT_DEF = {
   ]
 };
 const QC_TALK = [['greet', 'Registon o‘quv markazini va o‘zingizni tanishtirdingizmi?'], ['reason', 'Test va o‘quvchining natijasini aytdingizmi?'], ['perks', 'Qulayliklarni aytdingizmi (3+3 dars, 2 ustoz, kitoblar, Kids Mock, menejer, eventlar)?'], ['voucher', 'Narx va voucherni aniq aytdingizmi ({narx} → {oy} oy {yangi_narx})?'], ['need', 'Ehtiyojni (fan, qulay vaqt) so‘radingizmi?'], ['trial', 'Sinov darsiga yoki qayta qo‘ng‘iroqqa aniq kun va soat kelishdingizmi?'], ['close', 'E’tirozga javob berib, xayrlashuvda keyingi qadamni takrorladingizmi?']];
+// 📝 Ochiq savollar: o'ylab, o'z so'zlari bilan javob beriladi (har qo'ng'iroqda 3 tasi, aylanib turadi)
+const QO = [
+  ['next', 'Keyingi qadam nima bo‘ldi: aniq kun, soat va kim keladi? Kelishilmagan bo‘lsa — nega va qachon qayta qo‘ng‘iroq qilasiz?'],
+  ['need', 'Ota-ona yoki o‘quvchi aynan nimaga qiziqdi va nega? Ularning o‘z so‘zlarini yozing.'],
+  ['obj', 'Qanday e’tiroz yoki shubha bildirildi va siz unga aynan qanday javob berdingiz?'],
+  ['result', 'Test natijasini qanday tushuntirdingiz va ota-ona bunga qanday munosabat bildirdi?'],
+  ['price', 'Narx va voucher haqida gapirganda ota-onaning reaksiyasi qanday bo‘ldi? Nima dedi?'],
+  ['better', 'Shu qo‘ng‘iroqda nimani boshqacha qilganingizda natija yaxshiroq bo‘lardi?'],
+  ['who', 'Kim bilan gaplashdingiz (ota, ona, o‘quvchi) va qaror kimning qo‘lida ekanini qanday bildingiz?'],
+  ['perk', 'Qaysi qulaylikni aytganingizda eng ko‘p qiziqish bildirildi va nega deb o‘ylaysiz?'],
+  ['time', 'O‘quvchining bo‘sh vaqti, maktabdan keyingi mashg‘ulotlari haqida nimalarni bilib oldingiz?'],
+  ['mood', 'Suhbat boshida va oxirida ota-onaning kayfiyati qanday edi va nima uni o‘zgartirdi?'],
+  ['compet', 'Boshqa markaz yoki repetitor haqida gap bo‘ldimi? Bo‘lsa — nimani taqqosladi va siz nima dedingiz?'],
+  ['trial', 'Sinov darsiga kelishiga nima kafolat beradi? Kelmasa, asosiy to‘siq nima bo‘lishi mumkin?']
+];
+const QO_N = 3, QO_MIN = 60, QO_WORDS = 9, QO_SIM = 0.55;
+const qoNorm = t => String(t || '').toLowerCase().replace(/[‘’'`ʻʼ]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2);
+const qoSim = (a, b) => { const A = new Set(qoNorm(a)), B = new Set(qoNorm(b)); if (A.size < 5 || B.size < 5) return 0; let n = 0; A.forEach(w => { if (B.has(w)) n++; }); return n / Math.min(A.size, B.size); };
+function qoPick() {
+  const last = LS.get('ccQoLast', []), rest = QO.slice(1).filter(x => !last.includes(x[0])).sort(() => Math.random() - 0.5);
+  const pick = [QO[0], ...rest.slice(0, QO_N - 1)];
+  LS.set('ccQoLast', pick.slice(1).map(x => x[0]).concat(last).slice(0, 6));
+  return pick;
+}
+// Operatorning oldingi javoblari (takrorlanmasin)
+const qoHist = () => [...LS.get('ccQoHist', []), ...(C.logs || []).filter(l => l.by === me() && l.qc?.open).flatMap(l => l.qc.open.map(x => x.a))].slice(-200);
+function qoCheck(i) {
+  const Q = C.qc, a = String(Q.ans[i] || '').trim(), w = qoNorm(a);
+  if (a.length < QO_MIN || w.length < QO_WORDS) return [false, `Kamida ${QO_WORDS} ta so‘z (${QO_MIN}+ belgi) — hozir ${w.length} so‘z`];
+  if (new Set(w).size < w.length * 0.6) return [false, 'Bir xil so‘zlar takrorlanyapti — fikringizni to‘liq yozing'];
+  if (qoSim(a, Q.qs[i][1]) >= QO_SIM) return [false, 'Savolni qayta yozmang — o‘z javobingizni yozing'];
+  for (let j = 0; j < Q.ans.length; j++) if (j !== i && Q.ans[j] && qoSim(a, Q.ans[j]) >= QO_SIM) return [false, `${j + 1}-javobga juda o‘xshash — har savolga alohida javob`];
+  if (qoHist().some(h => qoSim(a, h) >= QO_SIM)) return [false, 'Oldingi qo‘ng‘iroqdagi javobingizni takrorlayapsiz — aynan shu suhbat haqida yozing'];
+  return [true, '✅ Yaxshi'];
+}
 const QC_NOANS = [['twice', 'Kamida 2 marta qo‘ng‘iroq qildingizmi?'], ['other', 'Ota-onaning boshqa raqamini ham sinadingizmi?']];
 const QC_TIP = { greet: 'Boshida albatta “Registon o‘quv markazidan …” deb tanishtiring.', reason: 'Test va ballni aytish — eng kuchli “ilmoq”, buni tashlab ketmang.', perks: 'Qulayliklarni sanab bering: 3+3 dars, 2 ustoz, kitoblar, Kids Mock, menejer.', voucher: 'Voucherni raqam bilan ayting: to‘liq narx emas, 2 oy chegirmali narx (masalan 455 000 → 380 000, 7-sinfdan 520 000 → 445 000).', need: 'Qaysi fan va qaysi vaqt qulayligini so‘rang.', trial: 'Sinov darsiga doim aniq kun va soat bilan yozing.', close: 'Oxirida kelishilgan kun/soatni takrorlang.', twice: 'Javob bermasa — 2–3 daqiqadan keyin yana bir marta urinib ko‘ring.', other: 'Ota-onaning ikkinchi raqami bo‘lsa — uni ham sinang.' };
 const gradeOf = s => parseInt(String(s?.className || '').match(/\d+/)?.[0] || '0', 10);
@@ -940,29 +975,37 @@ function scrEditDraw() {
 }
 // ✅ Qo'ng'iroqdan keyingi tekshiruv
 function qcOpen(ctx) {
-  const talk = !['noans', 'bad'].includes(ctx.k), Q = talk ? QC_TALK : QC_NOANS;
-  C.qc = { ...ctx, talk, ans: ctx.ans || Q.map(([k]) => (talk && ctx.said.has(k)) ? true : null) };
-  Promise.resolve(ctx.logP).then(id => { if (C.qc && C.qc.logP === ctx.logP) LS.set('ccQcPend', { logId: id || null, k: ctx.k, name: ctx.name || '', price: ctx.price || 0, op: me(), at: now() }); });
+  const talk = !['noans', 'bad'].includes(ctx.k); if (!talk) return;
+  const qs = ctx.qs || qoPick();
+  C.qc = { ...ctx, talk, qs, ans: qs.map(() => '') };
+  Promise.resolve(ctx.logP).then(id => { if (C.qc && C.qc.logP === ctx.logP) LS.set('ccQcPend', { logId: id || null, k: ctx.k, name: ctx.name || '', price: ctx.price || 0, op: me(), at: now(), qs }); });
   modal('<div id="cc-qc"></div>', true); qcDraw();
 }
 // 🔒 Savollarga javob berilmaguncha keyingi qo'ng'iroq yo'q (sahifa yangilansa ham)
 function qcPendingGuard() {
   if (C.qc) { if (!document.getElementById('cc-qc')) { modal('<div id="cc-qc"></div>', true); qcDraw(); } showToast('Avval oldingi qo‘ng‘iroq savollariga javob bering', '🔒'); return true; }
   const p = LS.get('ccQcPend', null);
-  if (p && p.op === me() && now() - p.at < 6 * 3600e3) { qcOpen({ k: p.k, name: p.name, price: p.price, said: new Set(), entry: {}, logP: Promise.resolve(p.logId) }); showToast('Avval oldingi qo‘ng‘iroq savollariga javob bering', '🔒'); return true; }
+  if (p && p.op === me() && now() - p.at < 6 * 3600e3) { qcOpen({ k: p.k, name: p.name, price: p.price, said: new Set(), entry: {}, qs: p.qs, logP: Promise.resolve(p.logId) }); showToast('Avval oldingi qo‘ng‘iroq savollariga javob bering', '🔒'); return true; }
   return false;
 }
 function qcDraw() {
   const box = document.getElementById('cc-qc'), Q = C.qc; if (!box || !Q) return;
-  const L = Q.talk ? QC_TALK : QC_NOANS, S = scr(), yes = Q.ans.filter(a => a === true).length, done = Q.ans.every(a => a !== null);
-  const P = Q.price || S.price, tx = t => esc(t).replace(/\{(\w+)\}/g, (m, k) => ({ narx: nf(P), oy: S.months, yangi_narx: nf(P - S.disc) })[k] ?? m);
-  box.innerHTML = `<div class="flex items-start justify-between gap-2"><div><div class="text-lg font-black">✅ Qo‘ng‘iroq qanday o‘tdi?</div><div class="text-xs font-bold text-slate-500">${esc(Q.name || '')} · ${Q.talk ? 'skript bo‘yicha tekshiruv' : 'javob bermadi'}</div></div><span class="cc-badge" style="background:#fee2e2;color:#991b1b">🔒 majburiy</span></div>
-    <div class="mt-3 space-y-1.5">${L.map(([k, q], i) => `<div class="flex items-center gap-2 rounded-xl border p-2 ${Q.ans[i] === true ? 'border-emerald-200 bg-emerald-50' : Q.ans[i] === false ? 'border-rose-200 bg-rose-50' : 'border-slate-200'}">
-      <div class="flex-1 text-[13px] font-bold">${i + 1}. ${tx(q)}</div>
-      <button class="px-2.5 py-1.5 rounded-lg text-xs font-black ${Q.ans[i] === true ? 'bg-emerald-500 text-white' : 'bg-white border border-slate-200'}" onclick="callCrm.qcSet(${i},true)">✅ Ha</button>
-      <button class="px-2.5 py-1.5 rounded-lg text-xs font-black ${Q.ans[i] === false ? 'bg-rose-500 text-white' : 'bg-white border border-slate-200'}" onclick="callCrm.qcSet(${i},false)">❌ Yo‘q</button></div>`).join('')}</div>
-    <div class="mt-3 flex items-center justify-between gap-2"><div class="text-sm font-black">${yes}/${L.length} ✅</div>
-      <div class="flex gap-2"><button class="cc-btn text-white ${done ? '' : 'opacity-50'}" style="background:#059669" ${done ? '' : 'disabled'} onclick="callCrm.qcSave()">${done ? 'Saqlash ✔' : `Yana ${Q.ans.filter(a => a === null).length} ta savol`}</button></div></div>`;
+  box.innerHTML = `<div class="flex items-start justify-between gap-2"><div><div class="text-lg font-black">📝 Qo‘ng‘iroq qanday o‘tdi?</div><div class="text-xs font-bold text-slate-500">${esc(Q.name || '')} · o‘ylab, o‘z so‘zlaringiz bilan yozing</div></div><span class="cc-badge" style="background:#fee2e2;color:#991b1b">🔒 majburiy</span></div>
+    <div class="mt-3 space-y-3">${Q.qs.map(([k, q], i) => `<div class="rounded-xl border border-slate-200 p-2.5">
+      <div class="text-[13px] font-black">${i + 1}. ${esc(q)}</div>
+      <textarea id="cc-qo-${i}" rows="3" class="cc-in w-full mt-1.5 text-[13px]" placeholder="Batafsil yozing: nima deyildi, siz nima dedingiz, natija…" oninput="callCrm.qoIn(${i},this.value)" onpaste="event.preventDefault();callCrm.qoPaste()">${esc(Q.ans[i])}</textarea>
+      <div id="cc-qo-st-${i}" class="text-[11px] font-bold mt-0.5"></div></div>`).join('')}</div>
+    <div class="mt-3 flex items-center justify-between gap-2"><div id="cc-qo-cnt" class="text-sm font-black"></div>
+      <button id="cc-qo-save" class="cc-btn text-white" style="background:#059669" onclick="callCrm.qcSave()">Saqlash ✔</button></div>`;
+  qoStatus();
+}
+function qoStatus() {
+  const Q = C.qc; if (!Q) return 0; let ok = 0;
+  Q.qs.forEach((x, i) => { const el = document.getElementById('cc-qo-st-' + i); const [g, msg] = qoCheck(i); if (g) ok++; if (el) { el.textContent = Q.ans[i] ? (g ? '✅ ' : '⚠️ ') + msg.replace(/^✅ /, '') : `Kamida ${QO_WORDS} ta so‘z`; el.style.color = g ? '#059669' : Q.ans[i] ? '#dc2626' : '#94a3b8'; } });
+  const c = document.getElementById('cc-qo-cnt'), b = document.getElementById('cc-qo-save'), all = ok === Q.qs.length;
+  if (c) c.textContent = `${ok}/${Q.qs.length} ✅`;
+  if (b) { b.disabled = !all; b.style.opacity = all ? 1 : .5; b.textContent = all ? 'Saqlash ✔' : `Yana ${Q.qs.length - ok} ta javob`; }
+  return ok;
 }
 // 🤖 Yozuv bor bo'lsa — AI skript bo'yicha o'zi baholaydi
 function scriptForAi(P) {
@@ -994,19 +1037,22 @@ async function qcAi(ctx) {
 const qcLevel = (yes, tot) => { const r = tot ? yes / tot : 0; return r >= 6 / 7 - 1e-9 ? ['✅ Muvaffaqiyatli qo‘ng‘iroq', '#059669', 'ok'] : r >= 4 / 7 - 1e-9 ? ['🟡 O‘rtacha', '#d97706', 'mid'] : ['🔴 Sust', '#dc2626', 'low']; };
 function qualityHtml() {
   const since = now() - 14 * 86400000, R = new Map(), miss = new Map();
-  (C.logs || []).filter(l => l.qc?.talk && tms(l.t) >= since).forEach(l => {
+  (C.logs || []).filter(l => l.qc?.talk && l.qc.total > 0 && tms(l.t) >= since).forEach(l => {
     const r = R.get(l.by) || { n: 0, ok: 0, sum: 0, tot: 0, ai: 0 }; r.n++; if (l.qc.by === 'ai') r.ai++; r.sum += l.qc.score; r.tot += l.qc.total; if (qcLevel(l.qc.score, l.qc.total)[2] === 'ok') r.ok++; R.set(l.by, r);
     (l.qc.no || []).forEach(k => { const m = miss.get(l.by) || new Map(); m.set(k, (m.get(k) || 0) + 1); miss.set(l.by, m); });
   });
+  const OP = (C.logs || []).filter(l => l.qc?.open && tms(l.t) >= since).sort((a, b) => tms(b.t) - tms(a.t)), ON = new Map(); OP.forEach(l => ON.set(l.by, (ON.get(l.by) || 0) + 1));
+  ON.forEach((v, n) => { if (!R.has(n)) R.set(n, { n: 0, ok: 0, sum: 0, tot: 0, ai: 0 }); });
   const SK = new Map(); (C.logs || []).filter(l => ['talk', 'trial', 'came', 'no'].includes(l.k) && !l.qc && tms(l.t) >= since && tms(l.t) < now() - 15 * 60000).forEach(l => SK.set(l.by, (SK.get(l.by) || 0) + 1));
   SK.forEach((v, n) => { if (!R.has(n)) R.set(n, { n: 0, ok: 0, sum: 0, tot: 0, ai: 0 }); });
   const list = [...R.entries()].sort((a, b) => (b[1].n ? b[1].ok / b[1].n : -1) - (a[1].n ? a[1].ok / a[1].n : -1));
   const lbl = k => (QC_TALK.find(x => x[0] === k) || [k, k])[1].replace(/\s*\(.*?\)\?|\?/g, '');
   return `<div class="cc-card p-5"><div class="font-black">✅ Qo‘ng‘iroq sifati <span class="text-xs text-slate-400">(14 kun, skript savollari)</span></div>
     ${list.length ? list.map(([n, r]) => { const pct = r.n ? Math.round(r.ok * 100 / r.n) : 0, sk = SK.get(n) || 0, top = [...(miss.get(n) || new Map()).entries()].sort((a, b) => b[1] - a[1])[0]; return `<div class="mt-3 rounded-2xl border border-slate-100 p-3 ${n === me() ? 'bg-orange-50/50' : ''}">
-      <div class="flex items-center gap-2"><div class="font-black flex-1">${esc(n)}</div><span class="text-[11px] font-bold text-slate-400">${r.n} ta${r.ai ? ` · 🤖 ${r.ai}` : ''}</span>${sk ? `<span class="cc-badge" style="background:#fee2e2;color:#991b1b" title="Gaplashilgan, lekin savollarga javob berilmagan qo‘ng‘iroqlar">⚠️ ${sk} ta javobsiz</span>` : ''}<span class="cc-badge" style="background:${scoreCol(pct)}1f;color:${scoreCol(pct)}">${pct}% muvaffaqiyatli</span></div>
+      <div class="flex items-center gap-2"><div class="font-black flex-1">${esc(n)}</div><span class="text-[11px] font-bold text-slate-400">${r.n} ta${r.ai ? ` · 🤖 ${r.ai}` : ''}</span>${ON.get(n) ? `<span class="cc-badge" style="background:#e0f2fe;color:#075985">📝 ${ON.get(n)} ta tahlil</span>` : ''}${sk ? `<span class="cc-badge" style="background:#fee2e2;color:#991b1b" title="Gaplashilgan, lekin savollarga javob berilmagan qo‘ng‘iroqlar">⚠️ ${sk} ta javobsiz</span>` : ''}${r.n ? `<span class="cc-badge" style="background:${scoreCol(pct)}1f;color:${scoreCol(pct)}">${pct}% muvaffaqiyatli</span>` : ''}</div>
       <div class="h-2 rounded-full bg-slate-100 mt-2 overflow-hidden"><div style="width:${pct}%;height:100%;background:${scoreCol(pct)};border-radius:99px"></div></div>
       <div class="text-[11px] font-bold text-slate-500 mt-1">O‘rtacha: ${r.n ? (r.sum / r.n).toFixed(1) : '—'}/${r.n ? Math.round(r.tot / r.n) : 7}${top ? ` · ⚠️ ko‘p unutadi: <b class="text-rose-700">${esc(lbl(top[0]))}</b> (${top[1]})` : ''}</div></div>`; }).join('') : '<div class="text-xs text-slate-400 font-bold mt-2">Hali javob yo‘q — har qo‘ng‘iroqdan keyin savollarga javob bering.</div>'}
+    ${isAdmin() && OP.length ? `<details class="mt-4"><summary class="font-black text-sm cursor-pointer">📝 So‘nggi tahlillar (${OP.length})</summary><div class="mt-2 space-y-2 max-h-[520px] overflow-y-auto">${OP.slice(0, 40).map(l => `<div class="rounded-xl border border-slate-100 p-2.5"><div class="text-[11px] font-black text-slate-500">👤 ${esc(l.by || '')} · ${esc(((state.students || []).find(x => x.id === l.sid) || {}).fullName || '')} · ${new Date(l.t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>${l.qc.open.map(x => `<div class="mt-1.5"><div class="text-[11px] font-black text-slate-700">❓ ${esc(x.q)}</div><div class="text-[13px] font-semibold">${esc(x.a)}</div></div>`).join('')}</div>`).join('')}</div></details>` : ''}
   </div>`;
 }
 
@@ -2058,20 +2104,15 @@ Object.assign(C, {
   },
   scrReset() { if (!confirm('Skript standart matnga qaytarilsinmi?')) return; delete state.callScript; saveState(); closeM(); showToast('↩️ Standart skript', '✅'); render(true); },
   qcSet(i, v) { if (C.qc) { C.qc.ans[i] = v; qcDraw(); } },
+  qoIn(i, v) { if (C.qc) { C.qc.ans[i] = v; qoStatus(); } },
+  qoPaste() { showToast('Nusxa qo‘yib bo‘lmaydi — o‘zingiz yozing', '✍️'); },
   async qcSave() {
-    const Q = C.qc; if (!Q || Q.ans.some(a => a === null)) return;
-    const L = Q.talk ? QC_TALK : QC_NOANS, yes = Q.ans.filter(Boolean).length;
-    const qc = { talk: Q.talk, score: yes, total: L.length, yes: L.filter((x, i) => Q.ans[i]).map(x => x[0]), no: L.filter((x, i) => !Q.ans[i]).map(x => x[0]) };
+    const Q = C.qc; if (!Q || qoStatus() < Q.qs.length) return;
+    const open = Q.qs.map(([k, q], i) => ({ k, q, a: String(Q.ans[i]).trim() }));
+    const qc = { talk: true, by: 'op', open, score: null, total: 0, at: new Date().toISOString() };
     Q.entry.qc = qc; saveState(); C.qc = null; LS.set('ccQcPend', null);
-    const [lab, col, lvl] = qcLevel(yes, L.length);
-    closeM();
-    if (Q.talk) {
-      const tips = qc.no.map(k => QC_TIP[k]).filter(Boolean).slice(0, 3);
-      modal(`<div class="text-center"><div class="text-5xl">${lvl === 'ok' ? '🏆' : lvl === 'mid' ? '👍' : '💪'}</div><div class="text-xl font-black mt-2" style="color:${col}">${lab}</div><div class="text-sm font-bold text-slate-500">${yes}/${L.length} band bajarildi${lvl === 'ok' ? ' · +5 XP bonus' : ''}</div></div>
-        ${tips.length ? `<div class="mt-3 space-y-1.5">${tips.map(t => `<div class="rounded-xl bg-amber-50 text-amber-900 text-[13px] font-bold p-2.5">💡 ${esc(t)}</div>`).join('')}</div>` : ''}
-        <button class="cc-btn w-full mt-4 bg-slate-900 text-white" onclick="callCrm.closeM()">Keyingi qo‘ng‘iroq ➜</button>`);
-      if (lvl === 'ok') bonus(5, '✅ Sifatli qo‘ng‘iroq');
-    } else showToast(`${yes}/${L.length} ✅ saqlandi`, '✅');
+    LS.set('ccQoHist', [...LS.get('ccQoHist', []), ...open.map(x => x.a)].slice(-150));
+    closeM(); showToast('📝 Javoblar saqlandi — rahmat!', '✅'); bonus(3, '📝 Qo‘ng‘iroq tahlili');
     const id = await Q.logP; if (!id || !crm().sb) return;
     const { error } = await crm().sb.rpc('crm_call_set_qc', { p_id: id, p_qc: qc });
     if (error) console.warn('qc', error.message);
