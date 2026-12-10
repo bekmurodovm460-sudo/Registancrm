@@ -255,11 +255,132 @@ function monthHtml(name) {
   </div>`;
 }
 
-const TABS = [['streak', '🔥 Streak & nishonlar'], ['challenge', '⚡ Challenge & jekpot'], ['duel', '🤝 Duel'], ['bingo', '🎰 Bingo'], ['month', '📅 Oylik musobaqa']];
+// ---------- 🎯 Snayper: kuniga 3 ta "nishon" qarzdor, to'lov olinsa XP ×3 ----------
+const SN_N = 3;
+function sniperTargets(name) {
+  const key = `finSn:${today()}:${name}`;
+  try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (Array.isArray(c) && c.length) return c; } catch { /* */ }
+  const ED = window.crmEduDebt, br = window.__eduPay?.br || '';
+  let rows = (window.crmEduPay?.rows() || []).filter(r => r.balance < 0 && (!br || r.brId === br));
+  const stg = r => ED?.stageOf ? ED.stageOf(r) : 'late';
+  rows = rows.filter(r => ['heavy', 'late'].includes(stg(r)));
+  if (ED?.split?.() && ED.whoOf && rows.some(r => ED.whoOf(r.id) === name)) rows = rows.filter(r => ED.whoOf(r.id) === name);
+  rows.sort((a, b) => String(a.lastPaid || '0').localeCompare(String(b.lastPaid || '0')) || a.balance - b.balance);
+  const ids = pick(rows.slice(0, 15), SN_N, 'sn' + today() + name).map(r => r.id);
+  try { if (ids.length) localStorage.setItem(key, JSON.stringify(ids)); } catch { /* */ }
+  return ids;
+}
+const snBonus = amount => Math.min(200, 2 * (FG()?.payXp ? FG().payXp(amount) : 10));
+function sniperHtml(name) {
+  const ids = sniperTargets(name), hits = myPaysToday(name);
+  if (!ids.length) return '<div class="py-6 text-center text-sm font-bold text-slate-400">🎯 Bugun nishon yo‘q — kechikkan qarzdorlar qolmadi 🎉</div>';
+  const nm = r => window.crmPlainName ? (crmPlainName(r.full_name) || r.full_name) : r.full_name;
+  return `<div class="text-[11px] font-bold text-slate-500 mb-2">Har kuni eng uzoq to‘lamagan qarzdorlardan 3 tasi nishon bo‘ladi. Ulardan to‘lov olsangiz — <b class="text-rose-600">XP ×3</b>. Nishonlar yarim tunda almashadi.</div>
+  <div class="grid md:grid-cols-3 gap-3">${ids.map(id => { const r = window.crmEduPay?.find?.(id); if (!r) return '';
+    const hit = hits.filter(p => String(p.student_id) === String(id)), amt = hit.reduce((a, p) => a + p.amount, 0), key = `sn-${today()}-${id}`, has = got(name, 'sniper', key);
+    const days = r.lastPaid ? Math.floor((Date.now() - new Date(r.lastPaid).getTime()) / 864e5) : null;
+    return `<div class="rounded-2xl p-4 border-2 ${hit.length ? 'border-emerald-300 bg-emerald-50' : 'border-rose-200 bg-gradient-to-br from-rose-50 to-white'}">
+      <div class="flex items-center justify-between"><span class="text-3xl">${hit.length ? '💥' : '🎯'}</span><span class="text-[10px] font-black ${hit.length ? 'text-emerald-600' : 'text-rose-600'}">${hit.length ? 'URILDI!' : 'XP ×3'}</span></div>
+      <div class="font-black text-slate-900 mt-1 truncate">${esc(nm(r))}</div>
+      <div class="text-[11px] font-bold text-slate-500 truncate">${esc(r.groups || '')}</div>
+      <div class="text-xs font-black text-rose-600 mt-1">Qarz ${short(-r.balance)} · ${days == null ? 'hech to‘lamagan' : days + ' kun to‘lamagan'}</div>
+      <div class="flex flex-wrap gap-1.5 mt-2">${hit.length ? (has ? `<span class="text-[11px] font-black text-emerald-600">✓ +${snBonus(amt)} XP olindi</span>` : btn(`crmFinFun.claimSniper('${esc(id)}')`, `🎁 +${snBonus(amt)} XP bonus`, '#16a34a'))
+        : `<button onclick="crmEduPay.open('${esc(id)}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-black">💰 To‘lov olish</button>${window.crmEduPromise ? `<button onclick="crmEduPromise.open('${esc(id)}')" class="px-2.5 py-1.5 rounded-lg bg-amber-500 text-white text-[11px] font-black">🤝 Va’da</button>` : ''}`}</div>
+    </div>`; }).join('')}</div>`;
+}
+
+// ---------- 🏆 Liga: haftalik XP bo'yicha ko'tarilish / tushish ----------
+const TIERS = [['🥉', 'Bronza', '#b45309'], ['🥈', 'Kumush', '#64748b'], ['🥇', 'Oltin', '#ca8a04'], ['💎', 'Olmos', '#0891b2'], ['👑', 'Chempion', '#7c3aed']];
+const SOLO_UP = 300, SOLO_DOWN = 50, LG_XP = 50;
+const wxp = (n, a, b) => FG()?.statsFor ? FG().statsFor(n, a, b).xp : 0;
+function leagues() {
+  const W = 7 * 864e5, cur = weekStart().getTime(), players = [...new Set([...staffNames(), ...(G().pays || []).map(p => p.by_name)].filter(Boolean))];
+  const tier = Object.fromEntries(players.map(n => [n, 0])), moved = {};
+  for (let w = cur - 8 * W; w < cur; w += W) {
+    const xs = Object.fromEntries(players.map(n => [n, wxp(n, w, w + W)]));
+    const next = { ...tier }, mv = {};
+    for (let t = 0; t < TIERS.length; t++) {
+      const grp = players.filter(n => tier[n] === t).sort((a, b) => xs[b] - xs[a]);
+      if (!grp.length) continue;
+      if (grp.length === 1) { const n = grp[0]; if (xs[n] >= SOLO_UP && t < TIERS.length - 1) { next[n] = t + 1; mv[n] = 1; } else if (xs[n] < SOLO_DOWN && t > 0) { next[n] = t - 1; mv[n] = -1; } continue; }
+      const top = grp[0], low = grp[grp.length - 1];
+      if (xs[top] > 0 && t < TIERS.length - 1) { next[top] = t + 1; mv[top] = 1; }
+      if (t > 0 && low !== top) { next[low] = t - 1; mv[low] = -1; }
+    }
+    Object.assign(tier, next); if (w === cur - W) Object.assign(moved, mv);
+  }
+  return { tier, moved, players, lastKey: ymd(new Date(cur - W)) };
+}
+function leagueHtml(name) {
+  const L = leagues(), myT = L.tier[name] ?? 0, T = TIERS[myT], ws = weekStart().getTime();
+  const grp = L.players.filter(n => (L.tier[n] ?? 0) === myT).map(n => ({ n, xp: wxp(n, ws) })).sort((a, b) => b.xp - a.xp);
+  const daysLeft = 7 - ((new Date().getDay() + 6) % 7), mv = L.moved[name], lkey = `lg-${L.lastKey}`, has = got(name, 'league', lkey);
+  return `<div class="grid md:grid-cols-3 gap-3">
+    <div class="rounded-2xl p-4 text-white text-center" style="background:linear-gradient(135deg,${T[2]},#0f172a)">
+      <div class="text-5xl fg-glow">${T[0]}</div><div class="text-2xl font-black mt-1">${T[1]} ligasi</div>
+      <div class="text-[11px] font-bold opacity-90">⏳ Hafta tugashiga ${daysLeft} kun</div>
+      ${mv === 1 ? `<div class="mt-2 text-xs font-black text-emerald-300">⬆️ O‘tgan hafta ko‘tarildingiz!</div>${has ? '<div class="text-[10px] font-black text-emerald-200 mt-1">✓ +' + LG_XP + ' XP olindi</div>' : `<div class="mt-1.5">${btn('crmFinFun.claimLeague()', `🎁 +${LG_XP} XP`, '#16a34a')}</div>`}` : mv === -1 ? '<div class="mt-2 text-xs font-black text-rose-300">⬇️ O‘tgan hafta tushdingiz — qaytib chiqing!</div>' : ''}
+      <div class="flex justify-center gap-1 mt-3">${TIERS.map((x, i) => `<span class="text-lg ${i === myT ? '' : 'opacity-30'}" title="${x[1]}">${x[0]}</span>`).join('')}</div>
+    </div>
+    <div class="md:col-span-2 rounded-2xl p-4 border-2 border-slate-200 bg-white">
+      <div class="text-xs font-black text-slate-800 mb-2">${T[0]} ${T[1]} ligasidagilar · bu hafta</div>
+      <div class="space-y-1.5">${grp.map((x, i) => { const up = grp.length > 1 ? i === 0 : x.xp >= SOLO_UP, down = grp.length > 1 ? (i === grp.length - 1 && myT > 0) : (myT > 0 && x.xp < SOLO_DOWN);
+        return `<div class="flex items-center gap-2 p-2 rounded-xl ${x.n === name ? 'bg-amber-50 ring-2 ring-amber-300' : 'bg-slate-50'}"><span class="w-6 text-center font-black text-slate-500">${i + 1}</span><span class="flex-1 text-sm font-black truncate">${esc(x.n)}</span>
+          <span class="text-[10px] font-black ${up ? 'text-emerald-600' : down ? 'text-rose-600' : 'text-slate-400'}">${up ? '⬆️ ko‘tarilish zonasi' : down ? '⬇️ tushish zonasi' : ''}</span><span class="text-sm font-black text-amber-700 w-16 text-right">${x.xp} XP</span></div>`; }).join('')}</div>
+      <div class="text-[10px] font-bold text-slate-400 mt-2">Har dushanba: liga birinchisi yuqori ligaga ko‘tariladi (+${LG_XP} XP), oxirgisi pastga tushadi. Ligada yolg‘iz bo‘lsangiz: haftada ${SOLO_UP}+ XP — ko‘tarilish, ${SOLO_DOWN} XP dan kam — tushish.</div>
+    </div>
+  </div>`;
+}
+
+// ---------- 🛍 XP do'koni ----------
+const SHOP_SAMPLE = [{ id: 'coffee', ic: '☕', t: 'Kofe / choy', cost: 300 }, { id: 'early', ic: '🏃', t: '1 soat erta ketish', cost: 800 }, { id: 'lunch', ic: '🍔', t: 'Tushlik', cost: 1200 }, { id: 'dayoff', ic: '🏖', t: 'Yarim kun dam', cost: 2500 }, { id: 'bonus', ic: '💵', t: 'Pul bonusi', cost: 4000 }];
+const SHOP_SINCE = () => Date.now() - 62 * 864e5; // XP oynasi bilan bir xil (2 oy)
+async function loadShop(force = false) {
+  if (UI.shop && !force) return; if (UI.shopLoading) return UI.shopLoading;
+  const sb = crm().sb; if (!sb?.from) { UI.shop = { items: [], reqs: [] }; return; }
+  UI.shopLoading = Promise.all([sb.from('crm_settings').select('value').eq('key', 'finShop').maybeSingle(), sb.from('crm_fin_shop').select('*').order('created_at', { ascending: false }).limit(500)])
+    .then(([a, b]) => { UI.shop = { items: Array.isArray(a?.data?.value) ? a.data.value : [], reqs: b?.data || [] }; UI.shopLoading = null; window.crmEduPay?.redraw(); }, () => { UI.shop = { items: [], reqs: [] }; UI.shopLoading = null; });
+  return UI.shopLoading;
+}
+const spent = name => (UI.shop?.reqs || []).filter(r => r.who === name && r.status !== 'rejected' && new Date(r.created_at).getTime() >= SHOP_SINCE()).reduce((a, r) => a + r.cost, 0);
+const xpBal = name => Math.max(0, (FG()?.totalXp ? FG().totalXp(name) : 0) - spent(name));
+function shopHtml(name) {
+  if (!UI.shop) { loadShop(); return '<div class="py-6 text-center text-sm font-bold text-slate-400">⏳ Do‘kon yuklanmoqda…</div>'; }
+  const admin = crm().role === 'admin', bal = xpBal(name), items = UI.shop.items, reqs = UI.shop.reqs;
+  const pend = reqs.filter(r => r.status === 'pending'), mine = reqs.filter(r => r.who === name).slice(0, 8);
+  const st = { pending: ['⏳ kutilmoqda', 'bg-amber-100 text-amber-700'], approved: ['✅ berildi', 'bg-emerald-100 text-emerald-700'], rejected: ['❌ rad etildi', 'bg-rose-100 text-rose-700'] };
+  return `<div class="grid md:grid-cols-3 gap-3">
+    <div class="rounded-2xl p-4 text-white" style="background:linear-gradient(135deg,#065f46,#059669)">
+      <div class="text-[10px] font-black uppercase opacity-90">💳 XP hamyon</div><div class="text-4xl font-black mt-1">${bal} XP</div>
+      <div class="text-[11px] font-bold opacity-90">Jami ${FG()?.totalXp ? FG().totalXp(name) : 0} XP · sarflangan ${spent(name)} XP</div>
+      <div class="text-[10px] font-bold opacity-75 mt-2">XP oxirgi 2 oy bo‘yicha hisoblanadi. Sovg‘ani admin tasdiqlaydi.</div>
+      ${mine.length ? `<div class="mt-3 space-y-1">${mine.map(r => `<div class="flex justify-between gap-2 text-[11px] font-bold"><span class="truncate">${esc(r.title)} · ${r.cost}</span><span class="px-1.5 rounded ${st[r.status][1]}">${st[r.status][0]}</span></div>`).join('')}</div>` : ''}
+    </div>
+    <div class="md:col-span-2">
+      <div class="flex items-center justify-between mb-2"><div class="text-xs font-black text-slate-800">🛍 Sovg‘alar</div>${admin ? `<div class="flex gap-1.5">${items.length ? '' : `<button onclick="crmFinFun.shopSample()" class="px-2.5 py-1 rounded-lg bg-slate-100 text-[11px] font-black">📋 Namunalarni qo‘shish</button>`}<button onclick="crmFinFun.shopAdd()" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-black">➕ Sovg‘a qo‘shish</button></div>` : ''}</div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${items.map(it => { const can = bal >= it.cost;
+        return `<div class="p-3 rounded-2xl border-2 ${can ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white'} relative">
+          ${admin ? `<button onclick="crmFinFun.shopDel('${esc(it.id)}')" class="absolute top-1.5 right-2 text-[11px] text-slate-400" title="O‘chirish">✕</button>` : ''}
+          <div class="text-3xl">${esc(it.ic || '🎁')}</div><div class="text-xs font-black mt-1">${esc(it.t)}</div><div class="text-sm font-black text-emerald-700">${it.cost} XP</div>
+          ${bar(bal / it.cost * 100, can ? '#10b981' : '#f59e0b')}
+          <div class="mt-1.5">${can ? btn(`crmFinFun.buy('${esc(it.id)}')`, '🛒 Olish', '#059669') : `<span class="text-[10px] font-bold text-slate-400">yana ${it.cost - bal} XP</span>`}</div></div>`; }).join('') || `<div class="col-span-3 py-6 text-center text-sm font-bold text-slate-400">${admin ? 'Sovg‘a yo‘q — “➕ Sovg‘a qo‘shish” yoki namunalarni qo‘shing' : 'Admin hali sovg‘a qo‘shmagan'}</div>`}</div>
+      ${admin ? `<div class="mt-3 rounded-2xl p-3 border-2 border-amber-200 bg-amber-50"><div class="text-xs font-black text-amber-900 mb-2">📥 So‘rovlar (${pend.length} ta kutilmoqda)</div>
+        <div class="space-y-1.5">${pend.map(r => `<div class="flex items-center gap-2 p-2 rounded-xl bg-white"><span class="flex-1 text-xs font-black truncate">${esc(r.who)} — ${esc(r.title)} · ${r.cost} XP</span>
+          <button onclick="crmFinFun.decide(${r.id},'approved')" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-black">✅ Berildi</button><button onclick="crmFinFun.decide(${r.id},'rejected')" class="px-2 py-1 rounded-lg bg-rose-100 text-rose-700 text-[11px] font-black">❌</button></div>`).join('') || '<div class="text-[11px] font-bold text-amber-700/70">Yangi so‘rov yo‘q</div>'}</div></div>` : ''}
+    </div>
+  </div>`;
+}
+async function saveShop(items) {
+  const { error } = await crm().sb.from('crm_settings').upsert({ key: 'finShop', value: items });
+  if (error) return toast(error.message, '⚠️');
+  UI.shop.items = items; window.crmEduPay?.redraw();
+}
+
+const TABS = [['sniper', '🎯 Snayper'], ['league', '🏆 Liga'], ['shop', '🛍 XP do‘koni'], ['streak', '🔥 Streak & nishonlar'], ['challenge', '⚡ Challenge & jekpot'], ['duel', '🤝 Duel'], ['bingo', '🎰 Bingo'], ['month', '📅 Oylik musobaqa']];
 function html() {
   if (!G().pays) return '';
   const name = me(), t = TABS.some(x => x[0] === UI.tab) ? UI.tab : 'streak';
-  const body = { streak: streakHtml, challenge: challengeHtml, duel: duelHtml, bingo: bingoHtml, month: monthHtml }[t](name);
+  const body = { sniper: sniperHtml, league: leagueHtml, shop: shopHtml, streak: streakHtml, challenge: challengeHtml, duel: duelHtml, bingo: bingoHtml, month: monthHtml }[t](name);
   return `<div class="rounded-3xl p-3 mb-4 border border-slate-200 bg-white">
     <div class="flex items-center gap-1 flex-wrap mb-3"><span class="text-xs font-black text-slate-800 mr-1">🎪 O‘yinlar</span>
       ${TABS.map(([k, l]) => `<button onclick="crmFinFun.tab('${k}')" class="px-3 py-1.5 rounded-xl text-xs font-black ${t === k ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}">${l}</button>`).join('')}</div>
@@ -286,10 +407,34 @@ window.crmFinFun = {
     if (li === 'full') { if (ok.every(Boolean)) award('bingo', BINGO_FULL_XP, `b-${wk}-full`, `🏆 BINGO! +${BINGO_FULL_XP} XP`); return; }
     if (LINES[li]?.every(k => ok[k])) award('bingo', BINGO_LINE_XP, `b-${wk}-${li}`, `🎰 Bingo chizig‘i! +${BINGO_LINE_XP} XP`);
   },
+  claimSniper(id) { const name = me(); if (!sniperTargets(name).includes(id)) return; const amt = myPaysToday(name).filter(p => String(p.student_id) === String(id)).reduce((a, p) => a + p.amount, 0); if (!amt) return; award('sniper', snBonus(amt), `sn-${today()}-${id}`, `🎯 Nishonga tegdi! +${snBonus(amt)} XP`); },
+  claimLeague() { const name = me(), L = leagues(); if (L.moved[name] !== 1) return; award('league', LG_XP, `lg-${L.lastKey}`, `🏆 Ligada ko‘tarildingiz! +${LG_XP} XP`); },
+  async buy(id) {
+    const name = me(), it = (UI.shop?.items || []).find(x => x.id === id); if (!it) return;
+    if (xpBal(name) < it.cost) return toast('XP yetarli emas', '⚠️');
+    if (!confirm(`${it.ic || '🎁'} ${it.t} — ${it.cost} XP sarflanadi. Admin tasdiqlaydi. Davom etasizmi?`)) return;
+    const { data, error } = await crm().sb.from('crm_fin_shop').insert({ who: name, item_id: it.id, title: it.t, cost: it.cost }).select('*').single();
+    if (error) return toast(error.message, '⚠️');
+    UI.shop.reqs = [data, ...UI.shop.reqs]; FG()?.burst?.(); toast(`🛒 So‘rov yuborildi: ${it.t}. Admin tasdiqlaydi`, '🎁'); window.crmEduPay?.redraw();
+  },
+  async decide(id, status) {
+    const { data, error } = await crm().sb.from('crm_fin_shop').update({ status, decided_by: crm().profile?.full_name || 'Admin', decided_at: new Date().toISOString() }).eq('id', id).select('*').single();
+    if (error) return toast(error.message, '⚠️');
+    UI.shop.reqs = UI.shop.reqs.map(r => r.id === id ? data : r); toast(status === 'approved' ? '✅ Sovg‘a berildi' : '❌ Rad etildi — XP qaytdi', '🛍'); window.crmEduPay?.redraw();
+  },
+  shopAdd() {
+    const t = prompt('Sovg‘a nomi (masalan: Kofe, 1 soat erta ketish):'); if (!t?.trim()) return;
+    const cost = Math.round(Number(prompt('Narxi (XP):', '500')) || 0); if (cost <= 0) return toast('Narx noto‘g‘ri', '⚠️');
+    const ic = (prompt('Belgisi (emoji):', '🎁') || '🎁').trim().slice(0, 4);
+    saveShop([...(UI.shop.items || []), { id: 'i' + Date.now().toString(36), ic, t: t.trim().slice(0, 60), cost }]);
+  },
+  shopSample() { saveShop(SHOP_SAMPLE); },
+  shopDel(id) { if (confirm('Sovg‘ani o‘chirasizmi?')) saveShop((UI.shop.items || []).filter(x => x.id !== id)); },
   // To'lovdan keyin: streak bugun bajarildimi / jekpot soatidami
   onPay() {
     const name = me(), s = streakOf(name);
     if (s.todayDone && s.tSum - (G().pays?.[0]?.amount || 0) < s.tGoal) { FG()?.burst?.(); toast(`🔥 Streak ${s.cur} kun! Bugungi maqsad bajarildi`, '🔥'); }
     else if (new Date().getHours() === jackpotHour()) toast('🎰 Jekpot soati — bu to‘lov uchun XP ×2!', '⚡');
+    const pid = String(G().pays?.[0]?.student_id || ''); if (pid && sniperTargets(name).includes(pid)) { FG()?.burst?.(); toast('🎯 Nishonga tegdi! 🎪 O‘yinlar → Snayper’dan bonusni oling', '💥'); }
   }
 };
