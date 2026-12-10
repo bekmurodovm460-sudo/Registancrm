@@ -53,8 +53,11 @@ async function load(force = false) {
     sb.from('crm_edu_payments').select('student_id,branch_id,amount,by_name,created_at').gte('created_at', new Date(new Date(today() + 'T00:00:00Z').getTime() - 5 * 3600e3).toISOString()).limit(2000),
     sb.rpc('crm_fin_staff'),
     sb.from('crm_debt_assign').select('student_id,who').limit(10000),
-    sb.from('crm_edu_must').select('student_id,left_sum').limit(10000)
-  ]).then(([c, d, s, ml, pay, fs, as, mu]) => {
+    sb.from('crm_edu_must').select('student_id,left_sum').limit(10000),
+    sb.rpc('crm_edu_soon_zero', { p_days: 5 })
+  ]).then(([c, d, s, ml, pay, fs, as, mu, sz]) => {
+    // 🔔 Balansi 5 kunda tugaydiganlar
+    D.soon = new Map((sz?.data || []).map(x => [x.student_id, { zero_day: x.zero_day, need: Number(x.need) || 0 }]));
     // Edutizimdagi "To'lanish kerak" uchun qolgan darslar summasi (soatlik + har to'lovdan keyin yangilanadi)
     D.must = new Map((mu?.data || []).map(x => [x.student_id, Number(x.left_sum) || 0]));
     D.staff = (fs?.data || []).map(x => x.full_name).filter(Boolean);
@@ -298,6 +301,7 @@ function rowHtml(x) {
       ${btn('noanswer')}
       <button ${busy ? 'disabled' : ''} onclick="crmEduDebt.promise('${esc(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-amber-500 text-white">🤝 Va’da</button>
       ${btn('refused')}${btn('wrong')}
+      ${window.crmEduSms ? `<button onclick="crmEduSms.open('${esc(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-sky-600 text-white" title="Ota-onaga shaxsiy SMS">📩 SMS</button>` : ''}
       <button onclick="crmEduPay.open('${esc(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-emerald-600 text-white">💰 To‘lov</button>
     </div>
   </div>`;
@@ -397,6 +401,7 @@ window.crmEduDebt = { goalHtml,
   load, viewHtml, afterDraw, stageOf,
   calls: () => D.calls || [],
   staff: () => D.staff || [],
+  soonOf: id => D.soon?.get(id) || null,
   async mark(id, result) {
     const row = window.crmEduPay?.find ? crmEduPay.find(id) : (window.crmEduPay?.rows() || []).find(r => r.id === id); if (!row || D.busy[id]) return;
     let note = '';
