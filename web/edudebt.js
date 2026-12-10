@@ -402,6 +402,7 @@ window.crmEduDebt = { goalHtml,
   calls: () => D.calls || [],
   staff: () => D.staff || [],
   soonOf: id => D.soon?.get(id) || null,
+  goalInfo: () => (D.calls ? goalInfo() : null),
   async mark(id, result) {
     const row = window.crmEduPay?.find ? crmEduPay.find(id) : (window.crmEduPay?.rows() || []).find(r => r.id === id); if (!row || D.busy[id]) return;
     let note = '';

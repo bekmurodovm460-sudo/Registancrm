@@ -237,10 +237,38 @@ function bingoHtml(name) {
   </div>`;
 }
 
+// 📈 Oylik prognoz: hozirgi tezlikda oy oxirigacha qancha yig'iladi (faqat CRM orqali yopilgan to'lovlar)
+function forecastHtml() {
+  const ms = monthStart(), now = new Date(), td = today();
+  let wp = 0, wr = 0; const x = new Date(ms); x.setHours(12, 0, 0, 0);
+  while (x.getMonth() === ms.getMonth()) { if (x.getDay() !== 0) { if (ymd(x) <= td) wp++; else wr++; } x.setDate(x.getDate() + 1); }
+  wp = Math.max(1, wp);
+  const col = (G().pays || []).filter(p => new Date(p.created_at).getTime() >= ms.getTime()).reduce((a, p) => a + (Number(p.amount) || 0), 0);
+  const avg = col / wp, fc = col + avg * wr;
+  const gi = window.crmEduDebt?.goalInfo?.(), need = gi ? col + gi.need : null;
+  const ok = need != null && fc >= need, perDay = need != null && wr > 0 ? Math.max(0, (need - col) / wr) : null;
+  const max = Math.max(fc, need || 0, 1);
+  return `<div class="rounded-2xl p-4 mb-3 border-2 ${need == null ? 'border-slate-200' : ok ? 'border-emerald-300 bg-emerald-50/50' : 'border-amber-300 bg-amber-50/50'}">
+    <div class="flex items-center justify-between flex-wrap gap-2"><div class="text-sm font-black text-slate-900">📈 Oy prognozi</div>
+      <div class="text-xs font-black ${need == null ? 'text-slate-500' : ok ? 'text-emerald-700' : 'text-amber-700'}">${need == null ? '' : ok ? '✅ Shu tezlikda maqsadga yetadi' : `⚠️ Yetmaydi — kuniga ${short(perDay)} kerak (hozir ${short(avg)})`}</div></div>
+    <div class="grid sm:grid-cols-4 gap-2 mt-2 text-center">
+      <div class="rounded-xl bg-white p-2 border border-slate-200"><div class="text-lg font-black">${short(col)}</div><div class="text-[10px] font-bold text-slate-500">oy boshidan yig‘ildi</div></div>
+      <div class="rounded-xl bg-white p-2 border border-slate-200"><div class="text-lg font-black">${short(avg)}</div><div class="text-[10px] font-bold text-slate-500">kuniga o‘rtacha (${wp} ish kuni)</div></div>
+      <div class="rounded-xl bg-white p-2 border border-slate-200"><div class="text-lg font-black text-violet-700">${short(fc)}</div><div class="text-[10px] font-bold text-slate-500">prognoz (${wr} kun qoldi)</div></div>
+      <div class="rounded-xl bg-white p-2 border border-slate-200"><div class="text-lg font-black text-emerald-700">${need == null ? '—' : short(need)}</div><div class="text-[10px] font-bold text-slate-500">kerak (Edutizim)</div></div>
+    </div>
+    <div class="mt-3 space-y-1.5 text-[10px] font-black">
+      <div><div class="flex justify-between"><span>Hozir</span><span>${short(col)}</span></div>${bar(col / max * 100, '#10b981')}</div>
+      <div><div class="flex justify-between"><span>Prognoz</span><span>${short(fc)}</span></div>${bar(fc / max * 100, '#7c3aed')}</div>
+      ${need != null ? `<div><div class="flex justify-between"><span>Kerak</span><span>${short(need)}</span></div>${bar(need / max * 100, '#f59e0b')}</div>` : ''}
+    </div>
+    <div class="text-[10px] font-bold text-slate-400 mt-2">Faqat CRM orqali yopilgan to‘lovlar bo‘yicha · kerak = yig‘ilgani + Edutizimdagi “To‘lanish kerak”</div>
+  </div>`;
+}
 function monthHtml(name) {
   const M = monthBoard(), mn = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'][new Date().getMonth()];
   const teamPct = M.teamPlan ? Math.round(M.team * 100 / M.teamPlan) : null;
-  return `<div class="rounded-2xl p-4 border-2 border-emerald-200 bg-white">
+  return forecastHtml() + `<div class="rounded-2xl p-4 border-2 border-emerald-200 bg-white">
     <div class="flex items-center justify-between flex-wrap gap-2"><div class="text-sm font-black text-slate-900">📅 ${mn} musobaqasi</div>
       <div class="text-xs font-black text-emerald-700">Jamoa: ${short(M.team)}${M.teamPlan ? ` / ${short(M.teamPlan)} · <b>${teamPct}%</b>` : ''}</div></div>
     ${M.teamPlan ? bar(teamPct, 'linear-gradient(90deg,#f59e0b,#16a34a)') : ''}

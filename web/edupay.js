@@ -121,10 +121,11 @@ function listHtml() {
   const list = (P.cat === 'new' ? newList : P.cat === 'soon' ? soonList : scope).filter(r => (P.cat === 'new' || P.cat === 'soon' ? true : P.cat ? catOf(r) === P.cat : (!P.debtOnly || r.balance < 0)) && (!P.stage || window.crmEduDebt?.stageOf(r) === P.stage) && (!q || `${r.full_name} ${nm(r)} ${r.phone} ${r.groups}`.toLowerCase().includes(q)))
     .sort((a, b) => P.cat === 'soon' ? String(ED.soonOf(a.id).zero_day).localeCompare(String(ED.soonOf(b.id).zero_day)) : P.cat === 'new' ? String(b.newDate || b.createdAt || '').localeCompare(String(a.newDate || a.createdAt || '')) : P.cat === 'paid' ? b.balance - a.balance : a.balance - b.balance);
   const chip = (on, label, js) => `<button onclick="${js}" class="px-3 py-1.5 rounded-xl text-xs font-black border ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}">${label}</button>`;
+  P.xl = { list, catOf, nm };
   return game + tabs + (window.crmEduDebt?.goalHtml ? crmEduDebt.goalHtml() : '') + `
     <div class="flex items-center justify-between gap-2 flex-wrap">
       <h2 class="text-lg font-black text-slate-900">💰 To‘lov olish · aktiv o‘quvchilar</h2>
-      <button onclick="crmEduPay.reload()" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-black">🔄 Yangilash</button>
+      <div class="flex gap-1.5"><button onclick="crmEduPay.excel()" class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-black">📤 Excel</button><button onclick="crmEduPay.reload()" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-black">🔄 Yangilash</button></div>
     </div>
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
       <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200"><div class="text-[10px] font-black uppercase text-slate-500">Aktiv</div><div class="text-xl font-black">${scope.length}</div></div>
@@ -246,6 +247,24 @@ window.crmEduPay = {
     window.crmFinGame?.load().then(draw);
     window.crmEduDebt?.load().then(draw);
     if (!P.mainBranches) call({ action: 'test' }).then(r => { if (r?.ok) P.mainBranches = (r.branches || []).map(b => String(b.id)); }).catch(() => {});
+  },
+  // 📤 Joriy filtrlangan ro'yxat + shu oy CRM to'lovlari + va'dalar → Excel
+  excel() {
+    if (!window.XLSX) return toast('Excel kutubxonasi yuklanmagan — sahifani yangilang', '⚠️');
+    const X = P.xl; if (!X) return;
+    const ED = window.crmEduDebt, CAT = { paid: 'To‘lagan', work: 'Ishlangan', small: 'Mayda qarzdor', big: 'Katta qarzdor' };
+    const STG = { heavy: 'Og‘ir', late: 'Kechikkan', current: 'Joriy', ok: '' };
+    const d = v => v ? new Date(v).toLocaleDateString('ru-RU') : '';
+    const s1 = X.list.map(r => ({ 'O‘quvchi': X.nm(r), 'Filial': r.brName, 'Guruh': r.groups || '', 'Telefon': r.phone || '', 'Balans': r.balance,
+      'To‘lanishi kerak': ED?.dueOf ? (ED.dueOf(r) ?? '') : '', 'Oxirgi to‘lov': d(r.lastPaid), 'Bosqich': ED?.stageOf ? (STG[ED.stageOf(r)] ?? '') : '',
+      'Kategoriya': r.isNew ? 'Yangi' : CAT[X.catOf(r)] || '', 'Moliyachi': ED?.whoOf ? ED.whoOf(r.id) : '', 'Balans tugash kuni': ED?.soonOf?.(r.id)?.zero_day || '' }));
+    const ms = new Date(); ms.setDate(1); ms.setHours(0, 0, 0, 0);
+    const s2 = (window.__finGame?.pays || []).filter(p => new Date(p.created_at) >= ms).map(p => ({ 'Sana': new Date(p.created_at).toLocaleString('ru-RU'), 'O‘quvchi': p.full_name || P.rows?.find(r => r.id === p.student_id)?.full_name || p.student_id, 'Summa': Number(p.amount) || 0, 'Kim': p.by_name || '' }));
+    const s3 = (window.__eduProm?.list || []).map(p => ({ 'O‘quvchi': p.full_name || '', 'Summa': Number(p.amount) || 0, 'Muddat': p.due_date || '', 'Holat': { pending: 'Kutilmoqda', kept: 'Bajarildi', late: 'Kech bajarildi', broken: 'Buzildi' }[p.status] || p.status, 'Kim': p.by_name || '', 'Olingan': d(p.created_at) }));
+    const wb = XLSX.utils.book_new();
+    [[s1, 'O‘quvchilar'], [s2, 'To‘lovlar (CRM, shu oy)'], [s3, 'Va’dalar']].forEach(([rows, name]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ '—': 'ma’lumot yo‘q' }]), name.slice(0, 31)));
+    XLSX.writeFile(wb, `moliya-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast(`📤 Excel: ${s1.length} o‘quvchi, ${s2.length} to‘lov, ${s3.length} va’da`, '✅');
   },
   async reload() { P.rows = null; draw(); await loadRows(); draw(); loadComments(true); },
   tab(k) { P.tab = k; draw(); },

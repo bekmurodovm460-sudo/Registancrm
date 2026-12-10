@@ -522,7 +522,7 @@ function render(force) {
   if (!C2.eduLinks && window.crmLoadEduLinks) window.crmLoadEduLinks().then(m => { if (m && Object.keys(m).length && currentTab === 'calls') render(true); });
   applyOperatorMode(); loadLogs(); duelInvites();
   if (C.view === 'ops' && !isAdmin()) C.view = 'work';
-  const body = { work: workHtml, list: listHtml, board: boardHtml, games: gamesHtml, ops: opsHtml, orders: ordersHtml, classes: classesHtml }[C.view] || workHtml;
+  const body = { work: workHtml, agenda: agendaHtml, list: listHtml, board: boardHtml, games: gamesHtml, ops: opsHtml, orders: ordersHtml, classes: classesHtml }[C.view] || workHtml;
   el.innerHTML = `<div class="cc space-y-4">${heroHtml()}${gameBanners()}${tabsHtml()}${['work', 'list', 'board', 'orders'].includes(C.view) ? classStrip() : ''}${body()}</div>`;
   if (C.view === 'work') { const n = document.getElementById('cc-note'); if (n && C.note) n.value = C.note; }
 }
@@ -559,7 +559,7 @@ function heroHtml() {
     </div>
     <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
       ${kiosk || !crm().profile?.full_name ? pick : ''}
-      <span class="cc-glass px-3 py-1.5 font-black">📅 Bugun qayta qo‘ng‘iroq: ${due}</span>
+      <button onclick="callCrm.setView('agenda')" class="cc-glass px-3 py-1.5 font-black">📅 Bugun qayta qo‘ng‘iroq: ${due} →</button>
       <button onclick="callCrm.toggleSound()" class="cc-glass px-3 py-1.5 font-black">${C.sound ? '🔊 Ovoz' : '🔇 Ovozsiz'}</button>
       ${isAdmin() ? `<button onclick="callCrm.settings()" class="cc-glass px-3 py-1.5 font-black">⚙️ Operatorlar va maqsad</button>` : ''}
     </div>
@@ -567,7 +567,7 @@ function heroHtml() {
 }
 function tabsHtml() {
   const t = (k, l) => `<button class="${C.view === k ? 'on' : ''}" onclick="callCrm.setView('${k}')">${l}</button>`;
-  return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="cc-tabs">${t('work', '🎧 Ish rejimi')}${t('list', '📋 Ro‘yxat')}${t('classes', '🏫 Sinflar')}${t('games', `🎮 Musobaqa${activeGames().length ? ` <span class="cc-dot">${activeGames().length}</span>` : ''}`)}${t('orders', '📦 Buyurtmalar')}${t('board', '🏆 Reyting')}${isAdmin() ? t('ops', '👥 Operatorlar') : ''}</div>
+  return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="cc-tabs">${t('work', '🎧 Ish rejimi')}${t('agenda', `📅 Qayta aloqa${agendaCount() ? ` <span class="cc-dot">${agendaCount()}</span>` : ''}`)}${t('list', '📋 Ro‘yxat')}${t('classes', '🏫 Sinflar')}${t('games', `🎮 Musobaqa${activeGames().length ? ` <span class="cc-dot">${activeGames().length}</span>` : ''}`)}${t('orders', '📦 Buyurtmalar')}${t('board', '🏆 Reyting')}${isAdmin() ? t('ops', '👥 Operatorlar') : ''}</div>
     <div class="text-[11px] text-slate-500 font-bold hidden md:block">Klaviatura: <b>C</b> qo‘ng‘iroq · <b>1–6</b> natija · <b>S</b> o‘tkazib yuborish</div></div>`;
 }
 const stBadge = st => { const [bg, fg, ic] = ST_STYLE[st || 'Yangi'] || ST_STYLE['Yangi']; return `<span class="cc-badge" style="background:${bg};color:${fg}">${ic} ${esc(st || 'Yangi')}</span>`; };
@@ -689,6 +689,49 @@ function boardHtml() {
         <div class="grid grid-cols-3 sm:grid-cols-4 gap-2">${BADGES.map(bd => { const ok = got.has(bd.id) || bd.test(st); return `<div class="rounded-2xl p-2 text-center border ${ok ? 'border-orange-200 bg-orange-50' : 'border-slate-100 bg-slate-50 opacity-50 grayscale'}" title="${esc(bd.name)}"><div class="text-2xl">${bd.icon}</div><div class="text-[10px] font-black leading-tight mt-1">${esc(bd.name)}</div></div>`; }).join('')}</div>
       </div>
     </div>
+  </div>`;
+}
+
+// ---------- 📅 Qayta aloqa: kechikkan / bugun / ertaga / keyingi kunlar ----------
+const AG_DONE = ['Keldi', 'Kelmaydi', 'Raqamsiz'];
+const AG_WD = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
+const agDM = t => { const d = new Date(t); return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0'); };
+const agHM = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+function agendaBase() {
+  const name = me(), adm = isAdmin();
+  return (state.students || []).filter(s => s.nextCall && !AG_DONE.includes(s.callStatus) &&
+    (adm ? (C.op === 'ALL' || (C.op === '__none' ? !s.callOp : s.callOp === C.op)) : (!s.callOp || s.callOp === name)));
+}
+function agendaBuckets() {
+  const t = now(), d0 = startOfDay(t), DAY = 86400000;
+  const B = [{ k: 'over', label: '⏰ Kechikkan', sub: 'vaqti o‘tgan', col: '#dc2626', from: -9e15, to: t }, { k: 'today', label: '📌 Bugun', sub: 'qolgan', col: '#ea580c', from: t, to: d0 + DAY }, { k: 'tom', label: '➡️ Ertaga', sub: AG_WD[new Date(d0 + DAY + 3600e3).getDay()] + ', ' + agDM(d0 + DAY + 3600e3), col: '#4f46e5', from: d0 + DAY, to: d0 + 2 * DAY }];
+  for (let i = 2; i <= 6; i++) { const a = d0 + i * DAY, dt = new Date(a + 3600e3); B.push({ k: 'd' + i, label: AG_WD[dt.getDay()], sub: agDM(dt), col: dt.getDay() === 0 ? '#94a3b8' : '#0f766e', from: a, to: a + DAY }); }
+  B.push({ k: 'later', label: '🗓 Keyinroq', sub: '7+ kun', col: '#64748b', from: d0 + 7 * DAY, to: 9e15 });
+  const base = agendaBase();
+  B.forEach(b => { b.list = base.filter(s => { const x = new Date(s.nextCall).getTime(); return x >= b.from && x < b.to; }).sort((a, c) => new Date(a.nextCall) - new Date(c.nextCall)); });
+  return B;
+}
+function agendaCount() { const t = endOfDay(); return agendaBase().filter(s => new Date(s.nextCall).getTime() <= t).length; }
+function agendaHtml() {
+  const B = agendaBuckets();
+  if (!C.ag || !B.find(b => b.k === C.ag)) C.ag = B[0].list.length ? 'over' : 'today';
+  const cur = B.find(b => b.k === C.ag), ops = operators(), ed = canEdit();
+  const card = b => `<button onclick="callCrm.set('ag','${b.k}')" class="text-left rounded-2xl p-3 border-2 transition ${C.ag === b.k ? 'shadow-lg scale-[1.02]' : 'bg-white'}" style="border-color:${C.ag === b.k ? b.col : '#e2e8f0'};${C.ag === b.k ? `background:color-mix(in srgb,${b.col} 9%,#fff)` : ''}">
+      <div class="text-[11px] font-black" style="color:${b.col}">${b.label}</div><div class="text-3xl font-black leading-tight">${b.list.length}</div><div class="text-[10px] font-bold text-slate-500 truncate">${esc(b.sub)}</div></button>`;
+  const row = s => { const x = new Date(s.nextCall).getTime(), ph = phoneOf(s), l = (s.callLog || []).at(-1), late = x < now();
+    return `<div class="cc-row flex flex-wrap items-center gap-3 p-3 rounded-2xl border border-slate-200 bg-white">
+      <div class="w-20 shrink-0 text-center"><div class="text-lg font-black ${late ? 'text-red-600' : 'text-slate-900'}">${agHM(x)}</div><div class="text-[10px] font-bold text-slate-500">${['over', 'later'].includes(C.ag) ? agDM(x) : ''}${late && C.ag !== 'over' ? ' ⏰' : ''}</div></div>
+      <div class="flex-1 min-w-[180px]"><button class="text-left text-sm font-black hover:text-orange-600" onclick="callCrm.open(${s.id})">${esc(window.crmPrettyName ? crmPrettyName(s) : s.fullName)}</button>
+        <div class="text-[11px] font-bold text-slate-500 flex flex-wrap gap-x-2">${s.className ? `<span class="text-indigo-700">${esc(s.className)}</span>` : ''}${stBadge(s.callStatus)}<span>🎧 ${esc(s.callOp || '—')}</span></div>
+        ${l?.note ? `<div class="text-[11px] text-slate-600 font-semibold mt-0.5 truncate max-w-[420px]" title="${esc(l.note)}">💬 “${esc(l.note)}” <span class="text-slate-400">· ${ago(new Date(l.t).getTime())}</span></div>` : ''}</div>
+      ${ph ? `<a class="cc-btn bg-emerald-600 text-white" href="${telHref(ph)}" onclick="callCrm.dialed(${s.id})">📞 ${esc(ph)}</a>` : ''}
+      ${ed ? `<button class="cc-btn bg-orange-500 text-white" onclick="callCrm.open(${s.id})">📝 Natija</button>` : ''}</div>`; };
+  return `<div class="cc-card p-4 sm:p-5 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2"><div><div class="text-lg font-black">📅 Qayta aloqa rejasi</div><div class="text-xs font-bold text-slate-500">Kim qachon qayta qo‘ng‘iroq kutmoqda — kun bo‘yicha${isAdmin() ? '' : ' · sizga biriktirilgan va bo‘sh lidlar'}</div></div>
+      ${isAdmin() ? `<select class="cc-in" onchange="callCrm.set('op',this.value)"><option value="ALL">Barcha operatorlar</option><option value="__none" ${C.op === '__none' ? 'selected' : ''}>— Taqsimlanmagan</option>${ops.map(o => `<option ${C.op === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : ''}</div>
+    <div class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2">${B.map(card).join('')}</div>
+    <div class="flex items-center justify-between"><div class="text-sm font-black" style="color:${cur.col}">${cur.label} · ${esc(cur.sub)} — ${cur.list.length} ta</div></div>
+    <div class="space-y-2">${cur.list.map(row).join('') || '<div class="py-10 text-center text-slate-400 font-bold">Bu kunga qayta qo‘ng‘iroq yo‘q ✨</div>'}</div>
   </div>`;
 }
 
