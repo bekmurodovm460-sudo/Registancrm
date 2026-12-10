@@ -125,7 +125,7 @@ async function loadLogs() {
   const from = new Date(now() - 40 * 86400000).toISOString();
   const out = [];
   for (let off = 0; off < 40000; off += 1000) {
-    const { data, error } = await crm().sb.from('crm_call_log').select('id,at,op,k,st,xp,note,student_id,school_id,audio,audio_sec,ai').gte('at', from).order('at').range(off, off + 999);
+    const { data, error } = await crm().sb.from('crm_call_log').select('id,at,op,k,st,xp,note,student_id,school_id,audio,audio_sec,ai,qc').gte('at', from).order('at').range(off, off + 999);
     if (error) { C.logsLoading = false; return; }
     (data || []).forEach(r => out.push(rowToLog(r)));
     if (!data || data.length < 1000) break;
@@ -135,7 +135,7 @@ async function loadLogs() {
   subscribeLive();
   if (currentTab === 'calls') render(false);
 }
-const rowToLog = r => ({ id: r.id, t: r.at, by: r.op, k: r.k, st: r.st, xp: r.xp || 0, note: r.note || '', sid: r.student_id, school: r.school_id, audio: r.audio || null, sec: r.audio_sec || 0, ai: r.ai || null });
+const rowToLog = r => ({ id: r.id, t: r.at, by: r.op, k: r.k, st: r.st, xp: r.xp || 0, note: r.note || '', sid: r.student_id, school: r.school_id, audio: r.audio || null, sec: r.audio_sec || 0, ai: r.ai || null, qc: r.qc || null });
 async function loadGames() {
   const { data } = await crm().sb.from('crm_call_games').select('*').gte('ends_at', new Date(now() - 14 * 86400000).toISOString()).order('created_at', { ascending: false }).limit(200);
   C.games = data || [];
@@ -160,12 +160,13 @@ async function pushLog(entry) {
   const tmp = { ...entry, tmp: true };
   C.logs.push(tmp);
   if (!crm().sb) return;
-  const { data, error } = await crm().sb.from('crm_call_log').insert({ op: entry.by, student_id: entry.sid ?? null, school_id: entry.school ?? crm().schoolId ?? null, k: entry.k, st: entry.st || null, xp: entry.xp || 0, note: entry.note || null, audio: entry.audio || null, audio_sec: entry.sec || null }).select('id,at,op,k,st,xp,note,student_id,school_id,audio,audio_sec,ai').single();
-  if (error) { console.warn('call log', error.message); return; }
+  const { data, error } = await crm().sb.from('crm_call_log').insert({ op: entry.by, student_id: entry.sid ?? null, school_id: entry.school ?? crm().schoolId ?? null, k: entry.k, st: entry.st || null, xp: entry.xp || 0, note: entry.note || null, audio: entry.audio || null, audio_sec: entry.sec || null }).select('id,at,op,k,st,xp,note,student_id,school_id,audio,audio_sec,ai,qc').single();
+  if (error) { console.warn('call log', error.message); return null; }
   const i = C.logs.indexOf(tmp);
   if (C.logs.some(x => x.id === data.id)) { if (i >= 0) C.logs.splice(i, 1); }
   else if (i >= 0) C.logs[i] = rowToLog(data);
   if (data.audio && (isAdmin() || crm().role === 'operator')) aiOffer(data.id);
+  return data.id;
 }
 // 🎙 Yozib olingan qo'ng'iroq saqlangach — 30 soniya "🤖 AI tahlil" tugmasi
 function aiOffer(id) {
@@ -294,7 +295,7 @@ function record(id, k, opts = {}) {
   const entry = { t: new Date(t).toISOString(), by: me(), k, st: o.st || s.callStatus || 'Yangi', note, xp, ...(REC.path && REC.sid === s.id ? { audio: REC.path, sec: REC.sec } : {}) };
   if (REC.sid === s.id) { REC.path = null; REC.sid = null; }
   s.callLog = [...(s.callLog || []), entry].slice(-50);
-  pushLog({ ...entry, sid: s.id, school: s.schoolId || crm().schoolId });
+  const logP = pushLog({ ...entry, sid: s.id, school: s.schoolId || crm().schoolId });
   bumpCombo();
   if (o.st) s.callStatus = o.st;
   if (o.k === 'came') s.cameAt = new Date(t).toISOString();
@@ -312,6 +313,9 @@ function record(id, k, opts = {}) {
   if (before.todayCalls < dailyGoal() && after.todayCalls >= dailyGoal()) setTimeout(() => { confetti(300); toastBig('🎯 Kunlik maqsad bajarildi!', `${dailyGoal()} ta qo‘ng‘iroq — zo‘r ish!`); sound('win'); }, 900);
   checkBadges(after);
   showToast(cheer(o), o.icon);
+  // ✅ qo'ng'iroq sifati savollari
+  const said = new Set(C.scr || []); C.scr = [];
+  setTimeout(() => qcOpen({ k, entry, logP, said, name: (window.crmPrettyName ? crmPrettyName(s) : s.fullName) }), la.n > lb.n ? 2200 : 700);
   // keyingi lid
   C.note = ''; C.nextAt = ''; C.pending = null;
   if (C.view === 'work') { C.curId = null; }
@@ -645,6 +649,7 @@ function workHtml() {
         <textarea id="cc-note" rows="2" oninput="callCrm.note=this.value" placeholder="Izoh: nima dedi? (masalan: onasi bilan gaplashib, ertaga javob beradi)" class="cc-in w-full"></textarea>
         <div class="mt-2 flex flex-wrap gap-1.5">${NOTE_CHIPS.map(n => `<button class="cc-chip" onclick="callCrm.addNote('${esc(n)}')">${esc(n)}</button>`).join('')}</div>
       </div>
+      ${scriptHtml(s)}
       <div class="mt-4 flex flex-wrap justify-between gap-2">
         <button class="cc-btn bg-slate-100 text-slate-600" onclick="callCrm.skip(${s.id})">⏭ O‘tkazib yuborish</button>
         <span class="flex gap-2"><button class="cc-btn text-white" style="background:linear-gradient(135deg,#2563eb,#7c3aed)" onclick="callCrm.order(${s.id})">📦 Buyurtma</button><button class="cc-btn bg-slate-100 text-slate-600" onclick="callCrm.open(${s.id})">🗂 To‘liq tarix</button></span>
@@ -694,10 +699,107 @@ function boardHtml() {
         ${fun.map(([l, v, c], i) => { const w = fun[0][1] ? Math.max(4, v / fun[0][1] * 100) : 0; return `<div class="mb-2"><div class="flex justify-between text-xs font-black"><span>${l}</span><span>${nf(v)}${i ? ` · ${fun[0][1] ? Math.round(v / fun[0][1] * 100) : 0}%` : ''}</span></div><div class="h-3 rounded-full bg-slate-100 overflow-hidden mt-1"><div style="width:${w}%;background:${c};height:100%;border-radius:99px;transition:width 1s"></div></div></div>`; }).join('')}
       </div>
       ${coachHtml()}
+      ${qualityHtml()}
       <div class="cc-card p-5"><div class="font-black mb-3">🎖 Nishonlarim <span class="text-xs text-slate-400">(${got.size}/${BADGES.length})</span></div>
         <div class="grid grid-cols-3 sm:grid-cols-4 gap-2">${BADGES.map(bd => { const ok = got.has(bd.id) || bd.test(st); return `<div class="rounded-2xl p-2 text-center border ${ok ? 'border-orange-200 bg-orange-50' : 'border-slate-100 bg-slate-50 opacity-50 grayscale'}" title="${esc(bd.name)}"><div class="text-2xl">${bd.icon}</div><div class="text-[10px] font-black leading-tight mt-1">${esc(bd.name)}</div></div>`; }).join('')}</div>
       </div>
     </div>
+  </div>`;
+}
+
+// =========================================================
+// 📜 QO'NG'IROQ SKRIPTI (Registon o'quv markazi · test + voucher) va ✅ SIFAT SAVOLLARI
+// =========================================================
+const SCRIPT_DEF = {
+  price: 455000, disc: 75000, months: 2,
+  steps: [
+    { k: 'greet', icon: '👋', title: 'Salomlashish', text: 'Assalomu alaykum! Men Registon o‘quv markazidan {operator}. {ism}ning ota-onasi bilan gaplashyapmanmi? Bir daqiqa vaqtingiz bormi?' },
+    { k: 'reason', icon: '📝', title: 'Qo‘ng‘iroq sababi', text: 'Yaqinda {maktab}da o‘quvchilar uchun bepul bilim testi o‘tkazdik. {ism} ham qatnashdi va {ball} ball to‘pladi — tabriklaymiz! 👏' },
+    { k: 'perks', icon: '🏫', title: 'Registon qulayliklari', text: 'Registon o‘quv markazida farzandingiz uchun:' },
+    { k: 'voucher', icon: '🎁', title: 'Maxsus voucher', text: 'Testda qatnashgani uchun {ism}ga Registon o‘quv markazidan maxsus sovg‘a — voucher: {oy} oy davomida har oy {chegirma} so‘m chegirma. Ya’ni {oy} oy davomida farzandingiz {narx} emas, {yangi_narx} so‘mdan o‘qiydi.' },
+    { k: 'need', icon: '❓', title: 'Ehtiyojni aniqlash', text: '{ism} qaysi fanga ko‘proq qiziqadi — ingliz tili, matematika, rus tili? Qaysi vaqt qulay — ertalabmi yoki tushdan keyinmi?' },
+    { k: 'trial', icon: '📅', title: 'Sinov darsiga taklif', text: 'Avval farzandingizni bepul sinov darsiga taklif qilamiz — o‘zingiz ko‘rib, keyin qaror qilasiz. [kun] kuni soat [vaqt] da qulaymi?' },
+    { k: 'close', icon: '🤝', title: 'Yakunlash', text: 'Unda [kun] kuni soat [vaqt] da kutamiz. Voucher {ism} nomiga yozib qo‘yildi. Savollaringiz bo‘lsa shu raqamga bemalol qo‘ng‘iroq qiling. Rahmat, yaxshi kun tilayman!' }
+  ],
+  perks: ['📚 Haftada 3 kun asosiy + 3 kun qo‘shimcha dars', '📖 Kitob va qo‘llanma materiallar to‘lov ichida beriladi', '👩‍🏫 2 ta ustoz: asosiy ustoz va qo‘shimcha ustoz', '📊 Har oy Kids Mock — matematika va ingliz tili natijasi bepul tekshiriladi', '👤 Alohida menejer farzandingizning o‘qishi bilan shaxsan shug‘ullanadi', '👨‍👩‍👧 Ota-onalar guruhi va yiliga 2 marta ota-onalar majlisi', '🎉 Kids Karnaval va bolalar uchun turli eventlar'],
+  objections: [
+    ['💸 Qimmat ekan', 'Tushunaman. Lekin {narx} ichida haftada 6 kun dars, 2 ta ustoz, kitoblar, har oylik Kids Mock va shaxsiy menejer bor — alohida repetitor bundan ancha qimmatga tushadi. Ustiga {oy} oy davomida {yangi_narx} so‘mdan o‘qiydi.'],
+    ['⏰ Vaqtimiz yo‘q', 'Bizda ertalabki va tushdan keyingi guruhlar bor — maktab smenasiga moslab tanlaymiz. Qaysi smenada o‘qiydi?'],
+    ['🤔 O‘ylab ko‘ramiz', 'Albatta. Shoshilmang — avval bepul sinov darsiga kelib ko‘ring, keyin qaror qilasiz. Voucher esa cheklangan muddatga amal qiladi. [kun] kuni qulaymi?'],
+    ['🚗 Uzoq ekan', 'Tushunaman. Darslar haftada 3 kun asosiy — yo‘lga arziydi. Sinov darsiga bir kelib ko‘ring, sharoitni o‘zingiz baholaysiz.'],
+    ['🏫 Boshqa markazga boradi', 'Juda yaxshi, o‘qishga e’tibor beryapsiz! Bizda har oy Kids Mock orqali natijani bepul tekshiramiz — solishtirib ko‘rish uchun sinov darsimizga ham keling.'],
+    ['👨‍👩‍👦 Otasi bilan maslahatlashaman', 'Albatta, maslahatlashing. Qachon qayta qo‘ng‘iroq qilsam qulay — bugun kechqurunmi yoki ertaga?']
+  ]
+};
+const QC_TALK = [['greet', 'Registon o‘quv markazini va o‘zingizni tanishtirdingizmi?'], ['reason', 'Test va o‘quvchining natijasini aytdingizmi?'], ['perks', 'Qulayliklarni aytdingizmi (3+3 dars, 2 ustoz, kitoblar, Kids Mock, menejer, eventlar)?'], ['voucher', 'Narx va voucherni aniq aytdingizmi ({narx} → {oy} oy {yangi_narx})?'], ['need', 'Ehtiyojni (fan, qulay vaqt) so‘radingizmi?'], ['trial', 'Sinov darsiga yoki qayta qo‘ng‘iroqqa aniq kun va soat kelishdingizmi?'], ['close', 'E’tirozga javob berib, xayrlashuvda keyingi qadamni takrorladingizmi?']];
+const QC_NOANS = [['twice', 'Kamida 2 marta qo‘ng‘iroq qildingizmi?'], ['other', 'Ota-onaning boshqa raqamini ham sinadingizmi?']];
+const QC_TIP = { greet: 'Boshida albatta “Registon o‘quv markazidan …” deb tanishtiring.', reason: 'Test va ballni aytish — eng kuchli “ilmoq”, buni tashlab ketmang.', perks: 'Qulayliklarni sanab bering: 3+3 dars, 2 ustoz, kitoblar, Kids Mock, menejer.', voucher: 'Voucherni raqam bilan ayting: 455 000 emas, 2 oy 380 000.', need: 'Qaysi fan va qaysi vaqt qulayligini so‘rang.', trial: 'Sinov darsiga doim aniq kun va soat bilan yozing.', close: 'Oxirida kelishilgan kun/soatni takrorlang.', twice: 'Javob bermasa — 2–3 daqiqadan keyin yana bir marta urinib ko‘ring.', other: 'Ota-onaning ikkinchi raqami bo‘lsa — uni ham sinang.' };
+const scr = () => { const d = state.callScript || {}; return { ...SCRIPT_DEF, ...d, steps: SCRIPT_DEF.steps.map(x => ({ ...x, ...((d.steps || []).find(y => y.k === x.k) || {}) })), perks: d.perks || SCRIPT_DEF.perks, objections: d.objections || SCRIPT_DEF.objections }; };
+function fillScr(t, s) {
+  const S = scr(), nm = s ? (window.crmPrettyName ? crmPrettyName(s) : s.fullName) : '';
+  const v = { ism: String(nm || '').replace(/\s*\(.*$/, '').trim().split(/\s+/)[0] || 'farzandingiz', fio: nm, sinf: s?.className || '', maktab: crm().schoolName || 'maktab', ball: s?.score ?? '—', operator: me() || 'operator', narx: nf(S.price), chegirma: nf(S.disc), oy: S.months, yangi_narx: nf(S.price - S.disc) };
+  return esc(t).replace(/\{(\w+)\}/g, (m, k) => v[k] != null ? `<b class="text-orange-700">${esc(v[k])}</b>` : m).replace(/\[(kun|vaqt)\]/g, '<span class="px-1 rounded bg-amber-100 text-amber-800">…$1…</span>');
+}
+function scriptHtml(s) {
+  const S = scr(), open = (() => { try { return localStorage.getItem('callScrOpen') !== '0'; } catch { return true; } })(), said = new Set(C.scr || []);
+  return `<div class="mt-4 rounded-2xl border-2 border-orange-200 overflow-hidden" style="background:linear-gradient(180deg,#fff7ed,#fff)">
+    <div class="flex items-center justify-between gap-2 px-4 py-2.5 cursor-pointer" onclick="callCrm.scrToggle()"><div class="font-black text-sm">📜 Qo‘ng‘iroq skripti <span class="text-[11px] text-slate-500 font-bold">· Registon o‘quv markazi · ${said.size}/${S.steps.length} aytildi</span></div>
+      <div class="flex items-center gap-2">${isAdmin() ? `<button class="cc-chip !py-1" onclick="event.stopPropagation();callCrm.scrEdit()">✏️ Tahrirlash</button>` : ''}<span class="font-black text-slate-400">${open ? '▾' : '▸'}</span></div></div>
+    ${open ? `<div class="px-4 pb-4 space-y-2">
+      ${S.steps.map((st, i) => { const ok = said.has(st.k); return `<div class="rounded-xl border ${ok ? 'border-emerald-300 bg-emerald-50/70' : 'border-orange-100 bg-white'} p-3">
+        <div class="flex items-start gap-2"><div class="shrink-0 w-7 h-7 rounded-full grid place-items-center text-xs font-black ${ok ? 'bg-emerald-500 text-white' : 'bg-orange-100 text-orange-700'}">${ok ? '✓' : i + 1}</div>
+          <div class="flex-1"><div class="text-[11px] font-black uppercase tracking-wide text-slate-500">${st.icon} ${esc(st.title)}</div><div class="text-[15px] font-semibold text-slate-800 leading-relaxed mt-0.5">${fillScr(st.text, s)}</div>
+          ${st.k === 'perks' ? `<ul class="mt-1.5 grid sm:grid-cols-2 gap-1">${S.perks.map(p => `<li class="text-[13px] font-bold text-slate-700 bg-orange-50 rounded-lg px-2 py-1">${fillScr(p, s)}</li>`).join('')}</ul><div class="mt-1.5 text-[14px] font-black text-slate-900">Bularning hammasi oyiga <span class="text-orange-700">${nf(S.price)} so‘m</span> to‘lov ichida.</div>` : ''}
+          ${st.k === 'voucher' ? `<div class="mt-1.5 inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-white font-black text-sm" style="background:linear-gradient(135deg,#F2642A,#db2777)">🎁 <s class="opacity-70">${nf(S.price)}</s> → ${nf(S.price - S.disc)} so‘m × ${S.months} oy</div>` : ''}</div>
+          <button class="cc-chip !py-1 shrink-0 ${ok ? '!bg-emerald-500 !text-white' : ''}" onclick="callCrm.scrSaid('${st.k}')">${ok ? '✔ aytildi' : 'aytdim'}</button></div></div>`; }).join('')}
+      <details class="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3"><summary class="text-sm font-black text-indigo-800 cursor-pointer">🛡 E’tirozlarga tayyor javoblar</summary>
+        <div class="mt-2 space-y-1.5">${S.objections.map(([q, a]) => `<details class="rounded-lg bg-white border border-indigo-100 px-3 py-2"><summary class="text-xs font-black cursor-pointer">${esc(q)}</summary><div class="text-[13px] font-semibold text-slate-700 mt-1 leading-relaxed">${fillScr(a, s)}</div></details>`).join('')}</div></details>
+    </div>` : ''}
+  </div>`;
+}
+function scrEditDraw() {
+  const S = scr();
+  modal(`<div class="flex items-start justify-between gap-2"><div class="text-lg font-black">✏️ Skriptni tahrirlash</div><button class="text-2xl text-slate-400" onclick="callCrm.closeM()">✕</button></div>
+    <div class="text-[11px] font-bold text-slate-500 mt-1">O‘zgaruvchilar: {ism} {fio} {sinf} {maktab} {ball} {operator} {narx} {chegirma} {oy} {yangi_narx} · operator to‘ldiradi: [kun] [vaqt]</div>
+    <div class="grid grid-cols-3 gap-2 mt-3 text-[11px] font-black">${[['price', 'Oylik narx', S.price], ['disc', 'Chegirma / oy', S.disc], ['months', 'Necha oy', S.months]].map(([k, l, v]) => `<label>${l}<input id="se-${k}" inputmode="numeric" class="cc-in w-full mt-1" value="${v}"></label>`).join('')}</div>
+    ${S.steps.map(st => `<label class="block mt-3 text-[11px] font-black">${st.icon} ${esc(st.title)}<textarea id="se-${st.k}" rows="3" class="cc-in w-full mt-1">${esc(st.text)}</textarea></label>`).join('')}
+    <label class="block mt-3 text-[11px] font-black">🏫 Qulayliklar (har qatorga bittadan)<textarea id="se-perks" rows="7" class="cc-in w-full mt-1">${esc(S.perks.join('\n'))}</textarea></label>
+    <label class="block mt-3 text-[11px] font-black">🛡 E’tirozlar (har qator: E’tiroz | Javob)<textarea id="se-obj" rows="7" class="cc-in w-full mt-1">${esc(S.objections.map(o => o.join(' | ')).join('\n'))}</textarea></label>
+    <div class="flex justify-between gap-2 mt-4"><button class="cc-btn bg-slate-100 text-slate-700" onclick="callCrm.scrReset()">↩️ Standart matn</button><button class="cc-btn bg-slate-900 text-white" onclick="callCrm.scrSave()">💾 Saqlash</button></div>`);
+  document.querySelector('#cc-m2 .cc-card')?.classList.replace('max-w-md', 'max-w-2xl');
+}
+// ✅ Qo'ng'iroqdan keyingi tekshiruv
+function qcOpen(ctx) {
+  const talk = !['noans', 'bad'].includes(ctx.k), Q = talk ? QC_TALK : QC_NOANS;
+  C.qc = { ...ctx, talk, ans: Q.map(([k]) => (talk && ctx.said.has(k)) ? true : null) };
+  modal('<div id="cc-qc"></div>'); qcDraw();
+}
+function qcDraw() {
+  const box = document.getElementById('cc-qc'), Q = C.qc; if (!box || !Q) return;
+  const L = Q.talk ? QC_TALK : QC_NOANS, S = scr(), yes = Q.ans.filter(a => a === true).length, done = Q.ans.every(a => a !== null);
+  const tx = t => esc(t).replace(/\{(\w+)\}/g, (m, k) => ({ narx: nf(S.price), oy: S.months, yangi_narx: nf(S.price - S.disc) })[k] ?? m);
+  box.innerHTML = `<div class="flex items-start justify-between gap-2"><div><div class="text-lg font-black">✅ Qo‘ng‘iroq qanday o‘tdi?</div><div class="text-xs font-bold text-slate-500">${esc(Q.name || '')} · ${Q.talk ? 'skript bo‘yicha tekshiruv' : 'javob bermadi'}</div></div><button class="text-2xl text-slate-400" onclick="callCrm.closeM()">✕</button></div>
+    <div class="mt-3 space-y-1.5">${L.map(([k, q], i) => `<div class="flex items-center gap-2 rounded-xl border p-2 ${Q.ans[i] === true ? 'border-emerald-200 bg-emerald-50' : Q.ans[i] === false ? 'border-rose-200 bg-rose-50' : 'border-slate-200'}">
+      <div class="flex-1 text-[13px] font-bold">${i + 1}. ${tx(q)}</div>
+      <button class="px-2.5 py-1.5 rounded-lg text-xs font-black ${Q.ans[i] === true ? 'bg-emerald-500 text-white' : 'bg-white border border-slate-200'}" onclick="callCrm.qcSet(${i},true)">✅ Ha</button>
+      <button class="px-2.5 py-1.5 rounded-lg text-xs font-black ${Q.ans[i] === false ? 'bg-rose-500 text-white' : 'bg-white border border-slate-200'}" onclick="callCrm.qcSet(${i},false)">❌ Yo‘q</button></div>`).join('')}</div>
+    <div class="mt-3 flex items-center justify-between gap-2"><div class="text-sm font-black">${yes}/${L.length} ✅</div>
+      <div class="flex gap-2"><button class="cc-btn bg-slate-100 text-slate-500" onclick="callCrm.closeM()">Keyinroq</button><button class="cc-btn text-white ${done ? '' : 'opacity-50'}" style="background:#059669" ${done ? '' : 'disabled'} onclick="callCrm.qcSave()">Saqlash ✔</button></div></div>`;
+}
+const qcLevel = (yes, tot) => { const r = tot ? yes / tot : 0; return r >= 6 / 7 - 1e-9 ? ['✅ Muvaffaqiyatli qo‘ng‘iroq', '#059669', 'ok'] : r >= 4 / 7 - 1e-9 ? ['🟡 O‘rtacha', '#d97706', 'mid'] : ['🔴 Sust', '#dc2626', 'low']; };
+function qualityHtml() {
+  const since = now() - 14 * 86400000, R = new Map(), miss = new Map();
+  (C.logs || []).filter(l => l.qc?.talk && tms(l.t) >= since).forEach(l => {
+    const r = R.get(l.by) || { n: 0, ok: 0, sum: 0, tot: 0 }; r.n++; r.sum += l.qc.score; r.tot += l.qc.total; if (qcLevel(l.qc.score, l.qc.total)[2] === 'ok') r.ok++; R.set(l.by, r);
+    (l.qc.no || []).forEach(k => { const m = miss.get(l.by) || new Map(); m.set(k, (m.get(k) || 0) + 1); miss.set(l.by, m); });
+  });
+  const list = [...R.entries()].sort((a, b) => b[1].ok / b[1].n - a[1].ok / a[1].n);
+  const lbl = k => (QC_TALK.find(x => x[0] === k) || [k, k])[1].replace(/\s*\(.*?\)\?|\?/g, '');
+  return `<div class="cc-card p-5"><div class="font-black">✅ Qo‘ng‘iroq sifati <span class="text-xs text-slate-400">(14 kun, skript savollari)</span></div>
+    ${list.length ? list.map(([n, r]) => { const pct = Math.round(r.ok * 100 / r.n), top = [...(miss.get(n) || new Map()).entries()].sort((a, b) => b[1] - a[1])[0]; return `<div class="mt-3 rounded-2xl border border-slate-100 p-3 ${n === me() ? 'bg-orange-50/50' : ''}">
+      <div class="flex items-center gap-2"><div class="font-black flex-1">${esc(n)}</div><span class="text-[11px] font-bold text-slate-400">${r.n} ta</span><span class="cc-badge" style="background:${scoreCol(pct)}1f;color:${scoreCol(pct)}">${pct}% muvaffaqiyatli</span></div>
+      <div class="h-2 rounded-full bg-slate-100 mt-2 overflow-hidden"><div style="width:${pct}%;height:100%;background:${scoreCol(pct)};border-radius:99px"></div></div>
+      <div class="text-[11px] font-bold text-slate-500 mt-1">O‘rtacha: ${(r.sum / r.n).toFixed(1)}/${Math.round(r.tot / r.n)}${top ? ` · ⚠️ ko‘p unutadi: <b class="text-rose-700">${esc(lbl(top[0]))}</b> (${top[1]})` : ''}</div></div>`; }).join('') : '<div class="text-xs text-slate-400 font-bold mt-2">Hali javob yo‘q — har qo‘ng‘iroqdan keyin savollarga javob bering.</div>'}
   </div>`;
 }
 
@@ -1721,6 +1823,37 @@ Object.assign(C, {
     render(true); toastBig('🤖 Tahlil tugadi', `${list.length} ta suhbat`);
   },
   order: (id, fromTrial) => orderModal(id, fromTrial),
+  scrToggle() { try { localStorage.setItem('callScrOpen', localStorage.getItem('callScrOpen') === '0' ? '1' : '0'); } catch {} render(true); },
+  scrSaid(k) { const a = new Set(C.scr || []); a.has(k) ? a.delete(k) : a.add(k); C.scr = [...a]; const n = document.getElementById('cc-note'); if (n) C.note = n.value; render(true); },
+  scrEdit() { if (isAdmin()) scrEditDraw(); },
+  scrSave() {
+    const g = id => document.getElementById(id)?.value ?? '', num = id => Math.max(0, Math.round(Number(String(g(id)).replace(/\D/g, '')) || 0));
+    const S = scr();
+    state.callScript = { price: num('se-price') || S.price, disc: num('se-disc'), months: num('se-months') || 1, steps: S.steps.map(st => ({ k: st.k, text: g('se-' + st.k).trim() || st.text })),
+      perks: g('se-perks').split('\n').map(x => x.trim()).filter(Boolean), objections: g('se-obj').split('\n').map(x => x.split('|').map(y => y.trim())).filter(x => x[0] && x[1]).map(x => [x[0], x.slice(1).join(' | ')]) };
+    saveState(); closeM(); showToast('📜 Skript saqlandi', '✅'); render(true);
+  },
+  scrReset() { if (!confirm('Skript standart matnga qaytarilsinmi?')) return; delete state.callScript; saveState(); closeM(); showToast('↩️ Standart skript', '✅'); render(true); },
+  qcSet(i, v) { if (C.qc) { C.qc.ans[i] = v; qcDraw(); } },
+  async qcSave() {
+    const Q = C.qc; if (!Q || Q.ans.some(a => a === null)) return;
+    const L = Q.talk ? QC_TALK : QC_NOANS, yes = Q.ans.filter(Boolean).length;
+    const qc = { talk: Q.talk, score: yes, total: L.length, yes: L.filter((x, i) => Q.ans[i]).map(x => x[0]), no: L.filter((x, i) => !Q.ans[i]).map(x => x[0]) };
+    Q.entry.qc = qc; saveState(); C.qc = null;
+    const [lab, col, lvl] = qcLevel(yes, L.length);
+    closeM();
+    if (Q.talk) {
+      const tips = qc.no.map(k => QC_TIP[k]).filter(Boolean).slice(0, 3);
+      modal(`<div class="text-center"><div class="text-5xl">${lvl === 'ok' ? '🏆' : lvl === 'mid' ? '👍' : '💪'}</div><div class="text-xl font-black mt-2" style="color:${col}">${lab}</div><div class="text-sm font-bold text-slate-500">${yes}/${L.length} band bajarildi${lvl === 'ok' ? ' · +5 XP bonus' : ''}</div></div>
+        ${tips.length ? `<div class="mt-3 space-y-1.5">${tips.map(t => `<div class="rounded-xl bg-amber-50 text-amber-900 text-[13px] font-bold p-2.5">💡 ${esc(t)}</div>`).join('')}</div>` : ''}
+        <button class="cc-btn w-full mt-4 bg-slate-900 text-white" onclick="callCrm.closeM()">Keyingi qo‘ng‘iroq ➜</button>`);
+      if (lvl === 'ok') bonus(5, '✅ Sifatli qo‘ng‘iroq');
+    } else showToast(`${yes}/${L.length} ✅ saqlandi`, '✅');
+    const id = await Q.logP; if (!id || !crm().sb) return;
+    const { error } = await crm().sb.rpc('crm_call_set_qc', { p_id: id, p_qc: qc });
+    if (error) console.warn('qc', error.message);
+    const l = (C.logs || []).find(x => x.id === id); if (l) l.qc = qc;
+  },
   async trOpen(id, mode) { if (!C.groups) await loadGroups(); const o = (C.orders || []).find(x => x.id === id); C.tr = { id, mode, reason: mode === 'no' ? (o?.no_show_reason || '') : '', note: '', at: 0 }; modal('<div id="cc-tr"></div>'); trDraw(); },
   trSet(k, v) { C.tr[k] = v; const n = document.getElementById('cc-tr-note'); if (n) C.tr.note = n.value; trDraw(); },
   async trSave() {
