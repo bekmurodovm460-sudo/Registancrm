@@ -130,7 +130,11 @@ function goalInfo() {
   const ids = new Set(rows.map(r => r.id));
   const pays = (D.payToday || []).filter(p => !br || p.branch_id === br || ids.has(p.student_id));
   const got = pays.reduce((a, p) => a + (Number(p.amount) || 0), 0);
-  return { goal, set: !!set, isDay: !!Number(D.goal?.days?.[td]), suggest, need, days, got, n: pays.length, pct: goal ? Math.min(100, Math.round(got * 100 / goal)) : 0 };
+  const since = Date.now() - 14 * 864e5;
+  const ppl = new Set((window.__finGame?.pays || []).filter(p => p.by_name && new Date(p.created_at).getTime() > since && (!br || p.branch_id === br)).map(p => p.by_name)).size || 1;
+  const personSet = Number(D.goal?.person) || 0;
+  const person = personSet || Math.ceil(goal / ppl / 50000) * 50000;
+  return { goal, set: !!set, isDay: !!Number(D.goal?.days?.[td]), suggest, need, days, got, n: pays.length, pct: goal ? Math.min(100, Math.round(got * 100 / goal)) : 0, person, personSet: !!personSet, ppl };
 }
 function goalHtml() {
   if (!D.calls) return '';
@@ -160,6 +164,7 @@ function goalHtml() {
       <div class="rounded-2xl bg-white/10 p-3 text-[11px] font-bold text-emerald-50">
         ${g.set ? `${g.isDay ? 'Bugun uchun belgilangan' : 'Doimiy maqsad'} · ` : '🤖 Avtomatik · '}taklif: <b class="text-white">${som(g.suggest)}</b>/kun
         <div class="text-emerald-200 mt-0.5">${monthName()} oxirigacha ${mln(g.need)} ÷ ${g.days} ish kuni (yakshanbasiz)</div>
+        <div class="mt-1">👤 Xodim maqsadi: <b class="text-white">${som(g.person)}</b>/kun <span class="text-emerald-200">· 🔥 streak uchun${g.personSet ? '' : ` (avto: ${g.ppl} xodimga bo‘lingan)`}</span></div>
       </div>
     </div>
   </div>`;
@@ -277,19 +282,30 @@ async function logCall(row, result, note = '') {
   return data;
 }
 
-window.crmEduDebt = { goalHtml, bigMin: () => D.cfg.big || 200000, dueOf,
+window.crmEduDebt = { goalHtml,
+  // 🔥 streak: bugun — jonli; o'tgan kun — suratdagi person_goal (yo'q bo'lsa null → streak to'xtaydi)
+  personGoal(day) {
+    if (!D.calls) return null;
+    if (day === today()) return goalInfo().person;
+    const br = window.__eduPay?.br || '';
+    const r = (D.daily || []).find(x => x.day === day && x.branch_id === br);
+    return r && Number(r.person_goal) > 0 ? Number(r.person_goal) : null;
+  }, bigMin: () => D.cfg.big || 200000, dueOf,
   async setGoal() {
     const g = goalInfo();
     const v = prompt(`🎯 Bugungi yig‘ish maqsadi (so‘m).\nTaklif: ${som(g.suggest)} (${monthName()} oxirigacha ${som(g.need)} ÷ ${g.days} ish kuni).\n\nBo‘sh qoldirsangiz — avtomatik taklif ishlatiladi.`, g.set ? String(g.goal) : String(g.suggest));
     if (v === null) return;
     const amt = Math.max(0, Math.round(Number(String(v).replace(/\D/g, '')) || 0));
     const always = amt ? confirm(`${som(amt)} so‘m — har kun uchun doimiy maqsad qilinsinmi?\n\nOK — har kun · Bekor — faqat bugun`) : false;
+    const pv = prompt(`👤 Har bir xodimning kunlik maqsadi (so‘m) — 🔥 streak shu bo‘yicha sanaladi.\nHozir: ${som(g.person)}${g.personSet ? '' : ' (avtomatik)'}.\n\nBo‘sh qoldirsangiz — jamoa maqsadi ÷ xodimlar soni.`, g.personSet ? String(g.person) : '');
+    const person = pv === null ? (D.goal?.person ?? null) : (Math.max(0, Math.round(Number(String(pv).replace(/\D/g, '')) || 0)) || null);
     const td = today(), days = { ...(D.goal?.days || {}) };
     Object.keys(days).filter(k => k < new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10)).forEach(k => delete days[k]);
-    const val = { default: always ? amt : (amt ? (D.goal?.default ?? null) : null), days };
+    const val = { default: always ? amt : (amt ? (D.goal?.default ?? null) : null), days, person };
     if (amt && !always) days[td] = amt; else delete days[td];
     const { error } = await crm().sb.from('crm_settings').upsert({ key: 'debtDayGoal', value: val });
     if (error) return H().toast?.(error.message, '⚠️');
+    crm().sb.rpc('crm_debt_snapshot').then(() => {}, () => {});
     D.goal = val; H().toast?.(amt ? `🎯 Maqsad: ${som(amt)} so‘m${always ? ' (har kun)' : ' (bugun)'}` : '🤖 Avtomatik maqsad', '✅'); window.crmEduPay?.redraw();
   },
   onPayAmount(row, amount) { (D.payToday = D.payToday || []).unshift({ student_id: row.id, branch_id: row.brId, amount, created_at: new Date().toISOString() }); }, hasPlan, monthName,

@@ -39,6 +39,33 @@ async function loadRows() {
   const left = [...new Set(P.rows.map(r => r.brId).filter(Boolean))];
   if (HIDDEN_BR.includes(P.br) || (left.length === 1 && P.br !== left[0])) P.br = left.length === 1 ? left[0] : '';
 }
+// 📞 "Ishlangan" qarzdorlar: so'nggi 7 kunda va'da / qo'ng'iroq natijasi / Edutizim'da izoh (xodimlar qo'ng'iroq natijasini izohga yozadi)
+const WORK_DAYS = 7;
+async function loadComments(force = false) {
+  if (!P.rows || (P.cmt && !force) || P.cmtLoading) return;
+  P.cmtLoading = true; P.cmt = P.cmt || {};
+  const byBr = new Map();
+  P.rows.filter(r => r.balance < 0).forEach(r => byBr.set(r.brId, [...(byBr.get(r.brId) || []), r.id]));
+  try {
+    for (const [br, ids] of byBr) for (let i = 0; i < ids.length; i += 150) {
+      const res = await call({ action: 'commentsFor', studentIds: ids.slice(i, i + 150), limit: 3, ...(br ? { branchId: br } : {}) });
+      Object.assign(P.cmt, res?.comments || {});
+      draw();
+    }
+  } catch (e) { console.warn('comments', e); }
+  P.cmtLoading = false; P.cmtAt = Date.now(); draw();
+}
+function workOf(r) {
+  if (!(r.balance < 0)) return null;
+  const since = Date.now() - WORK_DAYS * 864e5, fmt = t => new Date(t).toLocaleDateString('ru-RU').slice(0, 5);
+  const p = (window.__eduProm?.list || []).find(x => x.student_id === r.id && x.status === 'pending');
+  if (p) return { ic: '🤝', t: `Va’da: ${String(p.due_date || '').slice(5).split('-').reverse().join('.')}${p.amount ? ' · ' + som(p.amount) : ''}`, by: p.by_name };
+  const c = (window.crmEduDebt?.calls() || []).find(x => x.student_id === r.id && new Date(x.created_at).getTime() > since);
+  if (c) { const L = { noanswer: '☎️ Ko‘tarmadi', promise: '🤝 Va’da berdi', refused: '❌ Rad etdi', wrong: '📵 Raqam xato', paid: '💰 To‘lagan' }; return { ic: '📞', t: `${L[c.result] || c.result} (${fmt(c.created_at)})${c.note ? ' · ' + c.note : ''}`, by: c.by_name }; }
+  const cm = (P.cmt?.[r.id] || []).find(x => x.at && new Date(x.at).getTime() > since && String(x.text || '').trim());
+  if (cm) return { ic: '💬', t: `${String(cm.text).slice(0, 90)} (${fmt(cm.at)})`, by: cm.by };
+  return null;
+}
 async function loadAccs() {
   if (P.accs) return P.accs;
   const r = await call({ action: 'eduAccounts' }).catch(() => ({}));
@@ -73,8 +100,8 @@ function listHtml() {
   const scope = P.rows.filter(r => !P.br || r.brId === P.br);
   const debtors = scope.filter(r => r.balance < 0);
   const BIG = window.crmEduDebt?.bigMin ? crmEduDebt.bigMin() : 200000;
-  const catOf = r => r.balance >= 0 ? 'paid' : -r.balance < BIG ? 'small' : 'big';
-  const cats = { paid: [], small: [], big: [] }; scope.forEach(r => cats[catOf(r)].push(r));
+  const catOf = r => r.balance >= 0 ? 'paid' : workOf(r) ? 'work' : -r.balance < BIG ? 'small' : 'big';
+  const cats = { paid: [], work: [], small: [], big: [] }; scope.forEach(r => cats[catOf(r)].push(r));
   const csum = a => -a.reduce((x, r) => x + Math.min(0, r.balance), 0);
   const pctOf = a => scope.length ? Math.round(a.length * 100 / scope.length) : 0;
   const list = scope.filter(r => (P.cat ? catOf(r) === P.cat : (!P.debtOnly || r.balance < 0)) && (!P.stage || window.crmEduDebt?.stageOf(r) === P.stage) && (!q || `${r.full_name} ${nm(r)} ${r.phone} ${r.groups}`.toLowerCase().includes(q)))
@@ -91,15 +118,15 @@ function listHtml() {
       <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200"><div class="text-[10px] font-black uppercase text-rose-600">Jami qarz</div><div class="text-xl font-black text-rose-700">${som(-debtors.reduce((a, r) => a + r.balance, 0))}</div></div>
       ${window.crmEduDebt?.dueOf ? `<div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200"><div class="text-[10px] font-black uppercase text-emerald-700">${crmEduDebt.monthName()} oxirigacha</div><div class="text-xl font-black text-emerald-800">${som(scope.reduce((a, r) => a + (crmEduDebt.dueOf(r) || 0), 0))}</div></div>` : ''}
     </div>
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
-      ${[['paid', '✅ To‘laganlar', 'qarzi yo‘q', 'emerald'], ['small', '🟡 Mayda qarzdorlar', `${som(BIG)} dan kam`, 'amber'], ['big', '🔴 Katta qarzdorlar', `${som(BIG)} va undan ko‘p`, 'rose']].map(([k, t, sub, c]) => `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 mt-3">
+      ${[['paid', '✅ To‘laganlar', 'qarzi yo‘q', 'emerald'], ['work', '📞 Ishlanganlar', `${WORK_DAYS} kunda va’da / qo‘ng‘iroq / izoh${P.cmtLoading ? ' · ⏳ izohlar' : ''}`, 'sky'], ['small', '🟡 Mayda qarzdorlar', `${som(BIG)} dan kam`, 'amber'], ['big', '🔴 Katta qarzdorlar', `${som(BIG)} va undan ko‘p`, 'rose']].map(([k, t, sub, c]) => `
       <button onclick="crmEduPay.setCat('${k}')" class="text-left p-3 rounded-2xl border-2 ${P.cat === k ? `border-${c}-500 bg-${c}-50 ring-2 ring-${c}-200` : `border-${c}-200 bg-white`}">
         <div class="flex items-center justify-between"><span class="text-xs font-black text-${c}-700">${t}</span><span class="text-[10px] font-black text-slate-400">${pctOf(cats[k])}%</span></div>
         <div class="flex items-end gap-2 mt-1"><span class="text-2xl font-black text-slate-900">${cats[k].length}</span><span class="pb-1 text-[11px] font-bold text-slate-500">${k === 'paid' ? sub : `${sub} · qarz ${som(csum(cats[k]))}`}</span></div>
         <div class="h-1.5 rounded-full bg-slate-100 mt-2 overflow-hidden"><div class="h-full bg-${c}-500" style="width:${pctOf(cats[k])}%"></div></div>
       </button>`).join('')}
     </div>
-    ${P.cat ? `<div class="mt-2 text-[11px] font-bold text-slate-500">Filtr: <b>${{ paid: '✅ To‘laganlar', small: '🟡 Mayda qarzdorlar', big: '🔴 Katta qarzdorlar' }[P.cat]}</b> · ${list.length} ta <button onclick="crmEduPay.setCat('')" class="ml-1 px-2 py-0.5 rounded-lg bg-slate-100 font-black">✕ olib tashlash</button></div>` : ''}
+    ${P.cat ? `<div class="mt-2 text-[11px] font-bold text-slate-500">Filtr: <b>${{ paid: '✅ To‘laganlar', work: '📞 Ishlanganlar', small: '🟡 Mayda qarzdorlar (ishlanmagan)', big: '🔴 Katta qarzdorlar (ishlanmagan)' }[P.cat]}</b> · ${list.length} ta <button onclick="crmEduPay.setCat('')" class="ml-1 px-2 py-0.5 rounded-lg bg-slate-100 font-black">✕ olib tashlash</button></div>` : ''}
     <div class="flex flex-wrap items-center gap-2 mt-3">
       ${branches.length > 1 ? chip(!P.br, 'Hammasi', "crmEduPay.setBr('')") + branches.map(([id, n]) => chip(P.br === id, esc(n), `crmEduPay.setBr('${esc(id)}')`)).join('') : `<span class="px-3 py-1.5 rounded-xl text-xs font-black bg-slate-900 text-white">🏢 ${esc(branches[0]?.[1] || '')}</span>`}
       <label class="flex items-center gap-1.5 text-xs font-bold ml-1"><input type="checkbox" ${P.debtOnly ? 'checked' : ''} onchange="crmEduPay.setDebt(this.checked)"> faqat qarzdorlar</label>
@@ -111,7 +138,7 @@ function listHtml() {
       <tbody>${list.slice(0, 400).map(r => {
         const paid = P.paid[r.id];
         return `<tr class="border-b border-slate-100 ${paid ? 'bg-emerald-50' : ''}">
-          <td class="py-1.5 font-black">${esc(nm(r))}<div class="text-[10px] text-slate-400 font-bold">${esc(r.brName)}</div></td>
+          <td class="py-1.5 font-black">${esc(nm(r))}<div class="text-[10px] text-slate-400 font-bold">${esc(r.brName)}</div>${(() => { const w = workOf(r); return w ? `<div class="mt-0.5 text-[10px] font-bold text-sky-700 max-w-[260px] truncate" title="${esc(w.t)}${w.by ? ' — ' + esc(w.by) : ''}">${w.ic} ${esc(w.t)}${w.by ? ` · <span class="text-slate-400">${esc(w.by)}</span>` : ''}</div>` : ''; })()}</td>
           <td class="max-w-[180px] truncate" title="${esc(r.groups)}">${esc(r.groups || '—')}</td>
           <td class="font-mono whitespace-nowrap">${esc(r.phone || '')}</td>
           <td class="text-right font-black whitespace-nowrap ${r.balance < 0 ? 'text-rose-600' : 'text-emerald-700'}">${som(r.balance)}</td>
@@ -187,13 +214,14 @@ window.crmEduPay = {
     if (!['admin', 'finance'].includes(crm().role)) return;
     draw();
     if (!P.rows) { await loadRows(); draw(); }
+    loadComments();
     if (!P.accs) loadAccs();
     window.crmEduPromise?.load().then(draw);
     window.crmFinGame?.load().then(draw);
     window.crmEduDebt?.load().then(draw);
     if (!P.mainBranches) call({ action: 'test' }).then(r => { if (r?.ok) P.mainBranches = (r.branches || []).map(b => String(b.id)); }).catch(() => {});
   },
-  async reload() { P.rows = null; draw(); await loadRows(); draw(); },
+  async reload() { P.rows = null; draw(); await loadRows(); draw(); loadComments(true); },
   tab(k) { P.tab = k; draw(); },
   redraw() { draw(); },
   rows: () => P.rows || [],
