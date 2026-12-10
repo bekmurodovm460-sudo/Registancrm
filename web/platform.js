@@ -99,6 +99,7 @@ const NEW_TABS = {
   tests: () => renderTestsTab(),
   regs: () => renderRegsTab(),
   edutizim: () => renderEdutizimTab(),
+  moliya: () => renderMoliyaTab(),
   supabase: () => renderStaffTab(),
   proctors: () => renderProctorsTab(),
   telegram: () => renderTelegramTab()
@@ -1330,7 +1331,7 @@ async function renderEdutizimTab() {
         `)}
       </div>
       <div class="lg:col-span-2 space-y-5">
-        ${isAdmin() ? card('<div id="edu-pay"></div>') : ''}
+        ${isAdmin() ? card(`<div class="flex items-center justify-between gap-2 flex-wrap"><div><h3 class="text-sm font-black text-slate-900">💰 Moliya (to‘lov, va’da, qarzdorlar)</h3><div class="text-[11px] text-slate-500">Alohida bo‘limga ko‘chirildi</div></div><button onclick="switchTab('moliya')" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black">💰 Moliyaga o‘tish →</button></div>`) : ''}
         ${card(`
           <div class="flex items-center justify-between gap-2 flex-wrap mb-3">
             <h2 class="text-lg font-black text-slate-900">🎓 Edutizim o‘quvchilari (${eduRows.length})</h2>
@@ -1347,7 +1348,15 @@ async function renderEdutizimTab() {
         `)}
       </div>
     </div>`;
-  if (isAdmin()) window.crmEduPay?.mount();
+}
+
+// 💰 MOLIYA — alohida bo'lim (admin)
+function renderMoliyaTab() {
+  const el = document.getElementById('tab-moliya');
+  if (!el) return;
+  if (!isAdmin()) { el.innerHTML = card('<div class="text-sm font-bold text-slate-500">Bu bo‘lim faqat admin va moliyachi uchun.</div>'); return; }
+  if (!document.getElementById('edu-pay')) el.innerHTML = card('<div id="edu-pay"></div>');
+  window.crmEduPay?.mount();
 }
 window.crmEduSearch = v => { eduSearch = v; renderEdutizimTab().then(() => { const i = document.querySelector('#tab-edutizim input[oninput]'); i.focus(); i.setSelectionRange(v.length, v.length); }); };
 window.crmSaveEdu = async () => {

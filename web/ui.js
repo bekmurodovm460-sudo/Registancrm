@@ -61,7 +61,7 @@ const NAV_GROUPS = [
   ['Asosiy', ['dashboard', 'classes', 'students', 'schools']],
   ['Imtihonlar', ['tests', 'kidsmock', 'regs', 'proctors']],
   ['Natijalar', ['winners', 'groups', 'cards']],
-  ['Sotuv', ['calls', 'kassa', 'edutizim']],
+  ['Sotuv', ['moliya', 'calls', 'kassa', 'edutizim']],
   ['Sozlamalar', ['telegram', 'supabase', 'parent', 'gdrive', 'gforms']]
 ];
 const ACTIONS = ['window.print()', 'openSchoolRulesModal()', 'exportFullExcel()', 'downloadStandaloneHtml()', 'openHtmlPasteModal()', 'openClearBaseModal()', 'resetToDefault711()'];
