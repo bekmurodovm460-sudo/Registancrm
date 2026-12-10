@@ -655,6 +655,57 @@ function render(force) {
   if (me() && brActive(me()) && !document.getElementById('cc-break')) brShow();
 }
 
+// 🏁 STRATEGIK MAQSAD: masalan 18-dekabrgacha +50 yangi o'quvchi (O'qishga yozildi)
+const GG_DEF = { n: 50, date: '2026-12-18', from: '2026-12-10' };
+const ggCfg = () => { const g = state.callGrowGoal; if (g?.off) return null; return g && g.date ? g : (dayKey() <= GG_DEF.date ? GG_DEF : null); };
+function wdLeft(from, to) { let k = 0; const x = new Date(from + 'T12:00:00'), e = new Date(to + 'T12:00:00'); while (x <= e) { if (x.getDay() !== 0) k++; x.setDate(x.getDate() + 1); } return k; }
+function ggInfo() {
+  const g = ggCfg(); if (!g) return null;
+  if (!C.orders) { loadOrders(); return null; }
+  const td = dayKey(), O = C.orders, t0 = new Date(g.from + 'T00:00:00').getTime();
+  const enr = O.filter(o => o.status === 'enrolled' && new Date(o.updated_at || o.created_at).getTime() >= t0);
+  const done = enr.length, rem = Math.max(0, g.n - done), days = Math.max(1, wdLeft(td, g.date));
+  const past = O.filter(o => o.trial_at && new Date(o.trial_at).getTime() < startOfDay() && o.status !== 'cancelled');
+  const came = past.filter(o => ['came', 'enrolled'].includes(o.status)).length, enrAll = O.filter(o => o.status === 'enrolled').length;
+  const show = past.length >= 5 ? Math.max(0.15, came / past.length) : 0.6;          // sinovga kelish %
+  const conv = came >= 3 ? Math.max(0.15, Math.min(1, enrAll / came)) : 0.5;          // kelgandan o'qishga %
+  const L = allLogs().filter(isCall).filter(l => new Date(l.t).getTime() >= now() - 7 * 864e5);
+  const tpc = L.length >= 20 ? Math.max(0.03, L.filter(l => l.k === 'trial').length / L.length) : 0.1; // qo'ng'iroqdan sinovga %
+  const perDay = rem / days, trialsDay = perDay / (show * conv), cameDay = perDay / conv, callsDay = trialsDay / tpc;
+  const todayEnr = enr.filter(o => new Date(o.updated_at || o.created_at).getTime() >= startOfDay()).length;
+  const elapsed = Math.max(1, wdLeft(g.from, td) - 1 + (todayEnr ? 1 : 0)), pace = done / elapsed;
+  const eta = pace > 0 ? Math.ceil(rem / pace) : Infinity;
+  const pipe = O.filter(o => o.status === 'new' && o.trial_at && new Date(o.trial_at).getTime() >= startOfDay()).length;
+  const expect = Math.round(pipe * show * conv);
+  return { ...g, done, rem, days, show, conv, tpc, perDay, trialsDay, cameDay, callsDay, todayEnr, pace, eta, pipe, expect, pct: Math.min(100, Math.round(done * 100 / g.n)) };
+}
+function ggHtml() {
+  const x = ggInfo(); if (!x) return '';
+  const d = new Date(x.date + 'T12:00:00'), dTxt = `${d.getDate()}-${['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'][d.getMonth()]}`;
+  const ok = x.rem <= 0, st = ok ? ['🏆', 'Maqsadga yetildi!', '#34d399'] : x.pace >= x.perDay ? ['🟢', `Sur’at yetarli — ~${x.eta} ish kunida yetamiz`, '#34d399'] : x.pace >= x.perDay * 0.8 ? ['🟡', 'Biroz orqada — tezlashtirish kerak', '#fbbf24'] : ['🔴', `Orqada — joriy sur’atda ${isFinite(x.eta) ? x.eta : '∞'} ish kuni kerak, bizda ${x.days}`, '#f87171'];
+  const r = v => v >= 10 ? Math.ceil(v) : Math.ceil(v * 10) / 10;
+  const box = (i, v, l) => `<div style="background:rgba(255,255,255,.1);border-radius:16px;padding:10px"><div style="font-size:20px;font-weight:900">${i} ${v}</div><div style="font-size:10px;font-weight:800;opacity:.8">${l}</div></div>`;
+  return `<div style="border-radius:24px;padding:16px;margin-top:12px;color:#fff;background:linear-gradient(135deg,#0f172a,#7c2d12 60%,#c2410c)">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start">
+      <div><div style="font-size:10px;font-weight:900;letter-spacing:.08em;opacity:.75">🏁 STRATEGIK MAQSAD</div>
+        <div style="font-size:18px;font-weight:900">${dTxt}gacha +${x.n} yangi o‘quvchi</div>
+        <div style="font-size:11px;font-weight:700;opacity:.85">${Number(x.from.slice(8))}-${['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'][Number(x.from.slice(5, 7)) - 1]}dan beri “O‘qishga yozildi” · bugun +${x.todayEnr}</div></div>
+      <div style="text-align:right"><div style="font-size:34px;font-weight:900;line-height:1">${x.done}<span style="font-size:16px;opacity:.7">/${x.n}</span></div>
+        <div style="font-size:10px;font-weight:900;opacity:.8">${x.days} ish kuni qoldi</div>
+        ${isAdmin() ? `<button onclick="callCrm.ggEdit()" style="margin-top:4px;background:#fff;color:#7c2d12;border-radius:10px;padding:4px 10px;font-size:11px;font-weight:900">✏️ O‘zgartirish</button>` : ''}</div>
+    </div>
+    <div style="height:12px;border-radius:99px;background:rgba(255,255,255,.15);margin-top:10px;overflow:hidden"><div style="height:100%;width:${x.pct}%;border-radius:99px;background:linear-gradient(90deg,#fbbf24,#34d399)"></div></div>
+    <div style="margin-top:8px;font-size:12px;font-weight:900;color:${st[2]}">${st[0]} ${st[1]}</div>
+    ${ok ? '' : `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-top:10px">
+      ${box('🎓', r(x.perDay), 'kuniga o‘qishga yozilishi kerak')}
+      ${box('✅', r(x.cameDay), 'kuniga sinovga kelishi kerak')}
+      ${box('📝', r(x.trialsDay), 'kuniga sinovga yozish kerak')}
+      ${box('📞', Math.ceil(x.callsDay), 'kuniga qo‘ng‘iroq kerak')}
+    </div>
+    <div style="font-size:11px;font-weight:700;opacity:.85;margin-top:8px">📊 Voronka (haqiqiy): qo‘ng‘iroq→sinov ${Math.round(x.tpc * 100)}% · sinovga kelish ${Math.round(x.show * 100)}% · keldi→o‘qishga ${Math.round(x.conv * 100)}% · 🗓 oldinda ${x.pipe} ta sinov ≈ ${x.expect} ta o‘quvchi</div>
+    <div style="font-size:11px;font-weight:800;margin-top:6px">💡 Eng katta richag: ${x.show < 0.6 ? 'sinovga KELISHNI oshirish — kechqurun + ertalab eslatma, manzil va vaqtni SMS qiling' : x.conv < 0.5 ? 'kelganlarni O‘QISHGA yozish — dars oxirida ota-ona bilan uchrashuv va vaucher muddati' : 'ko‘proq SINOVGA yozish — qo‘ng‘iroq hajmini oshiring, 17:00–20:00 da tering'}</div>`}
+  </div>`;
+}
 function heroHtml() {
   const name = me();
   const ops = operators();
@@ -691,7 +742,7 @@ function heroHtml() {
       ${name ? (() => { const a = brActive(name), L = brLeft(name); return a ? `<button onclick="callCrm.brShow()" class="cc-glass px-3 py-1.5 font-black">☕ Tanaffusda…</button>` : `<button onclick="callCrm.brStart()" class="cc-glass px-3 py-1.5 font-black ${L.std || L.bonus ? '' : 'opacity-60'}" title="Kuniga ${BR_STD} ta oddiy + har 10 ta sinov darsiga 1 ta bonus, ${BR_MIN} daqiqadan">☕ Coffee break · ${L.std}${L.bonus ? ` + 🎁${L.bonus}` : ''}</button>`; })() : ''}
       <button onclick="callCrm.toggleSound()" class="cc-glass px-3 py-1.5 font-black">${C.sound ? '🔊 Ovoz' : '🔇 Ovozsiz'}</button>
       ${isAdmin() ? `<button onclick="callCrm.settings()" class="cc-glass px-3 py-1.5 font-black">⚙️ Operatorlar va maqsad</button>` : ''}
-    </div>${brAdminHtml()}
+    </div>${brAdminHtml()}${ggHtml()}
   </div>`;
 }
 function tabsHtml() {
@@ -1268,6 +1319,14 @@ Object.assign(C, {
     if (b.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(b.map((r, i) => ({ '#': i + 1, 'Operator': r.name, 'Qo‘ng‘iroq': r.calls, 'Sinovga yozildi': r.trial, 'Keldi': r.came, 'Konversiya %': r.calls ? Math.round(r.trial / r.calls * 100) : 0, 'XP': r.xp }))), 'Haftalik reyting');
     XLSX.writeFile(wb, `CallCRM_${(crm().schoolName || 'maktab').replace(/\s+/g, '_')}${C.cls !== 'ALL' ? '_' + C.cls + '-sinf' : ''}_${dayKey()}.xlsx`);
     showToast(`${rows.length} ta lid Excelga yuklandi`, '📊');
+  },
+  ggEdit() {
+    const g = ggCfg() || GG_DEF;
+    const n = prompt('🏁 Nechta yangi o‘quvchi (O‘qishga yozildi)? Bo‘sh — maqsadni o‘chirish', String(g.n)); if (n === null) return;
+    if (!String(n).trim()) { state.callGrowGoal = { off: true }; saveState(); return render(false); }
+    const date = prompt('📅 Qaysi sanagacha? (YYYY-MM-DD)', g.date); if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) return;
+    const from = prompt('▶️ Qaysi sanadan hisoblansin? (YYYY-MM-DD)', g.from || dayKey()); if (!from || !/^\d{4}-\d{2}-\d{2}$/.test(from.trim())) return;
+    state.callGrowGoal = { n: Math.max(1, Number(n) || 50), date: date.trim(), from: from.trim() }; saveState(); render(false);
   },
   settings() {
     const cur = (state.callOperators || []).join(', ');
@@ -1914,7 +1973,7 @@ async function loadOrders() {
   const { data } = await crm().sb.from('crm_call_orders').select('*').gte('created_at', new Date(now() - 60 * 86400000).toISOString()).order('trial_at', { ascending: true }).limit(2000);
   C.orders = data || []; C.ordersLoading = false;
   if (!C.ordLive) C.ordLive = crm().sb.channel('call-orders').on('postgres_changes', { event: '*', schema: 'public', table: 'crm_call_orders' }, () => { C.ordersLoading = false; loadOrders(); }).subscribe();
-  if (currentTab === 'calls' && ['orders', 'trials'].includes(C.view)) render(false);
+  if (currentTab === 'calls' && (['orders', 'trials'].includes(C.view) || (ggCfg() && !C.ggDrawn))) { C.ggDrawn = true; render(false); }
 }
 const ORD_ST = { new: ['🆕 Yangi', '#e0e7ff', '#3730a3'], came: ['✅ Keldi', '#d1fae5', '#065f46'], no_show: ['🙈 Kelmadi', '#fee2e2', '#991b1b'], enrolled: ['🎓 O‘qishga yozildi', '#fef3c7', '#92400e'], cancelled: ['✕ Bekor', '#f1f5f9', '#64748b'] };
 function ordersHtml() {

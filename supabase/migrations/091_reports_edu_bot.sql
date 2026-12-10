@@ -128,6 +128,7 @@ declare
   m0 timestamptz := date_trunc('month', td)::timestamp at time zone 'Asia/Tashkent';
   mon text[] := array['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'];
   T record; Y record; W record; O record; M record; ppl text; tw int; rec text := ''; ri int := 0;
+  gg jsonb := (select value from public.crm_settings where key = 'callGrowGoal'); g_done int; g_rem int; g_days int; g_el int; g_show numeric; g_conv numeric; g_pace numeric; g_per numeric; g_txt text := '';
 begin
   if coalesce(public.crm_role(), '') <> 'admin' and session_user not in ('postgres', 'supabase_admin') then raise exception 'faqat admin'; end if;
   select count(*) filter (where k <> 'bonus') n, count(*) filter (where k in ('talk','trial','came','no')) talk, count(*) filter (where k = 'noans') noans,
@@ -153,6 +154,23 @@ begin
          count(*) filter (where trial_at >= m0 and trial_at < t1 and status = 'no_show') noshow, count(*) filter (where status = 'enrolled' and updated_at >= m0) enr
     into M from crm_call_orders;
   select count(*) into tw from crm_call_orders where trial_at >= n0 and trial_at < n0 + interval '1 day' and status = 'new';
+  if gg ? 'date' and not coalesce((gg->>'off')::boolean, false) and (gg->>'date')::date >= td then
+    select count(*) into g_done from crm_call_orders where status = 'enrolled' and updated_at >= ((gg->>'from')::date::timestamp at time zone 'Asia/Tashkent');
+    g_rem := greatest(0, (gg->>'n')::int - g_done);
+    select greatest(1, count(*)) into g_days from generate_series(td, (gg->>'date')::date, interval '1 day') d where extract(dow from d) <> 0;
+    select greatest(1, count(*)) into g_el from generate_series((gg->>'from')::date, td, interval '1 day') d where extract(dow from d) <> 0;
+    select case when count(*) >= 5 then greatest(0.15, count(*) filter (where status in ('came','enrolled'))::numeric / count(*)) else 0.6 end into g_show
+      from crm_call_orders where trial_at < t0 and trial_at > now() - interval '60 days' and status <> 'cancelled';
+    select case when count(*) filter (where status in ('came','enrolled')) >= 3 then least(1, greatest(0.15, count(*) filter (where status = 'enrolled')::numeric / count(*) filter (where status in ('came','enrolled')))) else 0.5 end into g_conv
+      from crm_call_orders where created_at > now() - interval '60 days';
+    g_per := g_rem::numeric / g_days; g_pace := g_done::numeric / g_el;
+    g_txt := E'\n\n🏁 STRATEGIK MAQSAD: ' || extract(day from (gg->>'date')::date)::int || '-' || mon[extract(month from (gg->>'date')::date)::int] || 'gacha +' || (gg->>'n') || ' o‘quvchi'
+      || E'\n   ' || repeat('▓', least(10, g_done * 10 / greatest(1, (gg->>'n')::int))) || repeat('░', 10 - least(10, g_done * 10 / greatest(1, (gg->>'n')::int))) || ' ' || g_done || '/' || (gg->>'n') || ' · qoldi ' || g_rem || ' · ' || g_days || ' ish kuni'
+      || E'\n   Kuniga kerak: 🎓' || round(g_per, 1) || ' o‘quvchi = ✅' || round(g_per / g_conv, 1) || ' kelishi = 📝' || round(g_per / g_conv / g_show, 1) || ' sinovga yozish'
+      || E'\n   Voronka: kelish ' || round(g_show * 100) || '% · o‘qishga ' || round(g_conv * 100) || '% · sur’at ' || round(g_pace, 1) || '/kun'
+      || E'\n   ' || case when g_rem = 0 then '🏆 Maqsadga yetildi!' when g_pace >= g_per then '🟢 Reja bo‘yicha' when g_pace >= g_per * 0.8 then '🟡 Biroz orqada' else '🔴 ORQADA — kuniga +' || round(g_per - g_pace, 1) || ' o‘quvchi qo‘shish kerak' end;
+    if g_rem > 0 then ri := ri + 1; rec := rec || E'\n' || ri || ') 🏁 Maqsad uchun ertaga kamida ' || ceil(g_per / g_conv / g_show) || ' ta sinovga yozish va ' || ceil(g_per) || ' ta o‘qishga yozilish'; end if;
+  end if;
 
   if T.n > 0 and crm_pct(T.talk, T.n) < 40 then ri := ri + 1; rec := rec || E'\n' || ri || ') 📵 Ko‘tarish past (' || crm_pct(T.talk, T.n) || '%) — qo‘ng‘iroqlarni 17:00–20:00 ga suring, ko‘tarmaganlarni qayta tering'; end if;
   if T.talk > 0 and crm_pct(T.trial, T.talk) < 25 then ri := ri + 1; rec := rec || E'\n' || ri || ') 🗣 Sinovga yozish past (' || crm_pct(T.trial, T.talk) || '%) — skriptdagi e’tiroz javoblari va vaucher taklifini kuchaytiring'; end if;
@@ -163,6 +181,7 @@ begin
   if ri = 0 then rec := E'\n✅ Ko‘rsatkichlar yaxshi — sur’atni ushlab turing'; end if;
 
   return '📞 CALL CRM · ' || extract(day from td)::int || '-' || mon[extract(month from td)::int] || ' kun yakuni'
+    || g_txt
     || E'\n\n🔻 VORONKA (bugun)'
     || E'\n   📞 Qo‘ng‘iroq: ' || T.n || crm_delta(T.n, W.n)
     || E'\n   🗣 Ko‘tardi/gaplashdi: ' || T.talk || ' (' || crm_pct(T.talk, T.n) || '%) · ko‘tarmadi ' || T.noans
