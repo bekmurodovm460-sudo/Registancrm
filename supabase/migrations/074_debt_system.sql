@@ -54,6 +54,7 @@ declare
   st jsonb := coalesce((select value from public.crm_settings where key = 'debtStages'), '{}'::jsonb);
   late_d int := coalesce(nullif(st->>'late', '')::int, 30);
   heavy_d int := coalesce(nullif(st->>'heavy', '')::int, 60);
+  min_d numeric := coalesce(nullif(st->>'min', '')::numeric, 50000);
   today date := (now() at time zone 'Asia/Tashkent')::date;
   n int;
 begin
@@ -65,6 +66,7 @@ begin
   g as (
     select br, bal,
       case when bal >= 0 then 'ok'
+           when -bal < min_d then 'current'
            when lp is null or lp < now() - make_interval(days => heavy_d) then 'heavy'
            when lp < now() - make_interval(days => late_d) then 'late'
            else 'current' end stg

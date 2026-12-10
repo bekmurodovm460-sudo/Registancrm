@@ -780,6 +780,7 @@ async function bells(base: string, headers: Record<string, string>) {
 async function debtByTeacher(base: string, headers: Record<string, string>) {
   const { data: st } = await admin.from('crm_settings').select('value').eq('key', 'debtStages').maybeSingle();
   const lateD = Number((st?.value as any)?.late) || 30, heavyD = Number((st?.value as any)?.heavy) || 60;
+  const minDebt = (st?.value as any)?.min != null ? Number((st?.value as any).min) : 50000;
   const ts = await pageAll(base, headers, '/teacher-students-pagin', {}, 200, 40);
   const links: { sid: string; teacherId: string; teacher: string; group: string }[] = [];
   for (const row of ts) for (const g of row.groups || []) {
@@ -797,15 +798,15 @@ async function debtByTeacher(base: string, headers: Record<string, string>) {
   const T = new Map<string, { teacherId: string; teacher: string; students: any[] }>();
   for (const l of links) {
     const s = info.get(l.sid);
-    if (!s || s.bal >= 0) continue;
+    if (!s || s.bal >= 0 || -s.bal < minDebt) continue;
     const days = s.lp ? Math.floor((now - Date.parse(s.lp)) / 86400_000) : null;
     const stage = days == null || days >= heavyD ? 'heavy' : days >= lateD ? 'late' : '';
     if (!stage) continue;
     const t = T.get(l.teacherId) || T.set(l.teacherId, { teacherId: l.teacherId, teacher: l.teacher, students: [] }).get(l.teacherId)!;
-    if (!t.students.some(x => x.id === l.sid && x.group === l.group)) t.students.push({ id: l.sid, name: s.name, group: l.group, debt: -s.bal, days, stage });
+    if (!t.students.some(x => x.id === l.sid && x.group === l.group)) t.students.push({ id: l.sid, name: s.name.replace(/\s*\([^)]*\)\s*$/, '').trim(), group: l.group, debt: -s.bal, days, stage });
   }
   const teachers = [...T.values()].map(t => ({ ...t, students: t.students.sort((a, b) => (b.days ?? 9999) - (a.days ?? 9999)) })).sort((a, b) => b.students.length - a.students.length);
-  return { ok: true, late: lateD, heavy: heavyD, teachers };
+  return { ok: true, late: lateD, heavy: heavyD, min: minDebt, teachers };
 }
 
 // 💲 Narx nazorati: guruhdoshlari to'laydigan narxdan (guruh me'yori) farq qiladigan aktiv o'quvchilar

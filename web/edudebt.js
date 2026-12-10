@@ -10,6 +10,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const som = n => Math.round(Number(n) || 0).toLocaleString('ru-RU').replace(/,/g, ' ');
 const mln = n => (Math.round((Number(n) || 0) / 1e5) / 10).toLocaleString('ru-RU') + ' mln';
 const today = () => { const x = new Date(Date.now() + 5 * 3600e3); return x.toISOString().slice(0, 10); };
+const OY = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
+const monthName = () => OY[new Date(Date.now() + 5 * 3600e3).getUTCMonth()];
 const nm = s => (window.crmPlainName ? (crmPlainName(s) || s) : s);
 const RES = {
   noanswer: { ic: '☎️', t: 'Ko‘tarmadi', cls: 'bg-slate-100 text-slate-700' },
@@ -24,7 +26,7 @@ const STG = {
   current: { t: 'Joriy', ic: '🟡', cls: 'bg-yellow-50 text-yellow-700' }
 };
 
-const D = window.__eduDebt = window.__eduDebt || { calls: null, daily: null, cfg: { late: 30, heavy: 60, target: 15, auto: false }, loading: null, busy: {}, chart: null };
+const D = window.__eduDebt = window.__eduDebt || { calls: null, daily: null, cfg: { late: 30, heavy: 60, min: 50000, target: 15, auto: false }, loading: null, busy: {}, chart: null };
 
 async function load(force = false) {
   const sb = crm().sb; if (!sb || !['admin', 'finance'].includes(crm().role)) return;
@@ -34,11 +36,13 @@ async function load(force = false) {
   D.loading = Promise.all([
     sb.from('crm_debt_calls').select('*').gte('day', since).order('created_at', { ascending: false }).limit(5000),
     sb.from('crm_debt_daily').select('*').gte('day', since).order('day', { ascending: true }).limit(500),
-    sb.from('crm_settings').select('key,value').in('key', ['debtStages', 'debtDailyTarget', 'teacherDebtAuto']).limit(10)
-  ]).then(([c, d, s]) => {
+    sb.from('crm_settings').select('key,value').in('key', ['debtStages', 'debtDailyTarget', 'teacherDebtAuto']).limit(10),
+    sb.rpc('crm_edu_month_left')
+  ]).then(([c, d, s, ml]) => {
+    D.left = new Map((ml?.data || []).map(x => [x.student_id, Number(x.left_sum) || 0]));
     D.calls = c.data || []; D.daily = d.data || [];
     const kv = Object.fromEntries((s.data || []).map(r => [r.key, r.value]));
-    D.cfg = { late: Number(kv.debtStages?.late) || 30, heavy: Number(kv.debtStages?.heavy) || 60, target: Number(kv.debtDailyTarget) || 15, auto: kv.teacherDebtAuto === true };
+    D.cfg = { late: Number(kv.debtStages?.late) || 30, heavy: Number(kv.debtStages?.heavy) || 60, min: kv.debtStages?.min != null ? Number(kv.debtStages.min) : 50000, target: Number(kv.debtDailyTarget) || 15, auto: kv.teacherDebtAuto === true };
     D.loading = null;
   }).catch(() => { D.calls = D.calls || []; D.daily = D.daily || []; D.loading = null; });
   return D.loading;
@@ -48,11 +52,20 @@ async function load(force = false) {
 function daysSince(t) { return t ? Math.floor((Date.now() - new Date(t).getTime()) / 864e5) : null; }
 function stageOf(r) {
   if (!(r.balance < 0)) return '';
+  if (-r.balance < (D.cfg.min || 0)) return 'current';
   const d = daysSince(r.lastPaid);
   if (d == null || d >= D.cfg.heavy) return 'heavy';
   if (d >= D.cfg.late) return 'late';
   return 'current';
 }
+// Oy oxirigacha to'lashi kerak: qarz + oyning qolgan darslari (pay_plan narxi bilan) − musbat balans. Narx noma'lum bo'lsa null.
+function dueOf(r) {
+  if (!D.left) return null;
+  const l = D.left.get(r.id);
+  if (l == null) return r.balance < 0 ? -r.balance : null;
+  return Math.max(0, l - r.balance);
+}
+const hasPlan = r => !!D.left?.has(r.id);
 const lastCall = id => (D.calls || []).find(c => c.student_id === id);
 const promsOf = () => window.__eduProm?.list || [];
 
@@ -83,7 +96,8 @@ function kpi() {
   const live = workList().filter(x => x.stage === 'late' || x.stage === 'heavy');
   const cnt = live.length, sum = live.reduce((a, x) => a - x.r.balance, 0);
   const prevCnt = wk ? wk.late_cnt + wk.heavy_cnt : null, prevSum = wk ? Number(wk.late_sum) + Number(wk.heavy_sum) : null;
-  return { rows, cur, cnt, sum, prevCnt, prevSum, heavy: live.filter(x => x.stage === 'heavy').length };
+  const due = live.reduce((a, x) => a + (dueOf(x.r) || 0), 0);
+  return { rows, cur, cnt, sum, due, prevCnt, prevSum, heavy: live.filter(x => x.stage === 'heavy').length };
 }
 function weekCalls() {
   const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), br = window.__eduPay?.br || '';
@@ -113,6 +127,7 @@ function viewHtml() {
       <div class="text-xs font-bold text-slate-300 mt-1">${D.cfg.late}+ kun to‘lamagan qarzdorlar</div>
       <div class="flex items-end gap-3 mt-1"><div class="text-5xl font-black">${k.cnt}</div><div class="pb-1.5 text-lg font-black text-orange-300">${mln(k.sum)}</div></div>
       <div class="text-[11px] font-bold mt-1">${diff(k.cnt, k.prevCnt, v => v + ' kishi')}</div>
+      ${D.left ? `<div class="mt-2 px-3 py-2 rounded-xl bg-white/10 text-[11px] font-bold">📅 ${monthName()} oxirigacha shulardan yig‘ish kerak: <b class="text-emerald-300 text-sm">${mln(k.due)}</b></div>` : ''}
       <div class="flex gap-2 mt-3 text-[11px] font-black"><span class="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-200">🔴 Og‘ir: ${k.heavy}</span><span class="px-2 py-1 rounded-lg bg-orange-500/20 text-orange-200">🟠 Kechikkan: ${k.cnt - k.heavy}</span></div>
       <div class="grid grid-cols-3 gap-2 mt-3 text-center">
         <div class="rounded-xl bg-white/10 p-2"><div class="text-lg font-black">${w.n}</div><div class="text-[9px] font-bold text-slate-300">qo‘ng‘iroq / hafta</div></div>
@@ -148,7 +163,7 @@ function rowHtml(x) {
       <div class="flex items-center gap-2 flex-wrap"><span class="font-black text-sm text-slate-900">${esc(nm(r.full_name))}</span><span class="px-2 py-0.5 rounded-md text-[10px] font-black ${s.cls}">${s.ic} ${s.t}</span>
         ${x.p ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-black ${x.p.status === 'broken' ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'}">${x.p.status === 'broken' ? '❌ Va’da buzildi' : '📅 Va’da bugun'} · ${som(x.p.amount)}</span>` : ''}</div>
       <div class="text-[11px] font-bold text-slate-500 mt-0.5">${esc(r.brName)} · ${esc(r.groups || 'guruhsiz')} · <a href="tel:${esc(String(r.phone || '').replace(/[^\d+]/g, ''))}" class="text-sky-700 underline">${esc(r.phone || '—')}</a></div>
-      <div class="text-[11px] font-bold mt-0.5"><span class="text-rose-600">Qarz ${som(-r.balance)}</span> · <span class="text-slate-500">${x.days == null ? 'hech to‘lamagan' : `oxirgi to‘lov ${x.days} kun oldin`}</span>${lc ? ` · <span class="text-slate-400">oxirgi: ${RES[lc.result]?.ic || ''} ${RES[lc.result]?.t || lc.result} (${lc.day === today() ? 'bugun' : lc.day.slice(5).split('-').reverse().join('.')}, ${esc(lc.by_name || '')})</span>` : ''}</div>
+      <div class="text-[11px] font-bold mt-0.5"><span class="text-rose-600">Qarz ${som(-r.balance)}</span> · ${(() => { const d = dueOf(r); return d != null && hasPlan(r) ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700">📅 ${monthName()} oxirigacha: ${som(d)}</span> · ` : ''; })()}<span class="text-slate-500">${x.days == null ? 'hech to‘lamagan' : `oxirgi to‘lov ${x.days} kun oldin`}</span>${lc ? ` · <span class="text-slate-400">oxirgi: ${RES[lc.result]?.ic || ''} ${RES[lc.result]?.t || lc.result} (${lc.day === today() ? 'bugun' : lc.day.slice(5).split('-').reverse().join('.')}, ${esc(lc.by_name || '')})</span>` : ''}</div>
     </div>
     <div class="flex flex-wrap gap-1.5">
       ${btn('noanswer')}
@@ -161,9 +176,10 @@ function rowHtml(x) {
 function settingsHtml() {
   const c = D.cfg;
   return `<details class="mt-4 rounded-3xl border border-slate-200 bg-white p-4"><summary class="text-sm font-black text-slate-800 cursor-pointer">⚙️ Qarz tizimi sozlamalari (admin)</summary>
-    <div class="grid sm:grid-cols-3 gap-3 mt-3 text-xs font-bold">
+    <div class="grid sm:grid-cols-4 gap-3 mt-3 text-xs font-bold">
       <label>🟠 Kechikkan, kundan<input id="ed-late" type="number" min="7" max="120" value="${c.late}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></label>
       <label>🔴 Og‘ir, kundan<input id="ed-heavy" type="number" min="14" max="365" value="${c.heavy}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></label>
+      <label>💵 Eng kam qarz (undan kami — joriy)<input id="ed-min" type="number" min="0" step="10000" value="${c.min}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></label>
       <label>🎯 Kunlik qo‘ng‘iroq maqsadi<input id="ed-target" type="number" min="1" max="200" value="${c.target}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></label>
     </div>
     <button onclick="crmEduDebt.saveCfg()" class="mt-3 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-black">💾 Saqlash</button>
@@ -204,7 +220,7 @@ async function logCall(row, result, note = '') {
   return data;
 }
 
-window.crmEduDebt = {
+window.crmEduDebt = { dueOf, hasPlan, monthName,
   load, viewHtml, afterDraw, stageOf,
   calls: () => D.calls || [],
   async mark(id, result) {
@@ -226,11 +242,11 @@ window.crmEduDebt = {
   },
   async onPaid(row) { try { await logCall(row, 'paid'); } catch { /* */ } },
   async saveCfg() {
-    const late = Number(document.getElementById('ed-late')?.value) || 30, heavy = Number(document.getElementById('ed-heavy')?.value) || 60, target = Number(document.getElementById('ed-target')?.value) || 15;
+    const min = Math.max(0, Number(document.getElementById('ed-min')?.value) || 0), late = Number(document.getElementById('ed-late')?.value) || 30, heavy = Number(document.getElementById('ed-heavy')?.value) || 60, target = Number(document.getElementById('ed-target')?.value) || 15;
     if (heavy <= late) return H().toast?.('Og‘ir chegarasi kechikkandan katta bo‘lishi kerak', '⚠️');
-    const { error } = await crm().sb.from('crm_settings').upsert([{ key: 'debtStages', value: { late, heavy } }, { key: 'debtDailyTarget', value: target }]);
+    const { error } = await crm().sb.from('crm_settings').upsert([{ key: 'debtStages', value: { late, heavy, min } }, { key: 'debtDailyTarget', value: target }]);
     if (error) return H().toast?.(error.message, '⚠️');
-    D.cfg = { ...D.cfg, late, heavy, target };
+    D.cfg = { ...D.cfg, late, heavy, min, target };
     crm().sb.rpc('crm_debt_snapshot').then(() => load(true)).then(() => window.crmEduPay?.redraw());
     H().toast?.('Sozlamalar saqlandi', '💾'); window.crmEduPay?.redraw();
   },
