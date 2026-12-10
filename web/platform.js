@@ -1567,6 +1567,7 @@ window.crmSetRole = async (id, patch) => {
   const { error } = await sb().from('crm_profiles').update(patch).eq('id', id);
   if (error) return showToast(error.message, '⚠️');
   showToast('Xodim ma’lumoti yangilandi');
+  window.crmEduDebt?.refreshStaff?.();
   if ('role' in patch) { if (patch.role === 'finance') staffEduAccs = null; renderStaffTab(); }
 };
 window.crmDelProfile = async id => {

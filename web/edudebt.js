@@ -29,9 +29,20 @@ const STG = {
 
 const D = window.__eduDebt = window.__eduDebt || { calls: null, daily: null, cfg: { late: 30, heavy: 60, min: 50000, big: 200000, target: 15, auto: false }, loading: null, busy: {}, chart: null };
 
+// Moliyachilar ro'yxati va taqsimot — har Moliya ochilganda yangilanadi (rol berilgandan keyin ham ko'rinsin)
+async function refreshStaff() {
+  const sb = crm().sb; if (!sb || !['admin', 'finance'].includes(crm().role)) return;
+  const [fs, as] = await Promise.all([sb.rpc('crm_fin_staff'), sb.from('crm_debt_assign').select('student_id,who').limit(10000)]);
+  if (fs?.error || as?.error) return;
+  D.staff = (fs.data || []).map(x => x.full_name).filter(Boolean);
+  D.assign = new Map((as.data || []).map(x => [x.student_id, x.who]));
+  if (crm().role === 'finance') D.who = crm().profile?.full_name || '';
+  else if (D.who && !D.staff.includes(D.who)) D.who = '';
+  window.crmEduPay?.redraw();
+}
 async function load(force = false) {
   const sb = crm().sb; if (!sb || !['admin', 'finance'].includes(crm().role)) return;
-  if (D.calls && !force) return;
+  if (D.calls && !force) { refreshStaff().catch(() => {}); return; }
   if (D.loading) return D.loading;
   const since = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
   D.loading = Promise.all([
@@ -105,7 +116,7 @@ const isSplit = () => (D.staff || []).length >= 2 && !!D.assign;
 const curWho = () => isSplit() ? (crm().role === 'finance' ? (crm().profile?.full_name || D.who || '') : (D.who || '')) : '';
 // 👥 chiplar qatori: rows — joriy filial ro'yxati; doneOf(r) — bugun ishlanganmi (ixtiyoriy)
 function whoBarHtml(rows, doneOf) {
-  if (!isSplit()) return '';
+  if (!isSplit()) return crm().role === 'admin' && D.staff ? `<div class="mt-2 text-[11px] font-bold text-slate-500 px-3 py-2 rounded-xl bg-slate-50 border border-dashed border-slate-300">👥 Teng taqsimlash: kamida 2 ta 💰 Moliyachi kerak (hozir ${D.staff.length} ta) — 👥 Xodimlar bo‘limida rol bering</div>` : '';
   const chip = (on, label, js) => `<button onclick="${js}" class="px-3 py-1.5 rounded-xl text-xs font-black border ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}">${label}</button>`;
   const who = curWho(), cnt = n => { const mine = rows.filter(r => whoOf(r.id) === n), left = doneOf ? mine.filter(r => !doneOf(r)).length : mine.length; return `${mine.length}${left !== mine.length ? ` (qoldi ${left})` : ''}`; };
   if (crm().role === 'finance') return `<div class="flex flex-wrap items-center gap-2 mt-2"><span class="text-[11px] font-black text-slate-500">👥 Teng taqsimlangan:</span><span class="px-3 py-1.5 rounded-xl text-xs font-black bg-slate-900 text-white">👤 Siz: ${cnt(who)} ta o‘quvchi</span><span class="text-[10px] font-bold text-slate-400">qidiruvda hamma o‘quvchi chiqadi</span></div>`;
@@ -337,7 +348,7 @@ async function logCall(row, result, note = '') {
 }
 
 window.crmEduDebt = { goalHtml,
-  assignAll(rows) { ensureAssign(rows || allRows()); }, whoOf, split: isSplit, who: curWho, whoBarHtml,
+  refreshStaff, assignAll(rows) { ensureAssign(rows || allRows()); }, whoOf, split: isSplit, who: curWho, whoBarHtml,
   setWho(n) { if (crm().role === 'finance') return; D.who = typeof n === 'number' ? (D.staff || [])[n] || '' : n; window.crmEduPay?.redraw(); },
   async moveTo(id) {
     const S = D.staff || []; if (S.length < 2) return;

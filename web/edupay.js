@@ -131,7 +131,7 @@ function listHtml() {
       <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200"><div class="text-[10px] font-black uppercase text-rose-600">Jami qarz</div><div class="text-xl font-black text-rose-700">${som(-debtors.reduce((a, r) => a + r.balance, 0))}</div></div>
       ${window.crmEduDebt?.dueOf ? `<div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200"><div class="text-[10px] font-black uppercase text-emerald-700">${crmEduDebt.monthName()} oxirigacha</div><div class="text-xl font-black text-emerald-800">${som(scope.reduce((a, r) => a + (crmEduDebt.dueOf(r) || 0), 0))}</div></div>` : ''}
     </div>
-    ${split ? ED.whoBarHtml(brAll) : ''}
+    ${ED?.whoBarHtml ? ED.whoBarHtml(brAll) : ''}
     <div class="grid grid-cols-2 lg:grid-cols-5 gap-2 mt-3">
       <button onclick="crmEduPay.setCat('new')" class="text-left p-3 rounded-2xl border-2 ${P.cat === 'new' ? 'border-violet-500 bg-violet-50 ring-2 ring-violet-200' : newList.length ? 'border-violet-300 bg-white' : 'border-violet-100 bg-white'}">
         <div class="flex items-center justify-between"><span class="text-xs font-black text-violet-700">🆕 Yangi o‘quvchilar</span>${newList.length ? '<span class="w-2.5 h-2.5 rounded-full bg-violet-500 animate-pulse"></span>' : ''}</div>
