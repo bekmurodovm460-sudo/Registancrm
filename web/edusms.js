@@ -26,7 +26,7 @@ async function meta(br) {
 }
 async function loadLog(id) {
   const { data } = await crm().sb.from('crm_debt_sms').select('created_at,content,ok,error,by_name,target').eq('student_id', id).order('created_at', { ascending: false }).limit(3);
-  S.log[id] = data || [];
+  S.log[id] = (data || []).filter(x => x && x.created_at && x.content);
 }
 function html() {
   const c = S.cur, r = c.row, m = c.meta, log = S.log[r.id];
