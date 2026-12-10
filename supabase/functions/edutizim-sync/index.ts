@@ -1144,10 +1144,11 @@ Deno.serve(async req => {
         const { data: sts } = await admin.from('crm_edu_students').select('id,data').in('data->>_state', ['active', 'new']).eq('data->_branch->>id', brId).limit(3000);
         let n = 0, fixed = 0, failed = 0;
         const list = sts || [], at = new Date().toISOString();
-        for (let i = 0; i < list.length; i += 6) {
+        for (let i = 0; i < list.length; i += 4) {
           const rows: any[] = [];
-          await Promise.all(list.slice(i, i + 6).map(async (row: any) => {
-            const st = await getStudent(base, headers, row.id).catch(() => null);
+          await Promise.all(list.slice(i, i + 4).map(async (row: any) => {
+            let st = await getStudent(base, headers, row.id).catch(() => null);
+            for (let t = 1; !st && t <= 2; t++) { await new Promise(r => setTimeout(r, 700 * t)); st = await getStudent(base, headers, row.id).catch(() => null); }
             if (!st) { failed++; return; }
             const left = Number(st.leftAmountAndLessonsCount?.leftPriceAmount) || 0, bal = Number(st.balance) || 0;
             rows.push({ student_id: row.id, branch_id: brId, left_sum: Math.round(left), lessons: Number(st.leftAmountAndLessonsCount?.lessonsCount) || 0, balance: Math.round(bal), must_pay: Math.round(Math.max(0, left - bal)), at });
