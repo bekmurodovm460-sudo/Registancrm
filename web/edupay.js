@@ -118,8 +118,9 @@ function listHtml() {
   const cats = { paid: [], work: [], small: [], big: [] }; scope.forEach(r => cats[catOf(r)].push(r));
   const csum = a => -a.reduce((x, r) => x + Math.min(0, r.balance), 0);
   const pctOf = a => scope.length ? Math.round(a.length * 100 / scope.length) : 0;
-  const list = (P.cat === 'new' ? newList : P.cat === 'soon' ? soonList : scope).filter(r => (P.cat === 'new' || P.cat === 'soon' ? true : P.cat ? catOf(r) === P.cat : (!P.debtOnly || r.balance < 0)) && (!P.stage || window.crmEduDebt?.stageOf(r) === P.stage) && (!q || `${r.full_name} ${nm(r)} ${r.phone} ${r.groups}`.toLowerCase().includes(q)))
-    .sort((a, b) => P.cat === 'soon' ? String(ED.soonOf(a.id).zero_day).localeCompare(String(ED.soonOf(b.id).zero_day)) : P.cat === 'new' ? String(b.newDate || b.createdAt || '').localeCompare(String(a.newDate || a.createdAt || '')) : P.cat === 'paid' ? b.balance - a.balance : a.balance - b.balance);
+  const tgt = P.cat === 'target' ? (ED?.deadlineInfo?.(who && !q ? who : '')?.targetIds || new Set()) : null;
+  const list = (P.cat === 'new' ? newList : P.cat === 'soon' ? soonList : P.cat === 'target' ? brAll.filter(r => tgt.has(r.id)) : scope).filter(r => (P.cat === 'new' || P.cat === 'soon' || P.cat === 'target' ? true : P.cat ? catOf(r) === P.cat : (!P.debtOnly || r.balance < 0)) && (!P.stage || window.crmEduDebt?.stageOf(r) === P.stage) && (!q || `${r.full_name} ${nm(r)} ${r.phone} ${r.groups}`.toLowerCase().includes(q)))
+    .sort((a, b) => P.cat === 'target' ? (ED.dueOf(b) || 0) - (ED.dueOf(a) || 0) : P.cat === 'soon' ? String(ED.soonOf(a.id).zero_day).localeCompare(String(ED.soonOf(b.id).zero_day)) : P.cat === 'new' ? String(b.newDate || b.createdAt || '').localeCompare(String(a.newDate || a.createdAt || '')) : P.cat === 'paid' ? b.balance - a.balance : a.balance - b.balance);
   const chip = (on, label, js) => `<button onclick="${js}" class="px-3 py-1.5 rounded-xl text-xs font-black border ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}">${label}</button>`;
   P.xl = { list, catOf, nm };
   return game + tabs + (window.crmEduDebt?.goalHtml ? crmEduDebt.goalHtml() : '') + `
@@ -152,7 +153,7 @@ function listHtml() {
         <div class="h-1.5 rounded-full bg-slate-100 mt-2 overflow-hidden"><div class="h-full bg-${c}-500" style="width:${pctOf(cats[k])}%"></div></div>
       </button>`).join('')}
     </div>
-    ${P.cat ? `<div class="mt-2 text-[11px] font-bold text-slate-500">Filtr: <b>${{ soon: '🔔 Tez qarzga tushadi — 5 kunda balansi tugaydi', new: '🆕 Yangi o‘quvchilar — aktiv qilish kerak', paid: '✅ To‘laganlar', work: '📞 Ishlanganlar', small: '🟡 Mayda qarzdorlar (ishlanmagan)', big: '🔴 Katta qarzdorlar (ishlanmagan)' }[P.cat]}</b> · ${list.length} ta <button onclick="crmEduPay.setCat('')" class="ml-1 px-2 py-0.5 rounded-lg bg-slate-100 font-black">✕ olib tashlash</button></div>` : ''}
+    ${P.cat ? `<div class="mt-2 text-[11px] font-bold text-slate-500">Filtr: <b>${{ target: '🏁 Muddatli maqsad uchun yopilishi kerak bo‘lganlar (eng katta summadan)', soon: '🔔 Tez qarzga tushadi — 5 kunda balansi tugaydi', new: '🆕 Yangi o‘quvchilar — aktiv qilish kerak', paid: '✅ To‘laganlar', work: '📞 Ishlanganlar', small: '🟡 Mayda qarzdorlar (ishlanmagan)', big: '🔴 Katta qarzdorlar (ishlanmagan)' }[P.cat]}</b> · ${list.length} ta <button onclick="crmEduPay.setCat('')" class="ml-1 px-2 py-0.5 rounded-lg bg-slate-100 font-black">✕ olib tashlash</button></div>` : ''}
     <div class="flex flex-wrap items-center gap-2 mt-3">
       ${branches.length > 1 ? chip(!P.br, 'Hammasi', "crmEduPay.setBr('')") + branches.map(([id, n]) => chip(P.br === id, esc(n), `crmEduPay.setBr('${esc(id)}')`)).join('') : `<span class="px-3 py-1.5 rounded-xl text-xs font-black bg-slate-900 text-white">🏢 ${esc(branches[0]?.[1] || '')}</span>`}
       <label class="flex items-center gap-1.5 text-xs font-bold ml-1"><input type="checkbox" ${P.debtOnly ? 'checked' : ''} onchange="crmEduPay.setDebt(this.checked)"> faqat qarzdorlar</label>

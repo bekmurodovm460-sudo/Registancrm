@@ -187,12 +187,66 @@ function workDaysLeft() {
   let k = 0; for (let d = n.getUTCDate(); d <= last; d++) if (new Date(Date.UTC(y, m, d)).getUTCDay() !== 0) k++;
   return Math.max(1, k);
 }
+// 🏁 Muddatli maqsad: masalan 20-dekabrgacha "to'lanishi kerak" summasining 90% yopilsin
+function wdBetween(a, b) { let k = 0; const x = new Date(a + 'T12:00:00'), e = new Date(b + 'T12:00:00'); while (x <= e) { if (x.getDay() !== 0) k++; x.setDate(x.getDate() + 1); } return Math.max(1, k); }
+function deadlineInfo(who) {
+  const dl = D.goal?.deadline, td = today();
+  if (!dl?.date || dl.date < td || !D.calls) return null;
+  const br = window.__eduPay?.br || '';
+  const base = Number(dl.base?.[br] ?? dl.base?.['']) || 0; if (!base) return null;
+  const all = (window.crmEduPay?.rows() || []).filter(r => !br || r.brId === br);
+  const pct = Number(dl.pct) || 90, days = wdBetween(td, dl.date), keep = (1 - pct / 100) * base;
+  const owedAll = all.reduce((a, r) => a + (dueOf(r) || 0), 0);
+  const needAll = Math.max(0, owedAll - keep);
+  const rows = who ? all.filter(r => whoOf(r.id) === who) : all;
+  const owed = who ? rows.reduce((a, r) => a + (dueOf(r) || 0), 0) : owedAll;
+  const need = who ? (owedAll ? needAll * owed / owedAll : 0) : needAll;
+  const debt = rows.map(r => ({ r, d: dueOf(r) || 0 })).filter(x => x.d > 0).sort((a, b) => b.d - a.d);
+  let acc = 0, nMin = 0; for (const x of debt) { if (acc >= need) break; acc += x.d; nMin++; }
+  const avg = debt.length ? owed / debt.length : 0, nAvg = avg ? Math.min(debt.length, Math.ceil(need / avg)) : 0;
+  const n0 = all.length, closed = all.filter(r => (dueOf(r) || 0) <= 0).length, needStud = Math.max(0, Math.ceil(pct / 100 * n0) - closed);
+  const ppl = (D.staff || []).length || 1;
+  const per = (D.staff || []).map(n => { const mine = all.filter(r => whoOf(r.id) === n), o = mine.reduce((a, r) => a + (dueOf(r) || 0), 0), nd = owedAll ? needAll * o / owedAll : 0;
+    const dd = mine.map(r => dueOf(r) || 0).filter(v => v > 0).sort((a, b) => b - a); let s2 = 0, k = 0; for (const v of dd) { if (s2 >= nd) break; s2 += v; k++; }
+    return { name: n, owed: o, need: nd, perDay: nd / days, nMin: k, debtors: dd.length }; });
+  return { pct, date: dl.date, base, owed: owedAll, closedPct: Math.max(0, (base - owedAll) * 100 / base), need, needAll, days, perDay: need / days, perPerson: needAll / days / ppl, ppl,
+    nMin, nAvg, debtors: debt.length, targetIds: new Set(debt.slice(0, nMin).map(x => x.r.id)), n0, closed, needStud, per, who: who || '' };
+}
+function deadlineHtml() {
+  const who = curWho(), x = deadlineInfo(who), A = who ? deadlineInfo() : x; if (!A) return '';
+  const dd = new Date(A.date + 'T12:00:00'), dTxt = `${dd.getDate()}-${monthName ? ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'][dd.getMonth()] : ''}`;
+  const cp = Math.min(100, A.closedPct), done = A.needAll <= 0;
+  const box = (v, l, c = 'text-white') => `<div class="rounded-2xl bg-white/10 p-2.5"><div class="text-xl font-black ${c}">${v}</div><div class="text-[10px] font-bold text-indigo-100">${l}</div></div>`;
+  return `<div class="rounded-3xl p-4 mb-3 text-white" style="background:linear-gradient(135deg,#1e1b4b,#4338ca)">
+    <div class="flex items-start justify-between gap-3 flex-wrap">
+      <div><div class="text-[10px] font-black uppercase tracking-wider text-indigo-200">🏁 Muddatli maqsad</div>
+        <div class="text-lg font-black mt-0.5">${dTxt}gacha ${A.pct}% yopish</div>
+        <div class="text-[11px] font-bold text-indigo-100">Boshlang‘ich “to‘lanishi kerak”: ${mln(A.base)} · hozir qoldi: ${mln(A.owed)}</div></div>
+      <div class="text-right"><div class="text-4xl font-black ${done ? 'text-emerald-300' : ''}">${A.closedPct.toFixed(1)}%</div><div class="text-[10px] font-black text-indigo-200">yopildi · ${A.days} ish kuni qoldi</div>
+        ${crm().role === 'admin' ? `<button onclick="crmEduDebt.setDeadline()" class="mt-1 px-3 py-1.5 rounded-xl bg-white text-indigo-800 text-xs font-black">✏️ O‘zgartirish</button>` : ''}</div>
+    </div>
+    <div class="relative h-3.5 rounded-full bg-white/15 mt-2 overflow-hidden"><div class="h-full rounded-full" style="width:${cp}%;background:linear-gradient(90deg,#34d399,#a7f3d0)"></div><div class="absolute top-0 bottom-0 w-0.5 bg-amber-300" style="left:${A.pct}%"></div></div>
+    <div class="flex justify-between text-[10px] font-black text-indigo-200 mt-0.5"><span>0%</span><span style="margin-left:${A.pct - 8}%">🎯 ${A.pct}%</span><span>100%</span></div>
+    ${done ? '<div class="mt-2 text-sm font-black text-emerald-300">🏆 Maqsadga yetildi!</div>' : `
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
+      ${box(mln(A.needAll), 'yana yig‘ish kerak')}
+      ${box(mln(A.needAll / A.days), 'kuniga kerak (jamoa)', 'text-amber-300')}
+      ${box(`${A.nMin} ta`, 'kamida shuncha o‘quvchi to‘liq yopsin (eng kattalaridan)')}
+      ${box(`${A.needStud} ta`, `o‘quvchi soni bo‘yicha ${A.pct}% uchun (hozir ${A.closed}/${A.n0} yopgan)`)}
+    </div>
+    <div class="text-[11px] font-bold text-indigo-100 mt-2">📊 O‘rtacha qarz (${som(A.debtors ? A.owed / A.debtors : 0)}) bilan hisoblasa ≈ <b class="text-white">${A.nAvg} ta</b> o‘quvchi yopishi kerak · jami ${A.debtors} ta to‘lashi kerak bo‘lgan o‘quvchi</div>
+    ${A.per.length ? `<div class="grid sm:grid-cols-2 gap-2 mt-3">${A.per.map(p => `<div class="rounded-2xl p-2.5 ${p.name === who ? 'bg-amber-300/25 ring-2 ring-amber-300' : 'bg-white/10'}"><div class="text-xs font-black">👤 ${esc(p.name)}${p.name === who ? ' (siz)' : ''}</div>
+      <div class="text-[11px] font-bold text-indigo-100">Yana <b class="text-white">${mln(p.need)}</b> · kuniga <b class="text-amber-300">${mln(p.perDay)}</b> · kamida <b class="text-white">${p.nMin} ta</b> o‘quvchi (${p.debtors} tadan)</div></div>`).join('')}</div>` : ''}
+    <button onclick="crmEduPay.setCat('target')" class="mt-3 px-3 py-2 rounded-xl bg-amber-300 text-indigo-950 text-xs font-black">🎯 ${who ? 'Mening' : 'Yopilishi kerak bo‘lgan'} ${x ? x.nMin : A.nMin} ta o‘quvchini ko‘rsatish →</button>`}
+  </div>`;
+}
 function goalInfo() {
   const br = window.__eduPay?.br || '', td = today();
   const rows = (window.crmEduPay?.rows() || []).filter(r => !br || r.brId === br);
   const need = rows.reduce((a, r) => a + (dueOf(r) || 0), 0);
   const days = workDaysLeft();
-  const suggest = Math.ceil(need / days / 50000) * 50000;
+  const dli = deadlineInfo();
+  const suggest = Math.ceil(Math.max(need / days, dli ? dli.needAll / dli.days : 0) / 50000) * 50000;
   const set = Number(D.goal?.days?.[td]) || Number(D.goal?.default) || 0;
   const goal = set || suggest;
   const ids = new Set(rows.map(r => r.id));
@@ -202,7 +256,7 @@ function goalInfo() {
   const ppl = (D.staff || []).length || new Set((window.__finGame?.pays || []).filter(p => p.by_name && new Date(p.created_at).getTime() > since && (!br || p.branch_id === br)).map(p => p.by_name)).size || 1;
   const personSet = Number(D.goal?.person) || 0;
   const person = personSet || Math.ceil(goal / ppl / 50000) * 50000;
-  return { goal, set: !!set, isDay: !!Number(D.goal?.days?.[td]), suggest, need, days, got, n: pays.length, pct: goal ? Math.min(100, Math.round(got * 100 / goal)) : 0, person, personSet: !!personSet, ppl };
+  return { dl: dli, goal, set: !!set, isDay: !!Number(D.goal?.days?.[td]), suggest, need, days, got, n: pays.length, pct: goal ? Math.min(100, Math.round(got * 100 / goal)) : 0, person, personSet: !!personSet, ppl };
 }
 function goalHtml() {
   if (!D.calls) return '';
@@ -210,7 +264,7 @@ function goalHtml() {
   const callsN = (D.calls || []).filter(c => c.day === td && (!br || c.branch_id === br)).length, cPct = Math.min(100, Math.round(callsN * 100 / (D.cfg.target || 1)));
   const left = Math.max(0, g.goal - g.got);
   const bar = (pct, grad) => `<div class="h-3 rounded-full bg-white/15 mt-1.5 overflow-hidden"><div class="h-full rounded-full transition-all" style="width:${pct}%;background:${grad}"></div></div>`;
-  return `
+  return deadlineHtml() + `
   <div class="rounded-3xl p-4 mb-3 text-white" style="background:linear-gradient(135deg,#064e3b,#047857)">
     <div class="flex items-start justify-between gap-3 flex-wrap">
       <div>
@@ -231,7 +285,7 @@ function goalHtml() {
       </div>
       <div class="rounded-2xl bg-white/10 p-3 text-[11px] font-bold text-emerald-50">
         ${g.set ? `${g.isDay ? 'Bugun uchun belgilangan' : 'Doimiy maqsad'} · ` : '🤖 Avtomatik · '}taklif: <b class="text-white">${som(g.suggest)}</b>/kun
-        <div class="text-emerald-200 mt-0.5">${monthName()} oxirigacha ${mln(g.need)} ÷ ${g.days} ish kuni (yakshanbasiz)</div>
+        <div class="text-emerald-200 mt-0.5">${g.dl ? `🏁 ${g.dl.pct}% uchun ${mln(g.dl.needAll)} ÷ ${g.dl.days} ish kuni` : `${monthName()} oxirigacha ${mln(g.need)} ÷ ${g.days} ish kuni`} (yakshanbasiz)</div>
         <div class="mt-1">👤 Xodim maqsadi: <b class="text-white">${som(g.person)}</b>/kun <span class="text-emerald-200">· 🔥 streak uchun${g.personSet ? '' : ` (avto: ${g.ppl} xodimga bo‘lingan)`}</span></div>
       </div>
     </div>
@@ -402,7 +456,28 @@ window.crmEduDebt = { goalHtml,
   calls: () => D.calls || [],
   staff: () => D.staff || [],
   soonOf: id => D.soon?.get(id) || null,
-  goalInfo: () => (D.calls ? goalInfo() : null),
+  goalInfo: () => (D.calls ? goalInfo() : null), deadlineInfo,
+  async setDeadline() {
+    const cur = D.goal?.deadline || {};
+    const pv = prompt('🏁 Muddatli maqsad: necha foiz yopilsin? (masalan 90)\nBo‘sh qoldirsangiz — muddatli maqsad o‘chiriladi.', String(cur.pct || 90));
+    if (pv === null) return;
+    const val = { ...(D.goal || {}) };
+    if (!String(pv).trim()) { delete val.deadline; }
+    else {
+      const pct = Math.min(100, Math.max(1, Number(String(pv).replace(/[^\d.]/g, '')) || 90));
+      const dv = prompt('📅 Qaysi sanagacha? (YYYY-MM-DD)', cur.date || today()); if (!dv || !/^\d{4}-\d{2}-\d{2}$/.test(dv.trim())) return H().toast?.('Sana noto‘g‘ri', '⚠️');
+      let base = cur.base, n0 = cur.n0;
+      if (!base || confirm('Boshlang‘ich summani (100%) hozirgi “to‘lanishi kerak” bo‘yicha qayta olaymi?\n\nOK — ha, hozirdan · Bekor — eskisini qoldirish')) {
+        const rows = window.crmEduPay?.rows() || []; base = { '': 0 }; n0 = { '': 0 };
+        rows.forEach(r => { const d = dueOf(r) || 0, b = r.brId || ''; base[b] = (base[b] || 0) + d; base[''] += d; n0[b] = (n0[b] || 0) + 1; n0['']++; });
+      }
+      val.deadline = { pct, date: dv.trim(), base, n0, at: new Date().toISOString() };
+    }
+    const { error } = await crm().sb.from('crm_settings').upsert({ key: 'debtDayGoal', value: val });
+    if (error) return H().toast?.(error.message, '⚠️');
+    D.goal = val; crm().sb.rpc('crm_debt_snapshot').then(() => {}, () => {});
+    H().toast?.(val.deadline ? `🏁 ${val.deadline.date} gacha ${val.deadline.pct}%` : 'Muddatli maqsad o‘chirildi', '✅'); window.crmEduPay?.redraw();
+  },
   async mark(id, result) {
     const row = window.crmEduPay?.find ? crmEduPay.find(id) : (window.crmEduPay?.rows() || []).find(r => r.id === id); if (!row || D.busy[id]) return;
     let note = '';

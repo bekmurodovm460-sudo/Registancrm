@@ -522,7 +522,7 @@ function render(force) {
   if (!C2.eduLinks && window.crmLoadEduLinks) window.crmLoadEduLinks().then(m => { if (m && Object.keys(m).length && currentTab === 'calls') render(true); });
   applyOperatorMode(); loadLogs(); duelInvites();
   if (C.view === 'ops' && !isAdmin()) C.view = 'work';
-  const body = { work: workHtml, agenda: agendaHtml, list: listHtml, board: boardHtml, games: gamesHtml, ops: opsHtml, orders: ordersHtml, classes: classesHtml }[C.view] || workHtml;
+  const body = { work: workHtml, agenda: agendaHtml, trials: trialsHtml, list: listHtml, board: boardHtml, games: gamesHtml, ops: opsHtml, orders: ordersHtml, classes: classesHtml }[C.view] || workHtml;
   el.innerHTML = `<div class="cc space-y-4">${heroHtml()}${gameBanners()}${tabsHtml()}${['work', 'list', 'board', 'orders'].includes(C.view) ? classStrip() : ''}${body()}</div>`;
   if (C.view === 'work') { const n = document.getElementById('cc-note'); if (n && C.note) n.value = C.note; }
 }
@@ -567,7 +567,7 @@ function heroHtml() {
 }
 function tabsHtml() {
   const t = (k, l) => `<button class="${C.view === k ? 'on' : ''}" onclick="callCrm.setView('${k}')">${l}</button>`;
-  return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="cc-tabs">${t('work', '🎧 Ish rejimi')}${t('agenda', `📅 Qayta aloqa${agendaCount() ? ` <span class="cc-dot">${agendaCount()}</span>` : ''}`)}${t('list', '📋 Ro‘yxat')}${t('classes', '🏫 Sinflar')}${t('games', `🎮 Musobaqa${activeGames().length ? ` <span class="cc-dot">${activeGames().length}</span>` : ''}`)}${t('orders', '📦 Buyurtmalar')}${t('board', '🏆 Reyting')}${isAdmin() ? t('ops', '👥 Operatorlar') : ''}</div>
+  return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="cc-tabs">${t('work', '🎧 Ish rejimi')}${t('agenda', `📅 Qayta aloqa${agendaCount() ? ` <span class="cc-dot">${agendaCount()}</span>` : ''}`)}${t('trials', `📝 Sinov darsi${trialCount() ? ` <span class="cc-dot">${trialCount()}</span>` : ''}`)}${t('list', '📋 Ro‘yxat')}${t('classes', '🏫 Sinflar')}${t('games', `🎮 Musobaqa${activeGames().length ? ` <span class="cc-dot">${activeGames().length}</span>` : ''}`)}${t('orders', '📦 Buyurtmalar')}${t('board', '🏆 Reyting')}${isAdmin() ? t('ops', '👥 Operatorlar') : ''}</div>
     <div class="text-[11px] text-slate-500 font-bold hidden md:block">Klaviatura: <b>C</b> qo‘ng‘iroq · <b>1–6</b> natija · <b>S</b> o‘tkazib yuborish</div></div>`;
 }
 const stBadge = st => { const [bg, fg, ic] = ST_STYLE[st || 'Yangi'] || ST_STYLE['Yangi']; return `<span class="cc-badge" style="background:${bg};color:${fg}">${ic} ${esc(st || 'Yangi')}</span>`; };
@@ -733,6 +733,82 @@ function agendaHtml() {
     <div class="flex items-center justify-between"><div class="text-sm font-black" style="color:${cur.col}">${cur.label} · ${esc(cur.sub)} — ${cur.list.length} ta</div></div>
     <div class="space-y-2">${cur.list.map(row).join('') || '<div class="py-10 text-center text-slate-400 font-bold">Bu kunga qayta qo‘ng‘iroq yo‘q ✨</div>'}</div>
   </div>`;
+}
+
+// ---------- 📝 Sinov darslari: keldi / kelmadi (sababi) / keyingi darsga ko'chirish ----------
+const TR_REASONS = [['sick', '🤒 Kasal bo‘ldi'], ['time', '⏰ Vaqti to‘g‘ri kelmadi'], ['far', '🚗 Uzoq / yo‘l'], ['price', '💸 Narx'], ['think', '🤔 O‘ylab ko‘radi'], ['noans', '📵 Javob bermadi'], ['forgot', '😅 Unutib qo‘ydi'], ['other', '✍️ Boshqa']];
+const trReason = k => (TR_REASONS.find(x => x[0] === k) || [k, k])[1];
+const trActive = () => scopedOrders().filter(o => o.status !== 'cancelled');
+function trialCount() { if (!C.orders) { if (crm().sb) setTimeout(loadOrders, 0); return 0; } const e = endOfDay(); return trActive().filter(o => o.status === 'new' && o.trial_at && tms(o.trial_at) <= e).length; }
+function trBuckets() {
+  const t = now(), d0 = startOfDay(), d1 = endOfDay(), DAY = 86400000, since = d0 - 30 * DAY, A = trActive();
+  const nw = A.filter(o => o.status === 'new' && o.trial_at), at = o => tms(o.trial_at);
+  return [
+    { k: 'pend', label: '❓ Natija yo‘q', sub: 'dars o‘tdi, belgilang', col: '#dc2626', list: nw.filter(o => at(o) < t).sort((a, b) => at(b) - at(a)) },
+    { k: 'today', label: '⏳ Bugun', sub: 'kutilmoqda', col: '#ea580c', list: nw.filter(o => at(o) >= t && at(o) <= d1).sort((a, b) => at(a) - at(b)) },
+    { k: 'tom', label: '➡️ Ertaga', sub: AG_WD[new Date(d1 + 3600e3).getDay()], col: '#4f46e5', list: nw.filter(o => at(o) > d1 && at(o) <= d1 + DAY).sort((a, b) => at(a) - at(b)) },
+    { k: 'next', label: '🗓 Keyingi kunlar', sub: '2+ kun', col: '#0f766e', list: nw.filter(o => at(o) > d1 + DAY).sort((a, b) => at(a) - at(b)) },
+    { k: 'came', label: '✅ Keldi', sub: 'oxirgi 30 kun', col: '#059669', list: A.filter(o => ['came', 'enrolled'].includes(o.status) && (!o.trial_at || at(o) >= since)).sort((a, b) => at(b) - at(a)) },
+    { k: 'no', label: '🙈 Kelmadi', sub: 'qayta yozilmagan', col: '#991b1b', list: A.filter(o => o.status === 'no_show').sort((a, b) => at(b) - at(a)) }
+  ];
+}
+function trialsHtml() {
+  if (!C.orders) { loadOrders(); return '<div class="cc-card p-8 text-center text-sm font-black text-slate-400"><span class="cc-spin">📝</span> Yuklanmoqda…</div>'; }
+  if (!C.groups) loadGroups().then(() => { if (C.view === 'trials') render(true); });
+  const B = trBuckets();
+  if (!C.trB || !B.find(b => b.k === C.trB)) C.trB = B[0].list.length ? 'pend' : 'today';
+  const cur = B.find(b => b.k === C.trB), A = trActive(), ed = canEdit();
+  const came = A.filter(o => ['came', 'enrolled'].includes(o.status)).length, ns = A.filter(o => o.status === 'no_show').length;
+  const resolved = came + ns + A.filter(o => o.status === 'new' && (o.reschedules || 0) > 0).length;
+  const rate = resolved ? Math.round(came * 100 / resolved) : 0;
+  const rs = new Map(); A.forEach(o => { if (o.no_show_reason) rs.set(o.no_show_reason, (rs.get(o.no_show_reason) || 0) + 1); });
+  const byT = new Map(); A.filter(o => o.status !== 'new' || (o.reschedules || 0) > 0).forEach(o => { const r = byT.get(o.teacher || '—') || { c: 0, n: 0 }; r.n++; if (['came', 'enrolled'].includes(o.status)) r.c++; byT.set(o.teacher || '—', r); });
+  const card = b => `<button onclick="callCrm.set('trB','${b.k}')" class="text-left rounded-2xl p-3 border-2 transition ${C.trB === b.k ? 'shadow-lg scale-[1.02]' : 'bg-white'}" style="border-color:${C.trB === b.k ? b.col : '#e2e8f0'};${C.trB === b.k ? `background:color-mix(in srgb,${b.col} 9%,#fff)` : ''}">
+      <div class="text-[11px] font-black" style="color:${b.col}">${b.label}</div><div class="text-3xl font-black leading-tight">${b.list.length}</div><div class="text-[10px] font-bold text-slate-500 truncate">${esc(b.sub)}</div></button>`;
+  const row = o => { const x = o.trial_at ? tms(o.trial_at) : 0, [sl, sbg, sfg] = ORD_ST[o.status] || ORD_ST.new, late = o.status === 'new' && x && x < now();
+    return `<div class="cc-row flex flex-wrap items-center gap-3 p-3 rounded-2xl border ${late ? 'border-red-200 bg-red-50/40' : 'border-slate-200 bg-white'}">
+      <div class="w-24 shrink-0 text-center"><div class="text-lg font-black ${late ? 'text-red-600' : ''}">${x ? agHM(x) : '—'}</div><div class="text-[10px] font-bold text-slate-500">${x ? AG_WD[new Date(x).getDay()].slice(0, 4) + ' ' + agDM(x) : ''}</div></div>
+      <div class="flex-1 min-w-[200px]"><div class="text-sm font-black">${esc(o.student_name)} <span class="cc-badge" style="background:${sbg};color:${sfg}">${sl}</span>${(o.reschedules || 0) ? ` <span class="cc-badge" style="background:#ede9fe;color:#5b21b6">🔁 ${o.reschedules}-marta ko‘chirildi</span>` : ''}</div>
+        <div class="text-[11px] font-bold text-slate-500">📚 ${esc(o.course || '')} · 👩‍🏫 ${esc(o.teacher || '')} · 👥 ${esc(o.group_name || '—')} ${o.room ? '· 🚪 ' + esc(o.room) : ''} · 🎧 ${esc(o.op || '—')}</div>
+        ${o.no_show_reason ? `<div class="text-[11px] font-black text-rose-700 mt-0.5">🙈 Sabab: ${esc(trReason(o.no_show_reason))}${o.note ? ` · “${esc(o.note)}”` : ''}</div>` : o.note ? `<div class="text-[11px] text-slate-600 font-semibold mt-0.5">💬 “${esc(o.note)}”</div>` : ''}</div>
+      ${o.phone ? `<a class="cc-btn bg-emerald-600 text-white" href="${telHref(o.phone)}">📞 ${esc(o.phone)}</a>` : ''}
+      ${ed ? (['came', 'enrolled'].includes(o.status) ? (o.status === 'came' ? `<button class="cc-btn text-white" style="background:#d97706" onclick="callCrm.ordStatus(${o.id},'enrolled')">🎓 O‘qishga yozildi</button>` : '')
+        : `<button class="cc-btn bg-emerald-500 text-white" onclick="callCrm.ordStatus(${o.id},'came')">✅ Keldi</button><button class="cc-btn bg-rose-500 text-white" onclick="callCrm.trOpen(${o.id},'no')">🙈 Kelmadi</button><button class="cc-btn bg-indigo-600 text-white" onclick="callCrm.trOpen(${o.id},'move')">🔁 Ko‘chirish</button>`) : ''}</div>`; };
+  return `<div class="cc-card p-4 sm:p-5 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2"><div><div class="text-lg font-black">📝 Sinov darslari</div><div class="text-xs font-bold text-slate-500">Keldimi? Kelmasa — sababi va keyingi darsga bir bosishda yozish</div></div>
+      <div class="flex gap-2 text-center"><div class="rounded-2xl bg-emerald-50 px-3 py-1.5"><div class="text-xl font-black text-emerald-700">${rate}%</div><div class="text-[10px] font-black text-slate-500">kelish foizi</div></div><div class="rounded-2xl bg-slate-50 px-3 py-1.5"><div class="text-xl font-black">${came}/${resolved}</div><div class="text-[10px] font-black text-slate-500">keldi / natijali</div></div></div></div>
+    <div class="grid grid-cols-3 lg:grid-cols-6 gap-2">${B.map(card).join('')}</div>
+    <div class="text-sm font-black" style="color:${cur.col}">${cur.label} — ${cur.list.length} ta</div>
+    <div class="space-y-2">${cur.list.slice(0, 200).map(row).join('') || '<div class="py-10 text-center text-slate-400 font-bold">Bu yerda hech kim yo‘q ✨</div>'}</div>
+    ${rs.size || byT.size ? `<div class="grid md:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+      <div><div class="text-xs font-black text-slate-500 uppercase mb-1.5">🙈 Kelmaslik sabablari</div><div class="flex flex-wrap gap-1.5">${[...rs.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="cc-badge" style="background:#fee2e2;color:#991b1b">${esc(trReason(k))}: ${n}</span>`).join('') || '<span class="text-xs text-slate-400 font-bold">hali yo‘q</span>'}</div></div>
+      <div><div class="text-xs font-black text-slate-500 uppercase mb-1.5">👩‍🏫 Ustozlar bo‘yicha kelish</div><div class="flex flex-wrap gap-1.5">${[...byT.entries()].sort((a, b) => b[1].n - a[1].n).map(([t, r]) => `<span class="cc-badge" style="background:#eef2ff;color:#3730a3">${esc(t)}: ${r.c}/${r.n} (${Math.round(r.c * 100 / r.n)}%)</span>`).join('')}</div></div></div>` : ''}
+  </div>`;
+}
+function trDraw() {
+  const box = document.getElementById('cc-tr'), T = C.tr; if (!box || !T) return;
+  const o = (C.orders || []).find(x => x.id === T.id); if (!o) return;
+  const g = (C.groups || []).find(x => x.id === String(o.group_id)), slots = g ? nextLessons(g, 6) : [];
+  const chip = (on, l, js, col = '#4f46e5') => `<button class="px-3 py-2 rounded-xl text-xs font-black border-2" style="${on ? `background:${col};color:#fff;border-color:${col}` : 'background:#fff;border-color:#e2e8f0'}" onclick="${js}">${l}</button>`;
+  box.innerHTML = `<div class="flex items-start justify-between gap-2"><div><div class="text-lg font-black">${T.mode === 'no' ? '🙈 Darsga kelmadi' : '🔁 Sinov darsini ko‘chirish'}</div><div class="text-xs font-bold text-slate-500">${esc(o.student_name)} · ${esc(o.course || '')} · ${esc(o.group_name || '')}</div></div><button class="text-2xl text-slate-400" onclick="callCrm.closeM()">✕</button></div>
+    ${o.phone ? `<a href="${telHref(o.phone)}" class="cc-call mt-3 !py-2.5">📞 ${esc(o.phone)}</a>` : ''}
+    <div class="mt-3 text-xs font-black text-slate-500">1️⃣ Sababi${T.mode === 'move' ? ' (ixtiyoriy)' : ''}</div>
+    <div class="flex flex-wrap gap-1.5 mt-1">${TR_REASONS.map(([k, l]) => chip(T.reason === k, l, `callCrm.trSet('reason','${k}')`, '#e11d48')).join('')}</div>
+    <input id="cc-tr-note" class="cc-in w-full mt-2" placeholder="Izoh (masalan: dushanba keladi, otasi olib keladi)" value="${esc(T.note || '')}" oninput="callCrm.tr.note=this.value">
+    <div class="mt-4 text-xs font-black text-slate-500">2️⃣ Keyingi darsga yozish — ${g ? `${esc(g.name)} (${esc(daysTxt(g))} ${esc(g.start || '')})` : 'guruh topilmadi, sanani qo‘lda tanlang'}</div>
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 mt-1">${slots.map(t => chip(T.at === t, `📅 ${AG_WD[new Date(t).getDay()].slice(0, 4)} ${agDM(t)} · ${agHM(t)}`, `callCrm.trSet('at',${t})`)).join('') || ''}</div>
+    <div class="flex items-center gap-2 mt-2 text-xs font-black">yoki: <input type="datetime-local" class="cc-in flex-1" value="${T.at ? toLocalInput(T.at) : ''}" onchange="callCrm.trSet('at',new Date(this.value).getTime())"></div>
+    ${o.edu_order_id && !o.edu_error ? '<div class="mt-2 rounded-xl bg-amber-50 text-amber-800 text-[11px] font-bold p-2">⚠️ Bu sinov Edutizimga yuborilgan — u yerda ham sanani o‘zgartiring (CRM Edutizimga yozmaydi).</div>' : ''}
+    <button class="cc-btn w-full mt-4 !py-3 text-white ${T.at ? '' : 'opacity-50'}" style="background:#4f46e5" ${T.at ? '' : 'disabled'} onclick="callCrm.trSave()">📅 ${T.at ? `${AG_WD[new Date(T.at).getDay()]} ${agDM(T.at)} ${agHM(T.at)} ga yozish` : 'Sanani tanlang'}</button>
+    ${T.mode === 'no' ? `<div class="grid grid-cols-2 gap-2 mt-2"><button class="cc-btn bg-rose-100 text-rose-800" onclick="callCrm.trNoOnly()">🙈 Hozircha faqat “kelmadi”</button><button class="cc-btn bg-slate-200 text-slate-800" onclick="callCrm.trNever()">🚫 Umuman kelmaydi</button></div>` : ''}
+    <button class="cc-btn w-full mt-2 bg-slate-100 text-slate-700" onclick="callCrm.closeM();callCrm.order(${o.student_id || 0},true)">🔀 Boshqa guruh / ustozga yozish</button>`;
+}
+async function trUpdate(o, patch, logExtra) {
+  const log = [...(Array.isArray(o.trial_log) ? o.trial_log : []), { t: new Date().toISOString(), by: me() || null, ...logExtra }].slice(-20);
+  const row = { ...patch, trial_log: log, updated_at: new Date().toISOString() };
+  const { error } = await crm().sb.from('crm_call_orders').update(row).eq('id', o.id);
+  if (error) { showToast(error.message, '⚠️'); return false; }
+  Object.assign(o, row); return true;
 }
 
 // ---------- 📋 Ro'yxat ----------
@@ -1578,7 +1654,7 @@ async function loadOrders() {
   const { data } = await crm().sb.from('crm_call_orders').select('*').gte('created_at', new Date(now() - 60 * 86400000).toISOString()).order('trial_at', { ascending: true }).limit(2000);
   C.orders = data || []; C.ordersLoading = false;
   if (!C.ordLive) C.ordLive = crm().sb.channel('call-orders').on('postgres_changes', { event: '*', schema: 'public', table: 'crm_call_orders' }, () => { C.ordersLoading = false; loadOrders(); }).subscribe();
-  if (currentTab === 'calls' && C.view === 'orders') render(false);
+  if (currentTab === 'calls' && ['orders', 'trials'].includes(C.view)) render(false);
 }
 const ORD_ST = { new: ['🆕 Yangi', '#e0e7ff', '#3730a3'], came: ['✅ Keldi', '#d1fae5', '#065f46'], no_show: ['🙈 Kelmadi', '#fee2e2', '#991b1b'], enrolled: ['🎓 O‘qishga yozildi', '#fef3c7', '#92400e'], cancelled: ['✕ Bekor', '#f1f5f9', '#64748b'] };
 function ordersHtml() {
@@ -1635,6 +1711,35 @@ Object.assign(C, {
     render(true); toastBig('🤖 Tahlil tugadi', `${list.length} ta suhbat`);
   },
   order: (id, fromTrial) => orderModal(id, fromTrial),
+  async trOpen(id, mode) { if (!C.groups) await loadGroups(); const o = (C.orders || []).find(x => x.id === id); C.tr = { id, mode, reason: mode === 'no' ? (o?.no_show_reason || '') : '', note: '', at: 0 }; modal('<div id="cc-tr"></div>'); trDraw(); },
+  trSet(k, v) { C.tr[k] = v; const n = document.getElementById('cc-tr-note'); if (n) C.tr.note = n.value; trDraw(); },
+  async trSave() {
+    const T = C.tr, o = (C.orders || []).find(x => x.id === T?.id); if (!o || !T.at) return;
+    const note = (document.getElementById('cc-tr-note')?.value || T.note || '').trim();
+    const ok = await trUpdate(o, { trial_at: new Date(T.at).toISOString(), status: 'new', reschedules: (o.reschedules || 0) + 1, ...(T.reason ? { no_show_reason: T.reason } : {}), ...(note ? { note } : {}) },
+      { k: T.mode === 'no' ? 'no_show_moved' : 'moved', from: o.trial_at, to: new Date(T.at).toISOString(), reason: T.reason || null, note: note || null });
+    if (!ok) return;
+    const s = (state.students || []).find(x => x.id === o.student_id);
+    if (s) { s.nextCall = new Date(Math.max(now() + 30 * 60000, T.at - 3 * 3600000)).toISOString(); saveState(); }
+    closeM(); showToast(`📅 ${o.student_name}: ${AG_WD[new Date(T.at).getDay()]} ${agDM(T.at)} ${agHM(T.at)} — eslatma qo‘yildi`, '✅'); render(true);
+  },
+  async trNoOnly() {
+    const T = C.tr, o = (C.orders || []).find(x => x.id === T?.id); if (!o) return;
+    if (!T.reason) return showToast('Sababini tanlang 👆', '🙈');
+    const note = (document.getElementById('cc-tr-note')?.value || '').trim();
+    if (await trUpdate(o, { status: 'no_show', no_show_reason: T.reason, ...(note ? { note } : {}) }, { k: 'no_show', reason: T.reason, note: note || null })) {
+      const s = (state.students || []).find(x => x.id === o.student_id); if (s) { s.nextCall = new Date(now() + 86400000).toISOString(); saveState(); }
+      closeM(); showToast('🙈 Kelmadi — ertaga qayta qo‘ng‘iroq eslatmasi', '📅'); render(true);
+    }
+  },
+  async trNever() {
+    const T = C.tr, o = (C.orders || []).find(x => x.id === T?.id); if (!o) return;
+    const note = (document.getElementById('cc-tr-note')?.value || '').trim();
+    if (await trUpdate(o, { status: 'cancelled', ...(T.reason ? { no_show_reason: T.reason } : {}), ...(note ? { note } : {}) }, { k: 'cancel', reason: T.reason || null, note: note || null })) {
+      const s = (state.students || []).find(x => x.id === o.student_id); if (s) { s.callStatus = 'Kelmaydi'; s.nextCall = null; saveState(); }
+      closeM(); showToast('🚫 Kelmaydi deb belgilandi'); render(true);
+    }
+  },
   setEduBy(ph) { LS.set('ccEduBy', ph); eduAskDraw(); },
   async eduTrial(id) { const o = (C.orders || []).find(x => x.id === id); if (o) eduAsk(o, o.status !== 'enrolled'); },
   async eduAskYes() { const o = C.eduAsk, tr = C.eduAskTrial; closeM(); if (o) { await loadGroups(); eduTrial(o, null, false, true, tr && !!o.group_id); } },

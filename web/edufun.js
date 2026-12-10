@@ -262,6 +262,8 @@ function forecastHtml() {
       <div><div class="flex justify-between"><span>Prognoz</span><span>${short(fc)}</span></div>${bar(fc / max * 100, '#7c3aed')}</div>
       ${need != null ? `<div><div class="flex justify-between"><span>Kerak</span><span>${short(need)}</span></div>${bar(need / max * 100, '#f59e0b')}</div>` : ''}
     </div>
+    ${(() => { const d = window.crmEduDebt?.deadlineInfo?.(); if (!d) return ''; const pace = avg * d.days, ok2 = pace >= d.needAll;
+      return `<div class="mt-3 rounded-xl p-2.5 text-xs font-black ${ok2 ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-50 text-indigo-800'}">🏁 ${d.date.slice(8)}.${d.date.slice(5, 7)} gacha ${d.pct}%: yana ${short(d.needAll)} kerak (${d.days} ish kuni · kuniga ${short(d.needAll / d.days)}) — hozirgi tezlikda ${short(pace)} ${ok2 ? '✅ yetadi' : '⚠️ yetmaydi'}</div>`; })()}
     <div class="text-[10px] font-bold text-slate-400 mt-2">Faqat CRM orqali yopilgan to‘lovlar bo‘yicha · kerak = yig‘ilgani + Edutizimdagi “To‘lanish kerak”</div>
   </div>`;
 }
