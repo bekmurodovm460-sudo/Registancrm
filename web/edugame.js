@@ -24,7 +24,9 @@ const MISSIONS = [
   { key: 'prom2', ic: '🤝', t: '2 ta va’da ol', goal: 2, m: 'promN', xp: 20 },
   { key: 'prom4', ic: '📅', t: '4 ta va’da ol', goal: 4, m: 'promN', xp: 35 },
   { key: 'keep1', ic: '✅', t: '1 ta va’da bajarilsin', goal: 1, m: 'keptN', xp: 30 },
-  { key: 'big', ic: '🐳', t: '500k+ bitta to‘lov', goal: 1, m: 'bigN', xp: 35 }
+  { key: 'big', ic: '🐳', t: '500k+ bitta to‘lov', goal: 1, m: 'bigN', xp: 35 },
+  { key: 'call10', ic: '📞', t: '10 ta qo‘ng‘iroq natijasi yoz', goal: 10, m: 'callN', xp: 30 },
+  { key: 'call15', ic: '☎️', t: '15 ta qo‘ng‘iroq natijasi yoz', goal: 15, m: 'callN', xp: 45 }
 ];
 const WHEEL = [5, 10, 15, 25, 5, 50, 10, 20];
 const WHEEL_COL = ['#f59e0b', '#10b981', '#3b82f6', '#ef4444', '#a855f7', '#f97316', '#14b8a6', '#ec4899'];
@@ -60,7 +62,8 @@ function statsFor(name, from, to = Infinity) {
   const ev = (G.events || []).filter(e => e.who === name && inR(e.created_at));
   const xp = pays.reduce((a, p) => a + payXp(p.amount), 0) + taken.length * PXP.take
     + kept.reduce((a, p) => a + PXP.kept + (p.status === 'kept' ? PXP.onTime : 0), 0) + broken.length * PXP.broken + ev.reduce((a, e) => a + (e.xp || 0), 0);
-  return { pays, payN: pays.length, paySum: pays.reduce((a, p) => a + p.amount, 0), bigN: pays.filter(p => p.amount >= 500000).length, promN: taken.length, keptN: kept.length, ev, xp };
+  const callN = (window.crmEduDebt?.calls() || []).filter(c => c.by_name === name && inR(c.created_at)).length;
+  return { callN, pays, payN: pays.length, paySum: pays.reduce((a, p) => a + p.amount, 0), bigN: pays.filter(p => p.amount >= 500000).length, promN: taken.length, keptN: kept.length, ev, xp };
 }
 function totalXp(name) {
   return (G.pays || []).filter(p => p.by_name === name).reduce((a, p) => a + payXp(p.amount), 0)

@@ -1,0 +1,251 @@
+// =========================================================
+// 🎯 Qarz undirish tizimi — "Bugungi ish" (CRM → 💰 Moliya)
+//   Bosqichlar: joriy (< late kun) · 🟠 kechikkan (late..heavy) · 🔴 og'ir (>= heavy yoki hech to'lamagan)
+//   Ro'yxat: bugungi/buzilgan va'dalar → og'ir → kechikkan (katta qarz oldinda)
+//   Natijalar: crm_debt_calls; KPI: crm_debt_daily (soatlik sync yozadi)
+// =========================================================
+const crm = () => window.crm || {};
+const H = () => window.crmEduPay?.helpers || {};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const som = n => Math.round(Number(n) || 0).toLocaleString('ru-RU').replace(/,/g, ' ');
+const mln = n => (Math.round((Number(n) || 0) / 1e5) / 10).toLocaleString('ru-RU') + ' mln';
+const today = () => { const x = new Date(Date.now() + 5 * 3600e3); return x.toISOString().slice(0, 10); };
+const nm = s => (window.crmPlainName ? (crmPlainName(s) || s) : s);
+const RES = {
+  noanswer: { ic: '☎️', t: 'Ko‘tarmadi', cls: 'bg-slate-100 text-slate-700' },
+  promise: { ic: '🤝', t: 'Va’da berdi', cls: 'bg-amber-100 text-amber-800' },
+  refused: { ic: '❌', t: 'Rad etdi', cls: 'bg-rose-100 text-rose-700' },
+  wrong: { ic: '📵', t: 'Raqam xato', cls: 'bg-slate-200 text-slate-600' },
+  paid: { ic: '💰', t: 'To‘lov oldi', cls: 'bg-emerald-100 text-emerald-700' }
+};
+const STG = {
+  heavy: { t: 'Og‘ir', ic: '🔴', cls: 'bg-rose-100 text-rose-700' },
+  late: { t: 'Kechikkan', ic: '🟠', cls: 'bg-orange-100 text-orange-700' },
+  current: { t: 'Joriy', ic: '🟡', cls: 'bg-yellow-50 text-yellow-700' }
+};
+
+const D = window.__eduDebt = window.__eduDebt || { calls: null, daily: null, cfg: { late: 30, heavy: 60, target: 15, auto: false }, loading: null, busy: {}, chart: null };
+
+async function load(force = false) {
+  const sb = crm().sb; if (!sb || !['admin', 'finance'].includes(crm().role)) return;
+  if (D.calls && !force) return;
+  if (D.loading) return D.loading;
+  const since = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
+  D.loading = Promise.all([
+    sb.from('crm_debt_calls').select('*').gte('day', since).order('created_at', { ascending: false }).limit(5000),
+    sb.from('crm_debt_daily').select('*').gte('day', since).order('day', { ascending: true }).limit(500),
+    sb.from('crm_settings').select('key,value').in('key', ['debtStages', 'debtDailyTarget', 'teacherDebtAuto']).limit(10)
+  ]).then(([c, d, s]) => {
+    D.calls = c.data || []; D.daily = d.data || [];
+    const kv = Object.fromEntries((s.data || []).map(r => [r.key, r.value]));
+    D.cfg = { late: Number(kv.debtStages?.late) || 30, heavy: Number(kv.debtStages?.heavy) || 60, target: Number(kv.debtDailyTarget) || 15, auto: kv.teacherDebtAuto === true };
+    D.loading = null;
+  }).catch(() => { D.calls = D.calls || []; D.daily = D.daily || []; D.loading = null; });
+  return D.loading;
+}
+
+// ---------- bosqich ----------
+function daysSince(t) { return t ? Math.floor((Date.now() - new Date(t).getTime()) / 864e5) : null; }
+function stageOf(r) {
+  if (!(r.balance < 0)) return '';
+  const d = daysSince(r.lastPaid);
+  if (d == null || d >= D.cfg.heavy) return 'heavy';
+  if (d >= D.cfg.late) return 'late';
+  return 'current';
+}
+const lastCall = id => (D.calls || []).find(c => c.student_id === id);
+const promsOf = () => window.__eduProm?.list || [];
+
+function workList() {
+  const rows = window.crmEduPay?.rows() || [], br = window.__eduPay?.br || '', td = today();
+  const pmap = new Map();
+  promsOf().forEach(p => { if ((p.status === 'pending' && p.due_date <= td) || p.status === 'broken') if (!pmap.has(p.student_id)) pmap.set(p.student_id, p); });
+  const out = [];
+  for (const r of rows) {
+    if (br && r.brId !== br) continue;
+    if (!(r.balance < 0)) continue;
+    const stage = stageOf(r), p = pmap.get(r.id);
+    if (!p && stage !== 'late' && stage !== 'heavy') continue;
+    const lc = lastCall(r.id);
+    const doneToday = lc && lc.day === td && !(lc.result === 'noanswer' && Date.now() - new Date(lc.created_at).getTime() > 3 * 3600e3);
+    const prio = p ? 0 : stage === 'heavy' ? 1 : 2;
+    out.push({ r, stage, p, lc, doneToday, prio, days: daysSince(r.lastPaid) });
+  }
+  return out.sort((a, b) => (a.doneToday - b.doneToday) || (a.prio - b.prio) || (a.r.balance - b.r.balance));
+}
+
+// ---------- KPI ----------
+function kpi() {
+  const br = window.__eduPay?.br || '';
+  const rows = (D.daily || []).filter(x => x.branch_id === br);
+  const cur = rows[rows.length - 1];
+  const wk = rows.filter(x => x.day <= new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)).pop();
+  const live = workList().filter(x => x.stage === 'late' || x.stage === 'heavy');
+  const cnt = live.length, sum = live.reduce((a, x) => a - x.r.balance, 0);
+  const prevCnt = wk ? wk.late_cnt + wk.heavy_cnt : null, prevSum = wk ? Number(wk.late_sum) + Number(wk.heavy_sum) : null;
+  return { rows, cur, cnt, sum, prevCnt, prevSum, heavy: live.filter(x => x.stage === 'heavy').length };
+}
+function weekCalls() {
+  const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), br = window.__eduPay?.br || '';
+  const c = (D.calls || []).filter(x => x.day >= since && (!br || x.branch_id === br));
+  const by = {}; c.forEach(x => { by[x.result] = (by[x.result] || 0) + 1; });
+  const pr = promsOf().filter(p => p.created_at >= since && (!br || p.branch_id === br));
+  const closed = pr.filter(p => ['kept', 'late', 'broken'].includes(p.status));
+  const ok = closed.filter(p => p.status !== 'broken').length;
+  return { n: c.length, by, promRate: closed.length ? Math.round(ok * 100 / closed.length) : null };
+}
+
+function viewHtml() {
+  if (!D.calls) return '<div class="text-sm font-bold text-slate-500">⏳ Yuklanmoqda…</div>';
+  const td = today(), me = window.crmFinGame?.me ? crmFinGame.me() : '';
+  const list = workList(), k = kpi(), w = weekCalls();
+  const br = window.__eduPay?.br || '';
+  const doneN = (D.calls || []).filter(c => c.day === td && (!br || c.branch_id === br)).length;
+  const pct = Math.min(100, Math.round(doneN * 100 / (D.cfg.target || 1)));
+  const diff = (a, b, f) => b == null ? '' : a === b ? `<span class="text-slate-400">= o‘tgan hafta</span>` : `<span class="${a < b ? 'text-emerald-600' : 'text-rose-600'}">${a < b ? '▼' : '▲'} ${f(Math.abs(a - b))} o‘tgan haftaga nisbatan</span>`;
+  const branches = [...new Map((window.crmEduPay?.rows() || []).map(r => [r.brId, r.brName])).entries()].filter(([id]) => id);
+  const chip = (on, label, js) => `<button onclick="${js}" class="px-3 py-1.5 rounded-xl text-xs font-black border ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}">${label}</button>`;
+  const todo = list.filter(x => !x.doneToday);
+  return `
+  <div class="grid lg:grid-cols-3 gap-3">
+    <div class="lg:col-span-1 rounded-3xl p-4 text-white" style="background:linear-gradient(135deg,#14213D,#22345C)">
+      <div class="text-[10px] font-black uppercase tracking-wider text-orange-300">Asosiy ko‘rsatkich</div>
+      <div class="text-xs font-bold text-slate-300 mt-1">${D.cfg.late}+ kun to‘lamagan qarzdorlar</div>
+      <div class="flex items-end gap-3 mt-1"><div class="text-5xl font-black">${k.cnt}</div><div class="pb-1.5 text-lg font-black text-orange-300">${mln(k.sum)}</div></div>
+      <div class="text-[11px] font-bold mt-1">${diff(k.cnt, k.prevCnt, v => v + ' kishi')}</div>
+      <div class="flex gap-2 mt-3 text-[11px] font-black"><span class="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-200">🔴 Og‘ir: ${k.heavy}</span><span class="px-2 py-1 rounded-lg bg-orange-500/20 text-orange-200">🟠 Kechikkan: ${k.cnt - k.heavy}</span></div>
+      <div class="grid grid-cols-3 gap-2 mt-3 text-center">
+        <div class="rounded-xl bg-white/10 p-2"><div class="text-lg font-black">${w.n}</div><div class="text-[9px] font-bold text-slate-300">qo‘ng‘iroq / hafta</div></div>
+        <div class="rounded-xl bg-white/10 p-2"><div class="text-lg font-black">${w.by.promise || 0}</div><div class="text-[9px] font-bold text-slate-300">va’da olindi</div></div>
+        <div class="rounded-xl bg-white/10 p-2"><div class="text-lg font-black">${w.promRate == null ? '—' : w.promRate + '%'}</div><div class="text-[9px] font-bold text-slate-300">va’da bajarildi</div></div>
+      </div>
+    </div>
+    <div class="lg:col-span-2 rounded-3xl border border-slate-200 bg-white p-4">
+      <div class="flex items-center justify-between"><div class="text-xs font-black text-slate-700">📉 Kechikkan + og‘ir qarz, 30 kun</div><div class="text-[10px] font-bold text-slate-400">${k.rows.length ? 'har soatda yangilanadi' : 'ma’lumot bugundan yig‘ila boshlaydi'}</div></div>
+      <div class="h-[170px] mt-2"><canvas id="ed-chart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="mt-4 rounded-3xl border border-slate-200 bg-white p-4">
+    <div class="flex items-center justify-between gap-3 flex-wrap">
+      <div><div class="text-lg font-black text-slate-900">🎯 Bugungi ish</div><div class="text-[11px] font-bold text-slate-500">Avval va’dasi bugun/buzilganlar, keyin 🔴 og‘ir, keyin 🟠 kechikkan. Natija bosilgach qator pastga tushadi.</div></div>
+      <div class="min-w-[220px]"><div class="flex justify-between text-[11px] font-black"><span>Bugun: ${doneN} / ${D.cfg.target} qo‘ng‘iroq</span><span class="${pct >= 100 ? 'text-emerald-600' : 'text-slate-500'}">${pct >= 100 ? '🏆 Bajarildi' : pct + '%'}</span></div>
+        <div class="h-3 rounded-full bg-slate-100 mt-1 overflow-hidden"><div class="h-full rounded-full" style="width:${pct}%;background:linear-gradient(90deg,#f59e0b,#10b981)"></div></div></div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 mt-3">${chip(!br, 'Hammasi', "crmEduPay.setBr('')")}${branches.map(([id, n]) => chip(br === id, esc(n), `crmEduPay.setBr('${esc(id)}')`)).join('')}
+      <span class="ml-auto text-[11px] font-bold text-slate-500">Qoldi: <b class="text-slate-900">${todo.length}</b> · jami ro‘yxatda ${list.length}${me ? ` · 👤 ${esc(me)}` : ''}</span></div>
+    <div class="mt-3 space-y-2">
+      ${list.slice(0, 120).map(x => rowHtml(x)).join('') || '<div class="py-8 text-center text-slate-400 font-bold">🎉 Bugun qo‘ng‘iroq qilinadigan kechikkan qarzdor yo‘q</div>'}
+    </div>
+  </div>
+  ${crm().role === 'admin' ? settingsHtml() : ''}`;
+}
+function rowHtml(x) {
+  const r = x.r, s = STG[x.stage] || STG.current, lc = x.lc, busy = D.busy[r.id];
+  const btn = (k, extra = '') => `<button ${busy ? 'disabled' : ''} onclick="crmEduDebt.mark('${esc(r.id)}','${k}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-black ${RES[k].cls} ${extra}">${RES[k].ic} ${RES[k].t}</button>`;
+  return `<div class="flex flex-wrap items-center gap-2 p-3 rounded-2xl border ${x.doneToday ? 'border-slate-100 bg-slate-50 opacity-60' : x.p ? 'border-amber-300 bg-amber-50/60' : x.stage === 'heavy' ? 'border-rose-200 bg-white' : 'border-slate-200 bg-white'}">
+    <div class="min-w-[220px] flex-1">
+      <div class="flex items-center gap-2 flex-wrap"><span class="font-black text-sm text-slate-900">${esc(nm(r.full_name))}</span><span class="px-2 py-0.5 rounded-md text-[10px] font-black ${s.cls}">${s.ic} ${s.t}</span>
+        ${x.p ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-black ${x.p.status === 'broken' ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'}">${x.p.status === 'broken' ? '❌ Va’da buzildi' : '📅 Va’da bugun'} · ${som(x.p.amount)}</span>` : ''}</div>
+      <div class="text-[11px] font-bold text-slate-500 mt-0.5">${esc(r.brName)} · ${esc(r.groups || 'guruhsiz')} · <a href="tel:${esc(String(r.phone || '').replace(/[^\d+]/g, ''))}" class="text-sky-700 underline">${esc(r.phone || '—')}</a></div>
+      <div class="text-[11px] font-bold mt-0.5"><span class="text-rose-600">Qarz ${som(-r.balance)}</span> · <span class="text-slate-500">${x.days == null ? 'hech to‘lamagan' : `oxirgi to‘lov ${x.days} kun oldin`}</span>${lc ? ` · <span class="text-slate-400">oxirgi: ${RES[lc.result]?.ic || ''} ${RES[lc.result]?.t || lc.result} (${lc.day === today() ? 'bugun' : lc.day.slice(5).split('-').reverse().join('.')}, ${esc(lc.by_name || '')})</span>` : ''}</div>
+    </div>
+    <div class="flex flex-wrap gap-1.5">
+      ${btn('noanswer')}
+      <button ${busy ? 'disabled' : ''} onclick="crmEduDebt.promise('${esc(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-amber-500 text-white">🤝 Va’da</button>
+      ${btn('refused')}${btn('wrong')}
+      <button onclick="crmEduPay.open('${esc(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-emerald-600 text-white">💰 To‘lov</button>
+    </div>
+  </div>`;
+}
+function settingsHtml() {
+  const c = D.cfg;
+  return `<details class="mt-4 rounded-3xl border border-slate-200 bg-white p-4"><summary class="text-sm font-black text-slate-800 cursor-pointer">⚙️ Qarz tizimi sozlamalari (admin)</summary>
+    <div class="grid sm:grid-cols-3 gap-3 mt-3 text-xs font-bold">
+      <label>🟠 Kechikkan, kundan<input id="ed-late" type="number" min="7" max="120" value="${c.late}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></label>
+      <label>🔴 Og‘ir, kundan<input id="ed-heavy" type="number" min="14" max="365" value="${c.heavy}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></label>
+      <label>🎯 Kunlik qo‘ng‘iroq maqsadi<input id="ed-target" type="number" min="1" max="200" value="${c.target}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></label>
+    </div>
+    <button onclick="crmEduDebt.saveCfg()" class="mt-3 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-black">💾 Saqlash</button>
+    <div class="mt-4 pt-4 border-t border-slate-100">
+      <div class="text-sm font-black">👩‍🏫 O‘qituvchilarga haftalik ro‘yxat</div>
+      <div class="text-[11px] font-bold text-slate-500 mt-1">Har dushanba 09:30 da har o‘qituvchiga faqat o‘z guruhidagi kechikkan qarzdorlar (summasiz, kunlar bilan) Telegram bot orqali ketadi. Ota-onalarga hech narsa yuborilmaydi.</div>
+      <label class="mt-2 flex items-center gap-2 text-xs font-black"><input type="checkbox" ${c.auto ? 'checked' : ''} onchange="crmEduDebt.setAuto(this.checked)"> Har dushanba avtomatik yuborilsin ${c.auto ? '<span class="text-emerald-600">— yoqilgan</span>' : '<span class="text-slate-400">— o‘chiq</span>'}</label>
+      <div class="flex flex-wrap gap-2 mt-2">
+        <button onclick="crmEduDebt.teachers('test')" class="px-3 py-2 rounded-xl bg-sky-100 text-sky-800 text-xs font-black">🧪 Sinov: faqat menga namuna</button>
+        <button onclick="crmEduDebt.teachers('send')" class="px-3 py-2 rounded-xl bg-orange-500 text-white text-xs font-black">📤 Hozir hamma o‘qituvchiga yubor</button>
+      </div>
+      <div id="ed-tres" class="mt-2 text-[11px] font-bold text-slate-600"></div>
+    </div></details>`;
+}
+function afterDraw() {
+  const cv = document.getElementById('ed-chart'); if (!cv || !window.Chart) return;
+  const k = kpi(), rows = k.rows.slice(-30);
+  D.chart?.destroy?.();
+  const lab = rows.map(x => x.day.slice(5).split('-').reverse().join('.'));
+  D.chart = new Chart(cv, {
+    type: 'line',
+    data: { labels: lab.length ? lab : ['bugun'], datasets: [
+      { label: '🔴 Og‘ir', data: rows.length ? rows.map(x => Number(x.heavy_sum)) : [0], borderColor: '#B8402F', backgroundColor: 'rgba(184,64,47,.15)', fill: true, borderWidth: 2, pointRadius: 2, tension: .3, stack: 's' },
+      { label: '🟠 Kechikkan', data: rows.length ? rows.map(x => Number(x.late_sum)) : [0], borderColor: '#E8772E', backgroundColor: 'rgba(232,119,46,.15)', fill: true, borderWidth: 2, pointRadius: 2, tension: .3, stack: 's' }
+    ] },
+    options: { maintainAspectRatio: false, animation: { duration: 400 }, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { labels: { boxWidth: 10, font: { size: 10, weight: 'bold' } } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${som(c.raw)} so‘m` } } },
+      scales: { x: { grid: { display: false }, ticks: { font: { size: 9 }, maxTicksLimit: 8 } }, y: { stacked: true, grid: { color: '#f1f5f9' }, ticks: { font: { size: 9 }, callback: v => v >= 1e6 ? v / 1e6 + 'M' : v >= 1e3 ? v / 1e3 + 'k' : v } } } }
+  });
+}
+
+async function logCall(row, result, note = '') {
+  const h = H(), by = window.crmFinGame?.me ? crmFinGame.me() : (h.byCur?.(row.brId)?.name || 'Admin');
+  const rec = { student_id: row.id, full_name: row.full_name, branch_id: row.brId, stage: stageOf(row) || null, result, note: note || null, by_name: by, debt: Math.max(0, -Math.round(row.balance)) };
+  const { data, error } = await crm().sb.from('crm_debt_calls').insert(rec).select('*').maybeSingle();
+  if (error) throw new Error(error.message);
+  D.calls = [data || { ...rec, day: today(), created_at: new Date().toISOString() }, ...(D.calls || [])];
+  return data;
+}
+
+window.crmEduDebt = {
+  load, viewHtml, afterDraw, stageOf,
+  calls: () => D.calls || [],
+  async mark(id, result) {
+    const row = (window.crmEduPay?.rows() || []).find(r => r.id === id); if (!row || D.busy[id]) return;
+    let note = '';
+    if (result === 'refused') { note = prompt('Sabab (ixtiyoriy):', '') || ''; }
+    D.busy[id] = true; window.crmEduPay?.redraw();
+    try { await logCall(row, result, note); H().toast?.(`${RES[result].ic} ${nm(row.full_name)} — ${RES[result].t}`, '✅'); }
+    catch (e) { H().toast?.('Yozilmadi: ' + e.message, '⚠️'); }
+    delete D.busy[id]; window.crmEduPay?.redraw();
+  },
+  promise(id) { D.pendingPromise = id; window.crmEduPromise?.open(id); },
+  // edupromise.js saqlagach chaqiradi
+  async onPromise(row) {
+    if (!row) return;
+    const full = (window.crmEduPay?.rows() || []).find(r => r.id === row.id) || row;
+    try { await logCall(full, 'promise'); } catch { /* jurnal bo'lmasa ham va'da saqlangan */ }
+    D.pendingPromise = null; window.crmEduPay?.redraw();
+  },
+  async onPaid(row) { try { await logCall(row, 'paid'); } catch { /* */ } },
+  async saveCfg() {
+    const late = Number(document.getElementById('ed-late')?.value) || 30, heavy = Number(document.getElementById('ed-heavy')?.value) || 60, target = Number(document.getElementById('ed-target')?.value) || 15;
+    if (heavy <= late) return H().toast?.('Og‘ir chegarasi kechikkandan katta bo‘lishi kerak', '⚠️');
+    const { error } = await crm().sb.from('crm_settings').upsert([{ key: 'debtStages', value: { late, heavy } }, { key: 'debtDailyTarget', value: target }]);
+    if (error) return H().toast?.(error.message, '⚠️');
+    D.cfg = { ...D.cfg, late, heavy, target };
+    crm().sb.rpc('crm_debt_snapshot').then(() => load(true)).then(() => window.crmEduPay?.redraw());
+    H().toast?.('Sozlamalar saqlandi', '💾'); window.crmEduPay?.redraw();
+  },
+  async setAuto(v) {
+    if (v && !confirm('Har dushanba 09:30 da barcha o‘qituvchilarga o‘z guruhidagi kechikkan qarzdorlar ro‘yxati yuboriladi. Yoqilsinmi?')) return window.crmEduPay?.redraw();
+    const { error } = await crm().sb.from('crm_settings').upsert({ key: 'teacherDebtAuto', value: !!v });
+    if (error) return H().toast?.(error.message, '⚠️');
+    D.cfg.auto = !!v; window.crmEduPay?.redraw();
+  },
+  async teachers(mode) {
+    if (mode === 'send' && !confirm('Hozir barcha o‘qituvchilarga ro‘yxat yuborilsinmi? (ota-onalarga emas)')) return;
+    const el = document.getElementById('ed-tres'); if (el) el.textContent = '⏳ Tayyorlanmoqda…';
+    const res = window.crmInvoke ? (await crmInvoke('bot-jobs', { action: 'teacherdebts', mode })).data : null;
+    if (!el) return;
+    if (!res?.ok) { el.textContent = '⚠️ ' + (res?.error || 'Xatolik'); return; }
+    el.innerHTML = `${mode === 'test' ? '🧪 Namuna Telegram’ingizga yuborildi.' : `📤 Yuborildi: <b>${res.sent}</b>, yetmadi: ${res.missing?.length || 0}.`} Jami ${res.students} o‘quvchi, ${res.teachers} o‘qituvchi.<div class="mt-1 flex flex-wrap gap-1">${(res.preview || []).map(t => `<span class="px-2 py-0.5 rounded-md ${t.bot ? 'bg-slate-100' : 'bg-rose-50 text-rose-700'}">${esc(t.teacher)}: ${t.count}${t.bot ? '' : ' · bot yo‘q'}</span>`).join('')}</div>`;
+  }
+};

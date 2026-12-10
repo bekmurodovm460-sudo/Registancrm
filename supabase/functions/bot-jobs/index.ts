@@ -343,6 +343,66 @@ async function birthdays(force = false) {
   return { today: tod.length, tomorrow: tom.length, sent: to.size };
 }
 
+// 👩‍🏫 Dushanba 09:30 dan keyin (bir marta) — har o'qituvchiga faqat o'z guruhidagi kechikkan qarzdorlar (summasiz, kunlar bilan).
+//   Faqat xodimlarga; ota-onalarga hech narsa ketmaydi. crm_settings.teacherDebtAuto = true bo'lmaguncha avtomatik yubormaydi.
+//   mode: 'auto' (cron), 'test' (faqat adminlarga namuna), 'send' (hozir hamma o'qituvchiga)
+const DAY_UZ = (d: number | null) => d == null ? 'hech to‘lamagan' : `${d} kun`;
+function teacherDebtText(t: { teacher: string; students: any[] }) {
+  const lines = t.students.slice(0, 40).map((s, i) => `${i + 1}. ${esc(s.name)} · ${esc(s.group)} · ${s.stage === 'heavy' ? '🔴' : '🟠'} ${DAY_UZ(s.days)}`);
+  return `👩‍🏫 <b>${esc(t.teacher)}</b>, guruhingizda to‘lovi kechikkan o‘quvchilar: <b>${t.students.length} ta</b>\n\n${lines.join('\n')}${t.students.length > 40 ? `\n… yana ${t.students.length - 40} ta` : ''}\n\n<i>Iltimos, dars oxirida bolaga yoki ota-onaga muloyim eslatib qo‘ying: “To‘lov bo‘yicha moliya bo‘limiga uchrashib keting”. Rahmat!</i>`;
+}
+async function teacherDebts(mode: 'auto' | 'test' | 'send') {
+  const token = await getSecret('edu_bot_token');
+  if (!token) return { skipped: 'no token' };
+  const local = new Date(Date.now() + 5 * 3600_000), today = local.toISOString().slice(0, 10);
+  if (mode === 'auto') {
+    if (!(await getSetting<boolean>('teacherDebtAuto', false))) return { skipped: 'o‘chirilgan' };
+    if (local.getUTCDay() !== 1 || local.getUTCHours() * 60 + local.getUTCMinutes() < 9 * 60 + 30) return { skipped: 'vaqti emas' };
+    if ((await getSetting<string>('eduTeacherDebtSent', '')) === today) return { skipped: 'sent' };
+    await admin.from('crm_settings').upsert({ key: 'eduTeacherDebtSent', value: today });
+  }
+  const { data: brs } = await admin.from('crm_debt_daily').select('branch_id,day').neq('branch_id', '').order('day', { ascending: false }).limit(10);
+  const branchIds = [...new Set((brs || []).map(b => String(b.branch_id)))];
+  const T = new Map<string, { teacherId: string; teacher: string; students: any[] }>();
+  const errors: string[] = [];
+  for (const bid of branchIds.length ? branchIds : ['']) {
+    const r = await eduCall('debtByTeacher', bid ? { branchId: bid } : {});
+    if (!r?.ok) { errors.push(String(r?.error || 'xato')); continue; }
+    for (const t of r.teachers || []) {
+      const cur = T.get(t.teacherId) || T.set(t.teacherId, { teacherId: t.teacherId, teacher: t.teacher, students: [] }).get(t.teacherId)!;
+      for (const s of t.students) if (!cur.students.some(x => x.id === s.id && x.group === s.group)) cur.students.push(s);
+    }
+  }
+  const teachers = [...T.values()].filter(t => t.teacherId !== 'none' && t.students.length).sort((a, b) => b.students.length - a.students.length);
+  const { data: users } = await admin.from('crm_edu_bot_users').select('tg_id,employee_id,full_name').eq('role', 'teacher');
+  const tgOf = new Map((users || []).filter(u => u.employee_id).map(u => [String(u.employee_id), u.tg_id]));
+  const [ids, chat, { data: tops }] = await Promise.all([
+    getSetting<any[]>('botAdmins', []), getSecret('telegram_admin_chat_id'),
+    admin.from('crm_edu_bot_users').select('tg_id').in('role', ['top', 'director'])
+  ]);
+  const bosses = new Set<string>([...(ids || []).map(String), String(chat || ''), ...(mode === 'test' ? [] : (tops || []).map(u => String(u.tg_id)))].filter(Boolean));
+  let sent = 0; const missing: string[] = [];
+  if (mode !== 'test') {
+    for (const t of teachers) {
+      const to = tgOf.get(t.teacherId);
+      if (!to) { missing.push(t.teacher); continue; }
+      const ok = await tg(token, 'sendMessage', { chat_id: to, parse_mode: 'HTML', text: teacherDebtText(t) }).then(() => true, () => false);
+      if (ok) sent++; else missing.push(t.teacher);
+      await sleep(60);
+    }
+  }
+  const total = teachers.reduce((a, t) => a + t.students.length, 0);
+  const head = mode === 'test'
+    ? `🧪 <b>Sinov: o‘qituvchilarga haftalik qarzdorlar ro‘yxati</b>\n(hech kimga yuborilmadi — faqat sizga namuna)`
+    : `👩‍🏫 <b>O‘qituvchilarga qarzdorlar ro‘yxati yuborildi</b>`;
+  const summary = `${head}\n\n${teachers.map(t => `• ${esc(t.teacher)} — ${t.students.length} ta${tgOf.get(t.teacherId) ? '' : ' ⚠️ bot ulanmagan'}`).join('\n') || 'Kechikkan qarzdor yo‘q 🎉'}\n\nJami: <b>${total}</b> o‘quvchi, ${teachers.length} o‘qituvchi${mode !== 'test' ? `\nYuborildi: ${sent} · yetmadi: ${missing.length}` : ''}${errors.length ? `\n⚠️ ${esc(errors.join('; ')).slice(0, 300)}` : ''}`;
+  for (const id of bosses) {
+    await tg(token, 'sendMessage', { chat_id: id, parse_mode: 'HTML', text: summary }).catch(() => {});
+    if (mode === 'test' && teachers[0]) await tg(token, 'sendMessage', { chat_id: id, parse_mode: 'HTML', text: `Namuna (${esc(teachers[0].teacher)} oladigan xabar):\n\n${teacherDebtText(teachers[0])}` }).catch(() => {});
+  }
+  return { mode, teachers: teachers.length, students: total, sent, missing, errors, preview: teachers.slice(0, 50).map(t => ({ teacher: t.teacher, count: t.students.length, bot: tgOf.has(t.teacherId) })) };
+}
+
 // 📅 Dushanba va 🗓 oyning 1-sanasi 09:00 dan keyin — rahbarga (va topga) haftalik/oylik yakun (edu-bot yasaydi)
 async function periodicReports(force?: 'week' | 'month') {
   const tz = 5 * 3600_000, local = new Date(Date.now() + tz);
@@ -458,6 +518,7 @@ Deno.serve(async req => {
         const periodic = await periodicReports().catch(e => ({ error: String(e) }));
         const paydates = await payDates().catch(e => ({ error: String(e) }));
         const bdays = await birthdays().catch(e => ({ error: String(e) }));
+        const teacherDebt = await teacherDebts('auto').catch(e => ({ error: String(e) }));
         // 📞 Call center: Edutizimga qo'shilgan o'quvchi guruhda aktiv bo'lsa — operatorga xabar (edu-bot o'zi 20 daqiqada bir tekshiradi)
         const calls = await eduBotInternal({ action: 'callTrack' }).catch(e => ({ error: String(e) }));
         // 💳 Kitob qarzlari: muddati kelganlar — top menejerga kuniga bir marta
@@ -468,7 +529,12 @@ Deno.serve(async req => {
         const stale = new Date(Date.now() - 3 * 60_000).toISOString();
         const { data: stuck } = await admin.from('crm_broadcasts').select('id').in('status', ['queued', 'sending']).lt('updated_at', stale).limit(3);
         for (const b of stuck || []) EdgeRuntime.waitUntil(work(Number(b.id)));
-        return json({ ok: true, reminders, tasks, daily, inkassa, periodic, paydates, bdays, calls, bookDebts, fin, resumed: (stuck || []).length });
+        return json({ ok: true, reminders, tasks, daily, inkassa, periodic, paydates, bdays, teacherDebt, calls, bookDebts, fin, resumed: (stuck || []).length });
+      }
+      case 'teacherdebts': {
+        if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+        const mode = body.mode === 'send' ? 'send' : 'test';
+        return json({ ok: true, ...(await teacherDebts(mode)) });
       }
       case 'birthdays': {
         if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);

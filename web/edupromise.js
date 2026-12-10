@@ -291,6 +291,8 @@ window.crmEduPromise = {
     if (res.promise) { Q.list = [res.promise, ...(Q.list || []).filter(p => !(p.student_id === c.row.id && p.status === 'pending'))]; }
     confetti(90);
     h.toast(`🤝 Va’da: ${nm(c.row.full_name)} · ${dlabel(c.date)} · ${som(c.amount)} so‘m · +${XP.take} XP${c.writeEdu ? (res.eduOk ? ' · 🔗 Edutizimga yozildi' : res.dry ? ' · (sinov)' : ' · ⚠️ Edutizimga yozilmadi: ' + (res.eduError || '')) : ''}`, '✅');
+    const saved = c.row;
     Q.cur = null; drawModal(); window.crmEduPay?.redraw();
+    if (window.__eduDebt?.pendingPromise === saved.id) window.crmEduDebt?.onPromise(saved);
   }
 };
