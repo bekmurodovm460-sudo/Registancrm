@@ -408,7 +408,62 @@ async function logCall(row, result, note = '') {
   return data;
 }
 
-window.crmEduDebt = { goalHtml,
+// 🔒 QATTIQ REJIM: 90% maqsad — doimiy qizil chiziq + har kuni majburiy tasdiq
+function myPlan() {
+  const A = deadlineInfo(); if (!A || A.needAll <= 0) return null;
+  const who = curWho() || (crm().role === 'finance' ? crm().profile?.full_name || '' : '');
+  const p = who ? (A.per || []).find(x => x.name === who) : null;
+  const perDay = p ? p.perDay : A.needAll / A.days, nMin = p ? Math.ceil(p.nMin / Math.max(1, A.days)) : Math.ceil(A.nMin / Math.max(1, A.days));
+  const got = (D.payToday || []).filter(x => !who || x.by_name === who).reduce((a, x) => a + (Number(x.amount) || 0), 0);
+  const n = new Date(Date.now() + 5 * 3600e3), hr = n.getUTCHours() + n.getUTCMinutes() / 60;
+  const frac = Math.min(1, Math.max(0.05, (hr - 9) / 10)), exp = perDay * frac;
+  const st = got >= perDay ? ['🟢', 'Bugungi ulush bajarildi', '#059669'] : got >= exp ? ['🟢', 'Reja bo‘yicha', '#059669'] : got >= exp * 0.6 ? ['🟡', 'Biroz orqada', '#d97706'] : ['🔴', 'ORQADA', '#dc2626'];
+  return { A, who, perDay, nMin: Math.max(1, nMin), got, st };
+}
+function strictBarHtml() {
+  const m = myPlan(); if (!m) return '';
+  const d = new Date(m.A.date + 'T12:00:00'), dTxt = `${d.getDate()}-${['yan', 'fev', 'mar', 'apr', 'may', 'iyun', 'iyul', 'avg', 'sen', 'okt', 'noy', 'dek'][d.getMonth()]}`;
+  const pct = Math.min(100, Math.round(m.got * 100 / Math.max(1, m.perDay)));
+  return `<div style="position:sticky;top:0;z-index:30;margin:-4px 0 12px;border-radius:16px;padding:8px 12px;color:#fff;background:${m.st[0] === '🟢' ? 'linear-gradient(90deg,#065f46,#059669)' : m.st[0] === '🟡' ? 'linear-gradient(90deg,#92400e,#d97706)' : 'linear-gradient(90deg,#7f1d1d,#dc2626)'};box-shadow:0 8px 20px -10px rgba(0,0,0,.5)">
+    <div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:12px;font-weight:900">
+      <span>🏁 ${dTxt}gacha ${m.A.pct}%</span><span>· ${m.A.closedPct.toFixed(1)}% yopildi</span><span>· ${m.A.days} ish kuni</span><span>· ${m.st[0]} ${m.st[1]}</span>
+      <span style="margin-left:auto">${m.who ? 'Sizga' : 'Jamoaga'} bugun: ${mln(m.perDay)} · bajarildi ${mln(m.got)} (${pct}%)</span></div>
+    <div style="height:5px;border-radius:9px;background:rgba(255,255,255,.25);margin-top:5px;overflow:hidden"><div style="height:100%;width:${pct}%;background:#fff;border-radius:9px"></div></div></div>`;
+}
+async function strictCheck() {
+  if (crm().role !== 'finance' || D.strictBusy || document.getElementById('fs-lock')) return;
+  const m = myPlan(); if (!m || !m.who) return;
+  const key = 'finCommit:' + today() + ':' + m.who;
+  try { if (localStorage.getItem(key)) return; } catch { /* */ }
+  D.strictBusy = true;
+  const { data } = await crm().sb.from('crm_fin_commit').select('amount').eq('day', today()).eq('who', m.who).maybeSingle();
+  D.strictBusy = false;
+  if (data) { try { localStorage.setItem(key, '1'); } catch { /* */ } return; }
+  const min = Math.ceil(m.perDay / 50000) * 50000;
+  const el = document.createElement('div'); el.id = 'fs-lock';
+  el.style.cssText = 'position:fixed;inset:0;z-index:200;background:rgba(2,6,23,.85);backdrop-filter:blur(6px);display:grid;place-items:center;padding:16px';
+  el.innerHTML = `<div style="width:100%;max-width:460px;border-radius:24px;padding:22px;color:#fff;background:linear-gradient(135deg,#1e1b4b,#7f1d1d)">
+    <div style="font-size:11px;font-weight:900;letter-spacing:.1em;opacity:.8">🔒 QATTIQ REJIM · ${esc(m.who)}</div>
+    <div style="font-size:24px;font-weight:900;margin-top:4px">🏁 ${m.A.date.slice(8)}-dekabrgacha ${m.A.pct}% yopamiz</div>
+    <div style="font-size:13px;font-weight:700;opacity:.9;margin-top:4px">Hozir ${m.A.closedPct.toFixed(1)}% yopildi · ${m.A.days} ish kuni qoldi · yana ${mln(m.A.needAll)} kerak</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px">
+      <div style="background:rgba(255,255,255,.12);border-radius:14px;padding:10px"><div style="font-size:22px;font-weight:900;color:#fcd34d">${mln(m.perDay)}</div><div style="font-size:11px;font-weight:800;opacity:.85">bugun SIZNING ulushingiz</div></div>
+      <div style="background:rgba(255,255,255,.12);border-radius:14px;padding:10px"><div style="font-size:22px;font-weight:900;color:#fcd34d">${m.nMin} ta</div><div style="font-size:11px;font-weight:800;opacity:.85">kamida o‘quvchi to‘liq yopsin</div></div></div>
+    <label style="display:block;font-size:12px;font-weight:900;margin-top:14px">✍️ Bugun men kamida shuncha yig‘aman (so‘m):</label>
+    <input id="fs-amt" inputmode="numeric" style="width:100%;margin-top:6px;border-radius:12px;padding:10px 12px;font-size:18px;font-weight:900;color:#0f172a" placeholder="${som(min)}">
+    <div id="fs-err" style="font-size:12px;font-weight:800;color:#fca5a5;margin-top:4px;min-height:16px"></div>
+    <button id="fs-ok" style="width:100%;margin-top:8px;border-radius:14px;padding:12px;font-size:15px;font-weight:900;background:#fcd34d;color:#422006">✅ Tushundim — bugun shuni qilaman</button></div>`;
+  document.body.appendChild(el);
+  el.querySelector('#fs-ok').onclick = async () => {
+    const v = Number(String(el.querySelector('#fs-amt').value).replace(/\D/g, '')) || 0, err = el.querySelector('#fs-err');
+    if (v < min) { err.textContent = `Kamida ${som(min)} so‘m — bu sizning bugungi ulushingiz`; return; }
+    const { error } = await crm().sb.from('crm_fin_commit').insert({ who: m.who, amount: v, plan: Math.round(m.perDay) });
+    if (error && !/duplicate/i.test(error.message)) { err.textContent = error.message; return; }
+    try { localStorage.setItem(key, '1'); } catch { /* */ }
+    el.remove(); H().toast?.(`💪 Va’da qabul qilindi: ${som(v)} so‘m`, '🏁');
+  };
+}
+window.crmEduDebt = { goalHtml, strictBarHtml, strictCheck,
   refreshStaff, assignAll(rows) { ensureAssign(rows || allRows()); }, whoOf, split: isSplit, who: curWho, whoBarHtml,
   setWho(n) { if (crm().role === 'finance') return; D.who = typeof n === 'number' ? (D.staff || [])[n] || '' : n; window.crmEduPay?.redraw(); },
   async moveTo(id) {
@@ -451,7 +506,7 @@ window.crmEduDebt = { goalHtml,
     crm().sb.rpc('crm_debt_snapshot').then(() => {}, () => {});
     D.goal = val; H().toast?.(amt ? `🎯 Maqsad: ${som(amt)} so‘m${always ? ' (har kun)' : ' (bugun)'}` : '🤖 Avtomatik maqsad', '✅'); window.crmEduPay?.redraw();
   },
-  onPayAmount(row, amount) { (D.payToday = D.payToday || []).unshift({ student_id: row.id, branch_id: row.brId, amount, created_at: new Date().toISOString() }); }, hasPlan, monthName,
+  onPayAmount(row, amount) { (D.payToday = D.payToday || []).unshift({ student_id: row.id, branch_id: row.brId, amount, by_name: crm().profile?.full_name || '', created_at: new Date().toISOString() }); }, hasPlan, monthName,
   load, viewHtml, afterDraw, stageOf,
   calls: () => D.calls || [],
   staff: () => D.staff || [],
