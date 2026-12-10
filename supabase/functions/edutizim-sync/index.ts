@@ -1089,11 +1089,11 @@ Deno.serve(async req => {
     const branches: { id: string; name: string }[] = auth.branches.map((b: any) => ({ id: String(b._id), name: b.name }));
     if (body.action === 'test') return json({ ok: true, branches });
     // 'cron' roli = ichki chaqiruv (pg_cron yoki Telegram bot admin bo'limi, x-cron-secret bilan)
-    if (['meta', 'pushLead', 'pushTrial', 'kassaMeta', 'kassaPay', 'promise', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'debtByTeacher', 'smsMeta', 'sendSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice', 'paymentDates', 'studentTxMany', 'mustPayMany', 'employeeGet', 'studentGetMany', 'regPhones'].includes(body.action)) {
+    if (['meta', 'pushLead', 'pushTrial', 'kassaMeta', 'kassaPay', 'promise', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'debtByTeacher', 'smsMeta', 'sendSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice', 'paymentDates', 'studentTxMany', 'mustPayMany', 'mustSync', 'employeeGet', 'studentGetMany', 'regPhones'].includes(body.action)) {
       let br = body.branchId ? branches.find(b => b.id === body.branchId) : branches[0];
       // Asosiy akkaunt ko'rmaydigan filial (masalan Imperial) — shu filial biriktirilgan shaxsiy akkaunt orqali (faqat o'qish va SMS)
       if (!br && ['pushTrial', 'kassaPay', 'promise'].includes(body.action) && personal) throw new Error('Tanlangan xodim akkauntida bu filial yo‘q');
-      if (!br && body.branchId && ['kassaMeta', 'kassaTx', 'teacherReport', 'debtByTeacher', 'smsMeta', 'sendSms', 'studentTxMany', 'mustPayMany', 'absences', 'absenceRisk', 'read', 'commentsFor', 'comment', 'pushTrial'].includes(body.action)) {
+      if (!br && body.branchId && ['kassaMeta', 'kassaTx', 'teacherReport', 'debtByTeacher', 'smsMeta', 'sendSms', 'studentTxMany', 'mustPayMany', 'mustSync', 'absences', 'absenceRisk', 'read', 'commentsFor', 'comment', 'pushTrial'].includes(body.action)) {
         const { data: accs } = await admin.from('crm_edu_accounts').select('phone,password,branches').eq('ok', true).not('branches', 'is', null);
         const acc = (accs || []).find((a: any) => ((a.branches || []) as any[]).some((b: any) => String(b?.id) === String(body.branchId)));
         if (acc) {
