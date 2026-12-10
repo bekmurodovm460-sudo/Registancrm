@@ -20,7 +20,7 @@ const call = async (body) => {
 const MONTHS = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentyabr', 'Oktyabr', 'Noyabr', 'Dekabr'];
 const MAIN = { phone: '', name: 'Asosiy akkaunt' };
 
-const P = window.__eduPay = window.__eduPay || { rows: null, q: '', br: LS.get('epBr', ''), debtOnly: true, meta: {}, accs: null, paid: {}, cur: null, busy: false };
+const P = window.__eduPay = window.__eduPay || { rows: null, q: '', br: LS.get('epBr', ''), debtOnly: false, meta: {}, accs: null, paid: {}, cur: null, busy: false };
 
 async function loadRows() {
   const out = [];
@@ -67,8 +67,13 @@ function listHtml() {
   const nm = r => (window.crmPlainName ? (crmPlainName(r.full_name) || r.full_name) : r.full_name);
   const scope = P.rows.filter(r => !P.br || r.brId === P.br);
   const debtors = scope.filter(r => r.balance < 0);
-  const list = scope.filter(r => (!P.debtOnly || r.balance < 0) && (!P.stage || window.crmEduDebt?.stageOf(r) === P.stage) && (!q || `${r.full_name} ${nm(r)} ${r.phone} ${r.groups}`.toLowerCase().includes(q)))
-    .sort((a, b) => a.balance - b.balance);
+  const BIG = window.crmEduDebt?.bigMin ? crmEduDebt.bigMin() : 200000;
+  const catOf = r => r.balance >= 0 ? 'paid' : -r.balance < BIG ? 'small' : 'big';
+  const cats = { paid: [], small: [], big: [] }; scope.forEach(r => cats[catOf(r)].push(r));
+  const csum = a => -a.reduce((x, r) => x + Math.min(0, r.balance), 0);
+  const pctOf = a => scope.length ? Math.round(a.length * 100 / scope.length) : 0;
+  const list = scope.filter(r => (P.cat ? catOf(r) === P.cat : (!P.debtOnly || r.balance < 0)) && (!P.stage || window.crmEduDebt?.stageOf(r) === P.stage) && (!q || `${r.full_name} ${nm(r)} ${r.phone} ${r.groups}`.toLowerCase().includes(q)))
+    .sort((a, b) => P.cat === 'paid' ? b.balance - a.balance : a.balance - b.balance);
   const chip = (on, label, js) => `<button onclick="${js}" class="px-3 py-1.5 rounded-xl text-xs font-black border ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}">${label}</button>`;
   return game + tabs + `
     <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -81,6 +86,15 @@ function listHtml() {
       <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200"><div class="text-[10px] font-black uppercase text-rose-600">Jami qarz</div><div class="text-xl font-black text-rose-700">${som(-debtors.reduce((a, r) => a + r.balance, 0))}</div></div>
       ${window.crmEduDebt?.dueOf ? `<div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200"><div class="text-[10px] font-black uppercase text-emerald-700">${crmEduDebt.monthName()} oxirigacha</div><div class="text-xl font-black text-emerald-800">${som(scope.reduce((a, r) => a + (crmEduDebt.dueOf(r) || 0), 0))}</div></div>` : ''}
     </div>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
+      ${[['paid', '✅ To‘laganlar', 'qarzi yo‘q', 'emerald'], ['small', '🟡 Mayda qarzdorlar', `${som(BIG)} dan kam`, 'amber'], ['big', '🔴 Katta qarzdorlar', `${som(BIG)} va undan ko‘p`, 'rose']].map(([k, t, sub, c]) => `
+      <button onclick="crmEduPay.setCat('${k}')" class="text-left p-3 rounded-2xl border-2 ${P.cat === k ? `border-${c}-500 bg-${c}-50 ring-2 ring-${c}-200` : `border-${c}-200 bg-white`}">
+        <div class="flex items-center justify-between"><span class="text-xs font-black text-${c}-700">${t}</span><span class="text-[10px] font-black text-slate-400">${pctOf(cats[k])}%</span></div>
+        <div class="flex items-end gap-2 mt-1"><span class="text-2xl font-black text-slate-900">${cats[k].length}</span><span class="pb-1 text-[11px] font-bold text-slate-500">${k === 'paid' ? sub : `${sub} · qarz ${som(csum(cats[k]))}`}</span></div>
+        <div class="h-1.5 rounded-full bg-slate-100 mt-2 overflow-hidden"><div class="h-full bg-${c}-500" style="width:${pctOf(cats[k])}%"></div></div>
+      </button>`).join('')}
+    </div>
+    ${P.cat ? `<div class="mt-2 text-[11px] font-bold text-slate-500">Filtr: <b>${{ paid: '✅ To‘laganlar', small: '🟡 Mayda qarzdorlar', big: '🔴 Katta qarzdorlar' }[P.cat]}</b> · ${list.length} ta <button onclick="crmEduPay.setCat('')" class="ml-1 px-2 py-0.5 rounded-lg bg-slate-100 font-black">✕ olib tashlash</button></div>` : ''}
     <div class="flex flex-wrap items-center gap-2 mt-3">
       ${chip(!P.br, 'Hammasi', "crmEduPay.setBr('')")}
       ${branches.map(([id, n]) => chip(P.br === id, esc(n), `crmEduPay.setBr('${esc(id)}')`)).join('')}
@@ -181,8 +195,9 @@ window.crmEduPay = {
   rows: () => P.rows || [],
   helpers: { call, esc, som, LS, toast, byList, byCur, loadAccs, accsReady: () => !!P.accs },
   setBr(id) { P.br = id; LS.set('epBr', id); draw(); },
-  setDebt(v) { P.debtOnly = v; draw(); },
-  setStage(v) { P.stage = v; if (v) P.debtOnly = true; draw(); },
+  setDebt(v) { P.debtOnly = v; P.cat = ''; draw(); },
+  setCat(v) { P.cat = P.cat === v ? '' : v; if (P.cat) P.stage = ''; draw(); },
+  setStage(v) { P.stage = v; if (v) { P.debtOnly = true; if (P.cat === 'paid') P.cat = ''; } draw(); },
   search(v) { P.q = v; draw(); const i = document.getElementById('ep-q'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } },
   async open(id) {
     const row = (P.rows || []).find(r => r.id === id);

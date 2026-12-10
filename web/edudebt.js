@@ -26,7 +26,7 @@ const STG = {
   current: { t: 'Joriy', ic: '🟡', cls: 'bg-yellow-50 text-yellow-700' }
 };
 
-const D = window.__eduDebt = window.__eduDebt || { calls: null, daily: null, cfg: { late: 30, heavy: 60, min: 50000, target: 15, auto: false }, loading: null, busy: {}, chart: null };
+const D = window.__eduDebt = window.__eduDebt || { calls: null, daily: null, cfg: { late: 30, heavy: 60, min: 50000, big: 200000, target: 15, auto: false }, loading: null, busy: {}, chart: null };
 
 async function load(force = false) {
   const sb = crm().sb; if (!sb || !['admin', 'finance'].includes(crm().role)) return;
@@ -42,7 +42,7 @@ async function load(force = false) {
     D.left = new Map((ml?.data || []).map(x => [x.student_id, Number(x.left_sum) || 0]));
     D.calls = c.data || []; D.daily = d.data || [];
     const kv = Object.fromEntries((s.data || []).map(r => [r.key, r.value]));
-    D.cfg = { late: Number(kv.debtStages?.late) || 30, heavy: Number(kv.debtStages?.heavy) || 60, min: kv.debtStages?.min != null ? Number(kv.debtStages.min) : 50000, target: Number(kv.debtDailyTarget) || 15, auto: kv.teacherDebtAuto === true };
+    D.cfg = { late: Number(kv.debtStages?.late) || 30, heavy: Number(kv.debtStages?.heavy) || 60, min: kv.debtStages?.min != null ? Number(kv.debtStages.min) : 50000, big: Number(kv.debtStages?.big) || 200000, target: Number(kv.debtDailyTarget) || 15, auto: kv.teacherDebtAuto === true };
     D.loading = null;
   }).catch(() => { D.calls = D.calls || []; D.daily = D.daily || []; D.loading = null; });
   return D.loading;
@@ -179,6 +179,7 @@ function settingsHtml() {
     <div class="grid sm:grid-cols-4 gap-3 mt-3 text-xs font-bold">
       <label>🟠 Kechikkan, kundan<input id="ed-late" type="number" min="7" max="120" value="${c.late}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></label>
       <label>🔴 Og‘ir, kundan<input id="ed-heavy" type="number" min="14" max="365" value="${c.heavy}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></label>
+      <label>🔴 Katta qarzdor chegarasi (so‘m)<input id="ed-big" type="number" min="0" step="10000" value="${c.big}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></label>
       <label>💵 Eng kam qarz (undan kami — joriy)<input id="ed-min" type="number" min="0" step="10000" value="${c.min}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></label>
       <label>🎯 Kunlik qo‘ng‘iroq maqsadi<input id="ed-target" type="number" min="1" max="200" value="${c.target}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></label>
     </div>
@@ -220,7 +221,7 @@ async function logCall(row, result, note = '') {
   return data;
 }
 
-window.crmEduDebt = { dueOf, hasPlan, monthName,
+window.crmEduDebt = { bigMin: () => D.cfg.big || 200000, dueOf, hasPlan, monthName,
   load, viewHtml, afterDraw, stageOf,
   calls: () => D.calls || [],
   async mark(id, result) {
@@ -242,11 +243,11 @@ window.crmEduDebt = { dueOf, hasPlan, monthName,
   },
   async onPaid(row) { try { await logCall(row, 'paid'); } catch { /* */ } },
   async saveCfg() {
-    const min = Math.max(0, Number(document.getElementById('ed-min')?.value) || 0), late = Number(document.getElementById('ed-late')?.value) || 30, heavy = Number(document.getElementById('ed-heavy')?.value) || 60, target = Number(document.getElementById('ed-target')?.value) || 15;
+    const big = Math.max(0, Number(document.getElementById('ed-big')?.value) || 200000), min = Math.max(0, Number(document.getElementById('ed-min')?.value) || 0), late = Number(document.getElementById('ed-late')?.value) || 30, heavy = Number(document.getElementById('ed-heavy')?.value) || 60, target = Number(document.getElementById('ed-target')?.value) || 15;
     if (heavy <= late) return H().toast?.('Og‘ir chegarasi kechikkandan katta bo‘lishi kerak', '⚠️');
-    const { error } = await crm().sb.from('crm_settings').upsert([{ key: 'debtStages', value: { late, heavy, min } }, { key: 'debtDailyTarget', value: target }]);
+    const { error } = await crm().sb.from('crm_settings').upsert([{ key: 'debtStages', value: { late, heavy, min, big } }, { key: 'debtDailyTarget', value: target }]);
     if (error) return H().toast?.(error.message, '⚠️');
-    D.cfg = { ...D.cfg, late, heavy, min, target };
+    D.cfg = { ...D.cfg, late, heavy, min, big, target };
     crm().sb.rpc('crm_debt_snapshot').then(() => load(true)).then(() => window.crmEduPay?.redraw());
     H().toast?.('Sozlamalar saqlandi', '💾'); window.crmEduPay?.redraw();
   },
