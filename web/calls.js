@@ -433,16 +433,81 @@ function musicPlay() {
     MUS = { ac, g, to: setTimeout(() => { musicStop(); document.getElementById('cc-music')?.remove(); }, ((t - t0) + 2) * 1000) };
   } catch {}
 }
+// ☕ COFFEE BREAK — kuniga 2 ta oddiy + har 10 ta sinov darsiga 1 ta bonus; 15 daqiqa
+const BR_MIN = 15, BR_STD = 2;
+const brList = () => { const b = state.callBreaks; return b && b.day === dayKey() ? b.list || [] : []; };
+const brActive = op => brList().find(x => x.op === op && !x.end && now() < x.start + BR_MIN * 60000);
+const brLeft = op => { const L = brList().filter(x => x.op === op); const got = (state.callBreakBonus || {})[op] || 0, used = (state.callBreakBonusUsed || {})[op] || 0;
+  return { std: Math.max(0, BR_STD - L.filter(x => x.kind === 'std').length), bonus: Math.max(0, got - used), today: L.length, mins: Math.round(L.reduce((a, x) => a + (Math.min(x.end || now(), x.start + BR_MIN * 60000) - x.start), 0) / 60000) }; };
+function brStart() {
+  const op = me(); if (!op) return showToast('Avval operatorni tanlang', '⚠️');
+  if (brActive(op)) return brShow();
+  const L = brLeft(op), kind = L.std ? 'std' : L.bonus ? 'bonus' : null;
+  if (!kind) return showToast('Bugungi coffee break tugadi ☕ — 10 ta sinov darsiga yozsangiz bonus tanaffus olasiz!', '☕');
+  const b = state.callBreaks && state.callBreaks.day === dayKey() ? state.callBreaks : (state.callBreaks = { day: dayKey(), list: [] });
+  b.list.push({ op, start: now(), kind });
+  if (kind === 'bonus') state.callBreakBonusUsed = { ...(state.callBreakBonusUsed || {}), [op]: ((state.callBreakBonusUsed || {})[op] || 0) + 1 };
+  saveState(); musicStop(); document.getElementById('cc-music')?.remove(); brShow(); render(true);
+}
+function brEnd(auto) {
+  const x = brActive(me()); if (x) { x.end = now(); saveState(); }
+  clearInterval(window.__ccBrT); document.getElementById('cc-break')?.remove();
+  if (auto) { sound('level'); toastBig('☕ Tanaffus tugadi!', 'Ishga qaytamiz — keyingi qo‘ng‘iroq sizni kutyapti 📞'); }
+  render(true);
+}
+function brShow() {
+  const x = brActive(me()); if (!x) return;
+  let el = document.getElementById('cc-break');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'cc-break';
+    el.className = 'cc fixed inset-0 z-[97] grid place-items-center p-4';
+    el.style.background = 'radial-gradient(circle at 50% 30%,#78350f,#1c0f06 75%)';
+    el.innerHTML = `<style>
+      .cc-cup{position:relative;width:120px;height:92px;margin:24px auto 0;background:linear-gradient(180deg,#fff,#e7e5e4);border-radius:0 0 46px 46px;box-shadow:inset 0 -8px 0 rgba(0,0,0,.06),0 18px 40px rgba(0,0,0,.45)}
+      .cc-cup::before{content:'';position:absolute;left:8px;right:8px;top:6px;height:16px;border-radius:50%;background:radial-gradient(ellipse at 50% 40%,#c08457,#6b3410)}
+      .cc-cup::after{content:'';position:absolute;right:-30px;top:16px;width:34px;height:40px;border:9px solid #e7e5e4;border-left:none;border-radius:0 26px 26px 0}
+      .cc-steam{position:absolute;bottom:100%;width:10px;height:46px;border-radius:10px;background:linear-gradient(transparent,rgba(255,255,255,.75));filter:blur(3px);animation:ccsteam 2.4s ease-in-out infinite;opacity:0}
+      @keyframes ccsteam{0%{transform:translateY(10px) scaleY(.6);opacity:0}40%{opacity:.85}100%{transform:translateY(-34px) translateX(8px) scaleY(1.2);opacity:0}}
+      .cc-plate{width:180px;height:14px;margin:-4px auto 0;border-radius:50%;background:#d6d3d1;box-shadow:0 10px 24px rgba(0,0,0,.4)}
+    </style>
+    <div class="text-center text-white w-full" style="max-width:26rem">
+      <div class="text-xs font-black uppercase tracking-[.25em] text-amber-200/80">☕ Coffee break</div>
+      <div class="cc-cup">${[22, 52, 82].map((l, i) => `<span class="cc-steam" style="left:${l}px;animation-delay:${i * .7}s"></span>`).join('')}</div><div class="cc-plate"></div>
+      <div id="cc-br-time" class="text-7xl font-black tabular-nums mt-6" style="font-size:72px;line-height:1;margin-top:24px;font-variant-numeric:tabular-nums;text-shadow:0 6px 30px rgba(251,191,36,.35)">15:00</div>
+      <div class="h-2 rounded-full bg-white/15 mt-4 overflow-hidden" style="height:8px;border-radius:99px;background:rgba(255,255,255,.15);margin-top:16px;overflow:hidden"><div id="cc-br-bar" style="height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#fbbf24,#f97316)"></div></div>
+      <div class="text-sm font-bold text-amber-100/90 mt-4">${esc(me())}, dam oling — ${x.kind === 'bonus' ? '🎁 bu 10 ta sinov darsi uchun bonus tanaffus!' : 'siz bunga loyiqsiz 💛'}</div>
+      <div class="text-xs font-bold text-amber-100/60 mt-1">Ko‘zni dam oldiring, suv iching, biroz yuring 🚶</div>
+      <button class="mt-6 px-6 py-3 rounded-2xl bg-white text-amber-900 font-black shadow-xl" style="margin-top:24px;padding:12px 24px;border-radius:16px;background:#fff;color:#78350f" onclick="callCrm.brEnd()">📞 Ishga qaytish</button>
+    </div>`;
+    document.body.appendChild(el);
+  }
+  clearInterval(window.__ccBrT);
+  const tick = () => {
+    const y = brActive(me()); if (!y) return brEnd(true);
+    const left = y.start + BR_MIN * 60000 - now(), tm = document.getElementById('cc-br-time'), bar = document.getElementById('cc-br-bar');
+    if (tm) tm.textContent = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`;
+    if (bar) bar.style.width = `${100 - left / (BR_MIN * 600)}%`;
+  };
+  tick(); window.__ccBrT = setInterval(tick, 1000);
+}
+function brAdminHtml() {
+  if (!isAdmin()) return '';
+  const L = brList(); if (!L.length) return '';
+  const on = L.filter(x => !x.end && now() < x.start + BR_MIN * 60000), ops = [...new Set(L.map(x => x.op))];
+  return `<div class="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-black">${on.map(x => `<span class="cc-glass px-2.5 py-1">☕ ${esc(x.op)} tanaffusda · ${Math.max(0, Math.ceil((x.start + BR_MIN * 60000 - now()) / 60000))} daq qoldi</span>`).join('')}
+    <span class="opacity-80">Bugun: ${ops.map(o => { const r = brLeft(o); return `${esc(o)} ${r.today}× (${r.mins} daq)`; }).join(' · ')}</span></div>`;
+}
 function trialParty(n) {
+  const op = me(); if (op) { state.callBreakBonus = { ...(state.callBreakBonus || {}), [op]: ((state.callBreakBonus || {})[op] || 0) + 1 }; saveState(); }
   document.getElementById('cc-music')?.remove();
   const el = document.createElement('div'); el.id = 'cc-music';
   el.className = 'cc fixed inset-0 z-[99] grid place-items-center p-4 bg-slate-950/70 backdrop-blur-sm';
   el.innerHTML = `<div class="cc-card w-full max-w-sm p-6 text-center" style="max-width:24rem;animation:ccin .4s;background:linear-gradient(160deg,#fff7ed,#fff)">
     <div class="text-6xl" style="animation:ccspin 3s linear infinite;display:inline-block">🎵</div>
     <div class="text-3xl font-black mt-2" style="background:linear-gradient(135deg,#F2642A,#db2777);-webkit-background-clip:text;color:transparent">${n} ta sinov darsi!</div>
-    <div class="text-sm font-bold text-slate-600 mt-1">${esc(me() || '')}, siz zo‘rsiz! 🎉 Bu musiqa siz uchun 🎶</div>
+    <div class="text-sm font-bold text-slate-600 mt-1">${esc(me() || '')}, siz zo‘rsiz! 🎉 Bu musiqa siz uchun 🎶</div><div class="text-xs font-black text-amber-700 mt-1">🎁 +1 bonus coffee break (15 daqiqa) qo‘shildi ☕</div>
     <div class="flex justify-center gap-1 mt-4 items-end" style="display:flex;height:40px;align-items:flex-end;justify-content:center;gap:4px">${Array.from({ length: 12 }, (_, i) => `<span style="width:6px;border-radius:3px;background:${['#F2642A', '#db2777', '#7c3aed', '#059669'][i % 4]};animation:ccbar .${4 + i % 5}s ease-in-out ${i * .07}s infinite alternate;height:30%"></span>`).join('')}</div>
-    <div class="mt-5 flex justify-center gap-2"><button class="cc-btn bg-slate-100 text-slate-700" onclick="callCrm.musicStop()">🔇 To‘xtatish</button><button class="cc-btn text-white" style="background:linear-gradient(135deg,#F2642A,#db2777)" onclick="callCrm.musicPlay()">🔁 Yana</button></div>
+    <div class="mt-5 flex justify-center gap-2"><button class="cc-btn bg-slate-100 text-slate-700" onclick="callCrm.musicStop()">🔇 To‘xtatish</button><button class="cc-btn text-white" style="background:linear-gradient(135deg,#92400e,#d97706)" onclick="callCrm.brStart()">☕ Bonus break</button><button class="cc-btn text-white" style="background:linear-gradient(135deg,#F2642A,#db2777)" onclick="callCrm.musicPlay()">🔁 Yana</button></div>
   </div>
   <style>@keyframes ccbar{from{height:15%}to{height:100%}}</style>`;
   el.onclick = e => { if (e.target === el) { musicStop(); el.remove(); } };
@@ -587,6 +652,7 @@ function render(force) {
   const body = { work: workHtml, agenda: agendaHtml, trials: trialsHtml, list: listHtml, board: boardHtml, games: gamesHtml, ops: opsHtml, orders: ordersHtml, classes: classesHtml }[C.view] || workHtml;
   el.innerHTML = `<div class="cc space-y-4">${heroHtml()}${gameBanners()}${tabsHtml()}${['work', 'list', 'board', 'orders'].includes(C.view) ? classStrip() : ''}${body()}</div>`;
   if (C.view === 'work') { const n = document.getElementById('cc-note'); if (n && C.note) n.value = C.note; }
+  if (me() && brActive(me()) && !document.getElementById('cc-break')) brShow();
 }
 
 function heroHtml() {
@@ -622,9 +688,10 @@ function heroHtml() {
     <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
       ${kiosk || !crm().profile?.full_name ? pick : ''}
       <button onclick="callCrm.setView('agenda')" class="cc-glass px-3 py-1.5 font-black">📅 Bugun qayta qo‘ng‘iroq: ${due} →</button>
+      ${name ? (() => { const a = brActive(name), L = brLeft(name); return a ? `<button onclick="callCrm.brShow()" class="cc-glass px-3 py-1.5 font-black">☕ Tanaffusda…</button>` : `<button onclick="callCrm.brStart()" class="cc-glass px-3 py-1.5 font-black ${L.std || L.bonus ? '' : 'opacity-60'}" title="Kuniga ${BR_STD} ta oddiy + har 10 ta sinov darsiga 1 ta bonus, ${BR_MIN} daqiqadan">☕ Coffee break · ${L.std}${L.bonus ? ` + 🎁${L.bonus}` : ''}</button>`; })() : ''}
       <button onclick="callCrm.toggleSound()" class="cc-glass px-3 py-1.5 font-black">${C.sound ? '🔊 Ovoz' : '🔇 Ovozsiz'}</button>
       ${isAdmin() ? `<button onclick="callCrm.settings()" class="cc-glass px-3 py-1.5 font-black">⚙️ Operatorlar va maqsad</button>` : ''}
-    </div>
+    </div>${brAdminHtml()}
   </div>`;
 }
 function tabsHtml() {
@@ -1889,6 +1956,7 @@ function ordersHtml() {
 Object.assign(C, {
   musicStop() { musicStop(); document.getElementById('cc-music')?.remove(); },
   musicPlay: () => musicPlay(),
+  brStart: () => brStart(), brEnd: () => brEnd(false), brShow: () => brShow(),
   partyTest: n => trialParty(n || 10),
   recStart: id => startRec(id),
   recStop: () => stopRec(),
