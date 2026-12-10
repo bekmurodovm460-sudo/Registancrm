@@ -204,7 +204,7 @@ function showModal(html) {
 }
 
 window.crmFinGame = {
-  load, headerHtml, me,
+  load, headerHtml, me, addEvent,
   async claim(key) {
     const m = MISSIONS.find(x => x.key === key); if (!m) return;
     const v = statsFor(me(), t0())[m.m] || 0; if (v < m.goal) return;

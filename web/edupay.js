@@ -226,6 +226,7 @@ window.crmEduPay = {
   async mount() {
     if (!['admin', 'finance'].includes(crm().role)) return;
     draw();
+    window.crmPomo?.mount();
     if (!P.rows) { await loadRows(); draw(); }
     loadComments();
     if (!P.accs) loadAccs();
