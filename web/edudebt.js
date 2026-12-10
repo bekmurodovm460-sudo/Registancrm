@@ -36,13 +36,16 @@ async function load(force = false) {
   D.loading = Promise.all([
     sb.from('crm_debt_calls').select('*').gte('day', since).order('created_at', { ascending: false }).limit(5000),
     sb.from('crm_debt_daily').select('*').gte('day', since).order('day', { ascending: true }).limit(500),
-    sb.from('crm_settings').select('key,value').in('key', ['debtStages', 'debtDailyTarget', 'teacherDebtAuto']).limit(10),
-    sb.rpc('crm_edu_month_left')
-  ]).then(([c, d, s, ml]) => {
+    sb.from('crm_settings').select('key,value').in('key', ['debtStages', 'debtDailyTarget', 'teacherDebtAuto', 'debtDayGoal']).limit(10),
+    sb.rpc('crm_edu_month_left'),
+    sb.from('crm_edu_payments').select('student_id,branch_id,amount,by_name,created_at').gte('created_at', new Date(new Date(today() + 'T00:00:00Z').getTime() - 5 * 3600e3).toISOString()).limit(2000)
+  ]).then(([c, d, s, ml, pay]) => {
+    D.payToday = pay?.data || [];
     D.left = new Map((ml?.data || []).map(x => [x.student_id, Number(x.left_sum) || 0]));
     D.calls = c.data || []; D.daily = d.data || [];
     const kv = Object.fromEntries((s.data || []).map(r => [r.key, r.value]));
     D.cfg = { late: Number(kv.debtStages?.late) || 30, heavy: Number(kv.debtStages?.heavy) || 60, min: kv.debtStages?.min != null ? Number(kv.debtStages.min) : 50000, big: Number(kv.debtStages?.big) || 200000, target: Number(kv.debtDailyTarget) || 15, auto: kv.teacherDebtAuto === true };
+    D.goal = kv.debtDayGoal && typeof kv.debtDayGoal === 'object' ? kv.debtDayGoal : { default: null, days: {} };
     D.loading = null;
   }).catch(() => { D.calls = D.calls || []; D.daily = D.daily || []; D.loading = null; });
   return D.loading;
@@ -109,6 +112,59 @@ function weekCalls() {
   return { n: c.length, by, promRate: closed.length ? Math.round(ok * 100 / closed.length) : null };
 }
 
+// ---------- 🎯 kunlik yig'ish maqsadi ----------
+// Taklif: oy oxirigacha yig'ilishi kerak summa ÷ qolgan ish kunlari (yakshanbasiz, bugun ham)
+function workDaysLeft() {
+  const n = new Date(Date.now() + 5 * 3600e3), y = n.getUTCFullYear(), m = n.getUTCMonth(), last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  let k = 0; for (let d = n.getUTCDate(); d <= last; d++) if (new Date(Date.UTC(y, m, d)).getUTCDay() !== 0) k++;
+  return Math.max(1, k);
+}
+function goalInfo() {
+  const br = window.__eduPay?.br || '', td = today();
+  const rows = (window.crmEduPay?.rows() || []).filter(r => !br || r.brId === br);
+  const need = rows.reduce((a, r) => a + (dueOf(r) || 0), 0);
+  const days = workDaysLeft();
+  const suggest = Math.ceil(need / days / 50000) * 50000;
+  const set = Number(D.goal?.days?.[td]) || Number(D.goal?.default) || 0;
+  const goal = set || suggest;
+  const ids = new Set(rows.map(r => r.id));
+  const pays = (D.payToday || []).filter(p => !br || p.branch_id === br || ids.has(p.student_id));
+  const got = pays.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+  return { goal, set: !!set, isDay: !!Number(D.goal?.days?.[td]), suggest, need, days, got, n: pays.length, pct: goal ? Math.min(100, Math.round(got * 100 / goal)) : 0 };
+}
+function goalHtml() {
+  if (!D.calls) return '';
+  const g = goalInfo(), td = today(), br = window.__eduPay?.br || '', admin = crm().role === 'admin';
+  const callsN = (D.calls || []).filter(c => c.day === td && (!br || c.branch_id === br)).length, cPct = Math.min(100, Math.round(callsN * 100 / (D.cfg.target || 1)));
+  const left = Math.max(0, g.goal - g.got);
+  const bar = (pct, grad) => `<div class="h-3 rounded-full bg-white/15 mt-1.5 overflow-hidden"><div class="h-full rounded-full transition-all" style="width:${pct}%;background:${grad}"></div></div>`;
+  return `
+  <div class="rounded-3xl p-4 mb-3 text-white" style="background:linear-gradient(135deg,#064e3b,#047857)">
+    <div class="flex items-start justify-between gap-3 flex-wrap">
+      <div>
+        <div class="text-[10px] font-black uppercase tracking-wider text-emerald-200">🎯 Bugungi maqsad</div>
+        <div class="flex items-end gap-2 mt-1"><span class="text-3xl font-black">${som(g.got)}</span><span class="pb-1 text-sm font-black text-emerald-200">/ ${som(g.goal)} so‘m</span></div>
+        <div class="text-[11px] font-bold text-emerald-100 mt-0.5">${g.got >= g.goal && g.goal ? '🏆 Maqsad bajarildi!' : `Yana <b class="text-white">${som(left)}</b> so‘m · bugun ${g.n} ta to‘lov`}</div>
+      </div>
+      <div class="text-right">
+        <div class="text-4xl font-black ${g.pct >= 100 ? 'text-amber-300' : ''}">${g.pct}%</div>
+        ${admin ? `<button onclick="crmEduDebt.setGoal()" class="mt-1 px-3 py-1.5 rounded-xl bg-white text-emerald-800 text-xs font-black">✏️ Maqsadni belgilash</button>` : ''}
+      </div>
+    </div>
+    ${bar(g.pct, 'linear-gradient(90deg,#fbbf24,#fde68a)')}
+    <div class="grid sm:grid-cols-2 gap-3 mt-3">
+      <div class="rounded-2xl bg-white/10 p-3">
+        <div class="flex justify-between text-[11px] font-black"><span>☎️ Qo‘ng‘iroqlar</span><span>${callsN} / ${D.cfg.target}</span></div>
+        ${bar(cPct, 'linear-gradient(90deg,#38bdf8,#a5f3fc)')}
+      </div>
+      <div class="rounded-2xl bg-white/10 p-3 text-[11px] font-bold text-emerald-50">
+        ${g.set ? `${g.isDay ? 'Bugun uchun belgilangan' : 'Doimiy maqsad'} · ` : '🤖 Avtomatik · '}taklif: <b class="text-white">${som(g.suggest)}</b>/kun
+        <div class="text-emerald-200 mt-0.5">${monthName()} oxirigacha ${mln(g.need)} ÷ ${g.days} ish kuni (yakshanbasiz)</div>
+      </div>
+    </div>
+  </div>`;
+}
+
 function viewHtml() {
   if (!D.calls) return '<div class="text-sm font-bold text-slate-500">⏳ Yuklanmoqda…</div>';
   const td = today(), me = window.crmFinGame?.me ? crmFinGame.me() : '';
@@ -120,7 +176,7 @@ function viewHtml() {
   const branches = [...new Map((window.crmEduPay?.rows() || []).map(r => [r.brId, r.brName])).entries()].filter(([id]) => id);
   const chip = (on, label, js) => `<button onclick="${js}" class="px-3 py-1.5 rounded-xl text-xs font-black border ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}">${label}</button>`;
   const todo = list.filter(x => !x.doneToday);
-  return `
+  return goalHtml() + `
   <div class="grid lg:grid-cols-3 gap-3">
     <div class="lg:col-span-1 rounded-3xl p-4 text-white" style="background:linear-gradient(135deg,#14213D,#22345C)">
       <div class="text-[10px] font-black uppercase tracking-wider text-orange-300">Asosiy ko‘rsatkich</div>
@@ -221,7 +277,22 @@ async function logCall(row, result, note = '') {
   return data;
 }
 
-window.crmEduDebt = { bigMin: () => D.cfg.big || 200000, dueOf, hasPlan, monthName,
+window.crmEduDebt = { goalHtml, bigMin: () => D.cfg.big || 200000, dueOf,
+  async setGoal() {
+    const g = goalInfo();
+    const v = prompt(`🎯 Bugungi yig‘ish maqsadi (so‘m).\nTaklif: ${som(g.suggest)} (${monthName()} oxirigacha ${som(g.need)} ÷ ${g.days} ish kuni).\n\nBo‘sh qoldirsangiz — avtomatik taklif ishlatiladi.`, g.set ? String(g.goal) : String(g.suggest));
+    if (v === null) return;
+    const amt = Math.max(0, Math.round(Number(String(v).replace(/\D/g, '')) || 0));
+    const always = amt ? confirm(`${som(amt)} so‘m — har kun uchun doimiy maqsad qilinsinmi?\n\nOK — har kun · Bekor — faqat bugun`) : false;
+    const td = today(), days = { ...(D.goal?.days || {}) };
+    Object.keys(days).filter(k => k < new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10)).forEach(k => delete days[k]);
+    const val = { default: always ? amt : (amt ? (D.goal?.default ?? null) : null), days };
+    if (amt && !always) days[td] = amt; else delete days[td];
+    const { error } = await crm().sb.from('crm_settings').upsert({ key: 'debtDayGoal', value: val });
+    if (error) return H().toast?.(error.message, '⚠️');
+    D.goal = val; H().toast?.(amt ? `🎯 Maqsad: ${som(amt)} so‘m${always ? ' (har kun)' : ' (bugun)'}` : '🤖 Avtomatik maqsad', '✅'); window.crmEduPay?.redraw();
+  },
+  onPayAmount(row, amount) { (D.payToday = D.payToday || []).unshift({ student_id: row.id, branch_id: row.brId, amount, created_at: new Date().toISOString() }); }, hasPlan, monthName,
   load, viewHtml, afterDraw, stageOf,
   calls: () => D.calls || [],
   async mark(id, result) {

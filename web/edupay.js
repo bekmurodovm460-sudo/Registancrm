@@ -80,7 +80,7 @@ function listHtml() {
   const list = scope.filter(r => (P.cat ? catOf(r) === P.cat : (!P.debtOnly || r.balance < 0)) && (!P.stage || window.crmEduDebt?.stageOf(r) === P.stage) && (!q || `${r.full_name} ${nm(r)} ${r.phone} ${r.groups}`.toLowerCase().includes(q)))
     .sort((a, b) => P.cat === 'paid' ? b.balance - a.balance : a.balance - b.balance);
   const chip = (on, label, js) => `<button onclick="${js}" class="px-3 py-1.5 rounded-xl text-xs font-black border ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}">${label}</button>`;
-  return game + tabs + `
+  return game + tabs + (window.crmEduDebt?.goalHtml ? crmEduDebt.goalHtml() : '') + `
     <div class="flex items-center justify-between gap-2 flex-wrap">
       <h2 class="text-lg font-black text-slate-900">💰 To‘lov olish · aktiv o‘quvchilar</h2>
       <button onclick="crmEduPay.reload()" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-black">🔄 Yangilash</button>
@@ -240,6 +240,7 @@ window.crmEduPay = {
     toast(`${res.dry ? '🧪 (sinov) ' : ''}To‘lov yopildi: ${nm} · ${som(c.amount)} so‘m · ${by.name}`, '✅');
     P.cur = null; drawModal(); draw();
     window.crmFinGame?.onPay(c.amount, r);
+    if (!res.dry) { window.crmEduDebt?.onPayAmount?.(r, c.amount); draw(); }
     if (!res.dry && P.tab === 'debt') window.crmEduDebt?.onPaid(r);
     if (!res.dry) setTimeout(() => window.crmEduPromise?.load(true).then(draw), 800);
   }
