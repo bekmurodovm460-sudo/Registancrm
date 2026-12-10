@@ -165,7 +165,7 @@ async function pushLog(entry) {
   const i = C.logs.indexOf(tmp);
   if (C.logs.some(x => x.id === data.id)) { if (i >= 0) C.logs.splice(i, 1); }
   else if (i >= 0) C.logs[i] = rowToLog(data);
-  if (data.audio && (isAdmin() || crm().role === 'operator')) aiOffer(data.id);
+  if (data.audio && !entry.aiAuto && (isAdmin() || crm().role === 'operator')) aiOffer(data.id);
   return data.id;
 }
 // 🎙 Yozib olingan qo'ng'iroq saqlangach — 30 soniya "🤖 AI tahlil" tugmasi
@@ -295,7 +295,7 @@ function record(id, k, opts = {}) {
   const entry = { t: new Date(t).toISOString(), by: me(), k, st: o.st || s.callStatus || 'Yangi', note, xp, ...(REC.path && REC.sid === s.id ? { audio: REC.path, sec: REC.sec } : {}) };
   if (REC.sid === s.id) { REC.path = null; REC.sid = null; }
   s.callLog = [...(s.callLog || []), entry].slice(-50);
-  const logP = pushLog({ ...entry, sid: s.id, school: s.schoolId || crm().schoolId });
+  const logP = pushLog({ ...entry, aiAuto: !!entry.audio && !['noans', 'bad'].includes(k) && (entry.sec || 0) >= 15, sid: s.id, school: s.schoolId || crm().schoolId });
   bumpCombo();
   if (o.st) s.callStatus = o.st;
   if (o.k === 'came') s.cameAt = new Date(t).toISOString();
@@ -315,7 +315,8 @@ function record(id, k, opts = {}) {
   showToast(cheer(o), o.icon);
   // ✅ qo'ng'iroq sifati savollari
   const said = new Set(C.scr || []); C.scr = [];
-  setTimeout(() => qcOpen({ k, entry, logP, said, price: priceFor(s), name: (window.crmPrettyName ? crmPrettyName(s) : s.fullName) }), la.n > lb.n ? 2200 : 700);
+  const aiAuto = !!entry.audio && !['noans', 'bad'].includes(k) && (entry.sec || 0) >= 15;
+  setTimeout(() => (aiAuto ? qcAi : qcOpen)({ k, entry, logP, said, price: priceFor(s), s, name: (window.crmPrettyName ? crmPrettyName(s) : s.fullName) }), la.n > lb.n ? 2200 : 700);
   // keyingi lid
   C.note = ''; C.nextAt = ''; C.pending = null;
   if (C.view === 'work') { C.curId = null; }
@@ -788,18 +789,45 @@ function qcDraw() {
     <div class="mt-3 flex items-center justify-between gap-2"><div class="text-sm font-black">${yes}/${L.length} ✅</div>
       <div class="flex gap-2"><button class="cc-btn bg-slate-100 text-slate-500" onclick="callCrm.closeM()">Keyinroq</button><button class="cc-btn text-white ${done ? '' : 'opacity-50'}" style="background:#059669" ${done ? '' : 'disabled'} onclick="callCrm.qcSave()">Saqlash ✔</button></div></div>`;
 }
+// 🤖 Yozuv bor bo'lsa — AI skript bo'yicha o'zi baholaydi
+function scriptForAi(P) {
+  const S = scr(), sub = t => String(t).replace(/\{narx\}/g, nf(P)).replace(/\{chegirma\}/g, nf(S.disc)).replace(/\{oy\}/g, S.months).replace(/\{yangi_narx\}/g, nf(P - S.disc));
+  return { steps: S.steps.map(x => ({ k: x.k, title: x.title, text: sub(x.text) })), perks: S.perks, price: P, disc: S.disc, months: S.months, newPrice: P - S.disc };
+}
+async function qcAi(ctx) {
+  modal(`<div class="text-center py-4"><div class="text-5xl cc-spin inline-block">🤖</div><div class="text-lg font-black mt-3">AI qo‘ng‘iroqni tinglab, skript bo‘yicha baholayapti…</div><div class="text-xs font-bold text-slate-500 mt-1">${esc(ctx.name || '')} · ${fmtSec(ctx.entry.sec || 0)} yozuv · 20–60 soniya</div>
+    <button class="cc-chip mt-4" onclick="callCrm.closeM()">Fonda davom etsin</button></div>`);
+  const box = document.getElementById('cc-m2');
+  const id = await ctx.logP;
+  let r = null;
+  if (id && crm().sb) { const { data, error } = await crm().sb.functions.invoke('call-ai', { body: { logId: id, script: scriptForAi(ctx.price) } }); r = error ? { ok: false, error: error.message } : data; }
+  const still = box && document.body.contains(box);
+  if (!r?.ok || !r.ai?.checklist) { if (still) { showToast('AI baholay olmadi — savollarga o‘zingiz javob bering', '⚠️'); qcOpen(ctx); } return; }
+  const l = (C.logs || []).find(x => x.id === id); if (l) { l.ai = r.ai; if (r.qc) l.qc = r.qc; }
+  if (r.qc) ctx.entry.qc = r.qc; saveState();
+  const qc = r.qc, [lab, col, lvl] = qcLevel(qc.score, qc.total);
+  if (lvl === 'ok') bonus(5, '🤖 AI: sifatli qo‘ng‘iroq');
+  if (!still) { showToast(`🤖 AI: ${ctx.name || ''} — ${qc.score}/${qc.total} ${lab}`, lvl === 'ok' ? '🏆' : '🤖'); render(true); return; }
+  const why = r.ai.checklist_why || {};
+  modal(`<div class="flex items-start justify-between gap-2"><div><div class="text-lg font-black">🤖 AI baho — skript bo‘yicha</div><div class="text-xs font-bold text-slate-500">${esc(ctx.name || '')} · ${fmtSec(ctx.entry.sec || 0)} · AI umumiy baho ${r.ai.score}/100</div></div><button class="text-2xl text-slate-400" onclick="callCrm.closeM()">✕</button></div>
+    <div class="text-center mt-3"><div class="text-xl font-black" style="color:${col}">${lab}</div><div class="text-sm font-bold text-slate-500">${qc.score}/${qc.total} band bajarildi${lvl === 'ok' ? ' · +5 XP' : ''}</div></div>
+    <div class="mt-3 space-y-1.5">${QC_TALK.map(([k, q], i) => { const ok = qc.yes.includes(k); return `<div class="flex items-start gap-2 rounded-xl border p-2 ${ok ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'}"><div class="text-base">${ok ? '✅' : '❌'}</div><div class="flex-1"><div class="text-[13px] font-bold">${i + 1}. ${esc(q.replace(/\{(\w+)\}/g, (m, x) => ({ narx: nf(ctx.price), oy: scr().months, yangi_narx: nf(ctx.price - scr().disc) })[x] ?? m))}</div>${why[k] ? `<div class="text-[11px] font-semibold text-slate-600 mt-0.5">${esc(why[k])}</div>` : ''}${!ok && QC_TIP[k] ? `<div class="text-[11px] font-bold text-amber-800 mt-0.5">💡 ${esc(QC_TIP[k])}</div>` : ''}</div></div>`; }).join('')}</div>
+    ${r.ai.tip ? `<div class="mt-3 rounded-2xl p-3 text-sm font-black text-white" style="background:linear-gradient(135deg,#F2642A,#db2777)">🎯 ${esc(r.ai.tip)}</div>` : ''}
+    <div class="mt-4 flex justify-between gap-2"><button class="cc-chip" onclick="callCrm.showAi(${id})">📄 To‘liq tahlil va matn</button><button class="cc-btn bg-slate-900 text-white" onclick="callCrm.closeM()">Keyingi qo‘ng‘iroq ➜</button></div>`);
+  render(true);
+}
 const qcLevel = (yes, tot) => { const r = tot ? yes / tot : 0; return r >= 6 / 7 - 1e-9 ? ['✅ Muvaffaqiyatli qo‘ng‘iroq', '#059669', 'ok'] : r >= 4 / 7 - 1e-9 ? ['🟡 O‘rtacha', '#d97706', 'mid'] : ['🔴 Sust', '#dc2626', 'low']; };
 function qualityHtml() {
   const since = now() - 14 * 86400000, R = new Map(), miss = new Map();
   (C.logs || []).filter(l => l.qc?.talk && tms(l.t) >= since).forEach(l => {
-    const r = R.get(l.by) || { n: 0, ok: 0, sum: 0, tot: 0 }; r.n++; r.sum += l.qc.score; r.tot += l.qc.total; if (qcLevel(l.qc.score, l.qc.total)[2] === 'ok') r.ok++; R.set(l.by, r);
+    const r = R.get(l.by) || { n: 0, ok: 0, sum: 0, tot: 0, ai: 0 }; r.n++; if (l.qc.by === 'ai') r.ai++; r.sum += l.qc.score; r.tot += l.qc.total; if (qcLevel(l.qc.score, l.qc.total)[2] === 'ok') r.ok++; R.set(l.by, r);
     (l.qc.no || []).forEach(k => { const m = miss.get(l.by) || new Map(); m.set(k, (m.get(k) || 0) + 1); miss.set(l.by, m); });
   });
   const list = [...R.entries()].sort((a, b) => b[1].ok / b[1].n - a[1].ok / a[1].n);
   const lbl = k => (QC_TALK.find(x => x[0] === k) || [k, k])[1].replace(/\s*\(.*?\)\?|\?/g, '');
   return `<div class="cc-card p-5"><div class="font-black">✅ Qo‘ng‘iroq sifati <span class="text-xs text-slate-400">(14 kun, skript savollari)</span></div>
     ${list.length ? list.map(([n, r]) => { const pct = Math.round(r.ok * 100 / r.n), top = [...(miss.get(n) || new Map()).entries()].sort((a, b) => b[1] - a[1])[0]; return `<div class="mt-3 rounded-2xl border border-slate-100 p-3 ${n === me() ? 'bg-orange-50/50' : ''}">
-      <div class="flex items-center gap-2"><div class="font-black flex-1">${esc(n)}</div><span class="text-[11px] font-bold text-slate-400">${r.n} ta</span><span class="cc-badge" style="background:${scoreCol(pct)}1f;color:${scoreCol(pct)}">${pct}% muvaffaqiyatli</span></div>
+      <div class="flex items-center gap-2"><div class="font-black flex-1">${esc(n)}</div><span class="text-[11px] font-bold text-slate-400">${r.n} ta${r.ai ? ` · 🤖 ${r.ai}` : ''}</span><span class="cc-badge" style="background:${scoreCol(pct)}1f;color:${scoreCol(pct)}">${pct}% muvaffaqiyatli</span></div>
       <div class="h-2 rounded-full bg-slate-100 mt-2 overflow-hidden"><div style="width:${pct}%;height:100%;background:${scoreCol(pct)};border-radius:99px"></div></div>
       <div class="text-[11px] font-bold text-slate-500 mt-1">O‘rtacha: ${(r.sum / r.n).toFixed(1)}/${Math.round(r.tot / r.n)}${top ? ` · ⚠️ ko‘p unutadi: <b class="text-rose-700">${esc(lbl(top[0]))}</b> (${top[1]})` : ''}</div></div>`; }).join('') : '<div class="text-xs text-slate-400 font-bold mt-2">Hali javob yo‘q — har qo‘ng‘iroqdan keyin savollarga javob bering.</div>'}
   </div>`;
@@ -994,7 +1022,7 @@ function rowHtml(s, ops) {
   return `<tr class="cc-row border-b border-slate-100">
     <td class="py-2 px-2 font-black"><button class="text-left hover:text-orange-600" onclick="callCrm.open(${s.id})">${esc((window.crmPrettyName ? crmPrettyName(s) : s.fullName))}</button> ${window.crmCopyBtn ? crmCopyBtn(s.id) : ''} ${window.crmEduLinkBadge ? window.crmEduLinkBadge(s.id) : ''}</td>
     <td class="px-2 font-bold text-indigo-700">${esc(s.className || '')}</td>
-    <td class="px-2">${ph ? `<a class="font-bold text-emerald-700 hover:underline" href="${telHref(ph)}">📞 ${esc(ph)}</a>` : '<span class="text-slate-400">—</span>'}</td>
+    <td class="px-2">${ph ? `<a class="font-bold text-emerald-700 hover:underline" href="${telHref(ph)}" onclick="callCrm.dialed(${s.id})">📞 ${esc(ph)}</a>` : '<span class="text-slate-400">—</span>'}</td>
     <td class="px-2 font-black">${esc(s.score ?? '')}</td>
     <td class="px-2">${ed ? `<select class="cc-in !py-1 !px-2 !text-xs" onchange="callCrm.assign(${s.id},this.value)"><option value="">—</option>${ops.map(o => `<option ${s.callOp === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : esc(s.callOp || '—')}</td>
     <td class="px-2">${ed ? `<select class="cc-in !py-1 !px-2 !text-xs" onchange="callCrm.setStatus(${s.id},this.value)">${STATUSES.map(st => `<option ${(s.callStatus || 'Yangi') === st ? 'selected' : ''}>${st}</option>`).join('')}</select>` : stBadge(s.callStatus)}</td>
@@ -1019,7 +1047,8 @@ function openModal(id) {
   el.onclick = e => { if (e.target === el) el.remove(); };
   el.innerHTML = `<div class="cc-card cc-lead w-full sm:max-w-xl max-h-[92vh] overflow-y-auto p-5 rounded-b-none sm:rounded-3xl">
     <div class="flex items-start justify-between gap-3"><div><div class="text-2xl font-black">${esc((window.crmPrettyName ? crmPrettyName(s) : s.fullName))} ${window.crmCopyBtn ? crmCopyBtn(s.id) : ''}</div><div class="text-xs font-bold text-slate-500 mt-0.5">${esc(s.className || '')} · Ball ${esc(s.score ?? '—')} · ${stBadge(s.callStatus)}</div></div><button class="text-2xl text-slate-400" onclick="document.getElementById('cc-modal').remove()">✕</button></div>
-    ${ph ? `<a href="${telHref(ph)}" class="cc-call mt-4 !text-base !py-3">📞 ${esc(ph)}</a>` : ''}
+    ${ph ? `<a href="${telHref(ph)}" onclick="callCrm.dialed(${s.id})" class="cc-call mt-4 !text-base !py-3">📞 ${esc(ph)}</a>` : ''}
+    ${canEdit() ? `<div id="cc-mrec" class="mt-2 flex justify-end" data-sid="${s.id}">${recHtml(s.id)}</div>` : ''}
     ${canEdit() ? `<div class="mt-4 grid grid-cols-3 gap-2">${OUTCOMES.map(o => `<button class="cc-out" style="--c:${o.color}" onclick="callCrm.mOut('${o.k}')"><span class="i">${o.icon}</span><span>${o.label}</span><span class="x">+${o.xp} XP</span></button>`).join('')}</div>
     <textarea id="cc-mnote" rows="2" class="cc-in w-full mt-3" placeholder="Izoh…"></textarea>
     <div class="mt-2 flex flex-wrap gap-1.5">${NOTE_CHIPS.map(n => `<button class="cc-chip" onclick="const t=document.getElementById('cc-mnote');t.value=(t.value?t.value+', ':'')+'${esc(n)}'">${esc(n)}</button>`).join('')}</div>
@@ -1054,7 +1083,7 @@ Object.assign(C, {
   },
   cancelPending() { C.pending = null; render(true); },
   addNote(n) { C.note = (C.note ? C.note + ', ' : '') + n; const t = document.getElementById('cc-note'); if (t) { t.value = C.note; t.focus(); } },
-  dialed(id) { const s = (state.students || []).find(x => x.id === (id ?? C.curId)); if (s) { s.callLock = { by: me(), until: new Date(now() + 10 * 60000).toISOString() }; saveState(); if (LS.get('callAutoRec', false) && REC.state !== 'rec') startRec(s.id); } },
+  dialed(id) { const s = (state.students || []).find(x => x.id === (id ?? C.curId)); if (s) { s.callLock = { by: me(), until: new Date(now() + 10 * 60000).toISOString() }; saveState(); if (LS.get('callAutoRec', true) && REC.state !== 'rec') startRec(s.id); } },
   skip(id) { C.skipped.add(id); const s = (state.students || []).find(x => x.id === id); if (s && s.callLock?.by === me()) { delete s.callLock; saveState(); } C.curId = null; render(true); },
   unskip() { C.skipped.clear(); render(true); },
   jump(id) { const cur = (state.students || []).find(x => x.id === C.curId); if (cur && cur.callLock?.by === me()) delete cur.callLock; pickLead(id); render(true); },
@@ -1531,9 +1560,10 @@ Object.assign(C, {
 // 🎙 QO'NG'IROQNI YOZIB OLISH (mikrofon orqali) → call-recordings bucket
 // =========================================================
 const REC = { state: 'idle', sid: null, path: null, sec: 0, t0: 0, mr: null, chunks: [], stream: null, an: null, raf: 0 };
+function recSync() { const m = document.getElementById('cc-mrec'); if (m) m.innerHTML = recHtml(Number(m.dataset.sid)); }
 function recHtml(sid) {
   const on = REC.state === 'rec' && REC.sid === sid, up = REC.state === 'up' && REC.sid === sid, done = REC.path && REC.sid === sid;
-  const auto = LS.get('callAutoRec', false);
+  const auto = LS.get('callAutoRec', true);
   if (on) return `<div class="flex items-center gap-2"><span class="cc-recdot"></span><canvas id="cc-wave" width="90" height="26"></canvas><span class="cc-rectime font-black text-red-600 text-sm" data-t0="${REC.t0}">0:00</span><button class="cc-chip !bg-red-600 !text-white" onclick="callCrm.recStop()">⏹ To‘xtatish</button></div>`;
   if (up) return `<span class="cc-chip">⏳ Yozuv saqlanmoqda…</span>`;
   return `<div class="flex items-center gap-2">${done ? `<span class="cc-badge" style="background:#dcfce7;color:#166534">🎙 ${fmtSec(REC.sec)} yozildi — natijaga biriktiriladi</span>` : ''}<button class="cc-chip" onclick="callCrm.recStart(${sid})">🎙 Yozib olish</button>
@@ -1548,7 +1578,7 @@ async function startRec(sid) {
   const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(m => MediaRecorder.isTypeSupported(m)) || '';
   REC.mr = new MediaRecorder(REC.stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
   REC.chunks = []; REC.mr.ondataavailable = e => e.data.size && REC.chunks.push(e.data);
-  REC.mr.start(1000); REC.state = 'rec'; REC.sid = sid; REC.path = null; REC.t0 = now();
+  REC.mr.start(1000); REC.state = 'rec'; REC.sid = sid; REC.path = null; REC.t0 = now(); setTimeout(recSync, 0);
   try { const ac = new (window.AudioContext || window.webkitAudioContext)(); const src = ac.createMediaStreamSource(REC.stream); REC.an = ac.createAnalyser(); REC.an.fftSize = 64; src.connect(REC.an); REC.ac = ac; } catch {}
   sound('tick'); render(true); drawWave();
 }
@@ -1567,13 +1597,13 @@ function stopRec() {
     if (REC.state !== 'rec' || !REC.mr) return resolve(null);
     REC.mr.onstop = async () => {
       REC.stream?.getTracks().forEach(t => t.stop()); try { REC.ac?.close(); } catch {}
-      REC.sec = Math.round((now() - REC.t0) / 1000); REC.state = 'up'; render(true);
+      REC.sec = Math.round((now() - REC.t0) / 1000); REC.state = 'up'; render(true); recSync();
       const blob = new Blob(REC.chunks, { type: REC.mr.mimeType || 'audio/webm' });
       const ext = /ogg/.test(blob.type) ? 'ogg' : /mp4/.test(blob.type) ? 'm4a' : 'webm';
       const path = `${dayKey()}/${String(me() || 'op').replace(/[^\w-]+/g, '_')}-${REC.sid}-${now()}.${ext}`;
       let ok = false;
       if (crm().sb?.storage && REC.sec >= 2) { const { error } = await crm().sb.storage.from('call-recordings').upload(path, blob, { contentType: blob.type.split(';')[0] }); ok = !error; if (error) showToast('Yozuv saqlanmadi: ' + error.message, '⚠️'); }
-      REC.path = ok ? path : null; REC.state = 'idle'; render(true); resolve(REC.path);
+      REC.path = ok ? path : null; REC.state = 'idle'; render(true); recSync(); resolve(REC.path);
     };
     REC.mr.stop();
   });
@@ -1594,10 +1624,11 @@ const scoreCol = v => v >= 80 ? '#059669' : v >= 60 ? '#d97706' : '#dc2626';
 // =========================================================
 async function analyze(id, btn, force = false) {
   if (btn) { btn.disabled = true; btn.innerHTML = '<span class="cc-spin">🤖</span> Tahlil qilinmoqda…'; }
-  const { data, error } = await crm().sb.functions.invoke('call-ai', { body: { logId: id, force } });
+  const lg = (C.logs || []).find(x => x.id === id), st = lg && (state.students || []).find(x => x.id === lg.sid);
+  const { data, error } = await crm().sb.functions.invoke('call-ai', { body: { logId: id, force, script: scriptForAi(priceFor(st)) } });
   const r = error ? { ok: false, error: error.message } : data;
   if (!r?.ok) { showToast(r?.error || 'AI xatosi', '⚠️'); if (btn) { btn.disabled = false; btn.textContent = '🤖 AI tahlil'; } return; }
-  const l = C.logs.find(x => x.id === id); if (l) l.ai = r.ai;
+  const l = C.logs.find(x => x.id === id); if (l) { l.ai = r.ai; if (r.qc) l.qc = r.qc; }
   showAi(id); render(true);
 }
 function showAi(id) {

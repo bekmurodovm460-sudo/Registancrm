@@ -1,9 +1,21 @@
 // 🤖 Call CRM: qo'ng'iroq yozuvini AI (Gemini) tahlil qiladi — matn, baho, xatolar, maslahatlar
+// POST { logId, script? } — skript bo'yicha 7 band (checklist) ham baholanadi → crm_call_log.qc
 // POST { logId } — admin yoki operator (o'z yozuvini) chaqiradi; natija crm_call_log.ai ga yoziladi
 import { admin, cors, getSecret, json } from '../_shared/common.ts';
 
 const MODELS = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'];
 const TAGS = ['salomlashmadi', 'o‘zini tanishtirmadi', 'ehtiyojni so‘ramadi', 'e’tirozga javob bermadi', 'sinov darsini taklif qilmadi', 'keyingi qadamni kelishmadi', 'juda tez gapirdi', 'ko‘p gapirdi, tinglamadi', 'noto‘g‘ri ma’lumot berdi', 'qo‘pol yoki sovuq ohang', 'narxni erta aytdi', 'xayrlashmadi'];
+
+const QC_KEYS = ['greet', 'reason', 'perks', 'voucher', 'need', 'trial', 'close'];
+const QC_DEF: Record<string, string> = {
+  greet: 'Registon o‘quv markazini va o‘zini tanishtirdi',
+  reason: 'Maktabdagi test va o‘quvchining natijasini (ballini) aytdi',
+  perks: 'Markaz qulayliklarini aytdi (3+3 dars, 2 ustoz, kitoblar, Kids Mock, menejer, ota-onalar guruhi, eventlar — kamida 3 tasi)',
+  voucher: 'Narx va voucherni aniq raqam bilan aytdi (to‘liq narx → 2 oy chegirmali narx)',
+  need: 'Ehtiyojni so‘radi (qaysi fan, qulay vaqt)',
+  trial: 'Sinov darsiga yoki qayta qo‘ng‘iroqqa aniq kun va soat kelishdi',
+  close: 'E’tirozga javob berdi va xayrlashuvda keyingi qadamni takrorladi'
+};
 
 const SCHEMA = {
   type: 'object',
@@ -16,12 +28,14 @@ const SCHEMA = {
     mistakes: { type: 'array', items: { type: 'object', properties: { what: { type: 'string' }, better: { type: 'string', description: 'Aynan qanday deyish kerak edi (namuna gap)' } }, required: ['what', 'better'] } },
     tags: { type: 'array', items: { type: 'string', enum: TAGS } },
     objections: { type: 'array', items: { type: 'object', properties: { said: { type: 'string' }, answer: { type: 'string', description: 'Tavsiya etilgan javob' } }, required: ['said', 'answer'] } },
-    tip: { type: 'string', description: 'Keyingi qo‘ng‘iroq uchun bitta eng muhim maslahat' }
+    tip: { type: 'string', description: 'Keyingi qo‘ng‘iroq uchun bitta eng muhim maslahat' },
+    checklist: { type: 'object', description: 'Skript bandlari: operator shu bandni aytdi/bajardimi (true/false)', properties: Object.fromEntries(QC_KEYS.map(k => [k, { type: 'boolean' }])), required: QC_KEYS },
+    checklist_why: { type: 'object', description: 'Har band uchun 1 qisqa izoh: nima dedi yoki nima yetishmadi', properties: Object.fromEntries(QC_KEYS.map(k => [k, { type: 'string' }])), required: QC_KEYS }
   },
-  required: ['transcript', 'score', 'summary', 'result', 'good', 'mistakes', 'tags', 'objections', 'tip']
+  required: ['transcript', 'score', 'summary', 'result', 'good', 'mistakes', 'tags', 'objections', 'tip', 'checklist', 'checklist_why']
 };
 
-const PROMPT = `Sen Registan LC o‘quv markazining sotuv bo‘limi murabbiyisan. Quyidagi audio — operatorning maktab o‘quvchisi yoki ota-onasiga qilgan qo‘ng‘irog‘i (markazga sinov darsiga taklif qilish). Audio operator mikrofonidan yozilgan: mijoz ovozi past yoki eshitilmasligi mumkin — shunda faqat operator gaplari bo‘yicha xulosa qil va buni summary'da ayt.
+const PROMPT = `Sen Registon o‘quv markazining sotuv bo‘limi murabbiyisan. Quyidagi audio — operatorning maktab o‘quvchisi yoki ota-onasiga qilgan qo‘ng‘irog‘i (markazga sinov darsiga taklif qilish). Audio operator mikrofonidan yozilgan: mijoz ovozi past yoki eshitilmasligi mumkin — shunda faqat operator gaplari bo‘yicha xulosa qil va buni summary'da ayt.
 Vazifa: suhbatni o‘zbek tilida (lotin) matnga o‘gir, operator ishini 0–100 baholab, xatolarni aniq va xushmuomala ko‘rsat. Har bir xato uchun "aynan nima deyish kerak edi" degan tayyor namuna gap ber. Mijoz e’tirozlariga tayyor javoblar yoz.
 Baholash: salomlashish va tanishtirish, ehtiyojni aniqlash (sinf, fan, maqsad), markaz afzalliklarini aytish, e’tirozlar bilan ishlash, sinov darsiga aniq vaqt bilan yozish, keyingi qadamni kelishish, ohang. Haddan tashqari qattiq bo‘lma, motivatsiya ber.`;
 
@@ -39,6 +53,18 @@ async function gemini(body: unknown) {
   throw new Error('AI xatosi: ' + last);
 }
 
+function scriptText(sc: any) {
+  let t = '\n\nOPERATOR SKRIPTI (asosiy baho shu skript bo‘yicha). checklist maydonida har bandni faqat audioda haqiqatan aytilgan/bajarilgan bo‘lsa true qil; so‘zma-so‘z bo‘lishi shart emas, mazmuni yetarli:\n';
+  t += QC_KEYS.map((k, i) => `${i + 1}. ${k}: ${QC_DEF[k]}`).join('\n');
+  if (sc && typeof sc === 'object') {
+    const steps = Array.isArray(sc.steps) ? sc.steps.slice(0, 10) : [];
+    if (steps.length) t += '\n\nSkript matni:\n' + steps.map((s: any) => `- [${String(s.k || '').slice(0, 20)}] ${String(s.title || '').slice(0, 60)}: ${String(s.text || '').slice(0, 400)}`).join('\n');
+    if (Array.isArray(sc.perks)) t += '\nQulayliklar: ' + sc.perks.slice(0, 12).map((x: any) => String(x).slice(0, 120)).join('; ');
+    if (sc.price) t += `\nNarx: oyiga ${Number(sc.price)} so‘m; voucher: ${Number(sc.months) || 2} oy har oy ${Number(sc.disc) || 0} so‘m chegirma → ${Number(sc.newPrice) || 0} so‘m.`;
+  }
+  return t.slice(0, 6000);
+}
+
 function b64(buf: ArrayBuffer) {
   const u = new Uint8Array(buf); let s = '';
   for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
@@ -53,19 +79,19 @@ Deno.serve(async req => {
     if (!u?.user) return json({ ok: false, error: 'Kirish kerak' }, 401);
     const { data: prof } = await admin.from('crm_profiles').select('role,full_name').eq('id', u.user.id).maybeSingle();
     if (!prof || !['admin', 'operator'].includes(prof.role)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
-    const { logId, force } = await req.json().catch(() => ({}));
+    const { logId, force, script } = await req.json().catch(() => ({}));
     const { data: log } = await admin.from('crm_call_log').select('*').eq('id', logId).maybeSingle();
     if (!log) return json({ ok: false, error: 'Yozuv topilmadi' });
     if (prof.role === 'operator' && log.user_id !== u.user.id && log.op !== prof.full_name) return json({ ok: false, error: 'Faqat o‘z qo‘ng‘irog‘ingiz' }, 403);
     if (!log.audio) return json({ ok: false, error: 'Bu qo‘ng‘iroqda ovoz yozuvi yo‘q' });
-    if (log.ai && !force) return json({ ok: true, ai: log.ai, cached: true });
+    if (log.ai && !force && (log.ai.checklist || !script)) return json({ ok: true, ai: log.ai, qc: log.qc, cached: true });
     const { data: file, error } = await admin.storage.from('call-recordings').download(log.audio);
     if (error || !file) return json({ ok: false, error: 'Audio o‘qilmadi' });
     const buf = await file.arrayBuffer();
     if (buf.byteLength < 2000) return json({ ok: false, error: 'Yozuv juda qisqa' });
     const mime = (file.type || 'audio/webm').split(';')[0];
     const j = await gemini({
-      contents: [{ role: 'user', parts: [{ text: PROMPT + `\nOperator: ${log.op}. Operator belgilagan natija: ${log.k}. Izoh: ${log.note || '—'}.` }, { inline_data: { mime_type: mime, data: b64(buf) } }] }],
+      contents: [{ role: 'user', parts: [{ text: PROMPT + scriptText(script) + `\nOperator: ${log.op}. Operator belgilagan natija: ${log.k}. Izoh: ${log.note || '—'}.` }, { inline_data: { mime_type: mime, data: b64(buf) } }] }],
       generationConfig: { temperature: 0.2, responseMimeType: 'application/json', responseJsonSchema: SCHEMA }
     });
     const text = (j.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('');
@@ -73,8 +99,13 @@ Deno.serve(async req => {
     try { ai = JSON.parse(text); } catch { return json({ ok: false, error: 'AI javobini o‘qib bo‘lmadi' }); }
     ai.score = Math.max(0, Math.min(100, Number(ai.score) || 0));
     ai.at = new Date().toISOString();
-    await admin.from('crm_call_log').update({ ai }).eq('id', logId);
-    return json({ ok: true, ai });
+    let qc: any = null;
+    if (ai.checklist && typeof ai.checklist === 'object' && !['noans', 'bad'].includes(log.k)) {
+      const yes = QC_KEYS.filter(k => ai.checklist[k] === true);
+      qc = { talk: true, score: yes.length, total: QC_KEYS.length, yes, no: QC_KEYS.filter(k => !yes.includes(k)), by: 'ai' };
+    }
+    await admin.from('crm_call_log').update(qc ? { ai, qc } : { ai }).eq('id', logId);
+    return json({ ok: true, ai, qc });
   } catch (e) {
     return json({ ok: false, error: String((e as Error).message || e) }, 500);
   }
