@@ -22,6 +22,8 @@ const MAIN = { phone: '', name: 'Asosiy akkaunt' };
 
 const P = window.__eduPay = window.__eduPay || { rows: null, q: '', br: LS.get('epBr', ''), debtOnly: false, meta: {}, accs: null, paid: {}, cur: null, busy: false };
 
+// Moliya bo'limida ko'rsatilmaydigan filiallar (Imperial olib tashlangan)
+const HIDDEN_BR = ['62e3d02744add00a582f1c27'];
 async function loadRows() {
   const out = [];
   for (let from = 0; ; from += 1000) {
@@ -32,7 +34,10 @@ async function loadRows() {
     out.push(...(data || []));
     if (!data || data.length < 1000) break;
   }
-  P.rows = out.map(r => ({ ...r, balance: Number(r.balance) || 0, brId: String(r.branch?.id || ''), brName: String(r.branch?.name || '').replace(/^Qarshi\s*/i, '').replace(/\s*filiali$/i, '') }));
+  P.rows = out.map(r => ({ ...r, balance: Number(r.balance) || 0, brId: String(r.branch?.id || ''), brName: String(r.branch?.name || '').replace(/^Qarshi\s*/i, '').replace(/\s*filiali$/i, '') }))
+    .filter(r => !HIDDEN_BR.includes(r.brId));
+  const left = [...new Set(P.rows.map(r => r.brId).filter(Boolean))];
+  if (HIDDEN_BR.includes(P.br) || (left.length === 1 && P.br !== left[0])) P.br = left.length === 1 ? left[0] : '';
 }
 async function loadAccs() {
   if (P.accs) return P.accs;
@@ -96,8 +101,7 @@ function listHtml() {
     </div>
     ${P.cat ? `<div class="mt-2 text-[11px] font-bold text-slate-500">Filtr: <b>${{ paid: '✅ To‘laganlar', small: '🟡 Mayda qarzdorlar', big: '🔴 Katta qarzdorlar' }[P.cat]}</b> · ${list.length} ta <button onclick="crmEduPay.setCat('')" class="ml-1 px-2 py-0.5 rounded-lg bg-slate-100 font-black">✕ olib tashlash</button></div>` : ''}
     <div class="flex flex-wrap items-center gap-2 mt-3">
-      ${chip(!P.br, 'Hammasi', "crmEduPay.setBr('')")}
-      ${branches.map(([id, n]) => chip(P.br === id, esc(n), `crmEduPay.setBr('${esc(id)}')`)).join('')}
+      ${branches.length > 1 ? chip(!P.br, 'Hammasi', "crmEduPay.setBr('')") + branches.map(([id, n]) => chip(P.br === id, esc(n), `crmEduPay.setBr('${esc(id)}')`)).join('') : `<span class="px-3 py-1.5 rounded-xl text-xs font-black bg-slate-900 text-white">🏢 ${esc(branches[0]?.[1] || '')}</span>`}
       <label class="flex items-center gap-1.5 text-xs font-bold ml-1"><input type="checkbox" ${P.debtOnly ? 'checked' : ''} onchange="crmEduPay.setDebt(this.checked)"> faqat qarzdorlar</label>
       ${window.crmEduDebt ? `<select onchange="crmEduPay.setStage(this.value)" class="px-2 py-1.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"><option value="">Barcha bosqich</option><option value="heavy" ${P.stage === 'heavy' ? 'selected' : ''}>🔴 Og‘ir</option><option value="late" ${P.stage === 'late' ? 'selected' : ''}>🟠 Kechikkan</option><option value="current" ${P.stage === 'current' ? 'selected' : ''}>🟡 Joriy</option></select>` : ''}
       <input id="ep-q" value="${esc(P.q)}" oninput="crmEduPay.search(this.value)" placeholder="Ism / telefon / guruh" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white ml-auto">

@@ -147,7 +147,7 @@ function viewHtml() {
       <div class="min-w-[220px]"><div class="flex justify-between text-[11px] font-black"><span>Bugun: ${doneN} / ${D.cfg.target} qo‘ng‘iroq</span><span class="${pct >= 100 ? 'text-emerald-600' : 'text-slate-500'}">${pct >= 100 ? '🏆 Bajarildi' : pct + '%'}</span></div>
         <div class="h-3 rounded-full bg-slate-100 mt-1 overflow-hidden"><div class="h-full rounded-full" style="width:${pct}%;background:linear-gradient(90deg,#f59e0b,#10b981)"></div></div></div>
     </div>
-    <div class="flex flex-wrap items-center gap-2 mt-3">${chip(!br, 'Hammasi', "crmEduPay.setBr('')")}${branches.map(([id, n]) => chip(br === id, esc(n), `crmEduPay.setBr('${esc(id)}')`)).join('')}
+    <div class="flex flex-wrap items-center gap-2 mt-3">${branches.length > 1 ? chip(!br, 'Hammasi', "crmEduPay.setBr('')") + branches.map(([id, n]) => chip(br === id, esc(n), `crmEduPay.setBr('${esc(id)}')`)).join('') : `<span class="px-3 py-1.5 rounded-xl text-xs font-black bg-slate-900 text-white">🏢 ${esc(branches[0]?.[1] || '')}</span>`}
       <span class="ml-auto text-[11px] font-bold text-slate-500">Qoldi: <b class="text-slate-900">${todo.length}</b> · jami ro‘yxatda ${list.length}${me ? ` · 👤 ${esc(me)}` : ''}</span></div>
     <div class="mt-3 space-y-2">
       ${list.slice(0, 120).map(x => rowHtml(x)).join('') || '<div class="py-8 text-center text-slate-400 font-bold">🎉 Bugun qo‘ng‘iroq qilinadigan kechikkan qarzdor yo‘q</div>'}

@@ -362,7 +362,8 @@ async function teacherDebts(mode: 'auto' | 'test' | 'send') {
     await admin.from('crm_settings').upsert({ key: 'eduTeacherDebtSent', value: today });
   }
   const { data: brs } = await admin.from('crm_debt_daily').select('branch_id,day').neq('branch_id', '').order('day', { ascending: false }).limit(10);
-  const branchIds = [...new Set((brs || []).map(b => String(b.branch_id)))];
+  const HIDDEN_BR = ['62e3d02744add00a582f1c27']; // Imperial — o'qituvchi ro'yxatlariga kirmaydi
+  const branchIds = [...new Set((brs || []).map(b => String(b.branch_id)))].filter(b => !HIDDEN_BR.includes(b));
   const T = new Map<string, { teacherId: string; teacher: string; students: any[] }>();
   const errors: string[] = [];
   for (const bid of branchIds.length ? branchIds : ['']) {
