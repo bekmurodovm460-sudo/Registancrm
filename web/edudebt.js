@@ -414,7 +414,7 @@ function myPlan() {
   const who = curWho() || (crm().role === 'finance' ? crm().profile?.full_name || '' : '');
   const p = who ? (A.per || []).find(x => x.name === who) : null;
   const perDay = p ? p.perDay : A.needAll / A.days, nMin = p ? Math.ceil(p.nMin / Math.max(1, A.days)) : Math.ceil(A.nMin / Math.max(1, A.days));
-  const got = (D.payToday || []).filter(x => !who || x.by_name === who).reduce((a, x) => a + (Number(x.amount) || 0), 0);
+  const got = Math.max((D.payToday || []).filter(x => !who || x.by_name === who).reduce((a, x) => a + (Number(x.amount) || 0), 0), (who && who === crm().profile?.full_name && D.myGot) || 0);
   const n = new Date(Date.now() + 5 * 3600e3), hr = n.getUTCHours() + n.getUTCMinutes() / 60;
   const frac = Math.min(1, Math.max(0.05, (hr - 9) / 10)), exp = perDay * frac;
   const st = got >= perDay ? ['🟢', 'Bugungi ulush bajarildi', '#059669'] : got >= exp ? ['🟢', 'Reja bo‘yicha', '#059669'] : got >= exp * 0.6 ? ['🟡', 'Biroz orqada', '#d97706'] : ['🔴', 'ORQADA', '#dc2626'];
@@ -431,6 +431,9 @@ function strictBarHtml() {
     <div style="height:5px;border-radius:9px;background:rgba(255,255,255,.25);margin-top:5px;overflow:hidden"><div style="height:100%;width:${pct}%;background:#fff;border-radius:9px"></div></div></div>`;
 }
 async function strictCheck() {
+  if (['finance', 'admin'].includes(crm().role) && crm().sb && Date.now() - (D.myGotAt || 0) > 5 * 60000) {
+    D.myGotAt = Date.now(); crm().sb.rpc('crm_fin_my_got').then(({ data }) => { const v = Number(data) || 0; if (v !== (D.myGot || 0)) { D.myGot = v; window.crmEduPay?.redraw(); } }, () => {});
+  }
   if (crm().role !== 'finance' || D.strictBusy || document.getElementById('fs-lock')) return;
   const m = myPlan(); if (!m || !m.who) return;
   const key = 'finCommit:' + today() + ':' + m.who;
