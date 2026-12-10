@@ -402,32 +402,32 @@ function levelUp(lv) {
   document.body.appendChild(el);
 }
 let actx = null;
-// 🎵 Har 10 ta sinov darsida — bayram musiqasi (WebAudio, fayl kerak emas)
+// 🎵 Har 10 ta sinov darsida — Jingle Bells (WebAudio, fayl kerak emas)
 let MUS = null;
 function musicStop() { if (MUS) { try { MUS.g.gain.cancelScheduledValues(0); MUS.g.gain.setTargetAtTime(0, MUS.ac.currentTime, .05); setTimeout(() => MUS?.ac.close(), 300); } catch {} clearTimeout(MUS.to); MUS = null; } }
 function musicPlay() {
   musicStop();
   try {
     const ac = new (window.AudioContext || window.webkitAudioContext)(), g = ac.createGain(); g.gain.value = .55; g.connect(ac.destination);
-    const bpm = 150, b = 60 / bpm, t0 = ac.currentTime + .08, hz = m => 440 * Math.pow(2, (m - 69) / 12);
+    const bpm = 190, b = 60 / bpm, t0 = ac.currentTime + .08, hz = m => 440 * Math.pow(2, (m - 69) / 12);
     const note = (m, at, dur, type, vol, dest = g) => { const o = ac.createOscillator(), e = ac.createGain(); o.type = type; o.frequency.value = hz(m); e.gain.setValueAtTime(.0001, at); e.gain.exponentialRampToValueAtTime(vol, at + .015); e.gain.exponentialRampToValueAtTime(.0001, at + dur); o.connect(e).connect(dest); o.start(at); o.stop(at + dur + .03); };
     const noise = (at, dur, vol, hp) => { const n = ac.createBufferSource(), buf = ac.createBuffer(1, ac.sampleRate * dur, ac.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; n.buffer = buf; const f = ac.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp; const e = ac.createGain(); e.gain.setValueAtTime(vol, at); e.gain.exponentialRampToValueAtTime(.0001, at + dur); n.connect(f).connect(e).connect(g); n.start(at); };
     const kick = at => { const o = ac.createOscillator(), e = ac.createGain(); o.frequency.setValueAtTime(140, at); o.frequency.exponentialRampToValueAtTime(45, at + .12); e.gain.setValueAtTime(.7, at); e.gain.exponentialRampToValueAtTime(.0001, at + .18); o.connect(e).connect(g); o.start(at); o.stop(at + .2); };
-    // Registon "g'alaba" kuyi (original): [nota, davomiylik(beat)]
-    const A = [[72,.5],[76,.5],[79,.5],[84,1],[83,.5],[81,.5],[79,1],[76,.5],[77,.5],[79,.5],[81,.5],[79,2],
-               [72,.5],[76,.5],[79,.5],[84,1],[86,.5],[88,.5],[86,1],[84,.5],[83,.5],[81,.5],[83,.5],[84,2]];
-    const B = [[81,.5],[81,.5],[79,.5],[77,.5],[76,1],[79,1],[77,.5],[77,.5],[76,.5],[74,.5],[72,1],[76,1],
-               [74,.5],[76,.5],[77,.5],[79,.5],[81,.5],[83,.5],[84,.5],[86,.5],[88,1.5],[84,.5],[84,2]];
-    const mel = [...A, ...B]; let t = t0;
-    mel.forEach(([m, d]) => { note(m, t, d * b * .95, 'triangle', .22); note(m + 12, t, d * b * .5, 'sine', .06); t += d * b; });
-    const total = (t - t0) / b, chords = [[48, 52, 55], [53, 57, 60], [55, 59, 62], [48, 52, 55]];
+    // "Jingle Bells" (J. L. Pierpont, 1857 — jamoat mulki): naqarot 2 marta
+    const E = 76, G = 79, C5 = 72, D = 74, F = 77, C6 = 84;
+    const R1 = [[E,1],[E,1],[E,2],[E,1],[E,1],[E,2],[E,1],[G,1],[C5,1.5],[D,.5],[E,4],[F,1],[F,1],[F,1.5],[F,.5],[F,1],[E,1],[E,1],[E,.5],[E,.5]];
+    const end1 = [[E,1],[D,1],[D,1],[E,1],[D,2],[G,2]], end2 = [[G,1],[G,1],[F,1],[D,1],[C5,4]];
+    const mel = [...R1, ...end1, ...R1, ...end2.slice(0, 4), [C5, 2], [C6, 2]];
+    const CH = { C: [48, 52, 55], F: [53, 57, 60], G: [55, 59, 62], D: [50, 54, 57] };
+    const half = ['C', 'C', 'C', 'C', 'F', 'C', 'D', 'G', 'C', 'C', 'C', 'C', 'F', 'C', 'G', 'C'];
+    let t = t0;
+    mel.forEach(([m, d]) => { note(m, t, d * b * .92, 'triangle', .22); note(m + 12, t, Math.min(d, 1) * b * .6, 'sine', .07); t += d * b; });
+    const total = Math.round((t - t0) / b);
     for (let i = 0; i < total; i++) {
-      const at = t0 + i * b, ch = chords[Math.floor(i / 4) % 4];
-      if (i % 2 === 0) kick(at);
-      noise(at + b / 2, .05, .12, 7000);
-      if (i % 4 === 2) noise(at, .12, .18, 2000);
-      note(ch[0] - 12, at, b * .9, 'square', .05);
-      if (i % 2 === 1) ch.forEach(m => note(m + 12, at, b * .45, 'sine', .035));
+      const at = t0 + i * b, ch = CH[half[Math.floor(i / 4) % 16]];
+      if (i % 2 === 0) { kick(at); note(ch[0] - 12, at, b * .9, 'square', .05); } else ch.forEach(m => note(m + 12, at, b * .45, 'sine', .035));
+      noise(at, .06, .14, 7500); noise(at + b / 2, .05, .1, 7500); // 🔔 qo'ng'iroqchalar
+      if (i % 4 === 3) noise(at, .14, .2, 2500);
     }
     [96, 100, 103, 108].forEach((m, i) => note(m, t + i * .08, 1.2, 'sine', .07));
     MUS = { ac, g, to: setTimeout(() => { musicStop(); document.getElementById('cc-music')?.remove(); }, ((t - t0) + 2) * 1000) };
