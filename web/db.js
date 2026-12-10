@@ -503,7 +503,7 @@ function showPending() {
   authOverlay(`
     <div class="text-center space-y-3">
       <div class="text-sm font-bold text-slate-700">⏳ Hisobingiz yaratildi, lekin hali tasdiqlanmagan.</div>
-      <div class="text-xs text-slate-500">Administrator sizga rol (operator / o‘qituvchi) berishi bilan tizimga kira olasiz.</div>
+      <div class="text-xs text-slate-500">Administrator sizga rol (operator / o‘qituvchi / moliyachi) berishi bilan tizimga kira olasiz.</div>
       <div class="text-xs font-mono text-slate-400">${escapeHtml(crm.user.email || '')}</div>
       <div class="flex gap-2 justify-center">
         <button onclick="location.reload()" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-black">🔄 Qayta tekshirish</button>
@@ -553,7 +553,7 @@ function decorateHeader() {
       class="text-[11px] font-black px-3 py-1.5 rounded-xl bg-white text-[#F2642A] border border-white/30 max-w-[200px]"></select>`);
   }
   if (badge && !document.getElementById('crm-user-chip')) {
-    const roleLabel = crm.isKiosk() ? '🌐 Umumiy kirish' : ({ admin: '👑 Admin', operator: '🎧 Operator', teacher: '👩‍🏫 O‘qituvchi' }[crm.role] || crm.role);
+    const roleLabel = crm.isKiosk() ? '🌐 Umumiy kirish' : ({ admin: '👑 Admin', operator: '🎧 Operator', teacher: '👩‍🏫 O‘qituvchi', finance: '💰 Moliyachi' }[crm.role] || crm.role);
     badge.insertAdjacentHTML('afterend', `
       <span id="crm-user-chip" class="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-white/15 text-white border border-white/30" title="${escapeHtml(crm.user.email || '')}">${roleLabel} · ${escapeHtml(crm.profile?.full_name || crm.user.email || '')}</span>
       ${crm.isKiosk() ? `<button onclick="crmStaffLogin()" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/30 text-xs font-bold transition">🎧 Operator kirishi</button>` : ''}
@@ -571,6 +571,28 @@ function decorateHeader() {
 // Boot
 // ---------------------------------------------------------
 let booted = false;
+// 💰 Moliyachi: alohida login — maktab bazasi yuklanmaydi, faqat Moliya sahifasi ochiladi
+function bootFinance() {
+  document.getElementById('crm-auth')?.remove();
+  document.body.classList.add('role-finance');
+  const t = document.getElementById('toast'); if (t) t.style.zIndex = '120';
+  const name = escapeHtml(crm.profile?.full_name || crm.user.email || '');
+  document.body.insertAdjacentHTML('beforeend', `
+  <div id="fin-shell" class="fixed inset-0 z-[80] overflow-y-auto" style="background:#f1f5f9">
+    <header class="sticky top-0 z-10 text-white shadow" style="background:linear-gradient(90deg,#F2642A,#f59e0b)">
+      <div class="max-w-7xl mx-auto px-4 py-3 flex items-center gap-2 flex-wrap">
+        <div class="text-lg font-black">💰 Moliya</div>
+        <span class="ml-auto text-[11px] font-bold px-3 py-1.5 rounded-xl bg-white/15 border border-white/30">💰 Moliyachi · ${name}</span>
+        <button onclick="crmLogout()" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-xs font-bold">🚪 Chiqish</button>
+      </div>
+    </header>
+    <main class="max-w-7xl mx-auto p-3 sm:p-5"><div class="bg-white rounded-3xl p-3 sm:p-5 shadow-sm"><div id="edu-pay"><div class="text-sm font-bold text-slate-500">⏳ Yuklanmoqda…</div></div></div></main>
+  </div>`);
+  let tries = 0;
+  const go = () => window.crmEduPay ? window.crmEduPay.mount() : (tries++ < 100 && setTimeout(go, 150));
+  go();
+}
+
 async function boot(session) {
   if (booted) return;
   if (!session) { await enterSite(); return; }
@@ -581,6 +603,7 @@ async function boot(session) {
   crm.role = profile?.role || 'pending';
   if (crm.role === 'pending') { showPending(); return; }
   booted = true;
+  if (crm.role === 'finance') { bootFinance(); return; }
 
   authOverlay(`<div class="text-center text-sm font-bold text-slate-600">⏳ Bulutli baza yuklanmoqda…</div>`);
   try {

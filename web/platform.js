@@ -1379,9 +1379,14 @@ window.crmEduRun = async action => {
 // =========================================================
 // 👥 XODIMLAR (rollar)
 // =========================================================
+let staffEduAccs = null;
 async function renderStaffTab() {
   const el = document.getElementById('tab-supabase');
   const { data: allProfiles } = await sb().from('crm_profiles').select('*').order('created_at');
+  if (isAdmin() && staffEduAccs === null && (allProfiles || []).some(p => p.role === 'finance')) {
+    staffEduAccs = [];
+    window.crmInvoke?.('edutizim-sync', { action: 'eduAccounts' }).then(({ data }) => { staffEduAccs = (data?.accounts || []).filter(a => a.ok); renderStaffTab(); }).catch(() => {});
+  }
   const profiles = (allProfiles || []).filter(p => p.id !== crm().KIOSK_ID);
   const { data: access } = await sb().rpc('crm_access_info');
   const locked = access?.mode === 'locked';
@@ -1412,7 +1417,7 @@ async function renderStaffTab() {
     ${card(`
       <h2 class="text-lg font-black text-slate-900">👥 Xodimlar va rollar</h2>
       <p class="text-[11px] text-slate-500 mb-3">Yangi xodim login sahifasida “ro‘yxatdan o‘tish” qiladi, so‘ng admin unga rol beradi.
-        <b>Admin</b> — hammasi · <b>Operator</b> — o‘quvchi/qo‘ng‘iroq/kassa/test (o‘chirishsiz) · <b>O‘qituvchi</b> — ko‘rish va faqat o‘z sinfi ballarini tahrirlash.</p>
+        <b>Admin</b> — hammasi · <b>Operator</b> — o‘quvchi/qo‘ng‘iroq/kassa/test (o‘chirishsiz) · <b>O‘qituvchi</b> — ko‘rish va faqat o‘z sinfi ballarini tahrirlash · <b>💰 Moliyachi</b> — faqat Moliya bo‘limi (to‘lov olish, va’da, qarzdorlar); to‘lovlar unga biriktirilgan Edutizim akkaunti nomidan yoziladi, ro‘yxat moliyachilar o‘rtasida teng bo‘linadi.</p>
       ${isAdmin() ? `
       <div class="overflow-x-auto"><table class="w-full text-xs">
         <thead><tr class="text-left text-slate-500 border-b"><th class="py-2">F.I.Sh.</th><th>Email</th><th>Rol</th><th>Maktab</th><th>Sinf (o‘qituvchi)</th><th>Qo‘shilgan</th><th></th></tr></thead>
@@ -1421,7 +1426,9 @@ async function renderStaffTab() {
             <td class="py-2 font-black">${esc(p.full_name)}</td>
             <td class="font-mono text-[11px]">${esc(p.email)}</td>
             <td><select ${p.id === crm().user.id ? 'disabled' : ''} onchange="crmSetRole('${p.id}',{role:this.value})" class="${input} py-1">
-              ${['pending', 'operator', 'teacher', 'admin'].map(r => `<option value="${r}" ${r === p.role ? 'selected' : ''}>${{ pending: '⏳ Kutilmoqda', operator: '🎧 Operator', teacher: '👩‍🏫 O‘qituvchi', admin: '👑 Admin' }[r]}</option>`).join('')}</select></td>
+              ${['pending', 'operator', 'teacher', 'finance', 'admin'].map(r => `<option value="${r}" ${r === p.role ? 'selected' : ''}>${{ pending: '⏳ Kutilmoqda', operator: '🎧 Operator', teacher: '👩‍🏫 O‘qituvchi', finance: '💰 Moliyachi', admin: '👑 Admin' }[r]}</option>`).join('')}</select>
+              ${p.role === 'finance' ? `<div class="mt-1"><select onchange="crmSetRole('${p.id}',{edu_phone:this.value||null})" class="${input} py-1 text-[11px] ${p.edu_phone ? '' : 'border-rose-400'}" title="To‘lov va va’dalar Edutizimga shu akkaunt nomidan yoziladi">
+                <option value="">⚠️ Edutizim akkaunti tanlang</option>${(staffEduAccs || []).map(a => `<option value="${esc(a.phone)}" ${a.phone === p.edu_phone ? 'selected' : ''}>🔗 ${esc(a.name)}</option>`).join('')}</select></div>` : ''}</td>
             <td><select onchange="crmSetRole('${p.id}',{school_id:this.value||null})" class="${input} py-1"><option value="">—</option>${(state.schools || []).map(sc => `<option value="${esc(sc.id)}" ${sc.id === p.school_id ? 'selected' : ''}>${esc(sc.name)}</option>`).join('')}</select></td>
             <td><input list="crm-class-list" value="${esc(p.class_name || '')}" placeholder="5-A" onchange="crmSetRole('${p.id}',{class_name:this.value.trim()||null})" class="${input} py-1 w-24"></td>
             <td class="text-slate-400">${fmtDate(p.created_at)}</td>
@@ -1551,6 +1558,7 @@ window.crmSetRole = async (id, patch) => {
   const { error } = await sb().from('crm_profiles').update(patch).eq('id', id);
   if (error) return showToast(error.message, '⚠️');
   showToast('Xodim ma’lumoti yangilandi');
+  if ('role' in patch) { if (patch.role === 'finance') staffEduAccs = null; renderStaffTab(); }
 };
 window.crmDelProfile = async id => {
   if (!confirm('Xodimni tizimdan chiqarasizmi? (rol olib tashlanadi)')) return;

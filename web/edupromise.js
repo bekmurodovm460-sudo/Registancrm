@@ -265,7 +265,7 @@ window.crmEduPromise = {
   filter(k) { Q.filter = k; Q.day = null; window.crmEduPay?.redraw(); },
   day(d) { Q.day = Q.day === d ? null : d; window.crmEduPay?.redraw(); },
   open(id) {
-    const row = (window.crmEduPay?.rows() || []).find(r => r.id === id);
+    const row = window.crmEduPay?.find ? crmEduPay.find(id) : (window.crmEduPay?.rows() || []).find(r => r.id === id);
     const prev = latestOf(id);
     const r = row || (prev ? { id, full_name: prev.full_name, brId: prev.branch_id, brName: '', groups: '', balance: -(Number(prev.amount) || 0) } : null);
     if (!r) return;

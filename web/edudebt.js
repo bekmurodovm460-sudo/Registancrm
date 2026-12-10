@@ -23,7 +23,8 @@ const RES = {
 const STG = {
   heavy: { t: 'Og‘ir', ic: '🔴', cls: 'bg-rose-100 text-rose-700' },
   late: { t: 'Kechikkan', ic: '🟠', cls: 'bg-orange-100 text-orange-700' },
-  current: { t: 'Joriy', ic: '🟡', cls: 'bg-yellow-50 text-yellow-700' }
+  current: { t: 'Joriy', ic: '🟡', cls: 'bg-yellow-50 text-yellow-700' },
+  new: { t: 'Yangi — aktiv qilish', ic: '🆕', cls: 'bg-violet-100 text-violet-700' }
 };
 
 const D = window.__eduDebt = window.__eduDebt || { calls: null, daily: null, cfg: { late: 30, heavy: 60, min: 50000, big: 200000, target: 15, auto: false }, loading: null, busy: {}, chart: null };
@@ -38,8 +39,13 @@ async function load(force = false) {
     sb.from('crm_debt_daily').select('*').gte('day', since).order('day', { ascending: true }).limit(500),
     sb.from('crm_settings').select('key,value').in('key', ['debtStages', 'debtDailyTarget', 'teacherDebtAuto', 'debtDayGoal']).limit(10),
     sb.rpc('crm_edu_month_left'),
-    sb.from('crm_edu_payments').select('student_id,branch_id,amount,by_name,created_at').gte('created_at', new Date(new Date(today() + 'T00:00:00Z').getTime() - 5 * 3600e3).toISOString()).limit(2000)
-  ]).then(([c, d, s, ml, pay]) => {
+    sb.from('crm_edu_payments').select('student_id,branch_id,amount,by_name,created_at').gte('created_at', new Date(new Date(today() + 'T00:00:00Z').getTime() - 5 * 3600e3).toISOString()).limit(2000),
+    sb.rpc('crm_fin_staff'),
+    sb.from('crm_debt_assign').select('student_id,who').limit(10000)
+  ]).then(([c, d, s, ml, pay, fs, as]) => {
+    D.staff = (fs?.data || []).map(x => x.full_name).filter(Boolean);
+    D.assign = new Map((as?.data || []).map(x => [x.student_id, x.who]));
+    if (D.who == null) D.who = crm().role === 'finance' && D.staff.includes(crm().profile?.full_name) ? crm().profile.full_name : '';
     D.payToday = pay?.data || [];
     D.left = new Map((ml?.data || []).map(x => [x.student_id, Number(x.left_sum) || 0]));
     D.calls = c.data || []; D.daily = d.data || [];
@@ -72,6 +78,26 @@ const hasPlan = r => !!D.left?.has(r.id);
 const lastCall = id => (D.calls || []).find(c => c.student_id === id);
 const promsOf = () => window.__eduProm?.list || [];
 
+// 👥 Teng taqsimlash: har bir o'quvchi bitta moliyachiga (soni teng, keyin qarz summasi bo'yicha muvozanat). Barqaror — jadvalda saqlanadi.
+function ensureAssign(list) {
+  const S = D.staff || []; if (S.length < 2 || !D.assign) return;
+  const load = Object.fromEntries(S.map(n => [n, { c: 0, s: 0 }]));
+  const need = [];
+  for (const x of list) { const w = D.assign.get(x.r.id); if (w && load[w]) { load[w].c++; load[w].s += Math.max(0, -x.r.balance); } else need.push(x); }
+  if (!need.length) return;
+  need.sort((a, b) => a.r.balance - b.r.balance);
+  const rows = [];
+  for (const x of need) {
+    const w = [...S].sort((a, b) => (load[a].c - load[b].c) || (load[a].s - load[b].s))[0];
+    load[w].c++; load[w].s += Math.max(0, -x.r.balance); D.assign.set(x.r.id, w);
+    rows.push({ student_id: x.r.id, who: w, branch_id: x.r.brId });
+  }
+  // Ikki moliyachi bir vaqtda ochsa — birinchi yozilgani qoladi, keyin jadvaldan qayta o'qiladi
+  crm().sb.from('crm_debt_assign').upsert(rows, { onConflict: 'student_id', ignoreDuplicates: true })
+    .then(() => crm().sb.from('crm_debt_assign').select('student_id,who').in('student_id', rows.map(r => r.student_id)))
+    .then(r => { (r?.data || []).forEach(x => D.assign.set(x.student_id, x.who)); window.crmEduPay?.redraw(); }, () => {});
+}
+const whoOf = id => D.assign?.get(id) || '';
 function workList() {
   const rows = window.crmEduPay?.rows() || [], br = window.__eduPay?.br || '', td = today();
   const pmap = new Map();
@@ -87,6 +113,15 @@ function workList() {
     const prio = p ? 0 : stage === 'heavy' ? 1 : 2;
     out.push({ r, stage, p, lc, doneToday, prio, days: daysSince(r.lastPaid) });
   }
+  // 🆕 Yangi o'quvchilar (guruhga qo'shilgan, hali aktiv emas) — va'dalardan keyin
+  for (const r of (window.crmEduPay?.newRows?.() || [])) {
+    if (br && r.brId !== br) continue;
+    const lc = lastCall(r.id), p = pmap.get(r.id);
+    const doneToday = lc && lc.day === td && !(lc.result === 'noanswer' && Date.now() - new Date(lc.created_at).getTime() > 3 * 3600e3);
+    out.push({ r, stage: 'new', p, lc, doneToday, prio: p ? 0 : 0.5, days: daysSince(r.lastPaid), isNew: true });
+  }
+  ensureAssign(out);
+  out.forEach(x => { x.who = whoOf(x.r.id); });
   return out.sort((a, b) => (a.doneToday - b.doneToday) || (a.prio - b.prio) || (a.r.balance - b.r.balance));
 }
 
@@ -131,7 +166,7 @@ function goalInfo() {
   const pays = (D.payToday || []).filter(p => !br || p.branch_id === br || ids.has(p.student_id));
   const got = pays.reduce((a, p) => a + (Number(p.amount) || 0), 0);
   const since = Date.now() - 14 * 864e5;
-  const ppl = new Set((window.__finGame?.pays || []).filter(p => p.by_name && new Date(p.created_at).getTime() > since && (!br || p.branch_id === br)).map(p => p.by_name)).size || 1;
+  const ppl = (D.staff || []).length || new Set((window.__finGame?.pays || []).filter(p => p.by_name && new Date(p.created_at).getTime() > since && (!br || p.branch_id === br)).map(p => p.by_name)).size || 1;
   const personSet = Number(D.goal?.person) || 0;
   const person = personSet || Math.ceil(goal / ppl / 50000) * 50000;
   return { goal, set: !!set, isDay: !!Number(D.goal?.days?.[td]), suggest, need, days, got, n: pays.length, pct: goal ? Math.min(100, Math.round(got * 100 / goal)) : 0, person, personSet: !!personSet, ppl };
@@ -173,9 +208,11 @@ function goalHtml() {
 function viewHtml() {
   if (!D.calls) return '<div class="text-sm font-bold text-slate-500">⏳ Yuklanmoqda…</div>';
   const td = today(), me = window.crmFinGame?.me ? crmFinGame.me() : '';
-  const list = workList(), k = kpi(), w = weekCalls();
+  const all = workList(), k = kpi(), w = weekCalls();
+  const split = (D.staff || []).length >= 2, who = split ? (D.who || '') : '';
+  const list = who ? all.filter(x => x.who === who) : all;
   const br = window.__eduPay?.br || '';
-  const doneN = (D.calls || []).filter(c => c.day === td && (!br || c.branch_id === br)).length;
+  const doneN = (D.calls || []).filter(c => c.day === td && (!br || c.branch_id === br) && (!who || c.by_name === who)).length;
   const pct = Math.min(100, Math.round(doneN * 100 / (D.cfg.target || 1)));
   const diff = (a, b, f) => b == null ? '' : a === b ? `<span class="text-slate-400">= o‘tgan hafta</span>` : `<span class="${a < b ? 'text-emerald-600' : 'text-rose-600'}">${a < b ? '▼' : '▲'} ${f(Math.abs(a - b))} o‘tgan haftaga nisbatan</span>`;
   const branches = [...new Map((window.crmEduPay?.rows() || []).map(r => [r.brId, r.brName])).entries()].filter(([id]) => id);
@@ -204,12 +241,16 @@ function viewHtml() {
 
   <div class="mt-4 rounded-3xl border border-slate-200 bg-white p-4">
     <div class="flex items-center justify-between gap-3 flex-wrap">
-      <div><div class="text-lg font-black text-slate-900">🎯 Bugungi ish</div><div class="text-[11px] font-bold text-slate-500">Avval va’dasi bugun/buzilganlar, keyin 🔴 og‘ir, keyin 🟠 kechikkan. Natija bosilgach qator pastga tushadi.</div></div>
+      <div><div class="text-lg font-black text-slate-900">🎯 Bugungi ish</div><div class="text-[11px] font-bold text-slate-500">Avval va’dasi bugun/buzilganlar, keyin 🆕 yangi o‘quvchilar, keyin 🔴 og‘ir, keyin 🟠 kechikkan. Natija bosilgach qator pastga tushadi.</div></div>
       <div class="min-w-[220px]"><div class="flex justify-between text-[11px] font-black"><span>Bugun: ${doneN} / ${D.cfg.target} qo‘ng‘iroq</span><span class="${pct >= 100 ? 'text-emerald-600' : 'text-slate-500'}">${pct >= 100 ? '🏆 Bajarildi' : pct + '%'}</span></div>
         <div class="h-3 rounded-full bg-slate-100 mt-1 overflow-hidden"><div class="h-full rounded-full" style="width:${pct}%;background:linear-gradient(90deg,#f59e0b,#10b981)"></div></div></div>
     </div>
     <div class="flex flex-wrap items-center gap-2 mt-3">${branches.length > 1 ? chip(!br, 'Hammasi', "crmEduPay.setBr('')") + branches.map(([id, n]) => chip(br === id, esc(n), `crmEduPay.setBr('${esc(id)}')`)).join('') : `<span class="px-3 py-1.5 rounded-xl text-xs font-black bg-slate-900 text-white">🏢 ${esc(branches[0]?.[1] || '')}</span>`}
       <span class="ml-auto text-[11px] font-bold text-slate-500">Qoldi: <b class="text-slate-900">${todo.length}</b> · jami ro‘yxatda ${list.length}${me ? ` · 👤 ${esc(me)}` : ''}</span></div>
+    ${split ? `<div class="flex flex-wrap items-center gap-2 mt-2"><span class="text-[11px] font-black text-slate-500">👥 Teng taqsimlangan:</span>
+      ${chip(!who, `Hammasi · ${all.length}`, "crmEduDebt.setWho('')")}
+      ${D.staff.map((n, i) => { const mine = all.filter(x => x.who === n), left = mine.filter(x => !x.doneToday).length; return chip(who === n, `👤 ${esc(n)} · ${mine.length}${left !== mine.length ? ` (qoldi ${left})` : ''}`, `crmEduDebt.setWho(${i})`); }).join('')}
+      ${crm().role === 'admin' ? `<button onclick="crmEduDebt.rebalance()" class="px-3 py-1.5 rounded-xl text-xs font-black bg-slate-100 text-slate-700">⚖️ Qayta teng bo‘lish</button>` : ''}</div>` : ''}
     <div class="mt-3 space-y-2">
       ${list.slice(0, 120).map(x => rowHtml(x)).join('') || '<div class="py-8 text-center text-slate-400 font-bold">🎉 Bugun qo‘ng‘iroq qilinadigan kechikkan qarzdor yo‘q</div>'}
     </div>
@@ -221,10 +262,10 @@ function rowHtml(x) {
   const btn = (k, extra = '') => `<button ${busy ? 'disabled' : ''} onclick="crmEduDebt.mark('${esc(r.id)}','${k}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-black ${RES[k].cls} ${extra}">${RES[k].ic} ${RES[k].t}</button>`;
   return `<div class="flex flex-wrap items-center gap-2 p-3 rounded-2xl border ${x.doneToday ? 'border-slate-100 bg-slate-50 opacity-60' : x.p ? 'border-amber-300 bg-amber-50/60' : x.stage === 'heavy' ? 'border-rose-200 bg-white' : 'border-slate-200 bg-white'}">
     <div class="min-w-[220px] flex-1">
-      <div class="flex items-center gap-2 flex-wrap"><span class="font-black text-sm text-slate-900">${esc(nm(r.full_name))}</span><span class="px-2 py-0.5 rounded-md text-[10px] font-black ${s.cls}">${s.ic} ${s.t}</span>
+      <div class="flex items-center gap-2 flex-wrap"><span class="font-black text-sm text-slate-900">${esc(nm(r.full_name))}</span><span class="px-2 py-0.5 rounded-md text-[10px] font-black ${s.cls}">${s.ic} ${s.t}</span>${x.who ? (crm().role === 'admin' ? `<button onclick="crmEduDebt.moveTo('${esc(r.id)}')" title="Boshqa moliyachiga o‘tkazish" class="px-2 py-0.5 rounded-md text-[10px] font-black bg-slate-100 text-slate-600">👤 ${esc(x.who)} ↔</button>` : `<span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-slate-100 text-slate-600">👤 ${esc(x.who)}</span>`) : ''}
         ${x.p ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-black ${x.p.status === 'broken' ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'}">${x.p.status === 'broken' ? '❌ Va’da buzildi' : '📅 Va’da bugun'} · ${som(x.p.amount)}</span>` : ''}</div>
       <div class="text-[11px] font-bold text-slate-500 mt-0.5">${esc(r.brName)} · ${esc(r.groups || 'guruhsiz')} · <a href="tel:${esc(String(r.phone || '').replace(/[^\d+]/g, ''))}" class="text-sky-700 underline">${esc(r.phone || '—')}</a></div>
-      <div class="text-[11px] font-bold mt-0.5"><span class="text-rose-600">Qarz ${som(-r.balance)}</span> · ${(() => { const d = dueOf(r); return d != null && hasPlan(r) ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700">📅 ${monthName()} oxirigacha: ${som(d)}</span> · ` : ''; })()}<span class="text-slate-500">${x.days == null ? 'hech to‘lamagan' : `oxirgi to‘lov ${x.days} kun oldin`}</span>${lc ? ` · <span class="text-slate-400">oxirgi: ${RES[lc.result]?.ic || ''} ${RES[lc.result]?.t || lc.result} (${lc.day === today() ? 'bugun' : lc.day.slice(5).split('-').reverse().join('.')}, ${esc(lc.by_name || '')})</span>` : ''}</div>
+      <div class="text-[11px] font-bold mt-0.5">${x.isNew ? `<span class="text-violet-700">${r.balance > 0 ? `✅ to‘lagan ${som(r.balance)} — Edutizimda aktiv qiling` : r.balance < 0 ? `Qarz ${som(-r.balance)}` : 'to‘lov qilmagan'} · ${esc(window.crmEduPay?.newAgo?.(r) || '')}</span> · ` : `<span class="text-rose-600">Qarz ${som(-r.balance)}</span> · `}${(() => { const d = dueOf(r); return d != null && hasPlan(r) ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700">📅 ${monthName()} oxirigacha: ${som(d)}</span> · ` : ''; })()}<span class="text-slate-500">${x.days == null ? 'hech to‘lamagan' : `oxirgi to‘lov ${x.days} kun oldin`}</span>${lc ? ` · <span class="text-slate-400">oxirgi: ${RES[lc.result]?.ic || ''} ${RES[lc.result]?.t || lc.result} (${lc.day === today() ? 'bugun' : lc.day.slice(5).split('-').reverse().join('.')}, ${esc(lc.by_name || '')})</span>` : ''}</div>
     </div>
     <div class="flex flex-wrap gap-1.5">
       ${btn('noanswer')}
@@ -283,6 +324,22 @@ async function logCall(row, result, note = '') {
 }
 
 window.crmEduDebt = { goalHtml,
+  setWho(n) { D.who = typeof n === 'number' ? (D.staff || [])[n] || '' : n; window.crmEduPay?.redraw(); },
+  async moveTo(id) {
+    const S = D.staff || []; if (S.length < 2) return;
+    const cur = whoOf(id), next = S[(S.indexOf(cur) + 1) % S.length];
+    const row = window.crmEduPay?.find?.(id);
+    const { error } = await crm().sb.from('crm_debt_assign').upsert({ student_id: id, who: next, branch_id: row?.brId || null, assigned_at: new Date().toISOString() });
+    if (error) return H().toast?.(error.message, '⚠️');
+    D.assign.set(id, next); H().toast?.(`👤 ${next} ga o‘tkazildi`, '↔️'); window.crmEduPay?.redraw();
+  },
+  async rebalance() {
+    if (!confirm('Bugungi ro‘yxat moliyachilar o‘rtasida qaytadan teng bo‘linsinmi? (avvalgi biriktirishlar o‘chadi)')) return;
+    const ids = workList().map(x => x.r.id);
+    for (let i = 0; i < ids.length; i += 200) await crm().sb.from('crm_debt_assign').delete().in('student_id', ids.slice(i, i + 200));
+    ids.forEach(id => D.assign.delete(id));
+    window.crmEduPay?.redraw(); H().toast?.('⚖️ Qaytadan teng bo‘lindi', '✅');
+  },
   // 🔥 streak: bugun — jonli; o'tgan kun — suratdagi person_goal (yo'q bo'lsa null → streak to'xtaydi)
   personGoal(day) {
     if (!D.calls) return null;
@@ -312,7 +369,7 @@ window.crmEduDebt = { goalHtml,
   load, viewHtml, afterDraw, stageOf,
   calls: () => D.calls || [],
   async mark(id, result) {
-    const row = (window.crmEduPay?.rows() || []).find(r => r.id === id); if (!row || D.busy[id]) return;
+    const row = window.crmEduPay?.find ? crmEduPay.find(id) : (window.crmEduPay?.rows() || []).find(r => r.id === id); if (!row || D.busy[id]) return;
     let note = '';
     if (result === 'refused') { note = prompt('Sabab (ixtiyoriy):', '') || ''; }
     D.busy[id] = true; window.crmEduPay?.redraw();
@@ -324,7 +381,7 @@ window.crmEduDebt = { goalHtml,
   // edupromise.js saqlagach chaqiradi
   async onPromise(row) {
     if (!row) return;
-    const full = (window.crmEduPay?.rows() || []).find(r => r.id === row.id) || row;
+    const full = (window.crmEduPay?.find ? crmEduPay.find(row.id) : null) || row;
     try { await logCall(full, 'promise'); } catch { /* jurnal bo'lmasa ham va'da saqlangan */ }
     D.pendingPromise = null; window.crmEduPay?.redraw();
   },

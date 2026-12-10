@@ -7,7 +7,7 @@
 //   GET  /statuses, POST /courses-pagin                    -> lid bosqichlari, kurslar
 //   POST /order {statusId, courseId, studentParams{firstName,lastName,phoneNumber}} -> yangi lid
 // Chaqirish: CRM xodimi JWT bilan yoki `x-cron-secret` (crm_secrets.cron_secret) bilan (avtomatik sinxron).
-import { admin, callerRole, cors, getSecret, getSetting, json } from '../_shared/common.ts';
+import { admin, callerInfo, cors, getSecret, getSetting, json } from '../_shared/common.ts';
 
 const DEFAULT_BASE = 'https://backend.edutizim.uz/moderator-web-api';
 const DEFAULT_SITE = 'https://registan.edutizim.uz';
@@ -345,6 +345,8 @@ async function kassaPay(base: string, headers: Record<string, string>, b: any) {
       balance = (Number(st.data.balance) || 0) + amount;
       await admin.from('crm_edu_students').update({ data: { ...st.data, balance, lastPaidAt: new Date().toISOString() } }).eq('id', String(b.studentId));
     }
+    // 💰 CRM orqali yopilgan to'lov jurnali (kunlik maqsad, streak, musobaqa shundan hisoblanadi)
+    if (b.kind !== 'out') await admin.from('crm_edu_payments').insert({ student_id: String(b.studentId), full_name: st?.data?.fullName || b.fullName || null, branch_id: headers.branch || st?.data?._branch?.id || null, amount, by_name: by, edu_id: out?.data?._id || null }).then(() => {}, () => {});
   }
   return { ok: true, id: out?.data?._id || null, balance, by };
 }
@@ -999,9 +1001,21 @@ Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const cronSecret = await getSecret('cron_secret');
   const viaCron = !!cronSecret && req.headers.get('x-cron-secret') === cronSecret;
-  const role = viaCron ? 'cron' : await callerRole(req);
-  if (!['admin', 'operator', 'cron'].includes(role)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+  const ci = viaCron ? { userId: null, role: 'cron' } : await callerInfo(req);
+  const role = ci.role;
+  if (!['admin', 'operator', 'cron', 'finance'].includes(role)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
   const body = await req.json().catch(() => ({}));
+  // 💰 Moliyachi: faqat Moliya bo'limi amallari; yozish — faqat o'ziga biriktirilgan Edutizim akkaunti orqali
+  if (role === 'finance') {
+    const FIN_OK = ['test', 'eduAccounts', 'kassaMeta', 'kassaPay', 'promise', 'commentsFor'];
+    if (!FIN_OK.includes(body.action)) return json({ ok: false, error: 'Moliyachiga ruxsat yo‘q' }, 403);
+    const { data: prof } = await admin.from('crm_profiles').select('full_name,edu_phone').eq('id', ci.userId).maybeSingle();
+    if (['kassaPay', 'promise'].includes(body.action)) {
+      if (!prof?.edu_phone) return json({ ok: false, needAccount: true, error: 'Sizga Edutizim akkaunti biriktirilmagan — admin “Xodimlar” bo‘limida biriktiradi' });
+      body.asPhone = prof.edu_phone; body.requirePersonal = true;
+      body.byName = prof.full_name || body.byName; delete body.asTg; delete body.force;
+    }
+  }
 
   const base = (await getSecret('edutizim_base_url')) || DEFAULT_BASE;
   const site = (await getSecret('edutizim_site_url')) || DEFAULT_SITE;
@@ -1017,8 +1031,8 @@ Deno.serve(async req => {
     // Sinov darsi: admin/operator "kim tomondan kiritilsin" deb xodim akkauntini tanlaydi
     if (body.action === 'pushTrial' && body.asPhone && ['admin', 'operator'].includes(role)) body.requirePersonal = true;
     // To'lov olish: admin "kim tomondan kiritilsin" deb xodim akkauntini tanlaydi
-    if (['kassaPay', 'promise'].includes(body.action) && body.asPhone && role === 'admin') body.requirePersonal = true;
-    if ((role === 'cron' || (body.action === 'pushTrial' && ['admin', 'operator'].includes(role)) || (['kassaPay', 'promise'].includes(body.action) && role === 'admin')) && WRITE.has(body.action) && (body.asTg || body.asPhone)) {
+    if (['kassaPay', 'promise'].includes(body.action) && body.asPhone && ['admin', 'finance'].includes(role)) body.requirePersonal = true;
+    if ((role === 'cron' || (body.action === 'pushTrial' && ['admin', 'operator'].includes(role)) || (['kassaPay', 'promise'].includes(body.action) && ['admin', 'finance'].includes(role))) && WRITE.has(body.action) && (body.asTg || body.asPhone)) {
       let digits = body.asPhone ? String(body.asPhone).replace(/\D/g, '').slice(-9) : '';
       if (!digits && body.asTg) {
         const { data: u } = await admin.from('crm_edu_bot_users').select('phone').eq('tg_id', Number(body.asTg)).maybeSingle();
@@ -1085,11 +1099,11 @@ Deno.serve(async req => {
       if (body.action === 'meta') return json({ ok: true, branch: br, ...(await eduMeta(base, headers)), defaults: await getSetting('eduLeadDefaults', {}) });
       if (body.action === 'kassaMeta') return json({ ok: true, branch: br, ...(await kassaMeta(base, headers, !!body.raw)) });
       if (body.action === 'promise') {
-        if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Faqat admin' }, 403);
+        if (!['cron', 'admin', 'finance'].includes(role)) return json({ ok: false, error: 'Faqat admin' }, 403);
         return json(await promisePay(base, headers, body));
       }
       if (body.action === 'kassaPay') {
-        if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Faqat admin' }, 403);
+        if (!['cron', 'admin', 'finance'].includes(role)) return json({ ok: false, error: 'Faqat admin' }, 403);
         return json(await kassaPay(base, headers, body));
       }
       if (body.action === 'kassaTx') return json(await kassaTx(base, headers, body));
