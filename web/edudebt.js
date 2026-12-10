@@ -396,6 +396,7 @@ window.crmEduDebt = { goalHtml,
   onPayAmount(row, amount) { (D.payToday = D.payToday || []).unshift({ student_id: row.id, branch_id: row.brId, amount, created_at: new Date().toISOString() }); }, hasPlan, monthName,
   load, viewHtml, afterDraw, stageOf,
   calls: () => D.calls || [],
+  staff: () => D.staff || [],
   async mark(id, result) {
     const row = window.crmEduPay?.find ? crmEduPay.find(id) : (window.crmEduPay?.rows() || []).find(r => r.id === id); if (!row || D.busy[id]) return;
     let note = '';

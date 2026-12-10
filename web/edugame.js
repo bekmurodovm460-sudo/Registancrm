@@ -42,9 +42,9 @@ async function load(force = false) {
   if (!crm().sb || !['admin', 'finance'].includes(crm().role)) return;
   if (G.pays && !force) return;
   if (G.loading) return G.loading;
-  const since = new Date(weekStart().getTime() - 7 * 864e5).toISOString();
+  const since = new Date(Math.min(weekStart().getTime() - 7 * 864e5, Date.now() - 62 * 864e5)).toISOString(); // 🔥 streak / 📅 oylik uchun 2 oy
   G.loading = Promise.all([
-    crm().sb.from('crm_edu_payments').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(3000),
+    crm().sb.from('crm_edu_payments').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(8000),
     crm().sb.from('crm_fin_events').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(3000)
   ]).then(([a, b]) => { G.pays = a.data || []; G.events = b.data || []; G.loading = null; });
   return G.loading;
@@ -122,7 +122,7 @@ function headerHtml() {
       <div class="absolute -right-6 -top-6 w-28 h-28 rounded-full bg-white/10"></div>
       <div class="flex items-center gap-3 relative">
         <div class="w-14 h-14 rounded-2xl grid place-items-center text-xl font-black" style="background:linear-gradient(135deg,#fbbf24,#f97316)">${esc(initials(name))}</div>
-        <div class="min-w-0"><div class="text-[10px] font-black uppercase text-violet-200">O‘yinchi</div><div class="font-black truncate">${esc(name)}</div><div class="text-xs font-black text-amber-300">${L.lv[1]} ${L.lv[2]} · ${xp} XP</div></div>
+        <div class="min-w-0"><div class="text-[10px] font-black uppercase text-violet-200">O‘yinchi</div><div class="font-black truncate">${esc(name)}</div><div class="text-xs font-black text-amber-300">${L.lv[1]} ${L.lv[2]} · ${xp} XP</div></div>${window.crmFinFun?.streakBadge ? crmFinFun.streakBadge(name) : ''}
       </div>
       <div class="h-2.5 rounded-full bg-white/15 mt-3 relative"><div class="h-2.5 rounded-full" style="width:${L.pct}%;background:linear-gradient(90deg,#fbbf24,#f97316)"></div></div>
       <div class="flex justify-between text-[10px] font-bold text-violet-200 mt-1"><span>Bugun +${td.xp} XP · ${td.payN} to‘lov · ${short(td.paySum)}</span><span>${L.nx ? `${L.nx[1]} gacha ${L.nx[0] - xp}` : 'MAX'}</span></div>
@@ -143,7 +143,7 @@ function headerHtml() {
     </div>
     <div class="rounded-3xl p-4 border-2 border-amber-200" style="background:linear-gradient(135deg,#fffbeb,#fef3c7)">
       <div class="flex items-center justify-between"><div class="text-[10px] font-black uppercase text-amber-700">🏁 Haftalik musobaqa</div>${last ? `<div class="text-[10px] font-black text-amber-700" title="O‘tgan hafta g‘olibi">🏆 Jackpot: ${esc(last.n)}</div>` : ''}</div>
-      <div class="mt-1.5 space-y-1">${week.slice(0, 4).map((x, i) => `<div class="flex items-center gap-2 p-1.5 rounded-xl ${x.n === name ? 'bg-white ring-2 ring-amber-300' : 'bg-white/60'}"><span class="w-6 text-center ${i === 0 ? 'fg-glow' : ''}">${['👑', '🥈', '🥉'][i] || '#' + (i + 1)}</span><span class="flex-1 text-xs font-black truncate">${esc(x.n)}</span><span class="text-[10px] font-bold text-slate-500">${short(x.paySum)}</span><span class="text-xs font-black text-amber-700 w-14 text-right">${x.xp} XP</span></div>`).join('') || '<div class="text-[11px] font-bold text-amber-700/70 py-3 text-center">Hafta endi boshlandi — birinchi bo‘ling! 🚀</div>'}</div>
+      <div class="mt-1.5 space-y-1">${week.slice(0, 4).map((x, i) => `<div class="flex items-center gap-2 p-1.5 rounded-xl ${x.n === name ? 'bg-white ring-2 ring-amber-300' : 'bg-white/60'}"><span class="w-6 text-center ${i === 0 ? 'fg-glow' : ''}">${['👑', '🥈', '🥉'][i] || '#' + (i + 1)}</span><span class="flex-1 text-xs font-black truncate">${esc(x.n)}${window.crmFinFun?.streakMini ? crmFinFun.streakMini(x.n) : ''}</span><span class="text-[10px] font-bold text-slate-500">${short(x.paySum)}</span><span class="text-xs font-black text-amber-700 w-14 text-right">${x.xp} XP</span></div>`).join('') || '<div class="text-[11px] font-bold text-amber-700/70 py-3 text-center">Hafta endi boshlandi — birinchi bo‘ling! 🚀</div>'}</div>
       <div class="mt-2 text-[10px] font-black text-amber-800 flex justify-between"><span>🎯 Jamoa maqsadi</span><span>${short(teamSum)} / ${short(goal)}</span></div>
       <div class="h-2 rounded-full bg-white mt-0.5"><div class="h-2 rounded-full" style="width:${Math.min(100, teamSum / goal * 100)}%;background:linear-gradient(90deg,#f59e0b,#16a34a)"></div></div>
     </div>
@@ -165,7 +165,7 @@ function headerHtml() {
         ${claimed.size >= 3 && !chestDone ? `<button onclick="crmFinGame.chest()" class="mt-1.5 px-3 py-1 rounded-lg text-[10px] font-black text-white fg-pulse" style="background:#7c3aed">Ochish ✨</button>` : ''}
       </div>
     </div>
-  </div>`;
+  </div>${window.crmFinFun?.html ? crmFinFun.html() : ''}`;
 }
 
 // ---------- amallar ----------
@@ -204,7 +204,7 @@ function showModal(html) {
 }
 
 window.crmFinGame = {
-  load, headerHtml, me, addEvent,
+  load, headerHtml, me, addEvent, statsFor, totalXp, payXp, burst,
   async claim(key) {
     const m = MISSIONS.find(x => x.key === key); if (!m) return;
     const v = statsFor(me(), t0())[m.m] || 0; if (v < m.goal) return;
@@ -240,6 +240,7 @@ window.crmFinGame = {
       face?.classList.remove('fg-shake'); void face?.offsetWidth; face?.classList.add('fg-shake');
       if (dmg) { dmg.textContent = `−${short(amount)} ⚔️`; dmg.classList.remove('fg-float'); void dmg.offsetWidth; dmg.classList.add('fg-float'); }
       (H().toast || alert)(`⚔️ Bossga −${short(amount)} zarba! 🎡 +1 g‘ildirak aylantirish`, '🎮');
+      window.crmFinFun?.onPay?.(amount);
     }, 150);
   }
 };
