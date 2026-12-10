@@ -138,11 +138,11 @@ begin
   select count(*) filter (where k <> 'bonus') n, count(*) filter (where k = 'trial') trial into Y from crm_call_log where at >= y0 and at < y0 + interval '1 day';
   select count(*) filter (where k <> 'bonus') / 6.0 n, count(*) filter (where k = 'trial') / 6.0 trial into W from crm_call_log where at >= w0 and at < t0;
   select string_agg('   • ' || op || ': 📞' || n || ' · ko‘tardi ' || crm_pct(talk, n) || '% · 🎓' || trial || ' (' || crm_pct(trial, talk) || '%) · ⭐' || xp
-      || case when q > 0 then ' · 🧪' || crm_pct(qs, q) || '%' else '' end, E'\n' order by trial desc, n desc)
+      || case when q > 0 then ' · 🧪' || crm_pct(qs, q) || '%' else '' end || case when nq > 0 then ' · ⚠️ ' || nq || ' ta savolsiz' else '' end, E'\n' order by trial desc, n desc)
     into ppl from (
       select op, count(*) filter (where k <> 'bonus') n, count(*) filter (where k in ('talk','trial','came','no')) talk,
              count(*) filter (where k = 'trial') trial, coalesce(sum(xp), 0) xp,
-             sum((qc->>'total')::numeric) filter (where (qc->>'talk')::boolean) q, sum((qc->>'score')::numeric) filter (where (qc->>'talk')::boolean) qs
+             sum((qc->>'total')::numeric) filter (where (qc->>'talk')::boolean) q, sum((qc->>'score')::numeric) filter (where (qc->>'talk')::boolean) qs, count(*) filter (where k in ('talk','trial','came','no') and qc is null) nq
       from crm_call_log where at >= t0 and at < t1 and op is not null group by op) x;
   select count(*) filter (where trial_at >= t0 and trial_at < t1) today,
          count(*) filter (where trial_at >= t0 and trial_at < t1 and status in ('came','enrolled')) came,

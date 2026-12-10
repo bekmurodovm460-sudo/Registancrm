@@ -274,6 +274,7 @@ function autoRetry(s) {
 }
 function record(id, k, opts = {}) {
   if (!canEdit()) return showToast('Faqat operator yoki admin yozishi mumkin', '🔒');
+  if (!opts._rec && qcPendingGuard()) return;
   if (REC.state === 'rec' && !opts._rec) { const o0 = OUTCOMES.find(x => x.k === k); if (!(o0?.next === 'ask' && !(opts.nextAt ?? C.nextAt) && !opts.noNext)) { stopRec().then(() => record(id, k, { ...opts, _rec: true })); return; } }
   if (!me()) return showToast('Avval kim ekaningizni tanlang (yuqorida)', '🙋');
   const s = (state.students || []).find(x => x.id === id);
@@ -940,20 +941,28 @@ function scrEditDraw() {
 // ✅ Qo'ng'iroqdan keyingi tekshiruv
 function qcOpen(ctx) {
   const talk = !['noans', 'bad'].includes(ctx.k), Q = talk ? QC_TALK : QC_NOANS;
-  C.qc = { ...ctx, talk, ans: Q.map(([k]) => (talk && ctx.said.has(k)) ? true : null) };
-  modal('<div id="cc-qc"></div>'); qcDraw();
+  C.qc = { ...ctx, talk, ans: ctx.ans || Q.map(([k]) => (talk && ctx.said.has(k)) ? true : null) };
+  Promise.resolve(ctx.logP).then(id => { if (C.qc && C.qc.logP === ctx.logP) LS.set('ccQcPend', { logId: id || null, k: ctx.k, name: ctx.name || '', price: ctx.price || 0, op: me(), at: now() }); });
+  modal('<div id="cc-qc"></div>', true); qcDraw();
+}
+// 🔒 Savollarga javob berilmaguncha keyingi qo'ng'iroq yo'q (sahifa yangilansa ham)
+function qcPendingGuard() {
+  if (C.qc) { if (!document.getElementById('cc-qc')) { modal('<div id="cc-qc"></div>', true); qcDraw(); } showToast('Avval oldingi qo‘ng‘iroq savollariga javob bering', '🔒'); return true; }
+  const p = LS.get('ccQcPend', null);
+  if (p && p.op === me() && now() - p.at < 6 * 3600e3) { qcOpen({ k: p.k, name: p.name, price: p.price, said: new Set(), entry: {}, logP: Promise.resolve(p.logId) }); showToast('Avval oldingi qo‘ng‘iroq savollariga javob bering', '🔒'); return true; }
+  return false;
 }
 function qcDraw() {
   const box = document.getElementById('cc-qc'), Q = C.qc; if (!box || !Q) return;
   const L = Q.talk ? QC_TALK : QC_NOANS, S = scr(), yes = Q.ans.filter(a => a === true).length, done = Q.ans.every(a => a !== null);
   const P = Q.price || S.price, tx = t => esc(t).replace(/\{(\w+)\}/g, (m, k) => ({ narx: nf(P), oy: S.months, yangi_narx: nf(P - S.disc) })[k] ?? m);
-  box.innerHTML = `<div class="flex items-start justify-between gap-2"><div><div class="text-lg font-black">✅ Qo‘ng‘iroq qanday o‘tdi?</div><div class="text-xs font-bold text-slate-500">${esc(Q.name || '')} · ${Q.talk ? 'skript bo‘yicha tekshiruv' : 'javob bermadi'}</div></div><button class="text-2xl text-slate-400" onclick="callCrm.closeM()">✕</button></div>
+  box.innerHTML = `<div class="flex items-start justify-between gap-2"><div><div class="text-lg font-black">✅ Qo‘ng‘iroq qanday o‘tdi?</div><div class="text-xs font-bold text-slate-500">${esc(Q.name || '')} · ${Q.talk ? 'skript bo‘yicha tekshiruv' : 'javob bermadi'}</div></div><span class="cc-badge" style="background:#fee2e2;color:#991b1b">🔒 majburiy</span></div>
     <div class="mt-3 space-y-1.5">${L.map(([k, q], i) => `<div class="flex items-center gap-2 rounded-xl border p-2 ${Q.ans[i] === true ? 'border-emerald-200 bg-emerald-50' : Q.ans[i] === false ? 'border-rose-200 bg-rose-50' : 'border-slate-200'}">
       <div class="flex-1 text-[13px] font-bold">${i + 1}. ${tx(q)}</div>
       <button class="px-2.5 py-1.5 rounded-lg text-xs font-black ${Q.ans[i] === true ? 'bg-emerald-500 text-white' : 'bg-white border border-slate-200'}" onclick="callCrm.qcSet(${i},true)">✅ Ha</button>
       <button class="px-2.5 py-1.5 rounded-lg text-xs font-black ${Q.ans[i] === false ? 'bg-rose-500 text-white' : 'bg-white border border-slate-200'}" onclick="callCrm.qcSet(${i},false)">❌ Yo‘q</button></div>`).join('')}</div>
     <div class="mt-3 flex items-center justify-between gap-2"><div class="text-sm font-black">${yes}/${L.length} ✅</div>
-      <div class="flex gap-2"><button class="cc-btn bg-slate-100 text-slate-500" onclick="callCrm.closeM()">Keyinroq</button><button class="cc-btn text-white ${done ? '' : 'opacity-50'}" style="background:#059669" ${done ? '' : 'disabled'} onclick="callCrm.qcSave()">Saqlash ✔</button></div></div>`;
+      <div class="flex gap-2"><button class="cc-btn text-white ${done ? '' : 'opacity-50'}" style="background:#059669" ${done ? '' : 'disabled'} onclick="callCrm.qcSave()">${done ? 'Saqlash ✔' : `Yana ${Q.ans.filter(a => a === null).length} ta savol`}</button></div></div>`;
 }
 // 🤖 Yozuv bor bo'lsa — AI skript bo'yicha o'zi baholaydi
 function scriptForAi(P) {
@@ -968,7 +977,7 @@ async function qcAi(ctx) {
   let r = null;
   if (id && crm().sb) { const { data, error } = await crm().sb.functions.invoke('call-ai', { body: { logId: id, script: scriptForAi(ctx.price) } }); r = error ? { ok: false, error: error.message } : data; }
   const still = box && document.body.contains(box);
-  if (!r?.ok || !r.ai?.checklist) { if (still) { showToast('AI baholay olmadi — savollarga o‘zingiz javob bering', '⚠️'); qcOpen(ctx); } return; }
+  if (!r?.ok || !r.ai?.checklist) { showToast('AI baholay olmadi — savollarga o‘zingiz javob bering', '⚠️'); qcOpen(ctx); return; }
   const l = (C.logs || []).find(x => x.id === id); if (l) { l.ai = r.ai; if (r.qc) l.qc = r.qc; }
   if (r.qc) ctx.entry.qc = r.qc; saveState();
   const qc = r.qc, [lab, col, lvl] = qcLevel(qc.score, qc.total);
@@ -989,13 +998,15 @@ function qualityHtml() {
     const r = R.get(l.by) || { n: 0, ok: 0, sum: 0, tot: 0, ai: 0 }; r.n++; if (l.qc.by === 'ai') r.ai++; r.sum += l.qc.score; r.tot += l.qc.total; if (qcLevel(l.qc.score, l.qc.total)[2] === 'ok') r.ok++; R.set(l.by, r);
     (l.qc.no || []).forEach(k => { const m = miss.get(l.by) || new Map(); m.set(k, (m.get(k) || 0) + 1); miss.set(l.by, m); });
   });
-  const list = [...R.entries()].sort((a, b) => b[1].ok / b[1].n - a[1].ok / a[1].n);
+  const SK = new Map(); (C.logs || []).filter(l => ['talk', 'trial', 'came', 'no'].includes(l.k) && !l.qc && tms(l.t) >= since && tms(l.t) < now() - 15 * 60000).forEach(l => SK.set(l.by, (SK.get(l.by) || 0) + 1));
+  SK.forEach((v, n) => { if (!R.has(n)) R.set(n, { n: 0, ok: 0, sum: 0, tot: 0, ai: 0 }); });
+  const list = [...R.entries()].sort((a, b) => (b[1].n ? b[1].ok / b[1].n : -1) - (a[1].n ? a[1].ok / a[1].n : -1));
   const lbl = k => (QC_TALK.find(x => x[0] === k) || [k, k])[1].replace(/\s*\(.*?\)\?|\?/g, '');
   return `<div class="cc-card p-5"><div class="font-black">✅ Qo‘ng‘iroq sifati <span class="text-xs text-slate-400">(14 kun, skript savollari)</span></div>
-    ${list.length ? list.map(([n, r]) => { const pct = Math.round(r.ok * 100 / r.n), top = [...(miss.get(n) || new Map()).entries()].sort((a, b) => b[1] - a[1])[0]; return `<div class="mt-3 rounded-2xl border border-slate-100 p-3 ${n === me() ? 'bg-orange-50/50' : ''}">
-      <div class="flex items-center gap-2"><div class="font-black flex-1">${esc(n)}</div><span class="text-[11px] font-bold text-slate-400">${r.n} ta${r.ai ? ` · 🤖 ${r.ai}` : ''}</span><span class="cc-badge" style="background:${scoreCol(pct)}1f;color:${scoreCol(pct)}">${pct}% muvaffaqiyatli</span></div>
+    ${list.length ? list.map(([n, r]) => { const pct = r.n ? Math.round(r.ok * 100 / r.n) : 0, sk = SK.get(n) || 0, top = [...(miss.get(n) || new Map()).entries()].sort((a, b) => b[1] - a[1])[0]; return `<div class="mt-3 rounded-2xl border border-slate-100 p-3 ${n === me() ? 'bg-orange-50/50' : ''}">
+      <div class="flex items-center gap-2"><div class="font-black flex-1">${esc(n)}</div><span class="text-[11px] font-bold text-slate-400">${r.n} ta${r.ai ? ` · 🤖 ${r.ai}` : ''}</span>${sk ? `<span class="cc-badge" style="background:#fee2e2;color:#991b1b" title="Gaplashilgan, lekin savollarga javob berilmagan qo‘ng‘iroqlar">⚠️ ${sk} ta javobsiz</span>` : ''}<span class="cc-badge" style="background:${scoreCol(pct)}1f;color:${scoreCol(pct)}">${pct}% muvaffaqiyatli</span></div>
       <div class="h-2 rounded-full bg-slate-100 mt-2 overflow-hidden"><div style="width:${pct}%;height:100%;background:${scoreCol(pct)};border-radius:99px"></div></div>
-      <div class="text-[11px] font-bold text-slate-500 mt-1">O‘rtacha: ${(r.sum / r.n).toFixed(1)}/${Math.round(r.tot / r.n)}${top ? ` · ⚠️ ko‘p unutadi: <b class="text-rose-700">${esc(lbl(top[0]))}</b> (${top[1]})` : ''}</div></div>`; }).join('') : '<div class="text-xs text-slate-400 font-bold mt-2">Hali javob yo‘q — har qo‘ng‘iroqdan keyin savollarga javob bering.</div>'}
+      <div class="text-[11px] font-bold text-slate-500 mt-1">O‘rtacha: ${r.n ? (r.sum / r.n).toFixed(1) : '—'}/${r.n ? Math.round(r.tot / r.n) : 7}${top ? ` · ⚠️ ko‘p unutadi: <b class="text-rose-700">${esc(lbl(top[0]))}</b> (${top[1]})` : ''}</div></div>`; }).join('') : '<div class="text-xs text-slate-400 font-bold mt-2">Hali javob yo‘q — har qo‘ng‘iroqdan keyin savollarga javob bering.</div>'}
   </div>`;
 }
 
@@ -1203,6 +1214,7 @@ function rowHtml(s, ops) {
 function openModal(id) {
   const s = (state.students || []).find(x => x.id === id);
   if (!s) return;
+  if (canEdit() && qcPendingGuard()) return;
   injectStyles();
   C.mId = id; C.mNote = ''; C.mPending = null;
   const ph = phoneOf(s);
@@ -1249,7 +1261,7 @@ Object.assign(C, {
   },
   cancelPending() { C.pending = null; render(true); },
   addNote(n) { C.note = (C.note ? C.note + ', ' : '') + n; const t = document.getElementById('cc-note'); if (t) { t.value = C.note; t.focus(); } },
-  dialed(id) { const s = (state.students || []).find(x => x.id === (id ?? C.curId)); if (s) { s.callLock = { by: me(), until: new Date(now() + 10 * 60000).toISOString() }; saveState(); if (LS.get('callAutoRec', true) && REC.state !== 'rec') startRec(s.id); } },
+  dialed(id) { if (qcPendingGuard()) return; const s = (state.students || []).find(x => x.id === (id ?? C.curId)); if (s) { s.callLock = { by: me(), until: new Date(now() + 10 * 60000).toISOString() }; saveState(); if (LS.get('callAutoRec', true) && REC.state !== 'rec') startRec(s.id); } },
   skip(id) { C.skipped.add(id); const s = (state.students || []).find(x => x.id === id); if (s && s.callLock?.by === me()) { delete s.callLock; saveState(); } C.curId = null; render(true); },
   unskip() { C.skipped.clear(); render(true); },
   jump(id) { const cur = (state.students || []).find(x => x.id === C.curId); if (cur && cur.callLock?.by === me()) delete cur.callLock; pickLead(id); render(true); },
@@ -1534,12 +1546,12 @@ function duelInvites() {
 }
 
 // ---------- Modal yordamchisi ----------
-function modal(html) {
+function modal(html, lock) {
   document.getElementById('cc-m2')?.remove();
   const el = document.createElement('div');
   el.id = 'cc-m2';
   el.className = 'cc fixed inset-0 z-[95] bg-slate-950/60 backdrop-blur-sm grid place-items-center p-4';
-  el.onclick = e => { if (e.target === el) el.remove(); };
+  el.onclick = e => { if (e.target === el && !lock) el.remove(); else if (e.target === el) { const c = el.firstElementChild; c.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], { duration: 250 }); } };
   el.innerHTML = `<div class="cc-card cc-lead w-full max-w-md p-5 max-h-[92vh] overflow-y-auto">${html}</div>`;
   document.body.appendChild(el);
   return el;
@@ -2050,7 +2062,7 @@ Object.assign(C, {
     const Q = C.qc; if (!Q || Q.ans.some(a => a === null)) return;
     const L = Q.talk ? QC_TALK : QC_NOANS, yes = Q.ans.filter(Boolean).length;
     const qc = { talk: Q.talk, score: yes, total: L.length, yes: L.filter((x, i) => Q.ans[i]).map(x => x[0]), no: L.filter((x, i) => !Q.ans[i]).map(x => x[0]) };
-    Q.entry.qc = qc; saveState(); C.qc = null;
+    Q.entry.qc = qc; saveState(); C.qc = null; LS.set('ccQcPend', null);
     const [lab, col, lvl] = qcLevel(yes, L.length);
     closeM();
     if (Q.talk) {
