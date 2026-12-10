@@ -52,8 +52,11 @@ async function load(force = false) {
     sb.rpc('crm_edu_month_left'),
     sb.from('crm_edu_payments').select('student_id,branch_id,amount,by_name,created_at').gte('created_at', new Date(new Date(today() + 'T00:00:00Z').getTime() - 5 * 3600e3).toISOString()).limit(2000),
     sb.rpc('crm_fin_staff'),
-    sb.from('crm_debt_assign').select('student_id,who').limit(10000)
-  ]).then(([c, d, s, ml, pay, fs, as]) => {
+    sb.from('crm_debt_assign').select('student_id,who').limit(10000),
+    sb.from('crm_edu_must').select('student_id,left_sum').limit(10000)
+  ]).then(([c, d, s, ml, pay, fs, as, mu]) => {
+    // Edutizimdagi "To'lanish kerak" uchun qolgan darslar summasi (soatlik + har to'lovdan keyin yangilanadi)
+    D.must = new Map((mu?.data || []).map(x => [x.student_id, Number(x.left_sum) || 0]));
     D.staff = (fs?.data || []).map(x => x.full_name).filter(Boolean);
     D.assign = new Map((as?.data || []).map(x => [x.student_id, x.who]));
     if (D.who == null) D.who = crm().role === 'finance' && D.staff.includes(crm().profile?.full_name) ? crm().profile.full_name : '';
@@ -80,12 +83,12 @@ function stageOf(r) {
 }
 // Oy oxirigacha to'lashi kerak: qarz + oyning qolgan darslari (pay_plan narxi bilan) − musbat balans. Narx noma'lum bo'lsa null.
 function dueOf(r) {
-  if (!D.left) return null;
-  const l = D.left.get(r.id);
+  if (!D.left && !D.must) return null;
+  const l = D.must?.has(r.id) ? D.must.get(r.id) : D.left?.get(r.id);
   if (l == null) return r.balance < 0 ? -r.balance : null;
   return Math.max(0, l - r.balance);
 }
-const hasPlan = r => !!D.left?.has(r.id);
+const hasPlan = r => !!(D.must?.has(r.id) || D.left?.has(r.id));
 const lastCall = id => (D.calls || []).find(c => c.student_id === id);
 const promsOf = () => window.__eduProm?.list || [];
 
@@ -252,7 +255,7 @@ function viewHtml() {
       <div class="text-xs font-bold text-slate-300 mt-1">${D.cfg.late}+ kun to‘lamagan qarzdorlar</div>
       <div class="flex items-end gap-3 mt-1"><div class="text-5xl font-black">${k.cnt}</div><div class="pb-1.5 text-lg font-black text-orange-300">${mln(k.sum)}</div></div>
       <div class="text-[11px] font-bold mt-1">${diff(k.cnt, k.prevCnt, v => v + ' kishi')}</div>
-      ${D.left ? `<div class="mt-2 px-3 py-2 rounded-xl bg-white/10 text-[11px] font-bold">📅 ${monthName()} oxirigacha shulardan yig‘ish kerak: <b class="text-emerald-300 text-sm">${mln(k.due)}</b></div>` : ''}
+      ${D.left ? `<div class="mt-2 px-3 py-2 rounded-xl bg-white/10 text-[11px] font-bold">📅 Shulardan yig‘ish kerak (Edutizim “To‘lanish kerak”): <b class="text-emerald-300 text-sm">${mln(k.due)}</b></div>` : ''}
       <div class="flex gap-2 mt-3 text-[11px] font-black"><span class="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-200">🔴 Og‘ir: ${k.heavy}</span><span class="px-2 py-1 rounded-lg bg-orange-500/20 text-orange-200">🟠 Kechikkan: ${k.cnt - k.heavy}</span></div>
       <div class="grid grid-cols-3 gap-2 mt-3 text-center">
         <div class="rounded-xl bg-white/10 p-2"><div class="text-lg font-black">${w.n}</div><div class="text-[9px] font-bold text-slate-300">qo‘ng‘iroq / hafta</div></div>
@@ -289,7 +292,7 @@ function rowHtml(x) {
       <div class="flex items-center gap-2 flex-wrap"><span class="font-black text-sm text-slate-900">${esc(nm(r.full_name))}</span><span class="px-2 py-0.5 rounded-md text-[10px] font-black ${s.cls}">${s.ic} ${s.t}</span>${x.who ? (crm().role === 'admin' ? `<button onclick="crmEduDebt.moveTo('${esc(r.id)}')" title="Boshqa moliyachiga o‘tkazish" class="px-2 py-0.5 rounded-md text-[10px] font-black bg-slate-100 text-slate-600">👤 ${esc(x.who)} ↔</button>` : `<span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-slate-100 text-slate-600">👤 ${esc(x.who)}</span>`) : ''}
         ${x.p ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-black ${x.p.status === 'broken' ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'}">${x.p.status === 'broken' ? '❌ Va’da buzildi' : '📅 Va’da bugun'} · ${som(x.p.amount)}</span>` : ''}</div>
       <div class="text-[11px] font-bold text-slate-500 mt-0.5">${esc(r.brName)} · ${esc(r.groups || 'guruhsiz')} · <a href="tel:${esc(String(r.phone || '').replace(/[^\d+]/g, ''))}" class="text-sky-700 underline">${esc(r.phone || '—')}</a></div>
-      <div class="text-[11px] font-bold mt-0.5">${x.isNew ? `<span class="text-violet-700">${r.balance > 0 ? `✅ to‘lagan ${som(r.balance)} — Edutizimda aktiv qiling` : r.balance < 0 ? `Qarz ${som(-r.balance)}` : 'to‘lov qilmagan'} · ${esc(window.crmEduPay?.newAgo?.(r) || '')}</span> · ` : `<span class="text-rose-600">Qarz ${som(-r.balance)}</span> · `}${(() => { const d = dueOf(r); return d != null && hasPlan(r) ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700">📅 ${monthName()} oxirigacha: ${som(d)}</span> · ` : ''; })()}<span class="text-slate-500">${x.days == null ? 'hech to‘lamagan' : `oxirgi to‘lov ${x.days} kun oldin`}</span>${lc ? ` · <span class="text-slate-400">oxirgi: ${RES[lc.result]?.ic || ''} ${RES[lc.result]?.t || lc.result} (${lc.day === today() ? 'bugun' : lc.day.slice(5).split('-').reverse().join('.')}, ${esc(lc.by_name || '')})</span>` : ''}</div>
+      <div class="text-[11px] font-bold mt-0.5">${x.isNew ? `<span class="text-violet-700">${r.balance > 0 ? `✅ to‘lagan ${som(r.balance)} — Edutizimda aktiv qiling` : r.balance < 0 ? `Qarz ${som(-r.balance)}` : 'to‘lov qilmagan'} · ${esc(window.crmEduPay?.newAgo?.(r) || '')}</span> · ` : `<span class="text-rose-600">Qarz ${som(-r.balance)}</span> · `}${(() => { const d = dueOf(r); return d != null && hasPlan(r) ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700">📅 To‘lanishi kerak: ${som(d)}</span> · ` : ''; })()}<span class="text-slate-500">${x.days == null ? 'hech to‘lamagan' : `oxirgi to‘lov ${x.days} kun oldin`}</span>${lc ? ` · <span class="text-slate-400">oxirgi: ${RES[lc.result]?.ic || ''} ${RES[lc.result]?.t || lc.result} (${lc.day === today() ? 'bugun' : lc.day.slice(5).split('-').reverse().join('.')}, ${esc(lc.by_name || '')})</span>` : ''}</div>
     </div>
     <div class="flex flex-wrap gap-1.5">
       ${btn('noanswer')}

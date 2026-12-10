@@ -129,7 +129,7 @@ function listHtml() {
       <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200"><div class="text-[10px] font-black uppercase text-slate-500">Aktiv</div><div class="text-xl font-black">${scope.length}</div></div>
       <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200"><div class="text-[10px] font-black uppercase text-rose-600">Qarzdor</div><div class="text-xl font-black text-rose-700">${debtors.length}</div></div>
       <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200"><div class="text-[10px] font-black uppercase text-rose-600">Jami qarz</div><div class="text-xl font-black text-rose-700">${som(-debtors.reduce((a, r) => a + r.balance, 0))}</div></div>
-      ${window.crmEduDebt?.dueOf ? `<div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200"><div class="text-[10px] font-black uppercase text-emerald-700">${crmEduDebt.monthName()} oxirigacha</div><div class="text-xl font-black text-emerald-800">${som(scope.reduce((a, r) => a + (crmEduDebt.dueOf(r) || 0), 0))}</div></div>` : ''}
+      ${window.crmEduDebt?.dueOf ? `<div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200"><div class="text-[10px] font-black uppercase text-emerald-700">To‘lanishi kerak</div><div class="text-xl font-black text-emerald-800">${som(scope.reduce((a, r) => a + (crmEduDebt.dueOf(r) || 0), 0))}</div></div>` : ''}
     </div>
     ${ED?.whoBarHtml ? ED.whoBarHtml(brAll) : ''}
     <div class="grid grid-cols-2 lg:grid-cols-5 gap-2 mt-3">
@@ -153,7 +153,7 @@ function listHtml() {
       <input id="ep-q" value="${esc(P.q)}" oninput="crmEduPay.search(this.value)" placeholder="Ism / telefon / guruh" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white ml-auto">
     </div>
     <div class="overflow-x-auto max-h-[560px] mt-3"><table class="w-full text-xs">
-      <thead class="sticky top-0 bg-white"><tr class="text-left text-slate-500 border-b"><th class="py-2">O‘quvchi</th><th>Guruh</th><th>Telefon</th><th class="text-right">Balans</th>${window.crmEduDebt?.dueOf ? `<th class="text-right pr-4">${crmEduDebt.monthName()} oxirigacha</th>` : ''}<th>Oxirgi to‘lov</th><th></th></tr></thead>
+      <thead class="sticky top-0 bg-white"><tr class="text-left text-slate-500 border-b"><th class="py-2">O‘quvchi</th><th>Guruh</th><th>Telefon</th><th class="text-right">Balans</th>${window.crmEduDebt?.dueOf ? `<th class="text-right pr-4">To‘lanishi kerak</th>` : ''}<th>Oxirgi to‘lov</th><th></th></tr></thead>
       <tbody>${list.slice(0, 400).map(r => {
         const paid = P.paid[r.id];
         return `<tr class="border-b border-slate-100 ${paid ? 'bg-emerald-50' : ''}">
@@ -185,7 +185,7 @@ function modalHtml() {
       <div>📞 ${esc(r.phone || '—')} · 🏢 ${esc(r.brName)}</div>
       <div>👥 ${esc(r.groups || 'guruhsiz')}</div>
       <div>Joriy balans: <b class="${r.balance < 0 ? 'text-rose-600' : 'text-emerald-700'}">${som(r.balance)} so‘m</b>${r.balance < 0 ? ` · qarz <b class="text-rose-600">${som(-r.balance)}</b>` : ''}</div>
-      ${window.crmEduDebt?.hasPlan?.(r) ? `<div>📅 ${crmEduDebt.monthName()} oxirigacha to‘lashi kerak: <b class="text-emerald-700">${som(crmEduDebt.dueOf(r))} so‘m</b> <span class="text-slate-400">(qarz + oyning qolgan darslari)</span></div>` : ''}
+      ${window.crmEduDebt?.hasPlan?.(r) ? `<div>📅 To‘lanishi kerak: <b class="text-emerald-700">${som(crmEduDebt.dueOf(r))} so‘m</b> <span class="text-slate-400">(qarz + oyning qolgan darslari)</span></div>` : ''}
     </div>
     ${!m ? `<div class="mt-4 text-sm font-bold ${c.err ? 'text-rose-600' : 'text-slate-500'}">${c.err ? '⚠️ ' + esc(c.err) : '⏳ Kassa ma’lumotlari yuklanmoqda…'}</div>` : `
     <label class="block mt-4 text-[10px] font-black uppercase text-slate-500">Summa (so‘m)</label>

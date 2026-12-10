@@ -346,6 +346,14 @@ async function kassaPay(base: string, headers: Record<string, string>, b: any) {
       await admin.from('crm_edu_students').update({ data: { ...st.data, balance, lastPaidAt: new Date().toISOString() } }).eq('id', String(b.studentId));
     }
     // 💰 CRM orqali yopilgan to'lov jurnali (kunlik maqsad, streak, musobaqa shundan hisoblanadi)
+    // Edutizimdan yangi "To'lanish kerak" va balans (keyingi soatlik yangilanishni kutmaslik uchun)
+    const fresh = await getStudent(base, headers, String(b.studentId)).catch(() => null);
+    if (fresh) {
+      const left = Number(fresh.leftAmountAndLessonsCount?.leftPriceAmount) || 0, fb = Number(fresh.balance) || 0;
+      balance = fb;
+      if (st?.data) await admin.from('crm_edu_students').update({ data: { ...st.data, balance: fb, lastPaidAt: new Date().toISOString() } }).eq('id', String(b.studentId));
+      await admin.from('crm_edu_must').upsert({ student_id: String(b.studentId), branch_id: headers.branch || null, left_sum: Math.round(left), lessons: Number(fresh.leftAmountAndLessonsCount?.lessonsCount) || 0, balance: Math.round(fb), must_pay: Math.round(Math.max(0, left - fb)), at: new Date().toISOString() }).then(() => {}, () => {});
+    }
     if (b.kind !== 'out') await admin.from('crm_edu_payments').insert({ student_id: String(b.studentId), full_name: st?.data?.fullName || b.fullName || null, branch_id: headers.branch || st?.data?._branch?.id || null, amount, by_name: by, edu_id: out?.data?._id || null }).then(() => {}, () => {});
   }
   return { ok: true, id: out?.data?._id || null, balance, by };
@@ -1129,6 +1137,25 @@ Deno.serve(async req => {
           }));
         }
         return json({ ok: true, employees: out });
+      }
+      // 💰 Moliya: aktiv/yangi o'quvchilarning Edutizimdagi "To'lanish kerak" va balansini bazaga yozish (faqat o'qish Edutizimdan)
+      if (body.action === 'mustSync' && ['cron', 'admin'].includes(role)) {
+        const brId = String(body.branchId || headers.branch || '');
+        const { data: sts } = await admin.from('crm_edu_students').select('id,data').in('data->>_state', ['active', 'new']).eq('data->_branch->>id', brId).limit(3000);
+        let n = 0, fixed = 0, failed = 0;
+        const list = sts || [], at = new Date().toISOString();
+        for (let i = 0; i < list.length; i += 6) {
+          const rows: any[] = [];
+          await Promise.all(list.slice(i, i + 6).map(async (row: any) => {
+            const st = await getStudent(base, headers, row.id).catch(() => null);
+            if (!st) { failed++; return; }
+            const left = Number(st.leftAmountAndLessonsCount?.leftPriceAmount) || 0, bal = Number(st.balance) || 0;
+            rows.push({ student_id: row.id, branch_id: brId, left_sum: Math.round(left), lessons: Number(st.leftAmountAndLessonsCount?.lessonsCount) || 0, balance: Math.round(bal), must_pay: Math.round(Math.max(0, left - bal)), at });
+            if (Number(row.data?.balance) !== bal) { fixed++; await admin.from('crm_edu_students').update({ data: { ...row.data, balance: bal } }).eq('id', row.id); }
+          }));
+          if (rows.length) { await admin.from('crm_edu_must').upsert(rows); n += rows.length; }
+        }
+        return json({ ok: true, n, fixed, failed });
       }
       // Edutizim kartasidagi "To'lanish kerak" (qolgan darslar summasi − balans) — faqat o'qish, 6 tadan parallel
       if (body.action === 'mustPayMany') {
