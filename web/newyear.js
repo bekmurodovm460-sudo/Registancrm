@@ -36,13 +36,27 @@ body.ny .crm-side-title::after{content:' ❄';color:#7dd3fc}
 `;
 const HAT = `<svg class="ny-hat" viewBox="0 0 64 48" xmlns="http://www.w3.org/2000/svg"><path d="M8 38 C14 18 30 4 52 6 C46 14 46 26 50 36 Z" fill="#dc2626"/><path d="M30 8 C40 4 50 4 56 8 C54 12 52 16 52 20" fill="#b91c1c" opacity=".55"/><rect x="4" y="34" width="50" height="11" rx="5.5" fill="#fff"/><circle cx="56" cy="8" r="6" fill="#fff"/></svg>`;
 
+// ❄️ 6 nurli qor parchasi (yon shoxchalari bilan)
+function flake(ctx, x, y, R, a, o) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.lineCap = 'round';
+  for (const [col, w, al] of [['rgba(255,255,255,1)', Math.max(2.2, R / 4.5), o], ['#60a5fa', Math.max(1, R / 9), o * .9]]) {
+    ctx.globalAlpha = al; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const c = Math.cos(i * Math.PI / 3), s = Math.sin(i * Math.PI / 3), b = R * .55, k = R * .28;
+      ctx.moveTo(0, 0); ctx.lineTo(c * R, s * R);
+      for (const sg of [1, -1]) { const aa = i * Math.PI / 3 + sg * Math.PI / 4; ctx.moveTo(c * b, s * b); ctx.lineTo(c * b + Math.cos(aa) * k, s * b + Math.sin(aa) * k); }
+    }
+    ctx.stroke();
+  }
+  ctx.restore(); ctx.globalAlpha = 1;
+}
 let snow = null;
 function startSnow() {
   if (snow || reduce()) return;
   const cv = document.createElement('canvas'); cv.id = 'ny-snow'; document.body.appendChild(cv);
   const ctx = cv.getContext('2d'); let W = 0, H = 0, raf = 0, last = 0;
   const N = () => (innerWidth < 640 ? 25 : 60);
-  const mk = top => ({ x: Math.random() * W, y: top ? -10 : Math.random() * H, r: 1 + Math.random() * 2.6, s: .35 + Math.random() * .9, w: Math.random() * Math.PI * 2, o: .45 + Math.random() * .5 });
+  const mk = top => ({ x: Math.random() * W, y: top ? -10 : Math.random() * H, r: 1 + Math.random() * 2.6, s: .35 + Math.random() * .9, w: Math.random() * Math.PI * 2, o: .45 + Math.random() * .5, f: Math.random() < .45, sz: 7 + Math.random() * 11, a: Math.random() * Math.PI, va: (Math.random() - .5) * .03 });
   const resize = () => { const d = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; cv.style.width = W + 'px'; cv.style.height = H + 'px'; ctx.setTransform(d, 0, 0, d, 0, 0); };
   resize(); let P = Array.from({ length: N() }, () => mk(false));
   const tick = t => {
@@ -52,7 +66,8 @@ function startSnow() {
     if (P.length !== N()) P = Array.from({ length: N() }, () => mk(false));
     for (const p of P) {
       p.y += p.s; p.w += .02; p.x += Math.sin(p.w) * .45;
-      if (p.y > H + 5) Object.assign(p, mk(true));
+      if (p.y > H + 20) Object.assign(p, mk(true));
+      if (p.f) { p.a += p.va; flake(ctx, p.x, p.y, p.sz, p.a, p.o); continue; }
       ctx.globalAlpha = p.o; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = p.o * .5; ctx.fillStyle = '#7dd3fc'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * .45, 0, Math.PI * 2); ctx.fill();
     }
