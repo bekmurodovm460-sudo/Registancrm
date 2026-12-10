@@ -104,7 +104,12 @@ function listHtml() {
   const branches = [...new Map(P.rows.map(r => [r.brId, r.brName])).entries()].filter(([id]) => id);
   const q = P.q.toLowerCase();
   const nm = r => (window.crmPlainName ? (crmPlainName(r.full_name) || r.full_name) : r.full_name);
-  const scopeAll = P.rows.filter(r => !P.br || r.brId === P.br);
+  const brAll = P.rows.filter(r => !P.br || r.brId === P.br);
+  // 👥 Teng taqsimlash: har moliyachi o'z o'quvchilarini ko'radi (qidiruvda — hammasi)
+  const ED = window.crmEduDebt, split = !!ED?.split?.();
+  if (split) ED.assignAll();
+  const who = split ? ED.who() : '';
+  const scopeAll = who && !q ? brAll.filter(r => ED.whoOf(r.id) === who) : brAll;
   const scope = scopeAll.filter(r => !r.isNew), newList = scopeAll.filter(r => r.isNew);
   const debtors = scope.filter(r => r.balance < 0);
   const BIG = window.crmEduDebt?.bigMin ? crmEduDebt.bigMin() : 200000;
@@ -126,6 +131,7 @@ function listHtml() {
       <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200"><div class="text-[10px] font-black uppercase text-rose-600">Jami qarz</div><div class="text-xl font-black text-rose-700">${som(-debtors.reduce((a, r) => a + r.balance, 0))}</div></div>
       ${window.crmEduDebt?.dueOf ? `<div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200"><div class="text-[10px] font-black uppercase text-emerald-700">${crmEduDebt.monthName()} oxirigacha</div><div class="text-xl font-black text-emerald-800">${som(scope.reduce((a, r) => a + (crmEduDebt.dueOf(r) || 0), 0))}</div></div>` : ''}
     </div>
+    ${split ? ED.whoBarHtml(brAll) : ''}
     <div class="grid grid-cols-2 lg:grid-cols-5 gap-2 mt-3">
       <button onclick="crmEduPay.setCat('new')" class="text-left p-3 rounded-2xl border-2 ${P.cat === 'new' ? 'border-violet-500 bg-violet-50 ring-2 ring-violet-200' : newList.length ? 'border-violet-300 bg-white' : 'border-violet-100 bg-white'}">
         <div class="flex items-center justify-between"><span class="text-xs font-black text-violet-700">🆕 Yangi o‘quvchilar</span>${newList.length ? '<span class="w-2.5 h-2.5 rounded-full bg-violet-500 animate-pulse"></span>' : ''}</div>
@@ -151,7 +157,7 @@ function listHtml() {
       <tbody>${list.slice(0, 400).map(r => {
         const paid = P.paid[r.id];
         return `<tr class="border-b border-slate-100 ${paid ? 'bg-emerald-50' : ''}">
-          <td class="py-1.5 font-black">${esc(nm(r))}<div class="text-[10px] text-slate-400 font-bold">${esc(r.brName)}${r.isNew ? ` · <span class="px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-700 font-black">🆕 yangi · ${newAgo(r)}</span>` : ''}</div>${(() => { const w = workOf(r); return w ? `<div class="mt-0.5 text-[10px] font-bold text-sky-700 max-w-[260px] truncate" title="${esc(w.t)}${w.by ? ' — ' + esc(w.by) : ''}">${w.ic} ${esc(w.t)}${w.by ? ` · <span class="text-slate-400">${esc(w.by)}</span>` : ''}</div>` : ''; })()}</td>
+          <td class="py-1.5 font-black">${esc(nm(r))}<div class="text-[10px] text-slate-400 font-bold">${esc(r.brName)}${split ? (() => { const w = ED.whoOf(r.id); if (!w) return ''; const cls = who && w !== who ? 'bg-slate-100 text-slate-400' : 'bg-indigo-50 text-indigo-700'; return crm().role === 'admin' ? ` · <button onclick="crmEduDebt.moveTo('${esc(r.id)}')" title="Boshqa moliyachiga o‘tkazish" class="px-1.5 py-0.5 rounded-md font-black ${cls}">👤 ${esc(w)} ↔</button>` : ` · <span class="px-1.5 py-0.5 rounded-md font-black ${cls}">👤 ${esc(w)}</span>`; })() : ''}${r.isNew ? ` · <span class="px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-700 font-black">🆕 yangi · ${newAgo(r)}</span>` : ''}</div>${(() => { const w = workOf(r); return w ? `<div class="mt-0.5 text-[10px] font-bold text-sky-700 max-w-[260px] truncate" title="${esc(w.t)}${w.by ? ' — ' + esc(w.by) : ''}">${w.ic} ${esc(w.t)}${w.by ? ` · <span class="text-slate-400">${esc(w.by)}</span>` : ''}</div>` : ''; })()}</td>
           <td class="max-w-[180px] truncate" title="${esc(r.groups)}">${esc(r.groups || '—')}</td>
           <td class="font-mono whitespace-nowrap">${esc(r.phone || '')}</td>
           <td class="text-right font-black whitespace-nowrap ${r.balance < 0 ? 'text-rose-600' : 'text-emerald-700'}">${som(r.balance)}</td>
