@@ -25,7 +25,7 @@ const crm = window.crm = {
 // ---------------------------------------------------------
 // Kolleksiyalar: ilova `state` <-> jadval
 // ---------------------------------------------------------
-const SETTINGS_KEYS = ['schoolRules', 'mockRules', 'gformsConfig', 'kidsMockFormConfig', 'gdriveConfig', 'mockSessions', 'mockRooms', 'centerInfo', 'eduLeadDefaults', 'mockSchedule', 'botAdmins', 'directorSmsPhones', 'callOperators', 'callDailyGoal', 'studentTag', 'eduTrialStatusId'];
+const SETTINGS_KEYS = ['schoolRules', 'mockRules', 'gformsConfig', 'kidsMockFormConfig', 'gdriveConfig', 'mockSessions', 'mockRooms', 'centerInfo', 'eduLeadDefaults', 'mockSchedule', 'botAdmins', 'directorSmsPhones', 'callOperators', 'callDailyGoal', 'studentTag', 'eduTrialStatusId', 'callScript'];
 
 // Sinf va o'quvchilar faol maktab bo'yicha (scoped) yuklanadi; har bir yozuvga schoolId qo'yiladi
 const stampSchool = o => { if (!o.schoolId) o.schoolId = crm.schoolId; return o; };
@@ -56,6 +56,8 @@ const COLLECTIONS = [
   },
   {
     name: 'settings', table: 'crm_settings', pk: 'key', adminOnly: true,
+    // Faqat shu ilova boshqaradigan kalitlar (boshqalari — debtDayGoal, bot sozlamalari — hech qachon o'chirilmaydi)
+    owns: k => SETTINGS_KEYS.includes(k) || k === `schoolRules@${crm.schoolId}`,
     // Maktab ball tizimi har bir maktab uchun alohida: kalit `schoolRules@<maktab>`
     items() {
       const m = new Map();
@@ -255,7 +257,7 @@ async function runSync() {
     const cur = c.items();
     const upserts = [];
     cur.forEach((row, k) => { const j = rowJson(row); if (snap.get(k) !== j) upserts.push([k, row, j]); });
-    const deletes = [...snap.keys()].filter(k => !cur.has(k));
+    const deletes = [...snap.keys()].filter(k => !cur.has(k) && (!c.owns || c.owns(k)));
     try {
       for (const part of chunk(upserts, 500)) {
         const { error } = await sb.from(c.table).upsert(part.map(p => p[1]), { onConflict: c.conflict || c.pk });
@@ -338,6 +340,7 @@ function subscribeRealtime() {
       if (!row) return;
       if (c.scoped && row.school_id && row.school_id !== crm.schoolId) return; // boshqa maktab
       const k = c.keyOfRow(row);
+      if (c.owns && !c.owns(k)) return; // begona sozlama — snapshotga qo'shmaymiz
       const snap = snapshot.get(c.name);
       if (deleted) {
         if (!snap.has(k)) return;
