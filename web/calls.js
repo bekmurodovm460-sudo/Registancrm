@@ -315,7 +315,7 @@ function record(id, k, opts = {}) {
   showToast(cheer(o), o.icon);
   // ✅ qo'ng'iroq sifati savollari
   const said = new Set(C.scr || []); C.scr = [];
-  setTimeout(() => qcOpen({ k, entry, logP, said, name: (window.crmPrettyName ? crmPrettyName(s) : s.fullName) }), la.n > lb.n ? 2200 : 700);
+  setTimeout(() => qcOpen({ k, entry, logP, said, price: priceFor(s), name: (window.crmPrettyName ? crmPrettyName(s) : s.fullName) }), la.n > lb.n ? 2200 : 700);
   // keyingi lid
   C.note = ''; C.nextAt = ''; C.pending = null;
   if (C.view === 'work') { C.curId = null; }
@@ -711,7 +711,7 @@ function boardHtml() {
 // 📜 QO'NG'IROQ SKRIPTI (Registon o'quv markazi · test + voucher) va ✅ SIFAT SAVOLLARI
 // =========================================================
 const SCRIPT_DEF = {
-  price: 455000, disc: 75000, months: 2,
+  price: 455000, price7: 520000, grade7: 7, disc: 75000, months: 2,
   steps: [
     { k: 'greet', icon: '👋', title: 'Salomlashish', text: 'Assalomu alaykum! Men Registon o‘quv markazidan {operator}. {ism}ning ota-onasi bilan gaplashyapmanmi? Bir daqiqa vaqtingiz bormi?' },
     { k: 'reason', icon: '📝', title: 'Qo‘ng‘iroq sababi', text: 'Yaqinda {maktab}da o‘quvchilar uchun bepul bilim testi o‘tkazdik. {ism} ham qatnashdi va {ball} ball to‘pladi — tabriklaymiz! 👏' },
@@ -723,7 +723,7 @@ const SCRIPT_DEF = {
   ],
   perks: ['📚 Haftada 3 kun asosiy + 3 kun qo‘shimcha dars', '📖 Kitob va qo‘llanma materiallar to‘lov ichida beriladi', '👩‍🏫 2 ta ustoz: asosiy ustoz va qo‘shimcha ustoz', '📊 Har oy Kids Mock — matematika va ingliz tili natijasi bepul tekshiriladi', '👤 Alohida menejer farzandingizning o‘qishi bilan shaxsan shug‘ullanadi', '👨‍👩‍👧 Ota-onalar guruhi va yiliga 2 marta ota-onalar majlisi', '🎉 Kids Karnaval va bolalar uchun turli eventlar'],
   objections: [
-    ['💸 Qimmat ekan', 'Tushunaman. Lekin {narx} ichida haftada 6 kun dars, 2 ta ustoz, kitoblar, har oylik Kids Mock va shaxsiy menejer bor — alohida repetitor bundan ancha qimmatga tushadi. Ustiga {oy} oy davomida {yangi_narx} so‘mdan o‘qiydi.'],
+    ['💸 Qimmat ekan', 'Tushunaman. Lekin {narx} so‘m ichida haftada 6 kun dars, 2 ta ustoz, kitoblar, har oylik Kids Mock va shaxsiy menejer bor — alohida repetitor bundan ancha qimmatga tushadi. Ustiga {oy} oy davomida {yangi_narx} so‘mdan o‘qiydi.'],
     ['⏰ Vaqtimiz yo‘q', 'Bizda ertalabki va tushdan keyingi guruhlar bor — maktab smenasiga moslab tanlaymiz. Qaysi smenada o‘qiydi?'],
     ['🤔 O‘ylab ko‘ramiz', 'Albatta. Shoshilmang — avval bepul sinov darsiga kelib ko‘ring, keyin qaror qilasiz. Voucher esa cheklangan muddatga amal qiladi. [kun] kuni qulaymi?'],
     ['🚗 Uzoq ekan', 'Tushunaman. Darslar haftada 3 kun asosiy — yo‘lga arziydi. Sinov darsiga bir kelib ko‘ring, sharoitni o‘zingiz baholaysiz.'],
@@ -733,15 +733,17 @@ const SCRIPT_DEF = {
 };
 const QC_TALK = [['greet', 'Registon o‘quv markazini va o‘zingizni tanishtirdingizmi?'], ['reason', 'Test va o‘quvchining natijasini aytdingizmi?'], ['perks', 'Qulayliklarni aytdingizmi (3+3 dars, 2 ustoz, kitoblar, Kids Mock, menejer, eventlar)?'], ['voucher', 'Narx va voucherni aniq aytdingizmi ({narx} → {oy} oy {yangi_narx})?'], ['need', 'Ehtiyojni (fan, qulay vaqt) so‘radingizmi?'], ['trial', 'Sinov darsiga yoki qayta qo‘ng‘iroqqa aniq kun va soat kelishdingizmi?'], ['close', 'E’tirozga javob berib, xayrlashuvda keyingi qadamni takrorladingizmi?']];
 const QC_NOANS = [['twice', 'Kamida 2 marta qo‘ng‘iroq qildingizmi?'], ['other', 'Ota-onaning boshqa raqamini ham sinadingizmi?']];
-const QC_TIP = { greet: 'Boshida albatta “Registon o‘quv markazidan …” deb tanishtiring.', reason: 'Test va ballni aytish — eng kuchli “ilmoq”, buni tashlab ketmang.', perks: 'Qulayliklarni sanab bering: 3+3 dars, 2 ustoz, kitoblar, Kids Mock, menejer.', voucher: 'Voucherni raqam bilan ayting: 455 000 emas, 2 oy 380 000.', need: 'Qaysi fan va qaysi vaqt qulayligini so‘rang.', trial: 'Sinov darsiga doim aniq kun va soat bilan yozing.', close: 'Oxirida kelishilgan kun/soatni takrorlang.', twice: 'Javob bermasa — 2–3 daqiqadan keyin yana bir marta urinib ko‘ring.', other: 'Ota-onaning ikkinchi raqami bo‘lsa — uni ham sinang.' };
+const QC_TIP = { greet: 'Boshida albatta “Registon o‘quv markazidan …” deb tanishtiring.', reason: 'Test va ballni aytish — eng kuchli “ilmoq”, buni tashlab ketmang.', perks: 'Qulayliklarni sanab bering: 3+3 dars, 2 ustoz, kitoblar, Kids Mock, menejer.', voucher: 'Voucherni raqam bilan ayting: to‘liq narx emas, 2 oy chegirmali narx (masalan 455 000 → 380 000, 7-sinfdan 520 000 → 445 000).', need: 'Qaysi fan va qaysi vaqt qulayligini so‘rang.', trial: 'Sinov darsiga doim aniq kun va soat bilan yozing.', close: 'Oxirida kelishilgan kun/soatni takrorlang.', twice: 'Javob bermasa — 2–3 daqiqadan keyin yana bir marta urinib ko‘ring.', other: 'Ota-onaning ikkinchi raqami bo‘lsa — uni ham sinang.' };
+const gradeOf = s => parseInt(String(s?.className || '').match(/\d+/)?.[0] || '0', 10);
+const priceFor = s => { const S = scr(); return gradeOf(s) >= (S.grade7 || 7) && S.price7 ? S.price7 : S.price; };
 const scr = () => { const d = state.callScript || {}; return { ...SCRIPT_DEF, ...d, steps: SCRIPT_DEF.steps.map(x => ({ ...x, ...((d.steps || []).find(y => y.k === x.k) || {}) })), perks: d.perks || SCRIPT_DEF.perks, objections: d.objections || SCRIPT_DEF.objections }; };
 function fillScr(t, s) {
-  const S = scr(), nm = s ? (window.crmPrettyName ? crmPrettyName(s) : s.fullName) : '';
-  const v = { ism: String(nm || '').replace(/\s*\(.*$/, '').trim().split(/\s+/)[0] || 'farzandingiz', fio: nm, sinf: s?.className || '', maktab: crm().schoolName || 'maktab', ball: s?.score ?? '—', operator: me() || 'operator', narx: nf(S.price), chegirma: nf(S.disc), oy: S.months, yangi_narx: nf(S.price - S.disc) };
+  const S = scr(), P = priceFor(s), nm = s ? (window.crmPrettyName ? crmPrettyName(s) : s.fullName) : '';
+  const v = { ism: String(nm || '').replace(/\s*\(.*$/, '').trim().split(/\s+/)[0] || 'farzandingiz', fio: nm, sinf: s?.className || '', maktab: crm().schoolName || 'maktab', ball: s?.score ?? '—', operator: me() || 'operator', narx: nf(P), chegirma: nf(S.disc), oy: S.months, yangi_narx: nf(P - S.disc) };
   return esc(t).replace(/\{(\w+)\}/g, (m, k) => v[k] != null ? `<b class="text-orange-700">${esc(v[k])}</b>` : m).replace(/\[(kun|vaqt)\]/g, '<span class="px-1 rounded bg-amber-100 text-amber-800">…$1…</span>');
 }
 function scriptHtml(s) {
-  const S = scr(), open = (() => { try { return localStorage.getItem('callScrOpen') !== '0'; } catch { return true; } })(), said = new Set(C.scr || []);
+  const S = scr(), P = priceFor(s), big = gradeOf(s) >= (S.grade7 || 7), open = (() => { try { return localStorage.getItem('callScrOpen') !== '0'; } catch { return true; } })(), said = new Set(C.scr || []);
   return `<div class="mt-4 rounded-2xl border-2 border-orange-200 overflow-hidden" style="background:linear-gradient(180deg,#fff7ed,#fff)">
     <div class="flex items-center justify-between gap-2 px-4 py-2.5 cursor-pointer" onclick="callCrm.scrToggle()"><div class="font-black text-sm">📜 Qo‘ng‘iroq skripti <span class="text-[11px] text-slate-500 font-bold">· Registon o‘quv markazi · ${said.size}/${S.steps.length} aytildi</span></div>
       <div class="flex items-center gap-2">${isAdmin() ? `<button class="cc-chip !py-1" onclick="event.stopPropagation();callCrm.scrEdit()">✏️ Tahrirlash</button>` : ''}<span class="font-black text-slate-400">${open ? '▾' : '▸'}</span></div></div>
@@ -749,8 +751,8 @@ function scriptHtml(s) {
       ${S.steps.map((st, i) => { const ok = said.has(st.k); return `<div class="rounded-xl border ${ok ? 'border-emerald-300 bg-emerald-50/70' : 'border-orange-100 bg-white'} p-3">
         <div class="flex items-start gap-2"><div class="shrink-0 w-7 h-7 rounded-full grid place-items-center text-xs font-black ${ok ? 'bg-emerald-500 text-white' : 'bg-orange-100 text-orange-700'}">${ok ? '✓' : i + 1}</div>
           <div class="flex-1"><div class="text-[11px] font-black uppercase tracking-wide text-slate-500">${st.icon} ${esc(st.title)}</div><div class="text-[15px] font-semibold text-slate-800 leading-relaxed mt-0.5">${fillScr(st.text, s)}</div>
-          ${st.k === 'perks' ? `<ul class="mt-1.5 grid sm:grid-cols-2 gap-1">${S.perks.map(p => `<li class="text-[13px] font-bold text-slate-700 bg-orange-50 rounded-lg px-2 py-1">${fillScr(p, s)}</li>`).join('')}</ul><div class="mt-1.5 text-[14px] font-black text-slate-900">Bularning hammasi oyiga <span class="text-orange-700">${nf(S.price)} so‘m</span> to‘lov ichida.</div>` : ''}
-          ${st.k === 'voucher' ? `<div class="mt-1.5 inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-white font-black text-sm" style="background:linear-gradient(135deg,#F2642A,#db2777)">🎁 <s class="opacity-70">${nf(S.price)}</s> → ${nf(S.price - S.disc)} so‘m × ${S.months} oy</div>` : ''}</div>
+          ${st.k === 'perks' ? `<ul class="mt-1.5 grid sm:grid-cols-2 gap-1">${S.perks.map(p => `<li class="text-[13px] font-bold text-slate-700 bg-orange-50 rounded-lg px-2 py-1">${fillScr(p, s)}</li>`).join('')}</ul><div class="mt-1.5 text-[14px] font-black text-slate-900">${big ? `${esc(gradeOf(s))}-sinf: ingliz tili va til kurslarimiz` : 'Bularning hammasi'} oyiga <span class="text-orange-700">${nf(P)} so‘m</span> to‘lov ichida.</div>` : ''}
+          ${st.k === 'voucher' ? `<div class="mt-1.5 inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-white font-black text-sm" style="background:linear-gradient(135deg,#F2642A,#db2777)">🎁 <s class="opacity-70">${nf(P)}</s> → ${nf(P - S.disc)} so‘m × ${S.months} oy</div>` : ''}</div>
           <button class="cc-chip !py-1 shrink-0 ${ok ? '!bg-emerald-500 !text-white' : ''}" onclick="callCrm.scrSaid('${st.k}')">${ok ? '✔ aytildi' : 'aytdim'}</button></div></div>`; }).join('')}
       <details class="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3"><summary class="text-sm font-black text-indigo-800 cursor-pointer">🛡 E’tirozlarga tayyor javoblar</summary>
         <div class="mt-2 space-y-1.5">${S.objections.map(([q, a]) => `<details class="rounded-lg bg-white border border-indigo-100 px-3 py-2"><summary class="text-xs font-black cursor-pointer">${esc(q)}</summary><div class="text-[13px] font-semibold text-slate-700 mt-1 leading-relaxed">${fillScr(a, s)}</div></details>`).join('')}</div></details>
@@ -761,7 +763,7 @@ function scrEditDraw() {
   const S = scr();
   modal(`<div class="flex items-start justify-between gap-2"><div class="text-lg font-black">✏️ Skriptni tahrirlash</div><button class="text-2xl text-slate-400" onclick="callCrm.closeM()">✕</button></div>
     <div class="text-[11px] font-bold text-slate-500 mt-1">O‘zgaruvchilar: {ism} {fio} {sinf} {maktab} {ball} {operator} {narx} {chegirma} {oy} {yangi_narx} · operator to‘ldiradi: [kun] [vaqt]</div>
-    <div class="grid grid-cols-3 gap-2 mt-3 text-[11px] font-black">${[['price', 'Oylik narx', S.price], ['disc', 'Chegirma / oy', S.disc], ['months', 'Necha oy', S.months]].map(([k, l, v]) => `<label>${l}<input id="se-${k}" inputmode="numeric" class="cc-in w-full mt-1" value="${v}"></label>`).join('')}</div>
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 mt-3 text-[11px] font-black">${[['price', 'Narx (kichik sinf)', S.price], ['price7', 'Narx (katta sinf)', S.price7], ['grade7', 'Katta sinf: nechanchidan', S.grade7], ['disc', 'Chegirma / oy', S.disc], ['months', 'Necha oy', S.months]].map(([k, l, v]) => `<label>${l}<input id="se-${k}" inputmode="numeric" class="cc-in w-full mt-1" value="${v}"></label>`).join('')}</div>
     ${S.steps.map(st => `<label class="block mt-3 text-[11px] font-black">${st.icon} ${esc(st.title)}<textarea id="se-${st.k}" rows="3" class="cc-in w-full mt-1">${esc(st.text)}</textarea></label>`).join('')}
     <label class="block mt-3 text-[11px] font-black">🏫 Qulayliklar (har qatorga bittadan)<textarea id="se-perks" rows="7" class="cc-in w-full mt-1">${esc(S.perks.join('\n'))}</textarea></label>
     <label class="block mt-3 text-[11px] font-black">🛡 E’tirozlar (har qator: E’tiroz | Javob)<textarea id="se-obj" rows="7" class="cc-in w-full mt-1">${esc(S.objections.map(o => o.join(' | ')).join('\n'))}</textarea></label>
@@ -777,7 +779,7 @@ function qcOpen(ctx) {
 function qcDraw() {
   const box = document.getElementById('cc-qc'), Q = C.qc; if (!box || !Q) return;
   const L = Q.talk ? QC_TALK : QC_NOANS, S = scr(), yes = Q.ans.filter(a => a === true).length, done = Q.ans.every(a => a !== null);
-  const tx = t => esc(t).replace(/\{(\w+)\}/g, (m, k) => ({ narx: nf(S.price), oy: S.months, yangi_narx: nf(S.price - S.disc) })[k] ?? m);
+  const P = Q.price || S.price, tx = t => esc(t).replace(/\{(\w+)\}/g, (m, k) => ({ narx: nf(P), oy: S.months, yangi_narx: nf(P - S.disc) })[k] ?? m);
   box.innerHTML = `<div class="flex items-start justify-between gap-2"><div><div class="text-lg font-black">✅ Qo‘ng‘iroq qanday o‘tdi?</div><div class="text-xs font-bold text-slate-500">${esc(Q.name || '')} · ${Q.talk ? 'skript bo‘yicha tekshiruv' : 'javob bermadi'}</div></div><button class="text-2xl text-slate-400" onclick="callCrm.closeM()">✕</button></div>
     <div class="mt-3 space-y-1.5">${L.map(([k, q], i) => `<div class="flex items-center gap-2 rounded-xl border p-2 ${Q.ans[i] === true ? 'border-emerald-200 bg-emerald-50' : Q.ans[i] === false ? 'border-rose-200 bg-rose-50' : 'border-slate-200'}">
       <div class="flex-1 text-[13px] font-bold">${i + 1}. ${tx(q)}</div>
@@ -1829,7 +1831,7 @@ Object.assign(C, {
   scrSave() {
     const g = id => document.getElementById(id)?.value ?? '', num = id => Math.max(0, Math.round(Number(String(g(id)).replace(/\D/g, '')) || 0));
     const S = scr();
-    state.callScript = { price: num('se-price') || S.price, disc: num('se-disc'), months: num('se-months') || 1, steps: S.steps.map(st => ({ k: st.k, text: g('se-' + st.k).trim() || st.text })),
+    state.callScript = { price: num('se-price') || S.price, price7: num('se-price7') || S.price7, grade7: num('se-grade7') || S.grade7, disc: num('se-disc'), months: num('se-months') || 1, steps: S.steps.map(st => ({ k: st.k, text: g('se-' + st.k).trim() || st.text })),
       perks: g('se-perks').split('\n').map(x => x.trim()).filter(Boolean), objections: g('se-obj').split('\n').map(x => x.split('|').map(y => y.trim())).filter(x => x[0] && x[1]).map(x => [x[0], x.slice(1).join(' | ')]) };
     saveState(); closeM(); showToast('📜 Skript saqlandi', '✅'); render(true);
   },
