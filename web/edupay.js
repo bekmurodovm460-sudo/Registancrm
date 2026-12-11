@@ -100,7 +100,7 @@ function listHtml() {
   const game = (window.crmEduDebt?.strictBarHtml ? crmEduDebt.strictBarHtml() : '') + (window.crmFinGame ? crmFinGame.headerHtml() : '') + (window.crmBrCmp ? crmBrCmp.html('fin', () => window.crmEduPay?.redraw()) : '');
   if (P.tab === 'prom' && window.crmEduPromise) return game + tabs + crmEduPromise.viewHtml();
   if (P.tab === 'wrong' && window.crmWrongPhone) return game + tabs + crmWrongPhone.viewHtml();
-  if (P.tab === 'acad' && window.crmAcademy) return game + tabs + '<div id="ep-academy"><div class="text-sm font-bold text-slate-500">⏳ Akademiya yuklanmoqda…</div></div>';
+  if (P.tab === 'acad' && window.crmAcademy) return game + tabs + '<div id="ep-academy" style="scroll-margin-top:112px"><div class="text-sm font-bold text-slate-500">⏳ Akademiya yuklanmoqda…</div></div>';
   if (P.tab === 'debt' && window.crmEduDebt) return game + tabs + (P.rows ? crmEduDebt.viewHtml() : '<div class="text-sm font-bold text-slate-500">⏳ Yuklanmoqda…</div>');
   if (!P.rows) return game + tabs + '<div class="text-sm font-bold text-slate-500">⏳ Aktiv o‘quvchilar yuklanmoqda…</div>';
   const branches = [...new Map(P.rows.map(r => [r.brId, r.brName])).entries()].filter(([id]) => id);
