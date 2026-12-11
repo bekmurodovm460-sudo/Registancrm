@@ -223,7 +223,7 @@ function lessonHtml() {
   } else if (t.tab === 'test') {
     const c = T().board?.exams?.lesson || {};
     body = !isCh(l.id) ? '<div class="ac-card ac-pad ac-mut">Bu bo‘lim uchun test yo‘q.</div>'
-      : !q ? '<div class="ac-card ac-pad ac-mut">⏳ Bu bob savollari tayyorlanmoqda.</div>'
+      : !q ? `<div class="ac-card ac-pad ac-mut">⏳ Bu ${tr.unit} savollari tayyorlanmoqda.</div>`
       : `<div class="ac-card ac-pad ac-center">
           <div style="font-size:44px">📝</div><div class="ac-h3">${chNo(l)}-${tr.unit} testi</div>
           <div class="ac-mut" style="margin-top:4px">${c.n || 10} savol · ${c.min || 10} daqiqa · o‘tish ${c.pass || 80}% · savollar har safar aralashadi</div>
@@ -303,12 +303,12 @@ function resultHtml() {
       <div class="ac-mut">O‘tish chegarasi: ${r.pass}%. ${r.passed ? 'Natija saqlandi.' : 'Xatolaringizni ko‘rib chiqing va qayta urinib ko‘ring — savollar har safar aralashadi.'}</div>
       <div class="ac-row" style="margin-top:12px">
         <button class="ac-btn ac-ghost" onclick="crmAcademy.home()">← Akademiya</button>
-        ${isCh(again) ? `<button class="ac-btn ac-ghost" onclick="crmAcademy.open('${again}')">📖 Bobni qayta o‘qish</button>` : ''}
+        ${isCh(again) ? `<button class="ac-btn ac-ghost" onclick="crmAcademy.open('${again}')">📖 ${TRACK[track()].unit === 'bob' ? 'Bobni' : 'Modulni'} qayta o‘qish</button>` : ''}
         ${again === 'final' || again === 'mfinal' ? '' : `<button class="ac-btn ac-pri" onclick="crmAcademy.start('${again}')">🔁 Qayta topshirish</button>`}
       </div>
     </div>
   </div>
-  <div class="ac-sec"><div class="ac-h3">🧐 Javoblar tahlili</div><div class="ac-mut ac-small">${r.review.filter(x => !x.ok).length} ta xato · har biri uchun to‘g‘ri javob va kitobdagi bet</div></div>
+  <div class="ac-sec"><div class="ac-h3">🧐 Javoblar tahlili</div><div class="ac-mut ac-small">${r.review.filter(x => !x.ok).length} ta xato · har biri uchun to‘g‘ri javob va ${TRACK[track()].unit === 'bob' ? 'kitobdagi bet' : 'izoh'}</div></div>
   <div class="ac-rev">${r.review.map(x => `
     <div class="ac-card ac-rq ${x.ok ? 'ok' : 'no'}">
       <div class="ac-qmeta"><span>${x.ok ? '✅' : '❌'} ${x.i + 1}-savol</span>${x.page ? `<span class="ac-tag">📖 ${x.page}-bet</span>` : ''}</div>
@@ -528,7 +528,7 @@ const api = window.crmAcademy = {
     if (!window.XLSX) return toast('Excel kutubxonasi yuklanmagan', '⚠️');
     const { chs, rows, exams } = matrix(), b = T().board || {};
     const data = rows.map(r => {
-      const o = { 'Xodim': r.op, 'O‘qilgan': r.read, 'Video': r.vid, 'Bob testlari o‘tildi': `${r.pass}/${chs.length}` };
+      const o = { 'Xodim': r.op, 'O‘qilgan': r.read, 'Video': r.vid, [`${TRACK[track()].unit === 'bob' ? 'Bob' : 'Modul'} testlari o‘tildi`]: `${r.pass}/${chs.length}` };
       chs.forEach(l => { const x = r.bs.get(l.id); o[`${chNo(l)}. ${l.title}`] = x ? `${x.best}%${x.passed ? ' ✓' : ''}` : ''; });
       exams.forEach(e => { const x = r.bs.get(e); o[b.exams?.[e]?.title || e] = x ? `${x.best}%${x.passed ? ' ✓' : ''}` : ''; });
       o['Oxirgi faollik'] = r.last ? new Date(r.last).toLocaleString('ru-RU') : '';
