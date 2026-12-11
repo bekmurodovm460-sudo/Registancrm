@@ -645,14 +645,19 @@ function render(force) {
   const el = document.getElementById('tab-calls');
   if (!el) return;
   if (!force && typingInTab()) return; // realtime yangilanishi yozayotgan matnni o'chirmasin
+  // 🎓 Akademiya: fon/realtime yangilanishlari o'qish, test yoki videoni qayta chizib buzmasin
+  const acadNav = C.acadNav; C.acadNav = false;
+  if (C.view === 'academy' && !acadNav && document.getElementById('cc-academy') && (!force || window.crmAcademy?.busy?.())) return;
   injectStyles(); loadStaff();
   const C2 = crm();
   if (!C2.eduLinks && window.crmLoadEduLinks) window.crmLoadEduLinks().then(m => { if (m && Object.keys(m).length && currentTab === 'calls') render(true); });
   applyOperatorMode(); loadLogs(); duelInvites();
   if (C.view === 'ops' && !isAdmin()) C.view = 'work';
-  const body = { work: workHtml, agenda: agendaHtml, trials: trialsHtml, list: listHtml, board: boardHtml, games: gamesHtml, ops: opsHtml, orders: ordersHtml, classes: classesHtml }[C.view] || workHtml;
+  const academyHtml = () => '<div id="cc-academy"><div class="cc-card p-4 text-sm font-bold text-slate-500">⏳ Akademiya yuklanmoqda…</div></div>';
+  const body = { work: workHtml, agenda: agendaHtml, trials: trialsHtml, list: listHtml, board: boardHtml, games: gamesHtml, ops: opsHtml, orders: ordersHtml, classes: classesHtml, academy: academyHtml }[C.view] || workHtml;
   el.innerHTML = `<div class="cc space-y-4">${heroHtml()}${gameBanners()}${tabsHtml()}${['work', 'list', 'board', 'orders'].includes(C.view) ? classStrip() : ''}${body()}</div>`;
   if (C.view === 'work') { const n = document.getElementById('cc-note'); if (n && C.note) n.value = C.note; }
+  if (C.view === 'academy' && window.crmAcademy) window.crmAcademy.mount(document.getElementById('cc-academy'), { track: 'call', me: me(), isAdmin: isAdmin() });
   if (me() && brActive(me()) && !document.getElementById('cc-break')) brShow();
 }
 
@@ -748,7 +753,7 @@ function heroHtml() {
 }
 function tabsHtml() {
   const t = (k, l) => `<button class="${C.view === k ? 'on' : ''}" onclick="callCrm.setView('${k}')">${l}</button>`;
-  return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="cc-tabs">${t('work', '🎧 Ish rejimi')}${t('agenda', `📅 Qayta aloqa${agendaCount() ? ` <span class="cc-dot">${agendaCount()}</span>` : ''}`)}${t('trials', `📝 Sinov darsi${trialCount() ? ` <span class="cc-dot">${trialCount()}</span>` : ''}`)}${t('list', '📋 Ro‘yxat')}${t('classes', '🏫 Sinflar')}${t('games', `🎮 Musobaqa${activeGames().length ? ` <span class="cc-dot">${activeGames().length}</span>` : ''}`)}${t('orders', '📦 Buyurtmalar')}${t('board', '🏆 Reyting')}${isAdmin() ? t('ops', '👥 Operatorlar') : ''}</div>
+  return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="cc-tabs">${t('work', '🎧 Ish rejimi')}${t('agenda', `📅 Qayta aloqa${agendaCount() ? ` <span class="cc-dot">${agendaCount()}</span>` : ''}`)}${t('trials', `📝 Sinov darsi${trialCount() ? ` <span class="cc-dot">${trialCount()}</span>` : ''}`)}${t('list', '📋 Ro‘yxat')}${t('classes', '🏫 Sinflar')}${t('games', `🎮 Musobaqa${activeGames().length ? ` <span class="cc-dot">${activeGames().length}</span>` : ''}`)}${t('orders', '📦 Buyurtmalar')}${t('board', '🏆 Reyting')}${t('academy', '🎓 Akademiya')}${isAdmin() ? t('ops', '👥 Operatorlar') : ''}</div>
     <div class="text-[11px] text-slate-500 font-bold hidden md:block">Klaviatura: <b>C</b> qo‘ng‘iroq · <b>1–6</b> natija · <b>S</b> o‘tkazib yuborish</div></div>`;
 }
 const stBadge = st => { const [bg, fg, ic] = ST_STYLE[st || 'Yangi'] || ST_STYLE['Yangi']; return `<span class="cc-badge" style="background:${bg};color:${fg}">${ic} ${esc(st || 'Yangi')}</span>`; };
@@ -1289,12 +1294,12 @@ function openModal(id) {
 // ---------------------------------------------------------
 Object.assign(C, {
   render: f => render(f !== false),
-  setView(v) { C.view = v; try { localStorage.setItem('callView', v); } catch {} render(true); },
+  setView(v) { C.view = v; C.acadNav = true; try { localStorage.setItem('callView', v); } catch {} render(true); },
   set(k, v) { C[k] = v; C.page = 1; render(true); },
   setMe(v) {
     if (v === '__new') { v = (prompt('Ismingiz (operator):') || '').trim(); if (!v) return render(true); if (isAdmin() && !(state.callOperators || []).includes(v)) { state.callOperators = [...(state.callOperators || []), v]; saveState(); } }
     try { localStorage.setItem('callMe', JSON.stringify(v)); } catch {}
-    C.curId = null; render(true); if (v) { toastBig(`Xush kelibsiz, ${v}! 👋`, 'Bugun ham rekord qo‘yamiz 🚀'); sound('badge'); }
+    C.curId = null; C.acadNav = true; render(true); if (v) { toastBig(`Xush kelibsiz, ${v}! 👋`, 'Bugun ham rekord qo‘yamiz 🚀'); sound('badge'); }
   },
   toggleSound() { C.sound = !C.sound; try { localStorage.setItem('callSound', C.sound ? '1' : '0'); } catch {} render(true); if (C.sound) sound('tick'); },
   out(id, k) { const o = OUTCOMES.find(x => x.k === k); if (k === 'trial' && !C.skipOrder) { C.order(id, true); return; } C.skipOrder = false; if (o.next === 'ask') { C.pending = k; render(true); setTimeout(() => document.getElementById('cc-next-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); return; } record(id, k); },
