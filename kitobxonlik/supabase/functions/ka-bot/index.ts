@@ -13,7 +13,8 @@ import {
 import { sendBookFile, sendBookAudio, sendCertificate } from '../_shared/academy.ts';
 
 // ---------------- Tugmalar ----------------
-const B_BOOKS = '📚 Kitoblar';
+const B_BOOKS = '📚 Tanlov kitoblari';
+const OLD_BOOKS = '📚 Kitoblar';
 const B_AUDIO = '🎧 Audio kitoblar';
 const B_PDF = '📄 PDF kitoblar';
 const B_COURSE = '🎓 Tayyorlov kurslari';
@@ -32,7 +33,7 @@ const CANCEL_KB = kb([[B_CANCEL]]);
 
 async function menu() {
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  return kb([[B_AUDIO, B_PDF], [B_COURSE], [B_TESTS, B_CONTESTS], [B_GROUPS, B_RESULTS], ms.enabled ? [B_MEMBER, B_HELP] : [B_HELP]]);
+  return kb([[B_BOOKS], [B_AUDIO, B_PDF], [B_COURSE], [B_TESTS, B_CONTESTS], [B_GROUPS, B_RESULTS], ms.enabled ? [B_MEMBER, B_HELP] : [B_HELP]]);
 }
 
 // ---------------- Yosh toifasi ----------------
@@ -98,7 +99,7 @@ async function finishRegistration(chatId: number, m: any, s: Session, phone: str
 // =========================================================
 // 📚 Kitoblar
 // =========================================================
-const PAGE = 8;
+const PAGE = 10;
 async function showBooks(chatId: number, page = 0, messageId?: number) {
   const { data: books, count } = await admin.from('ka_books').select('id,title,author,premium', { count: 'exact' })
     .eq('active', true).order('sort').order('id', { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1);
@@ -108,7 +109,7 @@ async function showBooks(chatId: number, page = 0, messageId?: number) {
   if (page > 0) nav.push({ text: '⬅️', callback_data: `bp:${page - 1}` });
   if ((count || 0) > (page + 1) * PAGE) nav.push({ text: '➡️', callback_data: `bp:${page + 1}` });
   if (nav.length) rows.push(nav);
-  const text = `📚 <b>Kitoblar</b> (${count})\nKitobni tanlang:`;
+  const text = `📚 <b>Tanlov kitoblari</b> (${count})\nKitobni tanlang:`;
   if (messageId) await tg('editMessageText', { chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML', reply_markup: { inline_keyboard: rows } });
   else await send(chatId, text, { reply_markup: { inline_keyboard: rows } });
 }
@@ -1033,7 +1034,7 @@ async function onMessage(m: any) {
     const about = await getSetting<{ text: string }>('about', { text: '' });
     return void send(chatId, `${about.text || `📚 <b>${ACADEMY}</b>`}\n\nBo‘limni tanlang 👇`, { reply_markup: await menu() });
   }
-  if (raw === B_BOOKS || cmd === '/kitoblar') { await setSession(chatId, null); return showBooks(chatId); }
+  if (raw === B_BOOKS || raw === OLD_BOOKS || cmd === '/kitoblar') { await setSession(chatId, null); return showBooks(chatId); }
   if (raw === B_AUDIO || cmd === '/audio') { await setSession(chatId, null); return showFiles(chatId, member, 'audio'); }
   if (raw === B_PDF || cmd === '/pdf') { await setSession(chatId, null); return showFiles(chatId, member, 'pdf'); }
   if (raw === B_COURSE || cmd === '/kurs') { await setSession(chatId, null); return startCourse(chatId, member); }
