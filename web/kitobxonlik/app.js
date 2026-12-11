@@ -467,6 +467,8 @@ VIEWS.tests = async () => {
     sb.from('ka_books').select('id,title').order('title'),
     sb.from('ka_attempts').select('test_id,passed,status')
   ]);
+  const { data: allParts } = await sb.from('ka_book_parts').select('id,book_id,title,sort').order('sort');
+  S.cache.parts = allParts || [];
   S.cache.tests = tests || [];
   S.cache.books = S.cache.books?.length ? S.cache.books : books || [];
   S.cache.bookList = books || [];
@@ -476,7 +478,7 @@ VIEWS.tests = async () => {
   $('view').innerHTML = page('Kitob testlari', 'Kitobni o‘qigan a’zo botda test topshiradi; o‘tsa — audio taqriz yuboradi.', '<button class="btn btn-gold" onclick="editTest()">＋ Test qo‘shish</button>') + `
     <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>Test</th><th>Kitob</th><th>Savollar</th><th>O‘tish</th><th>Urinish</th><th>Topshirgan / o‘tgan</th><th>Holat</th><th></th></tr></thead><tbody>
     ${S.cache.tests.map(t => `<tr>
-      <td class="font-bold">${esc(t.title)}</td><td>${esc(bname(t.book_id))}</td><td>${(t.questions || []).length}</td><td>${t.pass_pct}%</td><td>${t.max_attempts}</td>
+      <td class="font-bold">${esc(t.title)}</td><td>${esc(bname(t.book_id))}${t.part_id ? ` <span class="badge bg-gold-100 text-gold-700">🎧 ${esc((S.cache.parts || []).find(p => p.id === t.part_id)?.title || 'qism')}</span>` : ''}</td><td>${(t.questions || []).length}</td><td>${t.pass_pct}%</td><td>${t.max_attempts}</td>
       <td>${st[t.id] ? `${st[t.id].n} / <b class="text-emerald-700">${st[t.id].p}</b>` : '0'}</td>
       <td>${t.active ? '<span class="badge bg-emerald-100 text-emerald-700">faol</span>' : '<span class="badge bg-slate-100">o‘chiq</span>'}</td>
       <td><button class="btn btn-soft btn-sm" onclick="editTest(${t.id})">✏️</button></td>
@@ -501,7 +503,8 @@ window.editTest = async (id, bookId, kind = 'book') => {
         <label class="f">Vaqt (daqiqa)<input id="t-time" type="number" class="inp" value="${t.time_limit_min || ''}"></label>
         <label class="f">Kitob (ixtiyoriy)<select id="t-book" class="inp"><option value="">— umumiy —</option>${S.cache.bookList.map(b => `<option value="${b.id}" ${b.id === t.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
         <label class="f sm:col-span-2">Tavsif<input id="t-desc" class="inp" value="${esc(t.description || '')}"></label>` : `
-        <label class="f sm:col-span-2">Kitob *<select id="t-book" class="inp">${S.cache.bookList.map(b => `<option value="${b.id}" ${b.id === t.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
+        <label class="f sm:col-span-2">Kitob *<select id="t-book" class="inp" onchange="fillPartSelect()">${S.cache.bookList.map(b => `<option value="${b.id}" ${b.id === t.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
+        <label class="f sm:col-span-2">Audio qism <span class="font-normal text-slate-400">— tanlansa, bu qism savol-javobi bo‘ladi: keyingi qism undan o‘tgach ochiladi. Bo‘sh qoldirsangiz — butun kitob testi.</span><select id="t-part" class="inp"></select></label>
         <label class="f">O‘tish chegarasi (%)<input id="t-pass" type="number" class="inp" value="${t.pass_pct}"></label>
         <label class="f">Urinishlar soni<input id="t-max" type="number" class="inp" value="${t.max_attempts}"></label>`}
       <label class="f sm:col-span-2">Savollar <span class="font-normal text-slate-400">— har savoldan keyin variantlar; to‘g‘ri javob oldiga <b>*</b> qo‘ying</span>
@@ -517,6 +520,16 @@ window.editTest = async (id, bookId, kind = 'book') => {
       <button class="btn btn-soft" onclick="checkQs()">🔎 Tekshirish</button>
       ${id && is('admin') ? `<button class="btn btn-red" onclick="deleteTest(${id})">🗑</button>` : ''}
     </div>`);
+  if (!contest) {
+    if (!S.cache.parts) { const { data } = await sb.from('ka_book_parts').select('id,book_id,title,sort').order('sort'); S.cache.parts = data || []; }
+    fillPartSelect(t.part_id || null);
+  }
+};
+window.fillPartSelect = (sel) => {
+  const el = $('t-part'); if (!el) return;
+  const bid = Number($('t-book').value);
+  const cur = sel !== undefined ? sel : Number(el.value) || null;
+  el.innerHTML = '<option value="">— butun kitob testi —</option>' + (S.cache.parts || []).filter(p => p.book_id === bid).map((p, i) => `<option value="${p.id}" ${p.id === cur ? 'selected' : ''}>${i + 1}. ${esc(p.title || '')}</option>`).join('');
 };
 window.checkQs = () => {
   const { qs, bad } = parseQuestions($('t-qs').value);
@@ -540,7 +553,7 @@ window.saveTest = async (id, kind) => {
     if (!id) row.announced = new Date(row.opens_at) < new Date(Date.now() - 3600_000);
   } else {
     if (!row.book_id) return toast('Kitobni tanlang', false);
-    Object.assign(row, { pass_pct: Number($('t-pass').value) || 70, max_attempts: Number($('t-max').value) || 3 });
+    Object.assign(row, { pass_pct: Number($('t-pass').value) || 70, max_attempts: Number($('t-max').value) || 3, part_id: Number($('t-part')?.value) || null });
   }
   const { error } = id ? await sb.from('ka_tests').update(row).eq('id', id) : await sb.from('ka_tests').insert(row);
   if (chk(error, 'Saqlandi')) { closeModal(); render(); }
