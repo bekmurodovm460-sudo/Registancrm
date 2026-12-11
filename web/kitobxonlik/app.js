@@ -140,6 +140,7 @@ const NAV = [
   { sep: 'VIDEO-DARSLAR', roles: ['admin', 'moderator'] },
   { id: 'home', icon: '🏠', label: 'Bosh sahifa', roles: ['admin', 'moderator', 'kassir'] },
   { id: 'lessons', icon: '📅', label: 'Darslar jadvali', roles: ['admin', 'moderator'] },
+  { id: 'videos', icon: '🎞', label: 'Video darslar', roles: ['admin', 'moderator'] },
   { id: 'recordings', icon: '🎬', label: 'Yozuvlar', roles: ['admin', 'moderator'] },
   { sep: 'CRM', roles: ['admin', 'moderator', 'kassir'] },
   { id: 'dashboard', icon: '📊', label: 'Statistika', roles: ['admin', 'moderator', 'kassir'] },
@@ -409,13 +410,14 @@ VIEWS.books = async () => {
             <span class="badge ${b.pdf_path || b.pdf_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">📄 PDF</span>
             <span class="badge ${b.audio_path || b.audio_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">🎧 Audio</span>
             <span class="badge ${b.guide || b.guide_path || b.guide_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">📘 Qo‘llanma</span>
+            <span class="badge ${b.trailer_path || b.trailer_file_id || b.trailer_url ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">🎬 Treyler</span>
             <span class="badge ${b.qa_path || b.qa_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">❓ Savol-javob</span>
             <span class="badge ${b.testpdf_path || b.testpdf_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">📝 Test PDF</span>
             ${b.premium ? '<span class="badge bg-gold-100 text-gold-700">🔒 pullik</span>' : ''}
             ${b.active ? '' : '<span class="badge bg-slate-200">yashirin</span>'}
           </div>
           <div class="text-[11px] text-slate-400 mt-1">⬇️ ${cnt[b.id] || 0} marta olingan</div>
-          <div class="flex gap-1 mt-2"><button class="btn btn-soft btn-sm" onclick="editBook(${b.id})">✏️ Tahrirlash</button><button class="btn btn-soft btn-sm" onclick="go('tests');setTimeout(()=>editTest(null, ${b.id}),300)">📝 Test</button></div>
+          <div class="flex gap-1 mt-2"><button class="btn btn-soft btn-sm" onclick="editBook(${b.id})">✏️ Tahrirlash</button><button class="btn btn-soft btn-sm" onclick="go('tests');setTimeout(()=>editTest(null, ${b.id}),300)">📝 Test</button>${b.trailer_path || b.trailer_url || b.trailer_file_id ? `<button class="btn btn-soft btn-sm" onclick="playTrailer(${b.id})">🎬</button>` : ''}</div>
         </div>
       </div>`).join('') || '<div class="card text-slate-400">Hali kitob yo‘q.</div>'}
     </div>`;
@@ -445,8 +447,10 @@ window.editBook = id => {
       ${fileRow('guide', '📘 Qo‘llanma PDF', 'application/pdf')}
       ${fileRow('qa', '❓ Savol-javob PDF', 'application/pdf')}
       ${fileRow('testpdf', '📝 Test PDF', 'application/pdf')}
+      ${fileRow('trailer', '🎬 Treyler (video)', 'video/*')}
+      <div class="flex items-center gap-2 text-sm"><span class="w-36 font-bold">🔗 yoki havola</span><input id="b-trailer-url" class="inp flex-1 !py-1.5 text-xs" value="${esc(b.trailer_url || '')}" placeholder="YouTube treyler havolasi (ixtiyoriy)"></div>
       <div class="flex items-center gap-2 text-sm"><span class="w-36 font-bold">🖼 Muqova</span><span class="flex-1 text-xs text-slate-400">${b.cover_url ? 'bor' : 'yo‘q'}</span><input type="file" id="bf-cover" accept="image/*" class="text-xs w-48"></div>
-      <p class="text-[11px] text-slate-500">Saytdan 50 MB gacha. Kattaroq fayl (masalan uzun audio) — botga ulangan holda <b>/yukla</b> buyrug‘i bilan Telegram’ning o‘ziga yuklang.</p>
+      <p class="text-[11px] text-slate-500">🎬 Treyler — qisqa video (5 daqiqagacha). Saytdan 50 MB gacha. Kattaroq fayl (masalan uzun audio) — botga ulangan holda <b>/yukla</b> buyrug‘i bilan Telegram’ning o‘ziga yuklang.</p>
     </div>
     <div class="flex gap-4 mt-3 text-sm">
       <label class="flex items-center gap-2"><input type="checkbox" id="b-premium" ${b.premium ? 'checked' : ''}> 🔒 Faqat pullik a’zolar</label>
@@ -471,16 +475,18 @@ window.saveBook = async id => {
   const row = {
     title: v('b-title'), author: v('b-author') || null, category: v('b-category') || null, pages: Number(v('b-pages')) || null,
     sort: Number(v('b-sort')) || 0, description: v('b-desc') || null, guide: v('b-guide') || null,
-    premium: $('b-premium').checked, active: $('b-active').checked
+    premium: $('b-premium').checked, active: $('b-active').checked, trailer_url: v('b-trailer-url') || null
   };
+  if (row.trailer_url && !/^https?:\/\//i.test(row.trailer_url)) return toast('Treyler havolasi https:// bilan boshlansin', false);
   $('b-save').disabled = true;
   try {
-    for (const kind of ['pdf', 'audio', 'guide', 'qa', 'testpdf']) {
+    for (const kind of ['pdf', 'audio', 'guide', 'qa', 'testpdf', 'trailer']) {
       const f = $(`bf-${kind}`).files[0];
       if (!f) continue;
       if (f.size > 50 * 1024 * 1024) throw new Error(`${kind}: 50 MB dan katta — botda /yukla dan foydalaning`);
+      if (kind === 'trailer') { const d = await videoDuration(f); if (d && d > 300) throw new Error(`Treyler ${fmtDur(d)} — 5 daqiqadan oshmasin`); }
       $('b-progress').textContent = `⏳ ${f.name} yuklanmoqda…`;
-      row[`${kind}_path`] = await upload('ka-books', f, kind);
+      row[`${kind}_path`] = await upload(kind === 'trailer' ? 'ka-videos' : 'ka-books', f, kind);
       row[`${kind}_file_id`] = null; // yangi fayl — Telegram nusxasi qayta yaratiladi
     }
     const cover = $('bf-cover').files[0];
@@ -1034,6 +1040,150 @@ window.exportAttendance = async () => {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), 'Davomat');
   XLSX.writeFile(wb, `Davomat_${m.title.replace(/[^\wА-Яа-яЁё‘’ ]+/g, '').slice(0, 30)}_${fmtDay(m.starts_at)}.xlsx`);
+};
+
+// =========================================================
+// 🎬 Video darslar (30 daqiqagacha) va kitob treylerlari
+// =========================================================
+const VIDEO_MAX_SEC = 30 * 60;
+const VIDEO_MAX_MB = 50;
+const fmtDur = s => (s ? `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}` : '');
+function videoDuration(file) {
+  return new Promise(res => {
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    const done = d => { URL.revokeObjectURL(v.src); res(d); };
+    v.onloadedmetadata = () => done(Number.isFinite(v.duration) ? Math.round(v.duration) : null);
+    v.onerror = () => done(null);
+    setTimeout(() => done(null), 8000);
+    v.src = URL.createObjectURL(file);
+  });
+}
+const ytId = u => { const m = /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/))([\w-]{11})/.exec(u || ''); return m ? m[1] : null; };
+async function playerHtml({ path, url, fileId }) {
+  if (path) {
+    const { data, error } = await sb.storage.from('ka-videos').createSignedUrl(path, 3600);
+    if (!error && data?.signedUrl) return `<video controls autoplay playsinline src="${esc(data.signedUrl)}" class="w-full rounded-2xl bg-black max-h-[70vh]"></video>`;
+  }
+  const yt = ytId(url);
+  if (yt) return `<div class="relative w-full" style="padding-top:56.25%"><iframe class="absolute inset-0 w-full h-full rounded-2xl" src="https://www.youtube-nocookie.com/embed/${yt}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+  if (url) return `<a class="btn btn-gold" href="${esc(url)}" target="_blank" rel="noopener">▶️ Havolada ochish</a>`;
+  if (fileId) return '<div class="card bg-sky-50 text-sky-800 text-sm">✈️ Bu video Telegram’da saqlangan — a’zolar uni botdagi «🎬 Video darslar» bo‘limida ko‘radi.</div>';
+  return '<div class="text-slate-400">Video biriktirilmagan</div>';
+}
+window.playVideo = async (title, src) => {
+  modal(`<h2 class="font-serif text-2xl font-black mb-3 pr-8">${esc(title)}</h2><div id="vplayer" class="text-slate-400">⏳</div>`);
+  $('vplayer').innerHTML = await playerHtml(src);
+};
+
+VIEWS.videos = async () => {
+  const [{ data: vids }, { data: books }] = await Promise.all([
+    sb.from('ka_videos').select('*, book:ka_books(title)').order('sort').order('id', { ascending: false }),
+    sb.from('ka_books').select('id,title').order('title')
+  ]);
+  S.cache.videos = vids || [];
+  S.cache.bookList = books || [];
+  const src = v => [v.video_path ? '☁️ ilovada' : '', v.video_file_id ? '✈️ Telegram' : '', v.video_url ? (ytId(v.video_url) ? '▶️ YouTube' : '🔗 havola') : ''].filter(Boolean).join(' · ');
+  $('view').innerHTML = page('🎬 Video darslar', `Har bir dars ${VIDEO_MAX_SEC / 60} daqiqagacha. A’zolar botdagi «🎬 Video darslar» bo‘limida ko‘radi.`, '<button class="btn btn-gold" onclick="editVideo()">＋ Video dars qo‘shish</button>') + `
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+    ${S.cache.videos.map((v, i) => `
+      <div class="card p-0 overflow-hidden ${v.active ? '' : 'opacity-60'}">
+        <button onclick="playVideoId(${v.id})" class="w-full aspect-video ${['g-violet', 'g-coral', 'g-blue', 'g-mint', 'g-gold'][i % 5]} flex items-center justify-center relative">
+          <span class="w-16 h-16 rounded-full bg-white/90 text-3xl flex items-center justify-center shadow-lg">▶️</span>
+          ${v.duration_sec ? `<span class="absolute bottom-2 right-2 badge bg-black/60 text-white">${fmtDur(v.duration_sec)}</span>` : ''}
+          ${v.premium ? '<span class="absolute top-2 left-2 badge bg-white text-amber-700">🔒 pullik</span>' : ''}
+        </button>
+        <div class="p-4">
+          <div class="font-black leading-tight">${esc(v.title)}</div>
+          <div class="text-xs text-slate-500 mt-0.5">${v.book ? `📖 ${esc(v.book.title)} · ` : ''}👁 ${v.views} · ${src(v) || '<span class="text-rose-600">fayl yo‘q</span>'}</div>
+          <div class="flex gap-1 mt-3 flex-wrap">
+            <button class="btn btn-soft btn-sm" onclick="editVideo(${v.id})">✏️</button>
+            <button class="btn btn-soft btn-sm" onclick="announceVideo(${v.id})">📢 A’zolarga e’lon</button>
+          </div>
+        </div>
+      </div>`).join('') || `<div class="card text-center py-10 sm:col-span-2 xl:col-span-3"><div class="text-5xl">🎬</div><div class="font-black mt-2">Hali video dars yo‘q</div><div class="text-sm text-slate-500 mt-1">«＋ Video dars qo‘shish» — fayl (${VIDEO_MAX_MB} MB gacha) yoki YouTube havolasi.<br>Kattaroq video: botda <b>/video</b> buyrug‘i bilan Telegram’ga yuklang (hajm cheklovi yo‘q).</div></div>`}
+    </div>`;
+};
+window.playTrailer = id => { const b = S.cache.books.find(x => x.id === id); if (b) playVideo(`🎬 ${b.title} — treyler`, { path: b.trailer_path, url: b.trailer_url, fileId: b.trailer_file_id }); };
+window.playVideoId = id => { const v = S.cache.videos.find(x => x.id === id); if (v) playVideo(v.title, { path: v.video_path, url: v.video_url, fileId: v.video_file_id }); };
+window.announceVideo = async id => {
+  if (!confirm('Barcha a’zolarga botda «Yangi video dars» xabari yuborilsinmi?')) return;
+  const r = await fn('video_announce', { id });
+  if (!r.ok) return toast(r.error, false);
+  toast(`📢 ${r.sent} ta a’zoga yuborildi`);
+};
+window.editVideo = id => {
+  const v = S.cache.videos.find(x => x.id === id) || { title: '', description: '', book_id: null, video_url: '', sort: 0, premium: false, active: true };
+  modal(`
+    <h2 class="font-serif text-2xl font-black mb-4">${id ? 'Video darsni tahrirlash' : 'Yangi video dars'}</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <label class="f sm:col-span-2">Nomi *<input id="v-title" class="inp" value="${esc(v.title)}" placeholder="«O‘tkan kunlar» — 1-dars"></label>
+      <label class="f sm:col-span-2">Tavsif<textarea id="v-desc" rows="2" class="inp">${esc(v.description || '')}</textarea></label>
+      <label class="f">Kitob (ixtiyoriy)<select id="v-book" class="inp"><option value="">—</option>${(S.cache.bookList || []).map(b => `<option value="${b.id}" ${b.id === v.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
+      <label class="f">Tartib (kichik — yuqorida)<input id="v-sort" type="number" class="inp" value="${v.sort || 0}"></label>
+    </div>
+    <div class="mt-3 p-3 rounded-xl bg-gold-50 space-y-2 text-sm">
+      <div class="font-bold">🎞 Video fayl <span class="font-normal text-slate-500">— ${VIDEO_MAX_SEC / 60} daqiqagacha, ${VIDEO_MAX_MB} MB gacha (mp4)</span></div>
+      ${v.video_path || v.video_file_id ? `<div class="text-xs text-emerald-700">Hozir: ${v.video_path ? '☁️ ilovada' : ''} ${v.video_file_id ? '✈️ Telegram' : ''} ${v.duration_sec ? `· ${fmtDur(v.duration_sec)}` : ''}</div>` : ''}
+      <input type="file" id="v-file" accept="video/*" class="text-xs w-full" onchange="videoPicked()">
+      <div id="v-info" class="text-xs"></div>
+      <div class="font-bold pt-1">yoki 🔗 havola <span class="font-normal text-slate-500">(YouTube «ro‘yxatsiz» video va h.k.)</span></div>
+      <input id="v-url" class="inp" value="${esc(v.video_url || '')}" placeholder="https://youtu.be/...">
+      <p class="text-[11px] text-slate-500">${VIDEO_MAX_MB} MB dan katta video: botda <b>/video</b> buyrug‘ini yuboring va videoni o‘sha yerga tashlang — Telegram’da saqlanadi.</p>
+    </div>
+    <div class="flex gap-4 mt-3 text-sm">
+      <label class="flex items-center gap-2"><input type="checkbox" id="v-premium" ${v.premium ? 'checked' : ''}> 🔒 Faqat pullik a’zolar</label>
+      <label class="flex items-center gap-2"><input type="checkbox" id="v-active" ${v.active ? 'checked' : ''}> Botda ko‘rinadi</label>
+    </div>
+    <div class="flex gap-2 mt-4 items-center">
+      <button class="btn btn-gold" id="v-save" onclick="saveVideo(${id || 'null'})">💾 Saqlash</button>
+      ${id && is('admin') ? `<button class="btn btn-red" onclick="deleteVideo(${id})">🗑</button>` : ''}
+      <span id="v-progress" class="text-xs text-slate-500"></span>
+    </div>`);
+};
+window.videoPicked = async () => {
+  const f = $('v-file').files[0];
+  if (!f) return;
+  $('v-info').textContent = '⏳ tekshirilmoqda…';
+  const d = await videoDuration(f);
+  const mb = f.size / 1048576;
+  const bad = (d && d > VIDEO_MAX_SEC) || mb > VIDEO_MAX_MB;
+  $('v-info').innerHTML = `<span class="${bad ? 'text-rose-600 font-bold' : 'text-emerald-700'}">${d ? `⏱ ${fmtDur(d)}` : ''} · ${mb.toFixed(1)} MB${d && d > VIDEO_MAX_SEC ? ' — 30 daqiqadan uzun!' : ''}${mb > VIDEO_MAX_MB ? ` — ${VIDEO_MAX_MB} MB dan katta: botga /video bilan yuklang` : ''}</span>`;
+  if (!$('v-title').value.trim()) $('v-title').value = f.name.replace(/\.[^.]+$/, '');
+};
+window.saveVideo = async id => {
+  const v = id ? S.cache.videos.find(x => x.id === id) : null;
+  const title = $('v-title').value.trim();
+  if (!title) return toast('Nomini kiriting', false);
+  const url = $('v-url').value.trim();
+  if (url && !/^https?:\/\//i.test(url)) return toast('Havola https:// bilan boshlansin', false);
+  const row = {
+    title, description: $('v-desc').value.trim() || null, book_id: Number($('v-book').value) || null, sort: Number($('v-sort').value) || 0,
+    video_url: url || null, premium: $('v-premium').checked, active: $('v-active').checked
+  };
+  const f = $('v-file').files[0];
+  $('v-save').disabled = true;
+  try {
+    if (f) {
+      const d = await videoDuration(f);
+      if (d && d > VIDEO_MAX_SEC) throw new Error(`Video ${fmtDur(d)} — 30 daqiqadan oshmasin`);
+      if (f.size > VIDEO_MAX_MB * 1048576) throw new Error(`${VIDEO_MAX_MB} MB dan katta — botda /video bilan yuklang yoki YouTube havolasini qo‘ying`);
+      $('v-progress').textContent = `⏳ ${f.name} yuklanmoqda… (oynani yopmang)`;
+      row.video_path = await upload('ka-videos', f, 'lesson');
+      row.video_file_id = null;
+      row.duration_sec = d || null;
+    }
+    if (!f && !url && !v?.video_path && !v?.video_file_id) throw new Error('Video fayl yoki havola kerak');
+  } catch (e) { $('v-save').disabled = false; $('v-progress').textContent = ''; return toast(e.message || String(e), false); }
+  if (!id) row.created_by = S.me?.id || null;
+  const { error } = id ? await sb.from('ka_videos').update(row).eq('id', id) : await sb.from('ka_videos').insert(row);
+  if (chk(error, 'Video dars saqlandi 🎬')) { closeModal(); render(); } else $('v-save').disabled = false;
+};
+window.deleteVideo = async id => {
+  if (!confirm('Video dars o‘chirilsinmi?')) return;
+  const v = S.cache.videos.find(x => x.id === id);
+  const { error } = await sb.from('ka_videos').delete().eq('id', id);
+  if (chk(error, 'O‘chirildi')) { if (v?.video_path) await sb.storage.from('ka-videos').remove([v.video_path]); closeModal(); render(); }
 };
 
 VIEWS.recordings = async () => {

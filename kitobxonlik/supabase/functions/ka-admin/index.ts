@@ -14,7 +14,7 @@ const ROLES: Record<string, string[]> = {
   setup: ['admin'], status: ['admin'], broadcast: ['admin'], resend_cert: ['admin', 'moderator'],
   media: ['admin', 'moderator', 'kassir'], grade_review: ['admin', 'moderator'], contest_publish: ['admin', 'moderator'],
   payment_decide: ['admin', 'kassir'],
-  sim_create: ['admin', 'moderator'], sim_announce: ['admin', 'moderator'], sim_start: ['admin', 'moderator'], sim_open: ['admin', 'moderator'],
+  video_announce: ['admin', 'moderator'], sim_create: ['admin', 'moderator'], sim_announce: ['admin', 'moderator'], sim_start: ['admin', 'moderator'], sim_open: ['admin', 'moderator'],
   sim_close: ['admin', 'moderator'], sim_grade: ['admin', 'moderator'], sim_finalize: ['admin', 'moderator'], payment_add: ['admin', 'kassir'], meeting_notify: ['admin', 'moderator']
 };
 
@@ -52,6 +52,7 @@ const BOT_COMMANDS = [
   { command: 'royxat', description: '📋 Tanlov kitoblari ro‘yxati' },
   { command: 'kurs', description: '🎓 Tayyorlov kurslariga ro‘yxat' },
   { command: 'testlar', description: 'Kitob testlari' },
+  { command: 'videolar', description: '🎬 Video darslar' },
   { command: 'sinov', description: '🏁 Sinov tanlovi (Yosh kitobxon tartibida)' },
   { command: 'tanlovlar', description: 'Yakuniy tanlovlar' },
   { command: 'natijalar', description: 'Natijalarim va sertifikatlar' },
@@ -245,6 +246,19 @@ Deno.serve(async req => {
       }
       case 'contest_publish':
         return json(await publishContest(Number(body.id)));
+      case 'video_announce': {
+        const { data: v } = await admin.from('ka_videos').select('id,title,description,duration_sec').eq('id', Number(body.id)).maybeSingle();
+        if (!v) return json({ ok: false, error: 'Video topilmadi' });
+        const { data: ms } = await admin.from('ka_members').select('chat_id').eq('status', 'active').not('chat_id', 'is', null);
+        let sent = 0;
+        for (const m of ms || []) {
+          const r = await send(m.chat_id, `🎬 <b>Yangi video dars!</b>\n\n${esc(v.title)}${v.duration_sec ? ` · ⏱ ${Math.round(v.duration_sec / 60)} daq.` : ''}${v.description ? `\n${esc(v.description).slice(0, 300)}` : ''}`,
+            { reply_markup: { inline_keyboard: [[{ text: '▶️ Ko‘rish', callback_data: `vd:${v.id}` }]] } }).catch(() => ({ ok: false }));
+          if (r.ok) sent++;
+          await sleep(40);
+        }
+        return json({ ok: true, sent, total: (ms || []).length });
+      }
       case 'sim_create': return json(await simCreate(String(body.title || '').trim().slice(0, 120)));
       case 'sim_announce': return json(await simAnnounce(Number(body.id)));
       case 'sim_start': return json(await simStart(Number(body.id)));

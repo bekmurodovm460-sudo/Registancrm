@@ -74,7 +74,7 @@
     ka_books: [
       { id: 1, title: 'O‘tkan kunlar', author: 'Abdulla Qodiriy', category: 'Badiiy', pages: 400, audio_file_id: 'x', pdf_file_id: 'x', guide: 'Asosiy g‘oya…', active: true, sort: 0 },
       { id: 2, title: 'Shum bola', author: 'G‘afur G‘ulom', category: 'Badiiy', pages: 180, pdf_file_id: 'x', active: true, sort: 0 },
-      { id: 3, title: 'Kichkina shahzoda', author: 'Antuan de Sent-Ekzyuperi', category: 'Badiiy', pages: 100, audio_file_id: 'x', active: true, sort: 0 },
+      { id: 3, title: 'Kichkina shahzoda', author: 'Antuan de Sent-Ekzyuperi', category: 'Badiiy', pages: 100, audio_file_id: 'x', trailer_url: 'https://youtu.be/dQw4w9WgXcQ', active: true, sort: 0 },
       { id: 4, title: 'Bolalik', author: 'Oybek', category: 'Badiiy', pages: 260, audio_file_id: 'x', pdf_file_id: 'x', active: true, sort: 0 }
     ],
     ka_book_opens: [{ book_id: 1 }, { book_id: 1 }, { book_id: 3 }, { book_id: 4 }],
@@ -90,6 +90,11 @@
       { id: 2, group_id: 1, staff_id: 'demo-user', author_name: 'Demo Ustoz', text: 'Ajoyib! Bugungi darsda shu bobni muhokama qilamiz.', created_at: iso(now - 2 * H) }
     ],
     ka_payments: [], ka_recordings: [], ka_homework: [], ka_hw_submissions: [], ka_reading_logs: [],
+    ka_videos: [
+      { id: 1, title: '«O‘tkan kunlar» — 1-dars: davr va qahramonlar', description: 'Roman yozilgan davr, Otabek va Kumush obrazlari', book_id: 1, book: { title: 'O‘tkan kunlar' }, video_url: 'https://youtu.be/dQw4w9WgXcQ', duration_sec: 1520, views: 34, active: true, premium: false, sort: 0 },
+      { id: 2, title: 'Tanlovga tayyorgarlik: tezkor savol-javob sirlari', book: null, video_file_id: 'x', duration_sec: 960, views: 21, active: true, premium: false, sort: 1 },
+      { id: 3, title: '«Kichkina shahzoda» — muhokama', book_id: 3, book: { title: 'Kichkina shahzoda' }, video_path: 'lesson/demo.mp4', duration_sec: 1785, views: 12, active: true, premium: true, sort: 2 }
+    ],
     ka_sim_seasons: [{ id: 1, title: 'Yosh kitobxon — sinov tanlovi 2026', age_group: '20–30 yosh', status: 'running', current_stage: 3, created_at: iso(now - 20 * D), stages: [
       { n: 1, name: 'Mahalla bosqichi', emoji: '🏘', real: 'Sentabr · 25 test savoli, har biri 4 ball', pass: { type: 'score', value: 60 } },
       { n: 2, name: 'Sektor bosqichi', emoji: '🏢', real: 'Oktabr boshi · 40 test savoli', pass: { type: 'pct', value: 50 } },
