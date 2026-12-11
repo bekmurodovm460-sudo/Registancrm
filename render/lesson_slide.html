@@ -1,0 +1,142 @@
+<!doctype html>
+<!--
+  🎓 Akademiya video darsi uchun bitta slayd shabloni (1280×720, render/lesson.py headless Chrome'da PNG qiladi).
+  Bu faylda kontent yo'q: matn ishga tushganda window ma'lumoti sifatida joylanadi (/*__SLIDE__*/).
+-->
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Slayd</title>
+<style>
+  :root { --navy:#0f1f45; --navy2:#1e3a8a; --or:#f2642a; --or2:#ff8a4c; --ink:#0f172a; --mut:#64748b; --line:#e2e8f0; --bg:#f6f7fb; --fs:1 }
+  * { box-sizing:border-box; margin:0; padding:0 }
+  html, body { width:1280px; height:720px; overflow:hidden }
+  body { font-family:'Inter','Noto Sans','DejaVu Sans',system-ui,sans-serif,'Noto Color Emoji'; color:var(--ink); background:var(--bg);
+         -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility }
+  .stage { position:relative; width:1280px; height:720px; overflow:hidden }
+
+  /* ---- Oddiy slayd ---- */
+  .sl { position:relative; display:flex; flex-direction:column; height:100%; padding:30px 64px 24px;
+        background:radial-gradient(900px 420px at 108% -12%, rgba(242,100,42,.14), transparent 60%),
+                   radial-gradient(760px 420px at -12% 112%, rgba(30,58,138,.09), transparent 60%), var(--bg) }
+  .bar { position:absolute; left:0; top:0; height:6px; background:linear-gradient(90deg, var(--or), var(--or2)); border-radius:0 6px 6px 0 }
+  .top { display:flex; align-items:center; justify-content:space-between; gap:24px; color:var(--mut); font-weight:700; font-size:17px }
+  .kick { display:flex; align-items:center; gap:12px; min-width:0 }
+  .kick img { width:36px; height:36px; border-radius:50%; flex:none }
+  .pill { flex:none; background:var(--navy); color:#fff; border-radius:999px; padding:6px 14px; font-weight:800; font-size:14px; letter-spacing:.06em; text-transform:uppercase }
+  .les { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .cnt { flex:none; font-variant-numeric:tabular-nums; font-weight:800; color:var(--navy); background:#fff; border:1px solid var(--line); border-radius:999px; padding:5px 14px; font-size:15px }
+  h1 { margin:24px 0 18px; font-size:46px; line-height:1.1; font-weight:900; color:var(--navy); letter-spacing:-.015em }
+  h1::after { content:''; display:block; width:84px; height:6px; border-radius:6px; background:var(--or); margin-top:14px }
+  .body { flex:1; min-height:0; display:flex; flex-direction:column; justify-content:center; font-size:calc(28px * var(--fs)) }
+  .foot { display:flex; justify-content:space-between; align-items:center; color:#94a3b8; font-size:14px; font-weight:700; margin-top:14px; letter-spacing:.02em }
+  .foot b { color:var(--or); font-weight:800 }
+
+  /* iqtibos */
+  .q { position:relative; background:#fff; border-radius:28px; padding:1.4em 1.8em 1.4em 3.4em; border:1px solid var(--line);
+       box-shadow:0 24px 60px -30px rgba(15,31,69,.38) }
+  .q::before { content:'“'; position:absolute; left:.3em; top:.14em; font-size:3.2em; line-height:1; font-weight:900; color:var(--or); font-family:Georgia,'DejaVu Serif',serif }
+  .q p { font-size:1.42em; line-height:1.28; font-weight:800; color:var(--navy) }
+
+  /* fikrlar */
+  ol.pts { list-style:none; display:grid; gap:.42em }
+  ol.pts.two { grid-template-columns:1fr 1fr; column-gap:.6em }
+  ol.pts li { display:flex; gap:.6em; align-items:flex-start; background:#fff; border:1px solid var(--line); border-radius:18px; padding:.48em .8em;
+              line-height:1.3; font-weight:600; box-shadow:0 10px 26px -20px rgba(15,31,69,.45) }
+  ol.pts li > b { flex:none; width:1.45em; height:1.45em; border-radius:50%; background:var(--or); color:#fff; display:grid; place-items:center; font-size:.78em; font-weight:900; margin-top:.08em }
+
+  /* xulosa */
+  ul.sum { list-style:none; display:grid; gap:.55em; background:linear-gradient(135deg, var(--navy), var(--navy2)); border-radius:28px; padding:1.05em 1.3em; color:#fff;
+           box-shadow:0 26px 60px -30px rgba(15,31,69,.6) }
+  ul.sum li { display:flex; gap:.65em; align-items:flex-start; font-weight:700; line-height:1.3 }
+  ul.sum li::before { content:'✓'; flex:none; width:1.4em; height:1.4em; border-radius:50%; background:var(--or); display:grid; place-items:center; font-size:.8em; font-weight:900; margin-top:.1em }
+
+  /* jadval */
+  table { width:100%; border-collapse:separate; border-spacing:0; background:#fff; border-radius:20px; overflow:hidden; border:1px solid var(--line);
+          font-size:.8em; box-shadow:0 16px 44px -28px rgba(15,31,69,.5) }
+  th { background:var(--navy); color:#fff; text-align:left; font-weight:800; padding:.55em .9em }
+  td { padding:.48em .9em; border-top:1px solid var(--line); line-height:1.3; font-weight:500; vertical-align:top }
+  tr:nth-child(even) td { background:#f8fafc }
+  td:first-child { font-weight:800; color:var(--navy) }
+
+  /* suhbat */
+  .dlg { display:flex; flex-direction:column; gap:.5em }
+  .msg { max-width:86%; padding:.58em .95em; border-radius:24px; line-height:1.36; font-size:.92em; font-weight:500; box-shadow:0 12px 30px -22px rgba(15,31,69,.55) }
+  .msg .who { font-size:.58em; font-weight:900; letter-spacing:.09em; text-transform:uppercase; margin-bottom:.2em }
+  .msg.r { align-self:flex-end; background:linear-gradient(135deg, #fff3ea, #ffe2d0); border:1px solid #fdc9ad; border-bottom-right-radius:8px }
+  .msg.r .who { color:#c2410c }
+  .msg.l { align-self:flex-start; background:#fff; border:1px solid var(--line); border-bottom-left-radius:8px }
+  .msg.l .who { color:var(--mut) }
+  .msg.u { align-self:flex-start; background:#eff6ff; border:1px solid #bfdbfe; border-bottom-left-radius:8px }
+  .msg.u .who { color:#1d4ed8 }
+
+  /* ---- Muqova va yakun ---- */
+  .cv { position:relative; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; color:#fff; padding:60px 110px;
+        background:radial-gradient(820px 520px at 88% 8%, rgba(242,100,42,.36), transparent 60%),
+                   radial-gradient(720px 520px at -4% 104%, rgba(59,130,246,.26), transparent 60%),
+                   linear-gradient(135deg, #0a1633, #0f1f45 55%, #1e3a8a) }
+  .cv img { width:132px; height:132px; border-radius:50%; box-shadow:0 0 0 7px rgba(255,255,255,.12) }
+  .cv img.big { width:230px; height:230px; box-shadow:0 0 0 9px rgba(255,255,255,.12), 0 30px 80px -20px rgba(242,100,42,.55) }
+  .cv .tag { margin-top:26px; background:var(--or); color:#fff; border-radius:999px; padding:8px 22px; font-weight:900; letter-spacing:.14em; text-transform:uppercase; font-size:18px }
+  .cv h2 { margin-top:22px; font-size:62px; line-height:1.08; font-weight:900; letter-spacing:-.02em; text-wrap:balance }
+  .cv p { margin-top:16px; font-size:26px; color:#c7d2fe; font-weight:600; text-wrap:balance }
+  .cv .slogan { margin-top:8px; color:var(--or2); font-weight:900; font-size:30px }
+  .cv .brand { position:absolute; bottom:34px; left:0; right:0; font-size:16px; color:#94a3b8; font-weight:800; letter-spacing:.12em; text-transform:uppercase }
+</style>
+</head>
+<body>
+<div class="stage" id="st"></div>
+<script>
+// Ma'lumot lesson.py tomonidan joylanadi; bu yerda faqat ko'rinishni tekshirish uchun namuna bor.
+const S = /*__SLIDE__*/null || { kind: 'slide', label: '1-bob', lesson: 'Namuna dars', total: 3, idx: 2, slide: { t: 'points', title: 'Namuna slayd', bullets: ['Birinchi fikr', 'Ikkinchi fikr', 'Uchinchi fikr'] } };
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const inl = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+const side = who => /menejer|operator|moliyachi/i.test(who) ? 'r' : /ustoz/i.test(who) ? 'u' : 'l';
+const st = document.getElementById('st');
+const logo = S.logo ? `<img src="${esc(S.logo)}" alt="">` : '';
+const hasTest = /bob|modul/i.test(S.label || '');
+
+if (S.kind === 'cover') {
+  st.innerHTML = `<div class="cv">${logo}${S.label ? `<div class="tag">${esc(S.label)}</div>` : ''}
+    <h2>${esc(S.lesson)}</h2>${S.subtitle ? `<p>${esc(S.subtitle)}</p>` : ''}
+    <div class="brand">Registan LC · ${S.track === 'moliya' ? 'Moliya akademiyasi' : 'Call akademiyasi'}</div></div>`;
+} else if (S.kind === 'outro') {
+  st.innerHTML = `<div class="cv">${S.logo ? `<img class="big" src="${esc(S.logo)}" alt="">` : '<h2>Registan LC</h2><div class="slogan">you belong here!</div>'}
+    <h2 style="font-size:46px;margin-top:34px">${esc(S.label || 'Dars')} yakunlandi</h2>
+    <p>${hasTest ? 'Endi 📝 bob testini topshiring.' : 'Endi 📖 keyingi bobga o‘ting.'}</p>
+    <div class="brand">Registan LC · 🎓 Akademiya</div></div>`;
+} else {
+  const s = S.slide || {};
+  let body = '';
+  if (s.t === 'points') {
+    const b = s.bullets || [];
+    body = `<ol class="pts${b.length > 5 && b.every(x => String(x).length <= 64) ? ' two' : ''}">${b.map((x, i) => `<li><b>${i + 1}</b><span>${inl(x)}</span></li>`).join('')}</ol>`;
+  } else if (s.t === 'summary') {
+    body = `<ul class="sum">${(s.bullets || []).map(x => `<li><span>${inl(x)}</span></li>`).join('')}</ul>`;
+  } else if (s.t === 'table') {
+    const [h = [], ...rows] = s.rows || [];
+    body = `<table><thead><tr>${h.map(c => `<th>${inl(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${inl(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  } else if (s.t === 'dialog') {
+    body = `<div class="dlg">${(s.lines || []).map(([w, x]) => `<div class="msg ${side(w)}"><div class="who">${esc(w)}</div>${inl(x)}</div>`).join('')}</div>`;
+  } else {
+    body = `<div class="q"><p>${inl(s.text || (s.bullets || []).join(' · '))}</p></div>`;
+  }
+  const pct = S.total ? Math.max(4, Math.round(100 * S.idx / S.total)) : 0;
+  st.innerHTML = `<div class="sl"><div class="bar" style="width:${pct}%"></div>
+    <div class="top"><div class="kick">${logo}${S.label ? `<span class="pill">${esc(S.label)}</span>` : ''}<span class="les">${esc(S.lesson)}</span></div>
+      <div class="cnt">${S.idx} / ${S.total}</div></div>
+    <h1>${inl(s.title || '')}</h1>
+    <div class="body" id="bd">${body}</div>
+    <div class="foot"><span>Registan LC · 🎓 Akademiya</span><b>you belong here!</b></div></div>`;
+  // Sig'dirish: matn ko'p bo'lsa shrift bosqichma-bosqich kichrayadi
+  const bd = document.getElementById('bd'), inner = bd.firstElementChild;
+  let fs = 1;
+  while (fs > 0.56 && inner && (inner.offsetHeight > bd.clientHeight || inner.scrollWidth > bd.clientWidth + 1)) {
+    fs -= 0.04;
+    document.documentElement.style.setProperty('--fs', fs.toFixed(2));
+  }
+}
+</script>
+</body>
+</html>

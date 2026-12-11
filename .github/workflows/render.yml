@@ -1,5 +1,6 @@
-# 🎬 AI montaj: navbatdagi loyihalardan videoni ffmpeg bilan yasaydi va bot chatiga yuboradi.
+# 🎬 AI montaj va 🎓 Akademiya video darslari: navbatdagi ishlarni ffmpeg bilan yasaydi.
 # Supabase'ga GitHub OIDC tokeni bilan ulanadi — repo'da maxfiy kalit saqlanmaydi.
+# Repo va Actions logi ochiq: logga faqat id va sonlar chiqadi, kontent faqat yopiq bucket'ga yuklanadi.
 name: AI video render
 
 on:
@@ -13,14 +14,13 @@ permissions:
   id-token: write
   contents: read
 
-concurrency:
-  group: ai-video-render
-  cancel-in-progress: false
-
 jobs:
   render:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    concurrency:
+      group: ai-video-render
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,3 +40,30 @@ jobs:
       - name: Videolarni yasash
         if: steps.q.outputs.count != '0'
         run: python3 render/render.py
+
+  # 🎓 Akademiya: slayd (headless Chrome) + ovoz (edu-app orqali Gemini TTS, keshlanadi) → MP4
+  lessons:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    concurrency:
+      group: academy-lessons
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            render
+            brand
+      - name: Navbatni tekshirish
+        id: q
+        run: |
+          TOKEN=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=registan-render" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+          N=$(curl -sf -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"action":"renderLessonPending"}' https://bbnakgvgoydahagiwltn.supabase.co/functions/v1/edu-app | python3 -c 'import json,sys; print(json.load(sys.stdin).get("count",0))')
+          echo "count=$N" >> "$GITHUB_OUTPUT"
+          echo "Dars navbati: $N"
+      - name: ffmpeg va shriftlar
+        if: steps.q.outputs.count != '0'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-inter fonts-noto-color-emoji
+      - name: Video darslarni yasash
+        if: steps.q.outputs.count != '0'
+        run: python3 render/lesson.py

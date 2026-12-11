@@ -4,6 +4,7 @@
 //    har guruh: kelgan / sababli / sababsiz / belgilanmagan (guruh ro'yxatiga nisbatan)
 //  • kassa — Edutizim kassalari: qoldiq, bugungi amallar; kirim/chiqim va bekor qilish (faqat top menejer,
 //    shaxsiy Edutizim akkaunti nomidan — botdagi “💰 Kirim / 💸 Chiqim” bilan bir xil qoidalar)
+//  • render* — GitHub Actions (render.yml, OIDC): AI montaj va 🎓 Akademiya video darslari
 // Davomat faqat o'qiladi.
 // =========================================================
 import { admin, cors, getSecret, getSetting, json, ownerAdminChat, SUPABASE_URL, tg } from '../_shared/common.ts';
@@ -276,13 +277,126 @@ async function renderApi(body: any, token: string) {
   return json({ ok: false, error: 'Noma’lum amal' }, 400);
 }
 
+// =========================================================
+// 🎓 Akademiya video darslari (render.yml → render/lesson.py)
+// Ssenariy bazadan olinadi; ovoz (Gemini TTS) shu yerda yasaladi va yopiq bucket'da keshlanadi —
+// kalit serverdan chiqmaydi. Repo va Actions logi ochiq, shuning uchun kontent faqat shu API orqali yuradi.
+// =========================================================
+const ACAD = 'call-academy';
+const LESSON_TTS = ['gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts'];
+const LESSON_VOICE = 'Kore';
+const LESSON_STYLE = "O'zbek tilida, tajribali ustoz kabi tabiiy, iliq va aniq ohangda, shoshilmasdan o'qing:";
+const lessonLabel = (l: any) => l.id === 'k00' ? 'Kirish' : /^[bm]\d\d$/.test(l.id) ? `${Number(l.id.slice(1))}-${l.id[0] === 'm' ? 'modul' : 'bob'}` : '';
+const sayOf = (s: any) => String(s?.say || '').replace(/[“”«»"]/g, '').replace(/\s*→\s*/g, ', ').replace(/\s+/g, ' ').trim();
+async function ttsName(id: string, i: number, text: string) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(`${LESSON_VOICE}|${LESSON_STYLE}|${text}`)));
+  return `tts/${id}/${i}-${hex(h).slice(0, 16)}.wav`;
+}
+// Gemini audio (PCM s16le yoki WAV) → WAV
+function wavOf(b64data: string, mime: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(b64data), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  if (String.fromCharCode(...u8.subarray(0, 4)) === 'RIFF') return u8;
+  const rate = Number(/rate=(\d+)/.exec(mime)?.[1]) || 24000, len = u8.length & ~1;
+  const out = new Uint8Array(44 + len), dv = new DataView(out.buffer);
+  const w = (o: number, s: string) => { for (let k = 0; k < s.length; k++) out[o + k] = s.charCodeAt(k); };
+  w(0, 'RIFF'); dv.setUint32(4, 36 + len, true); w(8, 'WAVE'); w(12, 'fmt '); dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true);
+  dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, len, true);
+  out.set(u8.subarray(0, len), 44);
+  return out;
+}
+const retryDelay = (j: any) => Math.ceil(parseFloat((j?.error?.details || []).find((x: any) => x?.retryDelay)?.retryDelay) || 0);
+
+async function lessonApi(body: any) {
+  const now = Date.now();
+  if (body.action === 'renderLessonPending') {
+    const { data } = await admin.from('crm_academy_lessons').select('video_status,video_after,started_at,attempts').in('video_status', ['queued', 'rendering']);
+    const count = (data || []).filter((l: any) => l.video_status === 'queued'
+      ? !l.video_after || new Date(l.video_after).getTime() <= now
+      : new Date(l.started_at || 0).getTime() < now - 40 * 60_000 && l.attempts < 6).length;
+    return json({ ok: true, count });
+  }
+  if (body.action === 'renderLessonNext') {
+    const { data, error } = await admin.rpc('crm_academy_render_next');
+    if (error) return json({ ok: false, error: error.message });
+    const l = Array.isArray(data) ? data[0] : data;
+    if (!l) return json({ ok: true, job: null });
+    const path = `video/${l.id}.mp4`;
+    const up = await admin.storage.from(ACAD).createSignedUploadUrl(path, { upsert: true });
+    if (up.error || !up.data) {
+      await admin.from('crm_academy_lessons').update({ video_status: 'queued', video_after: new Date(now + 10 * 60_000).toISOString(), video_error: 'Yuklash havolasi olinmadi', updated_at: new Date().toISOString() }).eq('id', l.id);
+      return json({ ok: false, error: 'upload url' });
+    }
+    return json({ ok: true, job: { id: l.id, track: l.track, label: lessonLabel(l), title: l.title, subtitle: l.subtitle || '', slides: l.slides || [], upload: { url: up.data.signedUrl, path } } });
+  }
+  const { data: l } = await admin.from('crm_academy_lessons').select('id,slides,attempts').eq('id', String(body.id || '')).maybeSingle();
+  if (!l) return json({ ok: false, error: 'Dars topilmadi' }, 404);
+  if (body.action === 'renderLessonTts') {
+    const i = Number(body.i), text = sayOf((l.slides || [])[i]);
+    if (!text) return json({ ok: true, empty: true });
+    const name = await ttsName(l.id, i, text);
+    const hit = await admin.storage.from(ACAD).download(name);
+    if (!hit.error && hit.data && hit.data.size > 44) return new Response(hit.data, { headers: { 'Content-Type': 'audio/wav', 'X-Cache': 'hit' } });
+    const key = await getSecret('gemini_api_key');
+    if (!key) return json({ ok: false, error: 'gemini_api_key kiritilmagan' });
+    let wait = 0, last = '';
+    for (const model of LESSON_TTS) {
+      const r: any = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(65_000),
+        body: JSON.stringify({ contents: [{ parts: [{ text: `${LESSON_STYLE}\n${text}` }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: LESSON_VOICE } } } } })
+      }).catch((e: unknown) => ({ ok: false, status: 0, json: async () => ({ error: { status: String((e as Error)?.name || e) } }) }));
+      const j: any = await r.json().catch(() => ({}));
+      const part = (j.candidates?.[0]?.content?.parts || []).find((x: any) => x.inlineData?.data);
+      if (r.ok && part) {
+        const wav = wavOf(part.inlineData.data, part.inlineData.mimeType || '');
+        if (wav.length > 44 + 4800) {
+          const up = await admin.storage.from(ACAD).upload(name, wav, { contentType: 'audio/wav', upsert: true });
+          return new Response(wav, { headers: { 'Content-Type': 'audio/wav', 'X-Cache': up.error ? 'nostore' : 'miss' } });
+        }
+      }
+      if (r.status === 429 || r.status === 503) wait = Math.max(wait, retryDelay(j) || 60);
+      last = `${model}: ${r.status} ${String(j?.error?.status || j?.candidates?.[0]?.finishReason || '')}`.trim();
+    }
+    return json({ ok: false, rate: wait > 0, wait, error: `TTS — ${last}` });
+  }
+  if (body.action === 'renderLessonDone') {
+    const upd = (v: Record<string, unknown>) => admin.from('crm_academy_lessons').update({ ...v, updated_at: new Date().toISOString() }).eq('id', l.id);
+    if (!body.ok) {
+      if (body.rate) { // Ovoz limiti: urinish hisoblanmaydi, kesh saqlanadi — keyinroq davom etadi
+        const at = new Date(now + Math.min(6 * 3600, Math.max(600, Number(body.wait) || 1800)) * 1000);
+        await upd({ video_status: 'queued', attempts: Math.max(0, (l.attempts || 1) - 1), video_after: at.toISOString(), video_error: `⏳ Ovoz limiti — ${new Date(at.getTime() + TZ).toISOString().slice(11, 16)} dan keyin davom etadi` });
+        return json({ ok: true, retry: true });
+      }
+      const retry = (l.attempts || 0) < 3;
+      await upd({ video_status: retry ? 'queued' : 'error', video_after: retry ? new Date(now + 10 * 60_000).toISOString() : null, video_error: String(body.error || 'Xatolik').slice(0, 300) });
+      return json({ ok: true, retry });
+    }
+    const path = `video/${l.id}.mp4`;
+    if (String(body.path || '') !== path) return json({ ok: false, error: 'Noto‘g‘ri yo‘l' }, 400);
+    const { data: vs } = await admin.storage.from(ACAD).list('video', { search: `${l.id}.mp4` });
+    if (!(vs || []).some((f: any) => f.name === `${l.id}.mp4`)) return json({ ok: false, error: 'Video topilmadi' });
+    await upd({ video_status: 'done', video_path: path, video_sec: Math.round(Number(body.duration) || 0) || null, video_error: null, video_after: null });
+    // Eskirgan ovoz keshini tozalash (ssenariysi o'zgargan slaydlar)
+    const keep = new Set<string>();
+    for (const [i, s] of (l.slides || []).entries()) { const t = sayOf(s); if (t) keep.add((await ttsName(l.id, i, t)).split('/').pop()!); }
+    const { data: old } = await admin.storage.from(ACAD).list(`tts/${l.id}`, { limit: 1000 });
+    const drop = (old || []).map((f: any) => String(f.name)).filter((n: string) => n.endsWith('.wav') && !keep.has(n));
+    if (drop.length) await admin.storage.from(ACAD).remove(drop.map((n: string) => `tts/${l.id}/${n}`));
+    return json({ ok: true });
+  }
+  return json({ ok: false, error: 'Noma’lum amal' }, 400);
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const body = await req.json().catch(() => ({}));
   if (String(body.action || '').startsWith('render')) {
     const claims = await verifyGithubOidc((req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''));
     if (!claims) return json({ ok: false, error: 'GitHub OIDC tokeni yaroqsiz' }, 401);
-    try { return await renderApi(body, await getSecret('edu_bot_token')); } catch (e) { return json({ ok: false, error: String((e as Error).message || e) }); }
+    try {
+      return String(body.action).startsWith('renderLesson') ? await lessonApi(body) : await renderApi(body, await getSecret('edu_bot_token'));
+    } catch (e) { return json({ ok: false, error: String((e as Error).message || e) }); }
   }
   const token = await getSecret('edu_bot_token');
   const user = await verifyInitData(String(body.initData || ''), token);
