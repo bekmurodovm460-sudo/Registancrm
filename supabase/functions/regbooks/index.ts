@@ -4,6 +4,7 @@
 // Faqat ichki chaqiruv (x-cron-secret) — markaz boti (edu-bot).
 // Amallar: status · ping · loginStart {apiId?, apiHash?, phone} · loginCode {code} · loginPassword {password} · logout
 //          history {limit, photos} · send {text} · press {msgId, row, col} · contact
+import { cryptoFix } from './cryptofix.ts'; // teleproto'dan oldin — serverda yo'q shifrlarni chetlatadi
 import { admin, getSecret, json } from '../_shared/common.ts';
 import { Api, TelegramClient } from 'npm:teleproto@1.236.0';
 import { StringSession } from 'npm:teleproto@1.236.0/sessions';
@@ -115,8 +116,8 @@ Deno.serve(async req => {
       // Telegram serverigacha yetib borishni tekshirish (soxta api_id: API_ID_INVALID kutiladi)
       case 'ping': {
         const t0 = Date.now();
-        try { c = await connect('', 1, '0'.repeat(32)); return json({ ok: true, reached: true, ms: Date.now() - t0 }); }
-        catch (e) { const m = errMsg(e); return json({ ok: /API_ID_INVALID|API_ID/.test(m), reached: /API_ID/.test(m), error: m.slice(0, 200), ms: Date.now() - t0 }); }
+        try { c = await connect('', 1, '0'.repeat(32)); return json({ ok: true, reached: true, ms: Date.now() - t0, cryptoFix }); }
+        catch (e) { const m = errMsg(e); return json({ ok: /API_ID_INVALID|API_ID/.test(m), reached: /API_ID/.test(m), error: m.slice(0, 200), ms: Date.now() - t0, cryptoFix }); }
       }
       case 'status': {
         const [sess, id, hash, login] = await Promise.all([getSecret(K.sess), getSecret(K.id), getSecret(K.hash), getSecret(K.login)]);
