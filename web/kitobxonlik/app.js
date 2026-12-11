@@ -397,7 +397,7 @@ VIEWS.books = async () => {
   S.cache.books = books || [];
   const cnt = {};
   (opens || []).forEach(o => { cnt[o.book_id] = (cnt[o.book_id] || 0) + 1; });
-  $('view').innerHTML = page('Kitoblar', 'PDF, audio va qo‘llanma. Katta fayllarni botga /yukla orqali biriktirish mumkin.', '<button class="btn btn-gold" onclick="editBook()">＋ Kitob qo‘shish</button>') + `
+  $('view').innerHTML = page('Kitoblar', 'PDF, audio, qo‘llanma, savol-javob va test PDF. Katta fayllarni botga /yukla orqali biriktirish mumkin.', '<button class="btn btn-gold" onclick="editBook()">＋ Kitob qo‘shish</button>') + `
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
     ${S.cache.books.map(b => `
       <div class="card flex gap-4 ${b.active ? '' : 'opacity-60'}">
@@ -409,6 +409,8 @@ VIEWS.books = async () => {
             <span class="badge ${b.pdf_path || b.pdf_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">📄 PDF</span>
             <span class="badge ${b.audio_path || b.audio_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">🎧 Audio</span>
             <span class="badge ${b.guide || b.guide_path || b.guide_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">📘 Qo‘llanma</span>
+            <span class="badge ${b.qa_path || b.qa_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">❓ Savol-javob</span>
+            <span class="badge ${b.testpdf_path || b.testpdf_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">📝 Test PDF</span>
             ${b.premium ? '<span class="badge bg-gold-100 text-gold-700">🔒 pullik</span>' : ''}
             ${b.active ? '' : '<span class="badge bg-slate-200">yashirin</span>'}
           </div>
@@ -422,7 +424,7 @@ window.editBook = id => {
   const b = S.cache.books.find(x => x.id === id) || { title: '', author: '', category: '', description: '', pages: '', guide: '', premium: false, active: true, sort: 0 };
   const fileRow = (kind, label, accept) => {
     const has = b[`${kind}_path`] || b[`${kind}_file_id`];
-    return `<div class="flex items-center gap-2 text-sm"><span class="w-28 font-bold">${label}</span>
+    return `<div class="flex items-center gap-2 text-sm"><span class="w-36 font-bold">${label}</span>
       <span class="flex-1 text-xs ${has ? 'text-emerald-700' : 'text-slate-400'}">${b[`${kind}_path`] ? '☁️ yuklangan' : ''}${b[`${kind}_file_id`] ? ' ✈️ Telegram' : ''}${has ? '' : 'yo‘q'}</span>
       <input type="file" id="bf-${kind}" accept="${accept}" class="text-xs w-48"></div>`;
   };
@@ -441,7 +443,9 @@ window.editBook = id => {
       ${fileRow('pdf', '📄 PDF', 'application/pdf')}
       ${fileRow('audio', '🎧 Audio', 'audio/*')}
       ${fileRow('guide', '📘 Qo‘llanma PDF', 'application/pdf')}
-      <div class="flex items-center gap-2 text-sm"><span class="w-28 font-bold">🖼 Muqova</span><span class="flex-1 text-xs text-slate-400">${b.cover_url ? 'bor' : 'yo‘q'}</span><input type="file" id="bf-cover" accept="image/*" class="text-xs w-48"></div>
+      ${fileRow('qa', '❓ Savol-javob PDF', 'application/pdf')}
+      ${fileRow('testpdf', '📝 Test PDF', 'application/pdf')}
+      <div class="flex items-center gap-2 text-sm"><span class="w-36 font-bold">🖼 Muqova</span><span class="flex-1 text-xs text-slate-400">${b.cover_url ? 'bor' : 'yo‘q'}</span><input type="file" id="bf-cover" accept="image/*" class="text-xs w-48"></div>
       <p class="text-[11px] text-slate-500">Saytdan 50 MB gacha. Kattaroq fayl (masalan uzun audio) — botga ulangan holda <b>/yukla</b> buyrug‘i bilan Telegram’ning o‘ziga yuklang.</p>
     </div>
     <div class="flex gap-4 mt-3 text-sm">
@@ -471,7 +475,7 @@ window.saveBook = async id => {
   };
   $('b-save').disabled = true;
   try {
-    for (const kind of ['pdf', 'audio', 'guide']) {
+    for (const kind of ['pdf', 'audio', 'guide', 'qa', 'testpdf']) {
       const f = $(`bf-${kind}`).files[0];
       if (!f) continue;
       if (f.size > 50 * 1024 * 1024) throw new Error(`${kind}: 50 MB dan katta — botda /yukla dan foydalaning`);

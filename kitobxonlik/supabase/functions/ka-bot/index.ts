@@ -10,7 +10,7 @@ import {
   admin, ACADEMY, botToken, DEFAULT_MEMBERSHIP, DEFAULT_RULES, esc, fmtDate, getSecret, getSetting, isPaid, meetButton,
   Membership, money, notifyStaff, Rules, send, sha256Hex, tg, webhookSecret
 } from '../_shared/common.ts';
-import { sendBookFile, sendCertificate } from '../_shared/academy.ts';
+import { BOOK_FILE_LABEL, BookFileKind, sendBookFile, sendCertificate } from '../_shared/academy.ts';
 import { kindLabel, passText, Q, roundMax, simFinishResult, Stage } from '../_shared/sim.ts';
 
 // ---------------- Tugmalar ----------------
@@ -131,6 +131,8 @@ async function showBook(chatId: number, member: any, bookId: number) {
   if (b.audio_file_id || b.audio_path) files.push({ text: '🎧 Audio', callback_data: `f:${b.id}:audio` });
   if (files.length) rows.push(files);
   if (b.guide || b.guide_file_id || b.guide_path) rows.push([{ text: '📘 Qo‘llanma', callback_data: `gd:${b.id}` }]);
+  const extra = extraFileButtons(b);
+  if (extra.length) rows.push(extra);
   if (comp) rows.push([{ text: '🎓 Sertifikatni olish', callback_data: `ct:${comp.id}` }]);
   else if (test && (test.questions as any[])?.length) rows.push([{ text: `📝 Testni boshlash (${(test.questions as any[]).length} savol)`, callback_data: `tb:${b.id}` }]);
   rows.push([{ text: '⬅️ Kitoblar', callback_data: 'bp:0' }]);
@@ -144,7 +146,16 @@ async function showBook(chatId: number, member: any, bookId: number) {
   await send(chatId, text, { reply_markup: { inline_keyboard: rows } });
 }
 
-async function bookFile(chatId: number, member: any, bookId: number, kind: 'pdf' | 'audio' | 'guide') {
+/** ❓ Savol-javob va 📝 Test PDF tugmalari */
+function extraFileButtons(b: any) {
+  const out: any[] = [];
+  if (b.qa_file_id || b.qa_path) out.push({ text: '❓ Savol-javob', callback_data: `f:${b.id}:qa` });
+  if (b.testpdf_file_id || b.testpdf_path) out.push({ text: '📝 Test (PDF)', callback_data: `f:${b.id}:testpdf` });
+  return out;
+}
+
+async function bookFile(chatId: number, member: any, bookId: number, kind: BookFileKind) {
+  if (!BOOK_FILE_LABEL[kind]) return;
   const { data: b } = await admin.from('ka_books').select('*').eq('id', bookId).eq('active', true).maybeSingle();
   if (!b) return void send(chatId, 'Kitob topilmadi.');
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
@@ -153,6 +164,11 @@ async function bookFile(chatId: number, member: any, bookId: number, kind: 'pdf'
   const ok = await sendBookFile(chatId, b, kind);
   if (!ok) return void send(chatId, '⚠️ Fayl hali yuklanmagan yoki juda katta. Administratorga xabar berdik.');
   await admin.from('ka_book_opens').insert({ member_id: member.id, book_id: bookId, kind });
+  // Kitob (PDF/audio) olinganda — shu kitobning savol-javob va test PDF'larini taklif qilish
+  if (kind === 'pdf' || kind === 'audio') {
+    const extra = extraFileButtons(b);
+    if (extra.length) await send(chatId, `📚 «${esc(b.title)}» bo‘yicha tayyorgarlik materiallari:`, { reply_markup: { inline_keyboard: [extra] } });
+  }
 }
 
 async function showGuide(chatId: number, member: any, bookId: number) {
@@ -669,23 +685,23 @@ async function linkStaff(chatId: number, m: any, code: string) {
 
 async function startUpload(chatId: number, staff: any) {
   if (!staff || !['admin', 'moderator'].includes(staff.role)) return void send(chatId, 'Bu buyruq faqat bog‘langan admin/moderator uchun. Avval: /ulash KOD');
-  const { data: books } = await admin.from('ka_books').select('id,title,pdf_file_id,audio_file_id,guide_file_id').order('id', { ascending: false }).limit(40);
+  const { data: books } = await admin.from('ka_books').select('id,title,pdf_file_id,audio_file_id,guide_file_id,qa_file_id,testpdf_file_id').order('id', { ascending: false }).limit(40);
   if (!books?.length) return void send(chatId, 'Avval CRM’da kitob qo‘shing.');
   await send(chatId, '📤 Qaysi kitobga fayl biriktiramiz?', {
-    reply_markup: { inline_keyboard: books.map(b => [{ text: `${b.title} ${b.pdf_file_id ? '📄' : ''}${b.audio_file_id ? '🎧' : ''}${b.guide_file_id ? '📘' : ''}`.slice(0, 60), callback_data: `up:${b.id}` }]) }
+    reply_markup: { inline_keyboard: books.map(b => [{ text: `${b.title} ${b.pdf_file_id ? '📄' : ''}${b.audio_file_id ? '🎧' : ''}${b.guide_file_id ? '📘' : ''}${b.qa_file_id ? '❓' : ''}${b.testpdf_file_id ? '📝' : ''}`.slice(0, 60), callback_data: `up:${b.id}` }]) }
   });
 }
 
 async function onUploadFile(chatId: number, s: Session, m: any) {
-  const kind = s.data.kind as 'pdf' | 'audio' | 'guide';
+  const kind = s.data.kind as BookFileKind;
   let fid: string | null = null;
   if (kind === 'audio') fid = m.audio?.file_id || m.voice?.file_id || (m.document && /audio/.test(m.document.mime_type || '') ? m.document.file_id : null);
   else fid = m.document?.file_id || null;
   if (!fid) return void send(chatId, kind === 'audio' ? '🎧 Audio fayl yuboring (mp3/m4a).' : '📄 Faylni <b>hujjat (document)</b> sifatida yuboring.');
-  const col = kind === 'pdf' ? 'pdf_file_id' : kind === 'audio' ? 'audio_file_id' : 'guide_file_id';
-  await admin.from('ka_books').update({ [col]: fid }).eq('id', s.data.bookId);
+  if (!BOOK_FILE_LABEL[kind]) return;
+  await admin.from('ka_books').update({ [`${kind}_file_id`]: fid }).eq('id', s.data.bookId);
   await setSession(chatId, null);
-  await send(chatId, `✅ Fayl biriktirildi (${kind === 'pdf' ? '📄 PDF' : kind === 'audio' ? '🎧 Audio' : '📘 Qo‘llanma'}). A’zolar endi uni botdan oladi.\nYana biriktirish: /yukla`);
+  await send(chatId, `✅ Fayl biriktirildi (${BOOK_FILE_LABEL[kind]}). A’zolar endi uni botdan oladi.\nYana biriktirish: /yukla`);
 }
 
 // =========================================================
@@ -1246,7 +1262,7 @@ async function onCallback(q: any) {
     if (!staff || !['admin', 'moderator'].includes(staff.role)) return;
     if (data.startsWith('up:')) {
       const id = Number(data.slice(3));
-      return void send(chatId, 'Qaysi fayl turi?', { reply_markup: { inline_keyboard: [[{ text: '📄 PDF', callback_data: `uk:${id}:pdf` }, { text: '🎧 Audio', callback_data: `uk:${id}:audio` }, { text: '📘 Qo‘llanma', callback_data: `uk:${id}:guide` }]] } });
+      return void send(chatId, 'Qaysi fayl turi?', { reply_markup: { inline_keyboard: [[{ text: '📄 PDF', callback_data: `uk:${id}:pdf` }, { text: '🎧 Audio', callback_data: `uk:${id}:audio` }, { text: '📘 Qo‘llanma', callback_data: `uk:${id}:guide` }], [{ text: '❓ Savol-javob PDF', callback_data: `uk:${id}:qa` }, { text: '📝 Test PDF', callback_data: `uk:${id}:testpdf` }]] } });
     }
     const [, id, kind] = data.split(':');
     await setSession(chatId, 'staff_upload', { bookId: Number(id), kind });

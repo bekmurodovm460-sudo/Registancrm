@@ -124,12 +124,16 @@ export async function publishContest(testId: number) {
 }
 
 /** Kitob faylini yuborish: avval Telegram file_id, bo'lmasa Storage'dan vaqtinchalik havola */
-export async function sendBookFile(chatId: number, book: any, kind: 'pdf' | 'audio' | 'guide') {
-  const idCol = kind === 'pdf' ? 'pdf_file_id' : kind === 'audio' ? 'audio_file_id' : 'guide_file_id';
-  const pathCol = kind === 'pdf' ? 'pdf_path' : kind === 'audio' ? 'audio_path' : 'guide_path';
+export type BookFileKind = 'pdf' | 'audio' | 'guide' | 'qa' | 'testpdf';
+export const BOOK_FILE_LABEL: Record<BookFileKind, string> = { pdf: '📄 PDF', audio: '🎧 Audio', guide: '📘 Qo‘llanma', qa: '❓ Savol-javob', testpdf: '📝 Test (PDF)' };
+export async function sendBookFile(chatId: number, book: any, kind: BookFileKind) {
+  const idCol = `${kind}_file_id`;
+  const pathCol = `${kind}_path`;
   const method = kind === 'audio' ? 'sendAudio' : 'sendDocument';
   const field = kind === 'audio' ? 'audio' : 'document';
-  const caption = `${kind === 'audio' ? '🎧' : kind === 'guide' ? '📘' : '📄'} <b>${esc(book.title)}</b>${book.author ? ` — ${esc(book.author)}` : ''}${kind === 'guide' ? '\nQo‘llanma' : ''}`;
+  const sub: Record<string, string> = { guide: 'Qo‘llanma', qa: 'Savol-javoblar', testpdf: 'Test savollari (bosma variant)' };
+  const icon = kind === 'audio' ? '🎧' : kind === 'guide' ? '📘' : kind === 'qa' ? '❓' : kind === 'testpdf' ? '📝' : '📄';
+  const caption = `${icon} <b>${esc(book.title)}</b>${book.author ? ` — ${esc(book.author)}` : ''}${sub[kind] ? `\n${sub[kind]}` : ''}`;
   if (book[idCol]) {
     const r = await tg(method, { chat_id: chatId, [field]: book[idCol], caption, parse_mode: 'HTML' });
     if (r.ok) return true;
