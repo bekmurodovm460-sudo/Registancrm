@@ -9,6 +9,17 @@ import { admin, getSecret, json } from '../_shared/common.ts';
 import { Api, TelegramClient } from 'npm:teleproto@1.236.0';
 import { StringSession } from 'npm:teleproto@1.236.0/sessions';
 import { computeCheck } from 'npm:teleproto@1.236.0/Password';
+import { Logger } from 'npm:teleproto@1.236.0/extensions';
+import { ConnectionTCPFull, ConnectionTCPIntermediate, ConnectionTCPObfuscated } from 'npm:teleproto@1.236.0/network/connection';
+import net from 'node:net';
+
+const CONNS: Record<string, any> = { full: ConnectionTCPFull, int: ConnectionTCPIntermediate, obf: ConnectionTCPObfuscated };
+// Diagnostika uchun: teleproto loglarini yig'ib oladi
+class CapLog extends Logger {
+  lines: string[] = [];
+  t0 = Date.now();
+  override log(level: any, message: string, error?: unknown) { if (this.lines.length < 60) this.lines.push(`${Date.now() - this.t0}ms ${level}: ${String(message).slice(0, 220)}${error ? ' | ' + errMsg(error).slice(0, 200) : ''}`); }
+}
 
 const BOT = 'Regbooks_bot';
 const K = { id: 'regbooks_api_id', hash: 'regbooks_api_hash', sess: 'regbooks_session', login: 'regbooks_login', peer: 'regbooks_peer' };
@@ -16,17 +27,65 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const put = async (key: string, value: string) => { await admin.from('crm_secrets').upsert({ key, value }); };
 const errMsg = (e: any) => String(e?.errorMessage || e?.message || e);
 
-async function connect(sess: string, apiId?: number, apiHash?: string) {
+async function connect(sess: string, apiId?: number, apiHash?: string, o: { conn?: string; log?: CapLog } = {}) {
   apiId ||= Number(await getSecret(K.id));
   apiHash ||= await getSecret(K.hash);
   if (!apiId || !apiHash) throw new Error('api_id / api_hash kiritilmagan');
   const c = new TelegramClient(new StringSession(sess), apiId, apiHash, {
-    connectionRetries: 2, requestRetries: 2, retryDelay: 600, autoReconnect: false, floodSleepThreshold: 5, catchUp: false,
-    deviceModel: 'Registan CRM', systemVersion: 'server', appVersion: '1.0', langCode: 'uz', systemLangCode: 'uz'
-  });
-  (c as any).setLogLevel?.('error');
+    connectionRetries: 2, requestRetries: 2, retryDelay: 600, autoReconnect: false, floodSleepThreshold: 5, catchUp: false, timeout: 8,
+    deviceModel: 'Registan CRM', systemVersion: 'server', appVersion: '1.0', langCode: 'uz', systemLangCode: 'uz',
+    ...(o.conn && CONNS[o.conn] ? { connection: CONNS[o.conn] } : {}),
+    ...(o.log ? { baseLogger: o.log } : {})
+  } as any);
+  if (o.log) (c as any).setLogLevel?.('debug'); else (c as any).setLogLevel?.('error');
   await c.connect();
   return c;
+}
+
+// Xom TCP sinovi: shifrlanmagan req_pq_multi (intermediate) yuborib, javob kelishini tekshiradi
+const DC = '149.154.167.51';
+function reqPq(): Uint8Array {
+  const pkt = new Uint8Array(48); const v = new DataView(pkt.buffer);
+  v.setUint32(0, 0xeeeeeeee, true); v.setUint32(4, 40, true);           // intermediate tegi + uzunlik
+  v.setBigUint64(16, BigInt(Math.floor(Date.now() / 1000)) << 32n, true); // auth_key_id=0 (8..15), message_id
+  v.setUint32(24, 20, true); v.setUint32(28, 0xbe7e8ef1, true);           // uzunlik, req_pq_multi
+  pkt.set(crypto.getRandomValues(new Uint8Array(16)), 32);
+  return pkt;
+}
+async function rawNode(ms = 7000) {
+  const t0 = Date.now();
+  return await new Promise<any>((res) => {
+    let tc = -1, got = 0, fin = false;
+    const s = net.createConnection({ host: DC, port: 443 });
+    const done = (x: any = {}) => { if (fin) return; fin = true; clearTimeout(timer); try { s.destroy(); } catch { /* */ } res({ connectMs: tc, got, ms: Date.now() - t0, ...x }); };
+    const timer = setTimeout(() => done({ error: 'timeout' }), ms);
+    s.on('connect', () => { tc = Date.now() - t0; s.write(reqPq()); });
+    s.on('data', (d: Uint8Array) => { got += d.length; if (got >= 8) done(); });
+    s.on('error', (e: any) => done({ error: errMsg(e) }));
+  });
+}
+async function rawDeno(ms = 7000) {
+  const t0 = Date.now();
+  try {
+    const conn: any = await Promise.race([Deno.connect({ hostname: DC, port: 443 }), sleep(ms).then(() => null)]);
+    if (!conn) return { error: 'connect timeout', ms: Date.now() - t0 };
+    const tc = Date.now() - t0;
+    try {
+      await conn.write(reqPq());
+      const n = await Promise.race([conn.read(new Uint8Array(512)), sleep(ms).then(() => -1)]);
+      return { connectMs: tc, got: n, ms: Date.now() - t0 };
+    } finally { try { conn.close(); } catch { /* */ } }
+  } catch (e) { return { error: errMsg(e), ms: Date.now() - t0 }; }
+}
+async function tryConn(kind: string, ms = 25000) {
+  const log = new CapLog('debug' as any); const t0 = Date.now(); let c: any;
+  try {
+    c = await Promise.race([connect('', 1, '0'.repeat(32), { conn: kind, log }), sleep(ms).then(() => { throw new Error(`timeout ${ms}ms`); })]);
+    return { kind, reached: true, ms: Date.now() - t0, log: log.lines.slice(-25) };
+  } catch (e) {
+    const m = errMsg(e);
+    return { kind, reached: /API_ID/.test(m), error: m.slice(0, 200), ms: Date.now() - t0, log: log.lines.slice(-25) };
+  } finally { if (c) close(c).catch(() => {}); }
 }
 async function close(c: any) {
   try { await c.destroy(); } catch { try { await c.disconnect(); } catch { /* */ } }
@@ -118,6 +177,12 @@ Deno.serve(async req => {
         const t0 = Date.now();
         try { c = await connect('', 1, '0'.repeat(32)); return json({ ok: true, reached: true, ms: Date.now() - t0, cryptoFix }); }
         catch (e) { const m = errMsg(e); return json({ ok: /API_ID_INVALID|API_ID/.test(m), reached: /API_ID/.test(m), error: m.slice(0, 200), ms: Date.now() - t0, cryptoFix }); }
+      }
+      case 'diag': {
+        const [node, deno] = await Promise.all([rawNode(), rawDeno()]);
+        const kinds = (Array.isArray(b.kinds) ? b.kinds : ['full', 'obf']).filter((k: string) => CONNS[k]).slice(0, 3);
+        const tp = await Promise.all(kinds.map((k: string) => tryConn(k, Number(b.ms) || 25000)));
+        return json({ ok: true, cryptoFix, raw: { node, deno }, tp });
       }
       case 'status': {
         const [sess, id, hash, login] = await Promise.all([getSecret(K.sess), getSecret(K.id), getSecret(K.hash), getSecret(K.login)]);
