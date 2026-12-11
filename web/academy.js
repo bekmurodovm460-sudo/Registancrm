@@ -162,7 +162,7 @@ function homeHtml() {
     return `<button class="ac-ch ${has ? '' : 'soon'} ${p?.read && (!isCh(l.id) || bs?.passed || !q) ? 'done' : ''}" onclick="crmAcademy.open('${l.id}')">
       <div class="no">${isCh(l.id) ? chNo(l) : l.id === 'k00' ? '★' : '＋'}</div>
       <div class="tt">${esc(l.title)}</div>
-      <div class="sb">${l.subtitle ? esc(l.subtitle) + ' · ' : ''}${l.pages ? esc(l.pages) + '-betlar' : ''}</div>
+      <div class="sb">${[l.subtitle && esc(l.subtitle), l.pages && esc(l.pages) + '-betlar'].filter(Boolean).join(' · ')}</div>
       <div class="chips">${has ? `<span class="${p?.read ? 'ok' : ''}">📖 ${p?.read ? '✓' : ''}</span>${vd}${ts}` : '<span>⏳ tayyorlanmoqda</span>'}</div>
     </button>`;
   };

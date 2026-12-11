@@ -96,10 +96,11 @@ async function loadMeta(br) {
 // ---------- ro'yxat ----------
 const stageBadge = r => { const st = window.crmEduDebt?.stageOf(r); return st === 'heavy' ? ' <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-black">🔴 og‘ir</span>' : st === 'late' ? ' <span class="px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 text-[10px] font-black">🟠 kechikkan</span>' : ''; };
 function listHtml() {
-  const tabs = `<div class="flex flex-wrap gap-1 p-1 rounded-2xl bg-slate-100 w-fit max-w-full mb-3">${[['pay', '💰 To‘lov olish'], ...(window.crmEduDebt ? [['debt', '🎯 Bugungi ish']] : []), ['prom', '🤝 Va’dalar' + (window.crmEduPromise ? crmEduPromise.badge() : '')], ...(window.crmWrongPhone ? [['wrong', '📵 Xato raqamlar' + crmWrongPhone.badge()]] : [])].map(([k, l]) => `<button onclick="crmEduPay.tab('${k}')" class="px-4 py-2 rounded-xl text-xs font-black ${(P.tab || 'pay') === k ? 'bg-white shadow text-slate-900' : 'text-slate-500'}">${l}</button>`).join('')}</div>`;
+  const tabs = `<div class="flex flex-wrap gap-1 p-1 rounded-2xl bg-slate-100 w-fit max-w-full mb-3">${[['pay', '💰 To‘lov olish'], ...(window.crmEduDebt ? [['debt', '🎯 Bugungi ish']] : []), ['prom', '🤝 Va’dalar' + (window.crmEduPromise ? crmEduPromise.badge() : '')], ...(window.crmWrongPhone ? [['wrong', '📵 Xato raqamlar' + crmWrongPhone.badge()]] : []), ...(window.crmAcademy ? [['acad', '🎓 Akademiya']] : [])].map(([k, l]) => `<button onclick="crmEduPay.tab('${k}')" class="px-4 py-2 rounded-xl text-xs font-black ${(P.tab || 'pay') === k ? 'bg-white shadow text-slate-900' : 'text-slate-500'}">${l}</button>`).join('')}</div>`;
   const game = (window.crmEduDebt?.strictBarHtml ? crmEduDebt.strictBarHtml() : '') + (window.crmFinGame ? crmFinGame.headerHtml() : '') + (window.crmBrCmp ? crmBrCmp.html('fin', () => window.crmEduPay?.redraw()) : '');
   if (P.tab === 'prom' && window.crmEduPromise) return game + tabs + crmEduPromise.viewHtml();
   if (P.tab === 'wrong' && window.crmWrongPhone) return game + tabs + crmWrongPhone.viewHtml();
+  if (P.tab === 'acad' && window.crmAcademy) return game + tabs + '<div id="ep-academy"><div class="text-sm font-bold text-slate-500">⏳ Akademiya yuklanmoqda…</div></div>';
   if (P.tab === 'debt' && window.crmEduDebt) return game + tabs + (P.rows ? crmEduDebt.viewHtml() : '<div class="text-sm font-bold text-slate-500">⏳ Yuklanmoqda…</div>');
   if (!P.rows) return game + tabs + '<div class="text-sm font-bold text-slate-500">⏳ Aktiv o‘quvchilar yuklanmoqda…</div>';
   const branches = [...new Map(P.rows.map(r => [r.brId, r.brName])).entries()].filter(([id]) => id);
@@ -217,7 +218,19 @@ function grpHtml(list, rowTr, thead) {
       </div>`; }).join('') || '<div class="py-6 text-center text-slate-400 font-bold">Topilmadi</div>'}</div>
   </div>`;
 }
-function draw() { const el = document.getElementById('edu-pay'); if (el) el.innerHTML = listHtml(); window.crmEduDebt?.strictCheck?.(); window.crmEduPromise?.afterDraw?.(); if (P.tab === 'debt') window.crmEduDebt?.afterDraw?.(); }
+function draw() {
+  const el = document.getElementById('edu-pay');
+  // 🎓 Akademiya: fon yangilanishlari (to'lovlar, izohlar, o'yin) o'qish, test yoki videoni qayta chizib buzmasin
+  const nav = P.acadNav; P.acadNav = false;
+  const acad = P.tab === 'acad' && window.crmAcademy;
+  if (el && !(acad && !nav && el.querySelector('#ep-academy'))) {
+    el.innerHTML = listHtml();
+    if (acad) crmAcademy.mount(document.getElementById('ep-academy'), { track: 'moliya', me: crm().profile?.full_name || '', isAdmin: crm().role === 'admin' });
+  }
+  window.crmEduDebt?.strictCheck?.();
+  if (acad) return;
+  window.crmEduPromise?.afterDraw?.(); if (P.tab === 'debt') window.crmEduDebt?.afterDraw?.();
+}
 
 // ---------- to'lov oynasi ----------
 function modalHtml() {
@@ -398,7 +411,7 @@ window.crmEduPay = {
     toast(`📤 Excel: ${s1.length} o‘quvchi, ${s2.length} to‘lov, ${s3.length} va’da`, '✅');
   },
   async reload() { P.rows = null; draw(); await loadRows(); draw(); loadComments(true); },
-  tab(k) { P.tab = k; draw(); },
+  tab(k) { P.tab = k; P.acadNav = true; draw(); },
   redraw() { draw(); },
   rows: () => (P.rows || []).filter(r => !r.isNew),
   find: id => (P.rows || []).find(r => r.id === id),
