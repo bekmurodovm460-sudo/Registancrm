@@ -96,9 +96,10 @@ async function loadMeta(br) {
 // ---------- ro'yxat ----------
 const stageBadge = r => { const st = window.crmEduDebt?.stageOf(r); return st === 'heavy' ? ' <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-black">🔴 og‘ir</span>' : st === 'late' ? ' <span class="px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 text-[10px] font-black">🟠 kechikkan</span>' : ''; };
 function listHtml() {
-  const tabs = `<div class="flex gap-1 p-1 rounded-2xl bg-slate-100 w-fit mb-3">${[['pay', '💰 To‘lov olish'], ...(window.crmEduDebt ? [['debt', '🎯 Bugungi ish']] : []), ['prom', '🤝 Va’dalar' + (window.crmEduPromise ? crmEduPromise.badge() : '')]].map(([k, l]) => `<button onclick="crmEduPay.tab('${k}')" class="px-4 py-2 rounded-xl text-xs font-black ${(P.tab || 'pay') === k ? 'bg-white shadow text-slate-900' : 'text-slate-500'}">${l}</button>`).join('')}</div>`;
+  const tabs = `<div class="flex flex-wrap gap-1 p-1 rounded-2xl bg-slate-100 w-fit max-w-full mb-3">${[['pay', '💰 To‘lov olish'], ...(window.crmEduDebt ? [['debt', '🎯 Bugungi ish']] : []), ['prom', '🤝 Va’dalar' + (window.crmEduPromise ? crmEduPromise.badge() : '')], ...(window.crmWrongPhone ? [['wrong', '📵 Xato raqamlar' + crmWrongPhone.badge()]] : [])].map(([k, l]) => `<button onclick="crmEduPay.tab('${k}')" class="px-4 py-2 rounded-xl text-xs font-black ${(P.tab || 'pay') === k ? 'bg-white shadow text-slate-900' : 'text-slate-500'}">${l}</button>`).join('')}</div>`;
   const game = (window.crmEduDebt?.strictBarHtml ? crmEduDebt.strictBarHtml() : '') + (window.crmFinGame ? crmFinGame.headerHtml() : '') + (window.crmBrCmp ? crmBrCmp.html('fin', () => window.crmEduPay?.redraw()) : '');
   if (P.tab === 'prom' && window.crmEduPromise) return game + tabs + crmEduPromise.viewHtml();
+  if (P.tab === 'wrong' && window.crmWrongPhone) return game + tabs + crmWrongPhone.viewHtml();
   if (P.tab === 'debt' && window.crmEduDebt) return game + tabs + (P.rows ? crmEduDebt.viewHtml() : '<div class="text-sm font-bold text-slate-500">⏳ Yuklanmoqda…</div>');
   if (!P.rows) return game + tabs + '<div class="text-sm font-bold text-slate-500">⏳ Aktiv o‘quvchilar yuklanmoqda…</div>';
   const branches = [...new Map(P.rows.map(r => [r.brId, r.brName])).entries()].filter(([id]) => id);
@@ -125,7 +126,7 @@ function listHtml() {
   const rowTr = r => {
         const paid = P.paid[r.id];
         return `<tr class="border-b border-slate-100 ${paid ? 'bg-emerald-50' : ''}">
-          <td class="py-1.5 font-black"><button onclick="crmEduPay.card('${esc(r.id)}')" class="text-left hover:text-emerald-700 hover:underline" title="O‘quvchi kartasi">${esc(nm(r))}</button><div class="text-[10px] text-slate-400 font-bold">${esc(r.brName)}${split ? (() => { const w = ED.whoOf(r.id); if (!w) return ''; const cls = who && w !== who ? 'bg-slate-100 text-slate-400' : 'bg-indigo-50 text-indigo-700'; return crm().role === 'admin' ? ` · <button onclick="crmEduDebt.moveTo('${esc(r.id)}')" title="Boshqa moliyachiga o‘tkazish" class="px-1.5 py-0.5 rounded-md font-black ${cls}">👤 ${esc(w)} ↔</button>` : ` · <span class="px-1.5 py-0.5 rounded-md font-black ${cls}">👤 ${esc(w)}</span>`; })() : ''}${r.isNew ? ` · <span class="px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-700 font-black">🆕 yangi · ${newAgo(r)}</span>` : ''}${(() => { const z = r.balance >= 0 && ED?.soonOf?.(r.id); return z ? ` · <span class="px-1.5 py-0.5 rounded-md bg-orange-100 text-orange-700 font-black">🔔 ${String(z.zero_day).slice(8, 10)}.${String(z.zero_day).slice(5, 7)} da tugaydi · kerak ${som(z.need)}</span>` : ''; })()}</div>${(() => { const w = workOf(r); return w ? `<div class="mt-0.5 text-[10px] font-bold text-sky-700 max-w-[260px] truncate" title="${esc(w.t)}${w.by ? ' — ' + esc(w.by) : ''}">${w.ic} ${esc(w.t)}${w.by ? ` · <span class="text-slate-400">${esc(w.by)}</span>` : ''}</div>` : ''; })()}</td>
+          <td class="py-1.5 font-black"><button onclick="crmEduPay.card('${esc(r.id)}')" class="text-left hover:text-emerald-700 hover:underline" title="O‘quvchi kartasi">${esc(nm(r))}</button>${window.crmWrongPhone ? crmWrongPhone.chip(r.id) : ''}<div class="text-[10px] text-slate-400 font-bold">${esc(r.brName)}${split ? (() => { const w = ED.whoOf(r.id); if (!w) return ''; const cls = who && w !== who ? 'bg-slate-100 text-slate-400' : 'bg-indigo-50 text-indigo-700'; return crm().role === 'admin' ? ` · <button onclick="crmEduDebt.moveTo('${esc(r.id)}')" title="Boshqa moliyachiga o‘tkazish" class="px-1.5 py-0.5 rounded-md font-black ${cls}">👤 ${esc(w)} ↔</button>` : ` · <span class="px-1.5 py-0.5 rounded-md font-black ${cls}">👤 ${esc(w)}</span>`; })() : ''}${r.isNew ? ` · <span class="px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-700 font-black">🆕 yangi · ${newAgo(r)}</span>` : ''}${(() => { const z = r.balance >= 0 && ED?.soonOf?.(r.id); return z ? ` · <span class="px-1.5 py-0.5 rounded-md bg-orange-100 text-orange-700 font-black">🔔 ${String(z.zero_day).slice(8, 10)}.${String(z.zero_day).slice(5, 7)} da tugaydi · kerak ${som(z.need)}</span>` : ''; })()}</div>${(() => { const w = workOf(r); return w ? `<div class="mt-0.5 text-[10px] font-bold text-sky-700 max-w-[260px] truncate" title="${esc(w.t)}${w.by ? ' — ' + esc(w.by) : ''}">${w.ic} ${esc(w.t)}${w.by ? ` · <span class="text-slate-400">${esc(w.by)}</span>` : ''}</div>` : ''; })()}</td>
           <td class="max-w-[180px] truncate" title="${esc(r.groups)}">${esc(r.groups || '—')}</td>
           <td class="font-mono whitespace-nowrap">${esc(r.phone || '')}</td>
           <td class="text-right font-black whitespace-nowrap ${r.balance < 0 ? 'text-rose-600' : 'text-emerald-700'}">${som(r.balance)}</td>
@@ -311,7 +312,7 @@ function cardDraw() {
   const br = String(d._branch?.name || '').replace(/^Qarshi\s*/i, '').replace(/\s*filiali$/i, '');
   const absN = Number(d.absenceStreakDays) || 0;
   const groups = (d.groupsList || []).length ? d.groupsList : String(st.groups || '').split(', ').filter(Boolean).map(n => ({ name: n, state: 'active' }));
-  const row = (ic, lbl, nmv, ph) => `<div class="flex flex-wrap items-center gap-x-2 gap-y-1 p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span class="text-base">${ic}</span><span class="text-[11px] font-black text-slate-500 w-14">${lbl}</span><span class="text-xs font-bold text-slate-800 flex-1 min-w-[90px]">${esc(nmv || '')}</span><span class="text-xs">${telA(ph)}</span></div>`;
+  const row = (ic, lbl, nmv, ph, k) => `<div class="flex flex-wrap items-center gap-x-2 gap-y-1 p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span class="text-base">${ic}</span><span class="text-[11px] font-black text-slate-500 w-14">${lbl}</span><span class="text-xs font-bold text-slate-800 flex-1 min-w-[90px]">${esc(nmv || '')}</span><span class="text-xs">${telA(ph)}</span>${k && window.crmWrongPhone ? crmWrongPhone.phoneChip(id, k) : ''}</div>`;
   const kv = (l, v, cls = 'text-slate-900') => `<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><div class="text-[10px] font-black uppercase text-slate-500">${l}</div><div class="text-sm font-black ${cls} mt-0.5">${v}</div></div>`;
   box.className = 'bg-white w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl shadow-2xl';
   box.innerHTML = `
@@ -329,14 +330,16 @@ function cardDraw() {
     </div>
     <div class="p-5 space-y-5 text-sm">
       <div><div class="font-black mb-2">📞 Raqamlar</div><div class="space-y-1.5">
-        ${row('🧒', 'O‘quvchi', name, d.phoneNumber || st.phone)}
-        ${row('👨', 'Ota', pa.fatherName, pa.fatherPhoneNumber)}
-        ${row('👩', 'Ona', pa.motherName, pa.motherPhoneNumber)}
+        ${row('🧒', 'O‘quvchi', name, d.phoneNumber || st.phone, d.phoneNumber ? 'student' : '')}
+        ${row('👨', 'Ota', pa.fatherName, pa.fatherPhoneNumber, 'father')}
+        ${row('👩', 'Ona', pa.motherName, pa.motherPhoneNumber, 'mother')}
         ${d.additional?.comment ? `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">📝 ${esc(d.additional.comment)}</div>` : ''}
       </div></div>
       <div><div class="font-black mb-2">👥 Guruhlar</div><div class="grid sm:grid-cols-2 gap-2">${groups.map(g => { const gi = P.grpInfo?.get(String(g.name || '').trim()); return `<div class="p-2.5 rounded-xl border ${g.state === 'active' ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200 bg-slate-50'}"><div class="text-xs font-black">${esc(g.name)}</div><div class="text-[11px] font-bold text-slate-500 mt-0.5">${gi?.teacher ? '👩‍🏫 ' + esc(gi.teacher) : ''}${gi?.course ? ' · 📘 ' + esc(gi.course) : ''}${g.state && g.state !== 'active' ? ' · ' + esc(g.state) : ''}</div></div>`; }).join('') || '<div class="text-xs text-slate-400 font-bold">Guruh yo‘q</div>'}</div></div>
       <div><div class="font-black mb-2">🕘 Tarix</div>${P.cardH ? (P.cardH.length ? `<div class="space-y-1.5">${P.cardH.map(h => `<div class="flex gap-2 text-xs"><div class="w-20 shrink-0 text-[10px] font-bold text-slate-400 pt-0.5">${dmyhm(h.t)}</div><div class="flex-1 font-semibold ${h.c}">${h.ic} ${esc(h.tx)}${h.by ? ` <span class="text-slate-400 font-bold">· ${esc(h.by)}</span>` : ''}</div></div>`).join('')}</div>` : '<div class="text-xs text-slate-400 font-bold">Hali tarix yo‘q</div>') : '<div class="text-xs text-slate-400 font-bold">⏳ Yuklanmoqda…</div>'}</div>
       <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
+        ${window.crmEduDebt?.log ? `<button onclick="crmEduPay.cardCall('noanswer')" ${P.cardBusy ? 'disabled' : ''} class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-black">${P.cardBusy ? '⏳' : '☎️'} Ko‘tarmadi</button>` : ''}
+        ${window.crmWrongPhone ? `<button onclick="crmWrongPhone.open('${esc(id)}')" class="px-3 py-2 rounded-xl bg-slate-700 text-white text-xs font-black">📵 Raqam xato</button>` : ''}
         ${window.crmEduPromise ? `<button onclick="document.getElementById('ep-card').remove();crmEduPromise.open('${esc(id)}')" class="px-3 py-2 rounded-xl bg-amber-500 text-white text-xs font-black">🤝 Va’da</button>` : ''}
         ${window.crmEduSms ? `<button onclick="document.getElementById('ep-card').remove();crmEduSms.open('${esc(id)}')" class="px-3 py-2 rounded-xl bg-sky-600 text-white text-xs font-black">📩 SMS</button>` : ''}
         <button onclick="document.getElementById('ep-card').remove();crmEduPay.open('${esc(id)}')" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black">💰 To‘lov olish</button>
@@ -346,6 +349,23 @@ function cardDraw() {
 
 window.crmEduPay = {
   card: id => cardOpen(id),
+  cardRedraw: () => cardDraw(),
+  // Kartadagi tarixga yangi yozuvni (qayta yuklamasdan) qo'shish
+  cardNote(id, h) { if (P.cardId !== id || !P.cardH) return; P.cardH.unshift({ t: new Date().toISOString(), ...h }); cardDraw(); },
+  // ☎️ Kartadan qo'ng'iroq natijasi (crm_debt_calls — "Bugungi ish" bilan bir jurnal)
+  async cardCall(result) {
+    const st = P.cardSt; if (!st || P.cardBusy || !window.crmEduDebt?.log) return;
+    const d = st.data || {}, nm = window.crmPlainName ? (crmPlainName(st.full_name) || st.full_name) : st.full_name;
+    const row = (P.rows || []).find(r => r.id === st.id) || { id: st.id, full_name: st.full_name, brId: String(d._branch?.id || ''), balance: Number(d.balance) || 0, lastPaid: d.lastPaidAt || null };
+    P.cardBusy = true; cardDraw();
+    try {
+      const rec = await crmEduDebt.log(row, result);
+      const L = { noanswer: '☎️ Ko‘tarmadi' };
+      this.cardNote(st.id, { ic: '📞', c: 'text-sky-700', tx: L[result] || result, by: rec?.by_name || '' });
+      toast(`${L[result] || result} — ${nm}`, '✅');
+    } catch (e) { toast('Yozilmadi: ' + e.message, '⚠️'); }
+    P.cardBusy = false; cardDraw(); draw();
+  },
   async mount() {
     if (!['admin', 'finance'].includes(crm().role)) return;
     draw();
@@ -356,6 +376,7 @@ window.crmEduPay = {
     window.crmEduPromise?.load().then(draw);
     window.crmFinGame?.load().then(draw);
     window.crmEduDebt?.load().then(draw);
+    window.crmWrongPhone?.load().then(draw);
     if (!P.mainBranches) call({ action: 'test' }).then(r => { if (r?.ok) P.mainBranches = (r.branches || []).map(b => String(b.id)); }).catch(() => {});
   },
   // 📤 Joriy filtrlangan ro'yxat + shu oy CRM to'lovlari + va'dalar → Excel

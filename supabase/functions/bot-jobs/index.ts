@@ -2,6 +2,7 @@
 // Bot fon ishlari:
 //  • 📣 Ommaviy xabar (CRM → Telegram): count / broadcast / continue
 //  • ⏰ Kids Mock eslatmalari: imtihondan 1 kun va 2 soat oldin (+ kelishni tasdiqlash tugmalari)
+//  • 📵 Xato raqamlar: Moliya → mas'ul menejerga shaxsiy xabar (wrongphone; moliyachiga faqat shu amal ochiq)
 // Chaqirish: CRM xodimi JWT bilan yoki pg_cron (`x-cron-secret`) har 10 daqiqada.
 // =========================================================
 import { admin, callerRole, cors, getSecret, getSetting, json, SUPABASE_URL, tg } from '../_shared/common.ts';
@@ -404,6 +405,108 @@ async function teacherDebts(mode: 'auto' | 'test' | 'send') {
   return { mode, teachers: teachers.length, students: total, sent, missing, errors, preview: teachers.slice(0, 50).map(t => ({ teacher: t.teacher, count: t.students.length, bot: tgOf.has(t.teacherId) })) };
 }
 
+// 📵 Xato raqamlar (Moliya → mas'ul menejer). Raqamlar faqat shaxsiy xabarda — guruhga chiqmaydi.
+//   Kimga: Edutizim'dagi moderator (employee_id, bo'lmasa ism bo'yicha); botda yo'q bo'lsa — top/katta menejerlar.
+//   "✅ To'g'irladim" tugmasi edu-bot'da (wp:f:<id>) — Edutizim'dan raqamni o'qib tekshiradi.
+const WP_WHICH: Record<string, string> = { student: '🧒 O‘quvchi raqami', father: '👨 Ota raqami', mother: '👩 Ona raqami' };
+const WP_ROLES = ['top', 'senior', 'service', 'director', 'finance', 'teacher', 'media']; // edu-bot callback'larini qabul qiladigan rollar
+const dmHm = (t: string) => { const d = new Date(new Date(t).getTime() + 5 * 3600_000); return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+async function wpRecipients() {
+  const { data } = await admin.from('crm_edu_bot_users').select('tg_id,full_name,employee_id,role').in('role', WP_ROLES);
+  const us = (data || []).map(u => ({ tg: Number(u.tg_id), name: String(u.full_name || '').split('|')[0].trim(), emp: String(u.employee_id || ''), role: String(u.role) }));
+  const bosses = us.filter(u => u.role === 'top' || u.role === 'senior');
+  return (mid: string | null, mname: string | null) => {
+    const u = (mid && us.find(x => x.emp && x.emp === String(mid))) || (mname && us.find(x => x.name && normName(x.name) === normName(mname))) || null;
+    return u ? { to: [u], fallback: false } : { to: bosses, fallback: true };
+  };
+}
+const wpText = (w: any, fallback: boolean) => `📵 <b>Raqam xato — to‘g‘rilash kerak</b>\n\n🎓 <b>${esc(w.full_name)}</b>${w.groups ? `\n👥 ${esc(w.groups)}` : ''}\n❌ ${WP_WHICH[w.which] || w.which}: <code>${esc(w.phone)}</code>${w.note ? `\n📝 ${esc(w.note)}` : ''}\n💰 Moliya: ${esc(w.by_name || '')} · ${dmHm(w.created_at)}` +
+  (fallback ? `\n\nℹ️ Mas’ul menejer${w.manager_name ? ` (${esc(w.manager_name)})` : ''} botga ulanmagan — sizga yuborildi.` : '') +
+  `\n\nEdutizim’da to‘g‘ri raqamni kiriting, keyin pastdagi tugmani bosing.`;
+// ids — aniq yozuvlar (CRM'dan); resend — ochiq yozuvni qayta yuborish; ids yo'q — 90 soniyadan eski yuborilmaganlar (cron)
+async function wrongPhones(ids: number[] | null, resend = false) {
+  const token = await getSecret('edu_bot_token');
+  if (!token) return { skipped: 'no token' };
+  const now = new Date().toISOString();
+  let rows: any[] = [];
+  if (resend && ids?.length) {
+    rows = (await admin.from('crm_wrong_phones').select('*').in('id', ids).in('status', ['open', 'sent'])).data || [];
+  } else {
+    // Atomik "egallash": bir yozuvni ikki chaqiruv (CRM + cron) ikki marta yubormasin
+    let q = admin.from('crm_wrong_phones').update({ status: 'sent', sent_at: now, updated_at: now }).eq('status', 'open');
+    q = ids?.length ? q.in('id', ids) : q.lt('created_at', new Date(Date.now() - 90_000).toISOString());
+    rows = (await q.select('*')).data || [];
+  }
+  if (!rows.length) return { rows: 0, sent: 0, results: [] };
+  const of = await wpRecipients();
+  const results: any[] = [];
+  for (const w of rows) {
+    const r = of(w.manager_id, w.manager_name);
+    const ok: any[] = [];
+    for (const u of r.to) {
+      const res = await tg(token, 'sendMessage', { chat_id: u.tg, parse_mode: 'HTML', text: wpText(w, r.fallback), reply_markup: { inline_keyboard: [[{ text: '✅ To‘g‘irladim', callback_data: `wp:f:${w.id}` }]] } }).catch(() => null);
+      if (res?.ok) ok.push({ tg: u.tg, name: u.name });
+      await sleep(40);
+    }
+    const err = ok.length ? null : r.to.length ? 'Telegram xabari yetmadi' : 'Menejer ham, top menejer ham botga ulanmagan';
+    await admin.from('crm_wrong_phones').update({ status: 'sent', sent_at: new Date().toISOString(), sent_to: ok.length ? ok : null, fallback: r.fallback, send_error: err, updated_at: new Date().toISOString() }).eq('id', w.id).in('status', ['open', 'sent']);
+    results.push({ id: w.id, ok: ok.length > 0, to: ok.map(x => x.name), fallback: r.fallback, error: err });
+  }
+  return { rows: rows.length, sent: results.filter(x => x.ok).length, results };
+}
+// 🧪 Sinov: xabar faqat adminlarga (haqiqiy menejerga emas), yozuv holati o'zgarmaydi
+async function wrongPhoneTest(id: number) {
+  const token = await getSecret('edu_bot_token');
+  if (!token) return { skipped: 'no token' };
+  const { data: w } = await admin.from('crm_wrong_phones').select('*').eq('id', id).maybeSingle();
+  if (!w) return { error: 'Yozuv topilmadi' };
+  const r = (await wpRecipients())(w.manager_id, w.manager_name);
+  const [ids, chat] = await Promise.all([getSetting<any[]>('botAdmins', []), getSecret('telegram_admin_chat_id')]);
+  const to = new Set<string>([...(ids || []).map(String), String(chat || '')].filter(Boolean));
+  const head = `🧪 <b>SINOV</b> — haqiqiy menejerga yuborilmadi.\nYuborilganda oladi: ${esc(r.to.map(u => u.name).join(', ') || '— hech kim')}${r.fallback ? ' (mas’ul menejer botda yo‘q)' : ''}\n\n`;
+  let sent = 0;
+  for (const c of to) {
+    const res = await tg(token, 'sendMessage', { chat_id: c, parse_mode: 'HTML', text: head + wpText(w, r.fallback), reply_markup: { inline_keyboard: [[{ text: '✅ To‘g‘irladim', callback_data: `wp:f:${w.id}` }]] } }).catch(() => null);
+    if (res?.ok) sent++;
+  }
+  return { test: true, wouldSend: r.to.map(u => u.name), fallback: r.fallback, sentToAdmins: sent };
+}
+// ⏰ Ish kunlari 10:00 dan keyin (bir marta): to'g'rilanmaganlar ro'yxati menejerga qayta
+async function wrongPhoneRemind(force = false) {
+  const local = new Date(Date.now() + 5 * 3600_000), today = local.toISOString().slice(0, 10);
+  if (!force) {
+    if (local.getUTCDay() === 0 || local.getUTCHours() < 10) return { skipped: 'vaqti emas' };
+    if ((await getSetting<string>('wrongPhoneRemindSent', '')) === today) return { skipped: 'sent' };
+  }
+  await admin.from('crm_settings').upsert({ key: 'wrongPhoneRemindSent', value: today });
+  const { data: rows } = await admin.from('crm_wrong_phones').select('*').eq('status', 'sent').lt('sent_at', new Date(Date.now() - 12 * 3600_000).toISOString()).order('created_at').limit(300);
+  if (!rows?.length) return { open: 0 };
+  const token = await getSecret('edu_bot_token');
+  if (!token) return { skipped: 'no token' };
+  const of = await wpRecipients();
+  const by = new Map<number, { items: any[]; fb: boolean }>();
+  for (const w of rows) {
+    const r = of(w.manager_id, w.manager_name);
+    for (const u of r.to) { const x = by.get(u.tg) || by.set(u.tg, { items: [], fb: false }).get(u.tg)!; x.items.push(w); x.fb ||= r.fallback; }
+  }
+  const ago = (t: string) => { const d = Math.floor((Date.now() - new Date(t).getTime()) / 86400_000); return d <= 0 ? 'bugun' : `${d} kun`; };
+  let sent = 0;
+  for (const [chat, { items, fb }] of by) {
+    const list = items.slice(0, 25);
+    const text = `⏰ <b>To‘g‘rilanmagan xato raqamlar: ${items.length} ta</b>\n\n` +
+      list.map((w, i) => `${i + 1}. <b>${esc(w.full_name)}</b>\n   ${WP_WHICH[w.which] || w.which}: <code>${esc(w.phone)}</code> · ${ago(w.created_at)}${w.mgr_done_at ? ' · 🕐 tekshirilmoqda' : ''}`).join('\n') +
+      (items.length > 25 ? `\n… yana ${items.length - 25} ta` : '') +
+      (fb ? `\n\nℹ️ Ba’zilarining mas’ul menejeri botga ulanmagan — sizga yuborildi.` : '') +
+      `\n\nEdutizim’da to‘g‘rilab, tegishli tugmani bosing.`;
+    const kb = list.map((w, i) => [{ text: `✅ ${i + 1}. ${String(w.full_name || '').slice(0, 28)}`, callback_data: `wp:f:${w.id}` }]);
+    const res = await tg(token, 'sendMessage', { chat_id: chat, parse_mode: 'HTML', text, reply_markup: { inline_keyboard: kb } }).catch(() => null);
+    if (res?.ok) sent++;
+    await sleep(60);
+  }
+  await admin.from('crm_wrong_phones').update({ reminded_at: new Date().toISOString() }).in('id', rows.map(w => w.id));
+  return { open: rows.length, sent };
+}
+
 // 📅 Dushanba va 🗓 oyning 1-sanasi 09:00 dan keyin — rahbarga (va topga) haftalik/oylik yakun (edu-bot yasaydi)
 async function periodicReports(force?: 'week' | 'month') {
   const tz = 5 * 3600_000, local = new Date(Date.now() + tz);
@@ -505,8 +608,9 @@ Deno.serve(async req => {
   const cronSecret = await getSecret('cron_secret');
   const viaCron = !!cronSecret && req.headers.get('x-cron-secret') === cronSecret;
   const role = viaCron ? 'cron' : await callerRole(req);
-  if (!['admin', 'operator', 'cron'].includes(role)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
   const body = await req.json().catch(() => ({}));
+  // 💰 Moliyachi faqat 📵 xato raqamni menejerga yuborishi mumkin
+  if (!['admin', 'operator', 'cron'].includes(role) && !(role === 'finance' && body?.action === 'wrongphone')) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
 
   try {
     switch (body.action) {
@@ -528,11 +632,32 @@ Deno.serve(async req => {
         const fin = await eduBotInternal({ action: 'finTick' }).catch(e => ({ error: String(e) }));
         // 👥 Menejerlar guruhi: 09:30 xavf, 13:00/16:00 izoh nazorati, 20:00 maqtov/dakki, dushanba reyting (edu-bot fonda bajaradi)
         const mgrGroup = await eduBotInternal({ action: 'mgrGroup' }).catch(e => ({ error: String(e) }));
+        // 📵 Xato raqamlar: sinxronda o'zgarganlar → ✅, yuborilmay qolganlar → menejerga, 10:00 eslatma
+        const wrongPh = await (async () => {
+          const fixed = await admin.rpc('crm_wrong_phones_check');
+          const s = await wrongPhones(null);
+          const remind = await wrongPhoneRemind();
+          return { fixed: fixed.error ? fixed.error.message : fixed.data, sent: s.sent ?? 0, remind };
+        })().catch(e => ({ error: String(e) }));
         // To'xtab qolgan ommaviy xabarlarni davom ettirish
         const stale = new Date(Date.now() - 3 * 60_000).toISOString();
         const { data: stuck } = await admin.from('crm_broadcasts').select('id').in('status', ['queued', 'sending']).lt('updated_at', stale).limit(3);
         for (const b of stuck || []) EdgeRuntime.waitUntil(work(Number(b.id)));
-        return json({ ok: true, reminders, tasks, daily, inkassa, periodic, paydates, bdays, teacherDebt, calls, bookDebts, fin, mgrGroup, resumed: (stuck || []).length });
+        return json({ ok: true, reminders, tasks, daily, inkassa, periodic, paydates, bdays, teacherDebt, calls, bookDebts, fin, mgrGroup, wrongPh, resumed: (stuck || []).length });
+      }
+      case 'wrongphone': {
+        if (!['cron', 'admin', 'finance'].includes(role)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+        if (body.remind) {
+          if (role === 'finance') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+          return json({ ok: true, ...(await wrongPhoneRemind(true)) });
+        }
+        const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter((x: number) => Number.isFinite(x) && x > 0).slice(0, 50);
+        if (!ids.length) return json({ ok: false, error: 'Yozuv tanlanmagan' });
+        if (body.test) {
+          if (role === 'finance') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+          return json({ ok: true, ...(await wrongPhoneTest(ids[0])) });
+        }
+        return json({ ok: true, ...(await wrongPhones(ids, !!body.resend)) });
       }
       case 'teacherdebts': {
         if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);

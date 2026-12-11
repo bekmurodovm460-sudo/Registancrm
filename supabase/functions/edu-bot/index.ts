@@ -5135,7 +5135,7 @@ async function dtGate(chatId: number, kind: 'text' | 'cb', v: string): Promise<b
     if (!isMenu || DT_WORK_TEXT[r]?.includes(v)) return false;
   } else {
     const p = v.split(':')[0];
-    if (['dt', 'x', 'flg', 'brq'].includes(p)) return false;
+    if (['dt', 'x', 'flg', 'brq', 'wp'].includes(p)) return false;
     if (p === 'go') return dtGate(chatId, 'text', GO[v.slice(3)] || '');
     if (DT_WORK_CB[r]?.includes(p)) return false;
   }
@@ -7589,9 +7589,50 @@ const ACCESS: Record<string, Role[]> = {
   [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_RENT]: ['top', 'senior', 'finance'], [B_CHAL]: ['top', 'senior', 'service'], [B_LVT]: ['top', 'senior'], [B_CARDS]: ['top', 'senior', 'finance'], [B_DMY]: ['finance', 'service', 'teacher', 'senior', 'media'], [B_DT]: ['top', 'senior'], [B_HIRE]: ['top', 'senior', 'service'], [B_LEAVE]: ['top', 'senior', 'service'], [B_P25]: ['top', 'senior', 'finance'], [B_AC]: ['top', 'senior', 'finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
   [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher'], [B_PDF]: ['teacher'], [B_RB]: ['top', 'senior']
 };
+// 📵 Xato raqam (Moliya → menejer, bot-jobs yuboradi): "✅ To'g'irladim" — Edutizim'dan raqamni o'qib tekshiradi (faqat o'qish)
+const WP_WHICH: Record<string, string> = { student: 'O‘quvchi raqami', father: 'Ota raqami', mother: 'Ona raqami' };
+const dig9 = (s: unknown) => String(s ?? '').replace(/\D/g, '').slice(-9);
+async function wpCallback(chatId: number, data: string, q: any) {
+  const id = Number(data.split(':')[2]);
+  if (!id) return;
+  const { data: w } = await admin.from('crm_wrong_phones').select('*').eq('id', id).maybeSingle();
+  if (!w) return void send(chatId, '⚠️ Bu so‘rov topilmadi.');
+  const qm = q.message, rows: any[] = qm?.reply_markup?.inline_keyboard || [];
+  // Bir tugmali xabar — matni ✅ ga almashadi; eslatma ro'yxatida — faqat bosilgan tugma olib tashlanadi
+  const close = async (line: string) => {
+    if (!qm?.message_id) return void send(chatId, line);
+    if (rows.length > 1) {
+      await tg(await token(), 'editMessageReplyMarkup', { chat_id: chatId, message_id: qm.message_id, reply_markup: { inline_keyboard: rows.filter(r => !(r || []).some((b: any) => b?.callback_data === data)) } }).catch(() => null);
+      return void send(chatId, line);
+    }
+    const r = await tg(await token(), 'editMessageText', { chat_id: chatId, message_id: qm.message_id, text: line, parse_mode: 'HTML' }).catch(() => null);
+    if (!r?.ok) await send(chatId, line);
+  };
+  if (w.status === 'fixed') return close(`✅ <b>${esc(w.full_name)}</b> — ${WP_WHICH[w.which] || ''} allaqachon to‘g‘irlangan${w.new_phone ? `: <code>${esc(w.new_phone)}</code>` : ''}.`);
+  if (w.status === 'cancelled') return close(`✖️ <b>${esc(w.full_name)}</b> — bu so‘rov Moliya tomonidan bekor qilingan.`);
+  const who = String(me()?.full_name || q.from?.first_name || 'Menejer').split('|')[0].trim();
+  const r = await edu('studentGetMany', { ids: [w.student_id], ...(w.branch_id ? { branchId: w.branch_id } : {}) }).catch(() => null);
+  const st = r?.ok ? r.students?.[w.student_id] : null;
+  const now = new Date().toISOString();
+  if (!st) {
+    // Edutizim'ni hozir o'qib bo'lmadi — qabul qilamiz, soatlik sinxron raqam o'zgarganini tekshiradi
+    await admin.from('crm_wrong_phones').update({ mgr_done_at: now, mgr_done_by: who, updated_at: now }).eq('id', id).in('status', ['open', 'sent']);
+    return void send(chatId, `🕐 Qabul qilindi — <b>${esc(w.full_name)}</b>. Edutizim’dagi yangi raqam keyingi sinxronda tekshiriladi.`);
+  }
+  const cur = String((w.which === 'student' ? st.phoneNumber : w.which === 'father' ? st.parent?.fatherPhoneNumber : st.parent?.motherPhoneNumber) || '').trim();
+  if (dig9(cur) === dig9(w.phone)) {
+    return void send(chatId, `⚠️ <b>${esc(w.full_name)}</b> — Edutizim’da ${(WP_WHICH[w.which] || 'raqam').toLowerCase()} hali o‘zgarmagan (<code>${esc(w.phone)}</code>).\n\nAvval Edutizim’da to‘g‘ri raqamni kiriting, keyin “✅ To‘g‘irladim”ni qayta bosing.`);
+  }
+  const { data: upd } = await admin.from('crm_wrong_phones').update({ status: 'fixed', fixed_at: now, fixed_by: who, new_phone: cur || null, mgr_done_at: now, mgr_done_by: who, updated_at: now })
+    .eq('id', id).in('status', ['open', 'sent']).select('id');
+  if (!upd?.length) return close(`✅ <b>${esc(w.full_name)}</b> — allaqachon yopilgan.`);
+  return close(`✅ <b>To‘g‘irlandi</b> — ${esc(w.full_name)}\n${WP_WHICH[w.which] || ''}: <code>${esc(cur || '— (o‘chirildi)')}</code>\n👤 ${esc(who)} · rahmat!`);
+}
+
 function cbAllowed(data: string, r: Role) {
   const p = data.split(':')[0];
   if (p === 'flg') return r !== 'blocked';
+  if (p === 'wp') return !['blocked', 'pending', 'none', 'call'].includes(r);
   const top = ['kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ex', 'exc', 'st', 'ua', 'ur', 'urs', 'adm', 'trp', 'txl', 'tnew', 'tt', 'tp', 'td', 'tc'];
   const svc = ['fa', 'vb', 'chl', 'ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys'];
   const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x'];
@@ -8034,6 +8075,7 @@ async function onCallback(q: any) {
   if (!cbAllowed(data, role())) return void send(chatId, '⛔ Ruxsat yo‘q.', { reply_markup: menu() });
   if (data === 'brq') return blockedRequest(chatId, q.from);
   if (await dtGate(chatId, 'cb', data)) return;
+  if (data.startsWith('wp:')) return wpCallback(chatId, data, q);
   const s = await getSession(chatId);
   if (data.startsWith('dt:')) return dtCallback(chatId, data, s, q.from);
   if (data.startsWith('aq:')) return acCallback(chatId, data, s, q.from);
