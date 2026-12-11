@@ -82,7 +82,7 @@ function inl(s) {
   return esc(s)
     .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
     .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
-    .replace(/\[([^[\]]{1,40})\]/g, '<span class="ac-ph">$1</span>');
+    .replace(/\[([^[\]]{1,220})\]/g, '<span class="ac-ph" title="Markazning amaldagi ma‘lumoti bilan to‘ldiriladi">$1</span>');
 }
 function md(src) {
   const L = String(src || '').replace(/\r/g, '').split('\n'), out = [];
@@ -627,7 +627,7 @@ function styles() {
   .ac-doc h4{font-size:15.5px;font-weight:900;color:#9a3412;margin:18px 0 6px}
   .ac-doc p{margin:8px 0}.ac-doc ul,.ac-doc ol{margin:8px 0;padding-left:22px}.ac-doc li{margin:4px 0}.ac-doc li::marker{color:var(--or);font-weight:900}
   .ac-doc a{color:#0369a1;font-weight:700;word-break:break-all}
-  .ac-ph{display:inline-block;padding:0 6px;border-radius:6px;background:#fef3c7;color:#92400e;font-weight:800;font-size:.92em}
+  .ac-ph{display:inline;padding:1px 6px;border-radius:6px;background:#fef3c7;color:#92400e;font-weight:800;font-size:.92em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
   .ac-note{display:flex;gap:10px;padding:12px 14px;border-radius:16px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;font-weight:700;margin:12px 0}
   .ac-dlg{display:flex;flex-direction:column;gap:8px;margin:12px 0}
   .ac-msg{max-width:min(620px,92%);padding:10px 14px;border-radius:18px;font-size:14.5px;line-height:1.55}
