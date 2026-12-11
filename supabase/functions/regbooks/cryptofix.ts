@@ -30,12 +30,13 @@ function works(c: any, name: string): boolean {
   }
 }
 
-function requireCrypto(): any {
+function requireNode(id: string): any {
   for (const base of [import.meta.url, '/tmp/regbooks.js']) {
-    try { return createRequire(base)('node:crypto'); } catch { /* keyingisi */ }
+    try { return createRequire(base)(id); } catch { /* keyingisi */ }
   }
   return undefined;
 }
+const requireCrypto = () => requireNode('node:crypto');
 
 try {
   const objs = new Set<any>([requireCrypto(), (nc as any).default].filter(Boolean));

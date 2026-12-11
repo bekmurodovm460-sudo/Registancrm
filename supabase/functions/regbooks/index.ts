@@ -9,6 +9,7 @@ import { admin, getSecret, json } from '../_shared/common.ts';
 import { Api, TelegramClient } from 'npm:teleproto@1.236.0';
 import { StringSession } from 'npm:teleproto@1.236.0/sessions';
 import { computeCheck } from 'npm:teleproto@1.236.0/Password';
+import { tpFix } from './tpfix.ts'; // gzip javoblar (fflate zaxira) va crc32
 import { Logger } from 'npm:teleproto@1.236.0/extensions';
 import { ConnectionTCPFull, ConnectionTCPIntermediate, ConnectionTCPObfuscated } from 'npm:teleproto@1.236.0/network/connection';
 import net from 'node:net';
@@ -175,14 +176,14 @@ Deno.serve(async req => {
       // Telegram serverigacha yetib borishni tekshirish (soxta api_id: API_ID_INVALID kutiladi)
       case 'ping': {
         const t0 = Date.now();
-        try { c = await connect('', 1, '0'.repeat(32)); return json({ ok: true, reached: true, ms: Date.now() - t0, cryptoFix }); }
-        catch (e) { const m = errMsg(e); return json({ ok: /API_ID_INVALID|API_ID/.test(m), reached: /API_ID/.test(m), error: m.slice(0, 200), ms: Date.now() - t0, cryptoFix }); }
+        try { c = await connect('', 1, '0'.repeat(32)); return json({ ok: true, reached: true, ms: Date.now() - t0, cryptoFix, tpFix }); }
+        catch (e) { const m = errMsg(e); return json({ ok: /API_ID_INVALID|API_ID/.test(m), reached: /API_ID/.test(m), error: m.slice(0, 200), ms: Date.now() - t0, cryptoFix, tpFix }); }
       }
       case 'diag': {
         const [node, deno] = await Promise.all([rawNode(), rawDeno()]);
         const kinds = (Array.isArray(b.kinds) ? b.kinds : ['full', 'obf']).filter((k: string) => CONNS[k]).slice(0, 3);
         const tp = await Promise.all(kinds.map((k: string) => tryConn(k, Number(b.ms) || 25000)));
-        return json({ ok: true, cryptoFix, raw: { node, deno }, tp });
+        return json({ ok: true, cryptoFix, tpFix, raw: { node, deno }, tp });
       }
       case 'status': {
         const [sess, id, hash, login] = await Promise.all([getSecret(K.sess), getSecret(K.id), getSecret(K.hash), getSecret(K.login)]);
