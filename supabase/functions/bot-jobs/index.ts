@@ -526,11 +526,13 @@ Deno.serve(async req => {
         const bookDebts = await eduBotInternal({ action: 'bookDebts' }).catch(e => ({ error: String(e) }));
         // 💼 Moliya: 0 balans SMS, va'dalar, ertalabki reja, kunlik nazorat + filiallar jadvali, oy yakuni
         const fin = await eduBotInternal({ action: 'finTick' }).catch(e => ({ error: String(e) }));
+        // 👥 Menejerlar guruhi: 09:30 xavf, 13:00/16:00 izoh nazorati, 20:00 maqtov/dakki, dushanba reyting (edu-bot fonda bajaradi)
+        const mgrGroup = await eduBotInternal({ action: 'mgrGroup' }).catch(e => ({ error: String(e) }));
         // To'xtab qolgan ommaviy xabarlarni davom ettirish
         const stale = new Date(Date.now() - 3 * 60_000).toISOString();
         const { data: stuck } = await admin.from('crm_broadcasts').select('id').in('status', ['queued', 'sending']).lt('updated_at', stale).limit(3);
         for (const b of stuck || []) EdgeRuntime.waitUntil(work(Number(b.id)));
-        return json({ ok: true, reminders, tasks, daily, inkassa, periodic, paydates, bdays, teacherDebt, calls, bookDebts, fin, resumed: (stuck || []).length });
+        return json({ ok: true, reminders, tasks, daily, inkassa, periodic, paydates, bdays, teacherDebt, calls, bookDebts, fin, mgrGroup, resumed: (stuck || []).length });
       }
       case 'teacherdebts': {
         if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);

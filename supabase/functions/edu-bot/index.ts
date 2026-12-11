@@ -6492,6 +6492,252 @@ async function saveStudentNote(chatId: number, s: Session, text: string) {
 }
 
 // =========================================================
+// 👥 Menejerlar guruhi (top menejer guruhda /menejer_guruh yozadi → crm_settings.managersChatId)
+//  ☀️ 09:30 notcoming xavfi · ⏳ 13:00/16:00 izoh nazorati · 🌙 20:00 kun yakuni (maqtov/dakki) · 📊 dushanba hafta reytingi
+//  Faqat asosiy (Globus) Edutizim akkaunti; guruhga telefon raqamlari va moliya raqamlari chiqmaydi.
+// =========================================================
+type MgrStat = { key: string; name: string; tg: number | null; n: number; done: number; pending: any[]; rn: number; rdone: number; rpending: any[]; risk: any[] };
+type MgrSnapOk = { ok: true; n: number; done: number; unr: number; rn: number; rdone: number; red: number; mgrs: MgrStat[] };
+const MGR_NONE = '—';
+let eduBotUser: { at: number; u: string } | null = null;
+async function eduBotUsername() {
+  if (eduBotUser && Date.now() - eduBotUser.at < 3600_000) return eduBotUser.u;
+  const r = await tg(await token(), 'getMe', {}).catch(() => null);
+  eduBotUser = { at: Date.now(), u: r?.result?.username || '' };
+  return eduBotUser.u;
+}
+// Botdagi menejer — @eslatma (guruhda bildirishnoma boradi); botda yo'q — qalin ism
+const mgrTag = (m: { key: string; name: string; tg: number | null }, notify = true) => m.key === MGR_NONE ? '<b>Mas’ul biriktirilmagan</b>'
+  : m.tg && notify ? `<a href="tg://user?id=${m.tg}">${esc(m.name)}</a>` : `<b>${esc(m.name)}</b>${m.tg ? '' : ' <i>(botga ulanmagan)</i>'}`;
+const mgrMore = (n: number, k: number) => (n > k ? `\n   … yana ${n - k} ta` : '');
+const mgrMiss = (m: MgrStat) => m.pending.length + m.rpending.length;
+
+async function mgrSnapshot(): Promise<MgrSnapOk | { ok: false; error: string }> {
+  const ymd = ymdNow(), d0 = dayStart(Date.now());
+  const [abs, risk, { data: users }] = await Promise.all([
+    edu('absences', { fromDate: `${ymd}T00:00:00.000Z`, toDate: `${ymd}T23:59:59.999Z` }),
+    edu('absenceRisk', { days: 21 }),
+    admin.from('crm_edu_bot_users').select('tg_id,full_name,employee_id').in('role', ['top', 'senior', 'service'])
+  ]);
+  if (!abs?.ok) return { ok: false, error: `Edutizim davomat: ${abs?.error || 'xato'}` };
+  if (!risk?.ok) return { ok: false, error: `Edutizim xavf: ${risk?.error || 'xato'}` };
+  // Bugungi dars kuni bo'yicha kelmaganlar — bir o'quvchi bir marta (guruhlari birlashtiriladi)
+  const absBy = new Map<string, any>();
+  for (const x of (abs.rows || []).filter((x: any) => x.studentId && (!x.lessonDate || String(x.lessonDate).slice(0, 10) === ymd))) {
+    const p = absBy.get(x.studentId);
+    if (!p) { absBy.set(x.studentId, { ...x, groups: x.group ? [x.group] : [] }); continue; }
+    if (x.group && !p.groups.includes(x.group)) p.groups.push(x.group);
+    if (x.state === 'unreasonable') p.state = 'unreasonable';
+  }
+  const riskBy = new Map<string, any>();
+  for (const x of risk.rows || []) { const p = riskBy.get(x.studentId); if (x.studentId && (!p || x.streak > p.streak)) riskBy.set(x.studentId, { ...x }); }
+  const ids = [...new Set([...absBy.keys(), ...riskBy.keys()])];
+  const C: Record<string, any[]> = {};
+  for (let i = 0; i < ids.length; i += 150) {
+    const cm = await edu('commentsFor', { studentIds: ids.slice(i, i + 150), limit: 5 });
+    // Izohlar olinmasa — "izoh yo'q" deb noto'g'ri dakki bermaslik uchun to'xtaymiz
+    if (!cm?.ok) return { ok: false, error: `Edutizim izohlar: ${cm?.error || 'xato'}` };
+    Object.assign(C, cm.comments || {});
+  }
+  const noteSince = (sid: string, t0: number) => (C[sid] || []).find((c: any) => new Date(c.at).getTime() >= t0) || null;
+  const us = (users || []).map((u: any) => { const nm = String(u.full_name || '').split('|')[0].trim(); return { tg: Number(u.tg_id), name: nm, emp: String(u.employee_id || ''), nn: normN(nm) }; });
+  const by = new Map<string, MgrStat>();
+  const statOf = (x: any) => {
+    const u = (x.managerId && us.find(u => u.emp && u.emp === String(x.managerId))) || (x.manager && us.find(u => u.nn && u.nn === normN(x.manager))) || null;
+    const key = x.managerId ? `id:${x.managerId}` : u ? `tg:${u.tg}` : x.manager ? `nm:${normN(x.manager)}` : MGR_NONE;
+    let m = by.get(key);
+    if (!m) by.set(key, m = { key, name: x.manager || u?.name || 'Noma’lum menejer', tg: u?.tg ?? null, n: 0, done: 0, pending: [], rn: 0, rdone: 0, rpending: [], risk: [] });
+    return m;
+  };
+  let done = 0, unr = 0, rdone = 0;
+  for (const x of absBy.values()) {
+    const m = statOf(x);
+    m.n++;
+    if (x.state === 'unreasonable') unr++;
+    if (noteSince(x.studentId, d0)) { m.done++; done++; } else m.pending.push(x);
+  }
+  for (const x of riskBy.values()) {
+    const m = statOf(x);
+    m.rn++;
+    // Xavf bo'yicha izoh: ketma-ket qoldirishning birinchi kunidan beri yozilgani hisoblanadi
+    const first = Math.min(...(x.dates || []).map((d: string) => new Date(d).getTime()).filter(Number.isFinite));
+    const note = noteSince(x.studentId, Number.isFinite(first) ? dayStart(first) : d0);
+    x._note = note;
+    m.risk.push(x);
+    if (note) { m.rdone++; rdone++; } else m.rpending.push(x);
+  }
+  const mgrs = [...by.values()].sort((a, b) => (a.key === MGR_NONE ? 1 : 0) - (b.key === MGR_NONE ? 1 : 0) || (b.n + b.rn) - (a.n + a.rn));
+  return { ok: true, n: absBy.size, done, unr, rn: riskBy.size, rdone, red: [...riskBy.values()].filter(x => x.streak >= 3).length, mgrs };
+}
+
+function mgrRiskText(s: MgrSnapOk, title: string) {
+  if (!s.rn) return `${title}\n\n✅ Notcoming xavfida o‘quvchi yo‘q — ketma-ket 2+ dars qoldirgan aktiv o‘quvchi topilmadi. Barakalla! 👏`;
+  const blocks = s.mgrs.filter(m => m.rn).map(m => {
+    const list = [...m.risk].sort((a, b) => (a._note ? 1 : 0) - (b._note ? 1 : 0) || b.streak - a.streak).slice(0, 15)
+      .map((x, i) => `   ${i + 1}. ${x.streak >= 3 ? '🔴' : '🟠'} ${esc(x.name)} — ${x.streak} dars · ${esc(x.group)} · ${x._note ? `✅ izoh ${dmy(new Date(x._note.at).getTime())}` : '⚠️ izoh yo‘q'}`).join('\n');
+    return `👤 ${mgrTag(m)} — <b>${m.rn}</b> ta${m.rpending.length ? ` · qo‘ng‘iroqsiz ${m.rpending.length}` : ' ✅'}\n${list}${mgrMore(m.rn, 15)}`;
+  }).join('\n\n');
+  return `${title}\n⚠️ <b>Notcoming xavfi: ${s.rn} ta</b> (🔴 3+ dars: ${s.red} · 🟠 2 dars: ${s.rn - s.red})\n<i>Edutizim ketma-ket 3 dars qoldirganni notcoming qiladi. Bugun har biriga qo‘ng‘iroq qilib, izoh yozing.</i>\n\n${blocks}`;
+}
+
+function mgrCheckText(s: MgrSnapOk, label: string) {
+  const head = `⏳ <b>Izoh nazorati · ${label}</b>`;
+  if (!s.n) return null;
+  const act = s.mgrs.filter(m => m.n);
+  const pend = act.filter(m => m.pending.length).sort((a, b) => b.pending.length - a.pending.length);
+  if (!pend.length) return `${head}\n\n✅ Bugun kelmagan barcha <b>${s.n}</b> ta o‘quvchiga izoh yozilgan. Barakalla! 👏`;
+  const ok = act.filter(m => !m.pending.length);
+  return `${head}\n📅 Bugun kelmaganlar: <b>${s.n}</b> · izoh yozilgan: <b>${s.done}/${s.n}</b>\n\n` +
+    pend.map(m => `❗ ${mgrTag(m)} — izohsiz <b>${m.pending.length}</b> ta (${m.done}/${m.n})\n` +
+      m.pending.slice(0, 12).map((x, i) => `   ${i + 1}. ${esc(x.name)} · ${esc(x.groups.join(', '))}`).join('\n') + mgrMore(m.pending.length, 12)).join('\n\n') +
+    (ok.length ? `\n\n✅ ${ok.map(m => `${mgrTag(m, false)} ${m.done}/${m.n}`).join(' · ')} 👏` : '') +
+    '\n\n✍️ Qo‘ng‘iroq qilib, botda 📅 Davomat bo‘limidan izoh yozing.';
+}
+
+// 🔥 Ketma-ket 100% kunlar (bugun 100% bo'lsa): ishi bo'lmagan kunlar zanjirni uzmaydi
+function mgrStreak(hist: Record<string, any>, key: string) {
+  let k = 1;
+  for (const day of Object.keys(hist).filter(d => d < ymdNow()).sort().reverse()) {
+    const v = hist[day]?.[key];
+    if (!v || !(v.n + v.rn)) continue;
+    if (v.done === v.n && v.rdone === v.rn) k++; else break;
+  }
+  return k;
+}
+
+function mgrVerdictText(s: MgrSnapOk, hist: Record<string, any>) {
+  const pct = s.n ? Math.round((s.done / s.n) * 100) : 100;
+  const head = `🌙 <b>Kun yakuni · ${dmy(Date.now())}</b> — menejerlar\n\n` +
+    `📅 Kelmaganlar: <b>${s.n}</b> (🔴 sababsiz ${s.unr} · 🟡 sababli ${s.n - s.unr})\n` +
+    `📞 Izoh yozilgan: <b>${s.done}/${s.n}</b> (${pct}%) ${pct === 100 ? '✅' : '⚠️'}\n` +
+    `⚠️ Notcoming xavfi: <b>${s.rn}</b> ta · qo‘ng‘iroq qilingan: <b>${s.rdone}/${s.rn}</b>`;
+  if (!s.n && !s.rn) return `${head}\n\n✅ Bugun kelmagan va xavf ostidagi o‘quvchi yo‘q.`;
+  const act = s.mgrs.filter(m => m.key !== MGR_NONE && m.n + m.rn);
+  const good = act.filter(m => !mgrMiss(m)).sort((a, b) => (b.n + b.rn) - (a.n + a.rn));
+  const bad = act.filter(m => mgrMiss(m)).sort((a, b) => mgrMiss(b) - mgrMiss(a));
+  const stat = (m: MgrStat) => `izoh ${m.done}/${m.n}${m.rn ? ` · xavf ${m.rdone}/${m.rn}` : ''}`;
+  const names = (l: any[], f: (x: any) => string) => l.slice(0, 8).map(f).join(', ') + (l.length > 8 ? ` va yana ${l.length - 8} ta` : '');
+  const praise = good.map((m, i) => { const st = mgrStreak(hist, m.key); return `${i === 0 ? '🥇' : '👏'} ${mgrTag(m)} — ${stat(m)} ✅${st >= 2 ? ` · 🔥 ${st} kun ketma-ket 100%` : ''}`; });
+  const scold = bad.map(m => [`❗ ${mgrTag(m)} — ${stat(m)}`,
+    m.pending.length ? `   📵 Izoh yozilmagan (${m.pending.length}): ${names(m.pending, x => esc(x.name))}` : '',
+    m.rpending.length ? `   🚨 Xavf ostida, qo‘ng‘iroqsiz (${m.rpending.length}): ${names(m.rpending, x => `${esc(x.name)} (${x.streak} dars)`)}` : ''
+  ].filter(Boolean).join('\n'));
+  const none = s.mgrs.find(m => m.key === MGR_NONE);
+  return head +
+    (praise.length ? `\n\n🏆 <b>Maqtov</b>\n${praise.join('\n')}` : '') +
+    (scold.length ? `\n\n⚠️ <b>Dakki</b>\n${scold.join('\n')}` : '') +
+    (none && none.n + none.rn ? `\n\n👤 Mas’ul menejer biriktirilmagan: ${none.n + none.rn} ta o‘quvchi — Edutizim’da biriktirish kerak.` : '') +
+    (bad.length ? '\n\nErtaga hammasi 100% bo‘lsin! 💪' : good.length ? '\n\n🎉 Bugun hamma menejerlar 100%! Zo‘r ish!' : '');
+}
+
+async function mgrWeekText(hist: Record<string, any>) {
+  const today = ymdNow();
+  const from = new Date(dayStart(Date.now()) - 7 * DAY + TZ).toISOString().slice(0, 10);
+  const days = Object.keys(hist).filter(d => d >= from && d < today).sort();
+  const agg = new Map<string, { key: string; name: string; tg: number | null; n: number; done: number; rn: number; rdone: number }>();
+  for (const d of days) for (const [k, v] of Object.entries<any>(hist[d] || {})) {
+    if (k === MGR_NONE) continue;
+    const a = agg.get(k) || { key: k, name: v.name, tg: v.tg ?? null, n: 0, done: 0, rn: 0, rdone: 0 };
+    a.n += v.n || 0; a.done += v.done || 0; a.rn += v.rn || 0; a.rdone += v.rdone || 0;
+    a.name = v.name || a.name; a.tg = v.tg ?? a.tg;
+    agg.set(k, a);
+  }
+  const rows = [...agg.values()].filter(a => a.n + a.rn).map(a => ({ ...a, pct: Math.round(((a.done + a.rdone) / (a.n + a.rn)) * 100) }))
+    .sort((a, b) => b.pct - a.pct || (b.n + b.rn) - (a.n + a.rn));
+  const medal = ['🥇', '🥈', '🥉'];
+  const L = [`📊 <b>Hafta yakuni</b> · ${days.length ? `${dmy(Date.parse(days[0]))}–${dmy(Date.parse(days[days.length - 1]))}` : 'o‘tgan hafta'}`,
+    '<i>Izoh intizomi: kelmaganlar va xavf ostidagilarga yozilgan izohlar ulushi</i>', ''];
+  if (rows.length) rows.forEach((r, i) => L.push(`${medal[i] || `${i + 1}.`} ${mgrTag(r, i < 3)} — <b>${r.pct}%</b> · izoh ${r.done}/${r.n}${r.rn ? ` · xavf ${r.rdone}/${r.rn}` : ''}`));
+  else L.push('Ma’lumot hali yig‘ilmoqda — reyting har kungi 20:00 yakunidan tuziladi.');
+  // 🔁 Joriy oy konversiyasi (og'ir hisobot — 25 soniyadan oshsa tashlab ketamiz)
+  const rep: any = await Promise.race([teacherReport('m').catch(() => null), new Promise(ok => setTimeout(() => ok(null), 25_000))]);
+  const ms = (rep?.managers || []).filter((m: any) => m.trials || m.newStudents).sort((a: any, b: any) => (b.conversion ?? -1) - (a.conversion ?? -1));
+  if (ms.length) L.push('', `🔁 <b>Konversiya · ${esc(rep.label)}</b>`, ...ms.slice(0, 10).map((m: any) => `• ${esc(m.name)} — <b>${m.conversion ?? '—'}%</b> (${m.converted}/${m.trials}) · 🆕 ${m.newStudents}`));
+  return L.join('\n');
+}
+
+async function mgrSaveDay(s: MgrSnapOk, hist: Record<string, any>) {
+  const day: Record<string, unknown> = {};
+  for (const m of s.mgrs) day[m.key] = { name: m.name, tg: m.tg, n: m.n, done: m.done, rn: m.rn, rdone: m.rdone };
+  const cut = new Date(Date.now() + TZ - 45 * DAY).toISOString().slice(0, 10);
+  const next = Object.fromEntries(Object.entries({ ...hist, [ymdNow()]: day }).filter(([d]) => d >= cut));
+  await admin.from('crm_settings').upsert({ key: 'mgrDaily', value: next });
+}
+
+// Guruhga yuborish: uzun matn bo'linadi; supergroup'ga o'tgan guruh ID si yangilanadi; @eslatma o'tmasa — oddiy ism bilan
+async function mgrPost(chat: number | string, text: string, btn: 'att' | 'risk' | null, live: boolean) {
+  const u = btn ? await eduBotUsername() : '';
+  const kb = u ? { reply_markup: { inline_keyboard: [[{ text: btn === 'att' ? '📅 Davomatni ochish' : '⚠️ Xavf ro‘yxatini ochish', url: `https://t.me/${u}?start=${btn}` }]] } } : {};
+  const parts: string[] = [];
+  let cur = '';
+  for (const line of text.split('\n')) { if ((cur + '\n' + line).length > 3800) { parts.push(cur); cur = line; } else cur = cur ? cur + '\n' + line : line; }
+  if (cur) parts.push(cur);
+  let to = chat, sent = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const extra = i === parts.length - 1 ? kb : {};
+    let r = await send(to, parts[i], extra);
+    const mig = r?.parameters?.migrate_to_chat_id;
+    if (!r?.ok && mig) { to = mig; if (live) await admin.from('crm_settings').upsert({ key: 'managersChatId', value: mig }); r = await send(to, parts[i], extra); }
+    if (!r?.ok && r?.error_code === 400) r = await send(to, parts[i].replace(/<a href="tg:\/\/user\?id=\d+">([^<]*)<\/a>/g, '<b>$1</b>'), extra);
+    if (!r?.ok) return { ok: false, sent, error: r?.description };
+    sent++;
+  }
+  return { ok: true, sent };
+}
+
+// bot-jobs har 10 daqiqada chaqiradi. force: true|'all' — hammasi; slot nomi — bittasi. to — sinov chati (sozlama va tarix o'zgarmaydi)
+async function mgrGroupTick(force: string | boolean = false, to: number | string | null = null) {
+  const chat = to || await getSetting<number | string | null>('managersChatId', null);
+  if (!chat) return { skipped: 'guruh ulanmagan' };
+  if (!force && isSundayNow()) return { skipped: 'yakshanba' };
+  const today = ymdNow(), h = localHour(), monday = new Date(Date.now() + TZ).getUTCDay() === 1;
+  const slots: [string, boolean][] = [
+    ['mgrGrpMorning', h >= 9.5 && h < 12],
+    ['mgrGrpWeek', monday && h >= 9.5 && h < 14],
+    ['mgrGrpCheck13', h >= 13 && h < 16],
+    ['mgrGrpCheck16', h >= 16 && h < 20],
+    ['mgrGrpVerdict', h >= 20 && h < 23.75]
+  ];
+  const due: string[] = [];
+  for (const [k, cond] of slots) {
+    if (force === true || force === 'all' || force === k) due.push(k);
+    else if (!force && cond && (await getSetting<string>(k, '')) !== today) due.push(k);
+  }
+  if (!due.length) return { idle: true };
+  const s = await mgrSnapshot();
+  if (!s.ok) return { error: s.error }; // belgilanmaydi — keyingi tickda qayta urinadi
+  const live = !to;
+  const hist = (await getSetting<Record<string, any>>('mgrDaily', {})) || {};
+  const out: Record<string, unknown> = {};
+  for (const k of due) {
+    if (live && !force) await admin.from('crm_settings').upsert({ key: k, value: today });
+    if (k === 'mgrGrpMorning') out[k] = await mgrPost(chat, mgrRiskText(s, `☀️ <b>Ertalabki vazifa · ${dmy(Date.now())}</b>`), 'risk', live);
+    else if (k === 'mgrGrpWeek') out[k] = await mgrPost(chat, await mgrWeekText(hist), null, live);
+    else if (k === 'mgrGrpVerdict') {
+      out[k] = await mgrPost(chat, mgrVerdictText(s, hist), null, live);
+      if (live) await mgrSaveDay(s, hist);
+    } else {
+      const t = mgrCheckText(s, hm(new Date().toISOString()));
+      out[k] = t ? await mgrPost(chat, t, 'att', live) : { skipped: 'kelmagan yo‘q' };
+    }
+  }
+  return out;
+}
+
+// Guruh ulanganda yoki /holat — hozirgi holat
+async function mgrGroupNow(chat: number, registered: boolean) {
+  const s = await mgrSnapshot();
+  if (!s.ok) return void send(chat, `⚠️ ${esc(s.error)}`);
+  if (registered) {
+    await mgrPost(chat, mgrRiskText(s, `⚠️ <b>Hozirgi holat · ${dmy(Date.now())} ${hm(new Date().toISOString())}</b>`), 'risk', true);
+    // Bugun o'tib ketgan slotlar qayta yuborilmasin
+    const h = localHour(), today = ymdNow();
+    for (const [k, at] of [['mgrGrpMorning', 6], ['mgrGrpCheck13', 13], ['mgrGrpCheck16', 16]] as const) if (h >= at) await admin.from('crm_settings').upsert({ key: k, value: today });
+  }
+  await mgrPost(chat, mgrCheckText(s, hm(new Date().toISOString())) || '⏳ <b>Izoh nazorati</b>\n\n✅ Bugun hozircha kelmagan o‘quvchi yo‘q.', 'att', true);
+}
+
+// =========================================================
 // 👩‍🏫 O'qituvchilar hisoboti + Excel
 // =========================================================
 const repCache = new Map<string, { at: number; r: any }>();
@@ -7194,6 +7440,15 @@ async function onMessage(m: any) {
       await admin.from('crm_settings').upsert({ key: 'reportsChatId', value: off ? null : m.chat.id });
       await send(m.chat.id, off ? '🔕 Avtomatik hisobotlar bu guruhga endi yuborilmaydi.' : '✅ <b>Hisobotlar guruhi</b> ulandi.\nKunlik (20:00), haftalik (dushanba), oylik (1-sana) hisobotlar va Juma kungi inkassa shu guruhga keladi.');
     }
+    // 👥 Menejerlar guruhi: xavf ro'yxati, izoh nazorati, maqtov va dakki
+    if ((gcmd === '/menejer_guruh' || gcmd === '/menejer_guruh_ochir') && role() === 'top') {
+      const off = gcmd.endsWith('_ochir');
+      await admin.from('crm_settings').upsert({ key: 'managersChatId', value: off ? null : m.chat.id });
+      if (off) return void send(m.chat.id, '🔕 Menejerlar guruhi uzildi — bu guruhga avtomatik xabarlar endi yuborilmaydi.');
+      await send(m.chat.id, '✅ <b>Menejerlar guruhi</b> ulandi.\n\n<b>Dushanba–shanba:</b>\n☀️ 09:30 — notcoming xavfidagilar: kimga qo‘ng‘iroq qilish kerak\n⏳ 13:00 va 16:00 — izoh nazorati: kim izoh yozmagan\n🌙 20:00 — kun yakuni: 🏆 maqtov va ⚠️ dakki\n📊 Dushanba 09:30 — hafta reytingi va konversiya\n\n/holat — hozirgi izoh holati\n\nHozirgi holat 👇');
+      return mgrGroupNow(m.chat.id, true);
+    }
+    if (gcmd === '/holat' && ['top', 'senior'].includes(role()) && String(await getSetting<number | null>('managersChatId', null)) === String(m.chat.id)) return mgrGroupNow(m.chat.id, false);
     return;
   }
   const text = String(m.text || '').trim();
@@ -7223,6 +7478,10 @@ async function onMessage(m: any) {
   }
 
   if (cmd === '/akkaunt' && ['top', 'senior', 'service', 'teacher'].includes(r) && me()?.phone) return accountView(chatId);
+  // Menejerlar guruhidagi tugmalar: /start att → 📅 Davomat, /start risk → ⚠️ Xavf ostida
+  const startArg = cmd === '/start' ? text.split(/\s+/)[1] || '' : '';
+  if (startArg === 'att' && (ACCESS[B_ATT] || []).includes(r)) { await setSession(chatId, null); return attendanceView(chatId, 'today'); }
+  if (startArg === 'risk' && (ACCESS[B_RISK] || []).includes(r)) { await setSession(chatId, null); return riskView(chatId); }
   if (cmd === '/start' || cmd === '/menu') {
     await Promise.all([setSession(chatId, null), syncCommands(chatId, me()?.director ? 'director' : r)]);
     await startMsg(chatId, m);
@@ -7774,9 +8033,12 @@ async function handle(update: any) {
   const from = update.message?.from || update.callback_query?.from;
   const { role: r, user } = await resolveUser(from);
   const staffR = ['top', 'senior', 'service', 'teacher', 'media', 'director', 'finance'].includes(r);
-  const callOp = r === 'call' ? { key: 'id' + Number(from.id), label: String(user?.full_name || from.first_name || from.id), id: Number(from.id) } as COp : staffR ? null : await isCaller(from);
+  // Guruhda faqat guruh buyruqlari (onMessage) — operator/ta'minotchi menyulari guruhga chiqmasin
+  const chatType = update.message?.chat?.type ?? update.callback_query?.message?.chat?.type;
+  const inGroup = !!chatType && chatType !== 'private';
+  const callOp = inGroup ? null : r === 'call' ? { key: 'id' + Number(from.id), label: String(user?.full_name || from.first_name || from.id), id: Number(from.id) } as COp : staffR ? null : await isCaller(from);
   if (callOp) return als.run({ role: 'none', user: null, menu: MENU_CALL, from, book: false } as any, () => callUpdate(update, callOp).catch(e => console.error('call', e)));
-  const supName = staffR ? null : await isSupplier(from);
+  const supName = staffR || inGroup ? null : await isSupplier(from);
   if (supName) {
     return als.run({ role: 'none', user: null, menu: MENU_SUPPLIER, from, book: false } as any, () => supplierUpdate(update, supName).catch(e => console.error('supplier', e)));
   }
@@ -7809,6 +8071,13 @@ Deno.serve(async req => {
     // 🎟 Vaucher hisobotini top menejerga (yoki ko'rsatilgan chatga) post qilish
     if (b.action === 'cardsSend') return new Response(JSON.stringify({ ok: true, ...(await cardsSend(Array.isArray(b.chatIds) ? b.chatIds : [], String(b.branchId || ''))) }), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'finTick') return new Response(JSON.stringify({ ok: true, ...(await finTick(b.force ?? false)) }), { headers: { 'Content-Type': 'application/json' } });
+    // 👥 Menejerlar guruhi: cron'da fonda (bot-jobs kutmasin), sinovda (to/sync) — natija bilan
+    if (b.action === 'mgrGroup') {
+      const run = () => mgrGroupTick(b.force ?? false, b.to ?? null).catch(e => ({ error: String((e as Error)?.message || e) }));
+      if (b.to || b.sync || typeof EdgeRuntime === 'undefined' || !EdgeRuntime?.waitUntil) return new Response(JSON.stringify({ ok: true, ...(await run()) }), { headers: { 'Content-Type': 'application/json' } });
+      EdgeRuntime.waitUntil(run().then(r => { if (!(r as any)?.idle && !(r as any)?.skipped) console.log('mgrGroup', JSON.stringify(r).slice(0, 400)); }));
+      return new Response(JSON.stringify({ ok: true, started: true }), { headers: { 'Content-Type': 'application/json' } });
+    }
     if (b.action === 'bookDebts') return new Response(JSON.stringify({ ok: true, ...(await bookDebtRemind(!!b.force)) }), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'callTrack') return new Response(JSON.stringify({ ok: true, ...(await callTrack(!!b.force)) }), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'voucherPost') {
