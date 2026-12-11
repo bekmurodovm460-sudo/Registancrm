@@ -27,7 +27,7 @@ const dayMon = d => `${d.getDate()}-${OY[d.getMonth()]}`;
 function toast(msg, ok = true) {
   const t = $('toast');
   t.textContent = (ok ? '✅ ' : '⚠️ ') + msg;
-  t.style.background = ok ? '#1f2a37' : '#be123c';
+  t.style.background = ok ? 'linear-gradient(135deg,#4f46e5,#7c3aed)' : 'linear-gradient(135deg,#ff6b6b,#e11d48)';
   t.classList.remove('opacity-0', 'translate-y-4');
   clearTimeout(t._h);
   t._h = setTimeout(() => t.classList.add('opacity-0', 'translate-y-4'), 3200);
@@ -71,13 +71,40 @@ $('a-btn').onclick = async () => {
   $('a-msg').textContent = '';
   if (!email || password.length < 6) { $('a-msg').textContent = 'Email va kamida 6 belgili parol kiriting'; return; }
   const r = signUp
-    ? await sb.auth.signUp({ email, password, options: { data: { app: 'ka', full_name: $('a-name').value.trim() || email.split('@')[0] }, emailRedirectTo: location.origin + location.pathname } })
+    ? await sb.auth.signUp({ email, password, options: { data: { app: 'ka', full_name: $('a-name').value.trim() || email.split('@')[0] }, emailRedirectTo: window.Capacitor?.isNativePlatform?.() ? undefined : location.origin + location.pathname } })
     : await sb.auth.signInWithPassword({ email, password });
   if (r.error) { $('a-msg').textContent = r.error.message; return; }
   if (signUp && !r.data.session) { $('a-msg').style.color = '#059669'; $('a-msg').textContent = 'Emailingizga tasdiqlash xati yuborildi.'; return; }
   boot();
 };
-window.logout = async () => { await sb.auth.signOut(); location.reload(); };
+// 📲 Parolsiz kirish: botdagi bir martalik kod → sessiya
+async function codeLogin(code) {
+  $('a-msg').style.color = ''; $('a-msg').textContent = '';
+  const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.length < 8) { $('a-msg').textContent = 'Botdan kelgan 8 belgili kodni kiriting'; return; }
+  $('c-btn').disabled = true; $('c-btn').textContent = '⏳ Tekshirilmoqda…';
+  try {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/ka-admin`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY }, body: JSON.stringify({ action: 'code_login', code: clean }) });
+    const r = await res.json().catch(() => ({ ok: false, error: 'Tarmoq xatosi' }));
+    if (!r.ok) throw new Error(r.error || 'Kirib bo‘lmadi');
+    const { error } = await sb.auth.setSession({ access_token: r.access_token, refresh_token: r.refresh_token });
+    if (error) throw error;
+    if (location.hash.startsWith('#kod=')) history.replaceState(null, '', location.pathname + location.search);
+    boot();
+  } catch (e) { $('a-msg').textContent = e.message || String(e); }
+  finally { $('c-btn').disabled = false; $('c-btn').textContent = 'Kod bilan kirish'; }
+}
+$('c-btn').onclick = () => codeLogin($('c-code').value);
+$('c-code').addEventListener('keydown', e => { if (e.key === 'Enter') codeLogin($('c-code').value); });
+$('c-code').addEventListener('input', e => {
+  const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  e.target.value = v.length > 4 ? `${v.slice(0, 4)}-${v.slice(4)}` : v;
+});
+// Botdagi “🌐 Brauzerda ochish” havolasi: #kod=XXXXXXXX
+if (location.hash.startsWith('#kod=')) { const k = location.hash.slice(5); setTimeout(() => { $('c-code').value = k; codeLogin(k); }, 50); }
+
+window.logout = async () => {
+  if (window.KA_DEMO) return window.stopDemo(); await sb.auth.signOut(); location.reload(); };
 
 async function boot() {
   const { data: { session } } = await sb.auth.getSession();
@@ -95,7 +122,7 @@ async function boot() {
   $('app').classList.remove('hidden');
   await loadSettings();
   buildNav();
-  const v = location.hash.slice(1);
+  const v = location.hash.startsWith('#kod=') ? '' : location.hash.slice(1);
   go(NAV.some(n => n.id === v && n.roles.includes(role())) ? v : 'home');
   if (new URLSearchParams(location.search).get('go') === 'new' && is('admin', 'moderator')) setTimeout(() => newLesson(), 400);
   subscribe();
@@ -113,6 +140,7 @@ const NAV = [
   { sep: 'VIDEO-DARSLAR', roles: ['admin', 'moderator'] },
   { id: 'home', icon: '🏠', label: 'Bosh sahifa', roles: ['admin', 'moderator', 'kassir'] },
   { id: 'lessons', icon: '📅', label: 'Darslar jadvali', roles: ['admin', 'moderator'] },
+  { id: 'videos', icon: '🎞', label: 'Video darslar', roles: ['admin', 'moderator'] },
   { id: 'recordings', icon: '🎬', label: 'Yozuvlar', roles: ['admin', 'moderator'] },
   { sep: 'CRM', roles: ['admin', 'moderator', 'kassir'] },
   { id: 'dashboard', icon: '📊', label: 'Statistika', roles: ['admin', 'moderator', 'kassir'] },
@@ -123,20 +151,34 @@ const NAV = [
   { id: 'reviews', icon: '🎙', label: 'Audio taqrizlar', roles: ['admin', 'moderator'], badge: 'reviews_new' },
   { id: 'groups', icon: '👥', label: 'Guruhlar va chat', roles: ['admin', 'moderator'] },
   { id: 'contests', icon: '🏆', label: 'Tanlovlar', roles: ['admin', 'moderator'] },
+  { id: 'sim', icon: '🏁', label: 'Sinov tanlovi', roles: ['admin', 'moderator'] },
   { id: 'kassa', icon: '💳', label: 'Kassa', roles: ['admin', 'kassir'], badge: 'payments_pending' },
   { id: 'broadcast', icon: '📢', label: 'Xabar yuborish', roles: ['admin'] },
   { id: 'settings', icon: '⚙️', label: 'Sozlamalar', roles: ['admin'] },
   { id: 'profile', icon: '🔗', label: 'Profil va bot', roles: ['admin', 'moderator', 'kassir'] }
 ];
 let badges = {};
+// Telefon uchun pastki menyu (rolga qarab)
+const TABS = {
+  host: [['home', '🏠', 'Bosh'], ['lessons', '📅', 'Darslar'], ['courses', '🎓', 'Arizalar'], ['groups', '👥', 'Guruhlar']],
+  kassir: [['home', '🏠', 'Bosh'], ['courses', '🎓', 'Arizalar'], ['kassa', '💳', 'Kassa'], ['members', '👤', 'A’zolar']]
+};
 function buildNav() {
   $('nav').innerHTML = NAV.filter(n => n.roles.includes(role())).map(n => n.sep ? `<div class="nav-sep">${n.sep}</div>` : `
-    <button onclick="go('${n.id}')" id="nav-${n.id}" class="nav-item w-full text-left px-3 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
-      <span>${n.icon}</span><span class="flex-1">${n.label}</span>
-      ${n.badge && badges[n.badge] ? `<span class="badge bg-rose-500 text-white">${badges[n.badge]}</span>` : ''}
+    <button onclick="go('${n.id}')" id="nav-${n.id}" class="nav-item w-full text-left px-2.5 py-2 rounded-2xl text-sm font-semibold flex items-center gap-3">
+      <span class="nav-ico">${n.icon}</span><span class="flex-1">${n.label}</span>
+      ${n.badge && badges[n.badge] ? `<span class="badge bg-rose-500 text-white shadow">${badges[n.badge]}</span>` : ''}
     </button>`).join('');
   $(`nav-${S.view}`)?.classList.add('active');
+  const tabs = is('kassir') ? TABS.kassir : TABS.host;
+  $('tabbar').innerHTML = tabs.map(([id, i, l]) => `<button class="${S.view === id ? 'on' : ''}" onclick="go('${id}')"><span>${i}</span><span>${l}</span></button>`).join('') +
+    `<button onclick="toggleNav()"><span>☰</span><span>Menyu</span></button>`;
 }
+window.toggleNav = () => {
+  const open = $('nav').classList.toggle('hidden') === false;
+  $('side-foot').classList.toggle('hidden', !open);
+  if (open) scrollTo({ top: 0, behavior: 'smooth' });
+};
 async function refreshBadges() {
   const { data } = await sb.rpc('ka_dashboard');
   if (data) { badges = data; buildNav(); }
@@ -147,7 +189,8 @@ window.go = v => {
   location.hash = v;
   document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
   $(`nav-${v}`)?.classList.add('active');
-  if (window.innerWidth < 1024) $('nav').classList.add('hidden');
+  if (window.innerWidth < 1024) { $('nav').classList.add('hidden'); $('side-foot').classList.add('hidden'); scrollTo({ top: 0 }); }
+  document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('on', (b.getAttribute('onclick') || '').includes(`'${v}'`)));
   if (chatSub && v !== 'groups') { sb.removeChannel(chatSub); chatSub = null; }
   render();
 };
@@ -311,7 +354,23 @@ VIEWS.courses = async () => {
   $('view').innerHTML = page('Kurs arizalari', 'Laylo Pardayeva kitobxonlik tayyorlov kurslari — botdagi “🎓 Tayyorlov kurslari” orqali (20–30 yosh)', `
     <select class="inp w-44" onchange="setFilter('crs', this.value)"><option value="all">Hammasi</option>${COURSE_ST.map(x => `<option ${x === F.crs ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <button class="btn btn-soft" onclick="exportCourses()">📥 Excel</button>`) + `
-    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>№</th><th>F.I.Sh.</th><th>Tug‘ilgan yil</th><th>Telefon</th><th>Shahar/tuman</th><th>Format</th><th>Vaqt</th><th>Holat</th><th>Sana</th></tr></thead><tbody>
+    <div class="sm:hidden space-y-3">${S.cache.courseRegs.map(r => `
+      <div class="card py-4">
+        <div class="flex items-start gap-3">
+          <div class="w-11 h-11 rounded-2xl g-violet text-white grid place-items-center font-black flex-none">${esc((r.full_name || '?').trim()[0] || '?')}</div>
+          <div class="flex-1 min-w-0">
+            <div class="font-black truncate">${esc(r.full_name)}</div>
+            <div class="text-xs text-slate-500">${r.birth_year || ''}${r.city ? ' · ' + esc(r.city) : ''}</div>
+            <div class="flex flex-wrap gap-1 mt-2"><span class="badge bg-violet-100 text-violet-700">${esc(r.format || '')}</span><span class="badge bg-amber-100 text-amber-800">🕒 ${esc(r.time_slot || '')}</span></div>
+          </div>
+          <span class="text-[10px] text-slate-400 whitespace-nowrap">${dayMon(new Date(r.created_at))}</span>
+        </div>
+        <div class="flex items-center gap-2 mt-3">
+          ${r.phone ? `<a href="tel:${esc(r.phone)}" class="btn btn-green btn-sm">📞 ${esc(r.phone)}</a>` : ''}
+          <select class="inp py-1.5 flex-1 ${badge(r.status)}" onchange="setCourseStatus(${r.id}, this.value)">${COURSE_ST.map(x => `<option ${x === r.status ? 'selected' : ''}>${x}</option>`).join('')}</select>
+        </div>
+      </div>`).join('') || '<div class="card text-center text-slate-400 py-8">Hali ariza yo‘q</div>'}</div>
+    <div class="card overflow-x-auto hidden sm:block"><table class="tbl"><thead><tr><th>№</th><th>F.I.Sh.</th><th>Tug‘ilgan yil</th><th>Telefon</th><th>Shahar/tuman</th><th>Format</th><th>Vaqt</th><th>Holat</th><th>Sana</th></tr></thead><tbody>
     ${S.cache.courseRegs.map(r => `<tr>
       <td class="font-mono text-slate-400">${r.id}</td><td class="font-bold">${esc(r.full_name)}</td><td>${r.birth_year || ''}</td>
       <td class="font-mono text-xs">${esc(r.phone || '')}</td><td>${esc(r.city || '')}</td><td>${esc(r.format || '')}</td><td>${esc(r.time_slot || '')}</td>
@@ -339,7 +398,7 @@ VIEWS.books = async () => {
   S.cache.books = books || [];
   const cnt = {};
   (opens || []).forEach(o => { cnt[o.book_id] = (cnt[o.book_id] || 0) + 1; });
-  $('view').innerHTML = page('Kitoblar', 'PDF, audio va qo‘llanma. Katta fayllarni botga /yukla orqali biriktirish mumkin.', '<button class="btn btn-gold" onclick="editBook()">＋ Kitob qo‘shish</button>') + `
+  $('view').innerHTML = page('Kitoblar', 'PDF, audio, qo‘llanma, savol-javob va test PDF. Katta fayllarni botga /yukla orqali biriktirish mumkin.', '<button class="btn btn-gold" onclick="editBook()">＋ Kitob qo‘shish</button>') + `
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
     ${S.cache.books.map(b => `
       <div class="card flex gap-4 ${b.active ? '' : 'opacity-60'}">
@@ -351,11 +410,14 @@ VIEWS.books = async () => {
             <span class="badge ${b.pdf_path || b.pdf_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">📄 PDF</span>
             <span class="badge ${b.audio_path || b.audio_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">🎧 Audio</span>
             <span class="badge ${b.guide || b.guide_path || b.guide_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">📘 Qo‘llanma</span>
+            <span class="badge ${b.trailer_path || b.trailer_file_id || b.trailer_url ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">🎬 Treyler</span>
+            <span class="badge ${b.qa_path || b.qa_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">❓ Savol-javob</span>
+            <span class="badge ${b.testpdf_path || b.testpdf_file_id ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">📝 Test PDF</span>
             ${b.premium ? '<span class="badge bg-gold-100 text-gold-700">🔒 pullik</span>' : ''}
             ${b.active ? '' : '<span class="badge bg-slate-200">yashirin</span>'}
           </div>
           <div class="text-[11px] text-slate-400 mt-1">⬇️ ${cnt[b.id] || 0} marta olingan</div>
-          <div class="flex gap-1 mt-2"><button class="btn btn-soft btn-sm" onclick="editBook(${b.id})">✏️ Tahrirlash</button><button class="btn btn-soft btn-sm" onclick="go('tests');setTimeout(()=>editTest(null, ${b.id}),300)">📝 Test</button></div>
+          <div class="flex gap-1 mt-2"><button class="btn btn-soft btn-sm" onclick="editBook(${b.id})">✏️ Tahrirlash</button><button class="btn btn-soft btn-sm" onclick="go('tests');setTimeout(()=>editTest(null, ${b.id}),300)">📝 Test</button>${b.trailer_path || b.trailer_url || b.trailer_file_id ? `<button class="btn btn-soft btn-sm" onclick="playTrailer(${b.id})">🎬</button>` : ''}</div>
         </div>
       </div>`).join('') || '<div class="card text-slate-400">Hali kitob yo‘q.</div>'}
     </div>`;
@@ -364,7 +426,7 @@ window.editBook = id => {
   const b = S.cache.books.find(x => x.id === id) || { title: '', author: '', category: '', description: '', pages: '', guide: '', premium: false, active: true, sort: 0 };
   const fileRow = (kind, label, accept) => {
     const has = b[`${kind}_path`] || b[`${kind}_file_id`];
-    return `<div class="flex items-center gap-2 text-sm"><span class="w-28 font-bold">${label}</span>
+    return `<div class="flex items-center gap-2 text-sm"><span class="w-36 font-bold">${label}</span>
       <span class="flex-1 text-xs ${has ? 'text-emerald-700' : 'text-slate-400'}">${b[`${kind}_path`] ? '☁️ yuklangan' : ''}${b[`${kind}_file_id`] ? ' ✈️ Telegram' : ''}${has ? '' : 'yo‘q'}</span>
       <input type="file" id="bf-${kind}" accept="${accept}" class="text-xs w-48"></div>`;
   };
@@ -383,8 +445,12 @@ window.editBook = id => {
       ${fileRow('pdf', '📄 PDF', 'application/pdf')}
       ${fileRow('audio', '🎧 Audio', 'audio/*')}
       ${fileRow('guide', '📘 Qo‘llanma PDF', 'application/pdf')}
-      <div class="flex items-center gap-2 text-sm"><span class="w-28 font-bold">🖼 Muqova</span><span class="flex-1 text-xs text-slate-400">${b.cover_url ? 'bor' : 'yo‘q'}</span><input type="file" id="bf-cover" accept="image/*" class="text-xs w-48"></div>
-      <p class="text-[11px] text-slate-500">Saytdan 50 MB gacha. Kattaroq fayl (masalan uzun audio) — botga ulangan holda <b>/yukla</b> buyrug‘i bilan Telegram’ning o‘ziga yuklang.</p>
+      ${fileRow('qa', '❓ Savol-javob PDF', 'application/pdf')}
+      ${fileRow('testpdf', '📝 Test PDF', 'application/pdf')}
+      ${fileRow('trailer', '🎬 Treyler (video)', 'video/*')}
+      <div class="flex items-center gap-2 text-sm"><span class="w-36 font-bold">🔗 yoki havola</span><input id="b-trailer-url" class="inp flex-1 !py-1.5 text-xs" value="${esc(b.trailer_url || '')}" placeholder="YouTube treyler havolasi (ixtiyoriy)"></div>
+      <div class="flex items-center gap-2 text-sm"><span class="w-36 font-bold">🖼 Muqova</span><span class="flex-1 text-xs text-slate-400">${b.cover_url ? 'bor' : 'yo‘q'}</span><input type="file" id="bf-cover" accept="image/*" class="text-xs w-48"></div>
+      <p class="text-[11px] text-slate-500">🎬 Treyler — qisqa video (5 daqiqagacha). Saytdan 50 MB gacha. Kattaroq fayl (masalan uzun audio) — botga ulangan holda <b>/yukla</b> buyrug‘i bilan Telegram’ning o‘ziga yuklang.</p>
     </div>
     <div class="flex gap-4 mt-3 text-sm">
       <label class="flex items-center gap-2"><input type="checkbox" id="b-premium" ${b.premium ? 'checked' : ''}> 🔒 Faqat pullik a’zolar</label>
@@ -409,16 +475,18 @@ window.saveBook = async id => {
   const row = {
     title: v('b-title'), author: v('b-author') || null, category: v('b-category') || null, pages: Number(v('b-pages')) || null,
     sort: Number(v('b-sort')) || 0, description: v('b-desc') || null, guide: v('b-guide') || null,
-    premium: $('b-premium').checked, active: $('b-active').checked
+    premium: $('b-premium').checked, active: $('b-active').checked, trailer_url: v('b-trailer-url') || null
   };
+  if (row.trailer_url && !/^https?:\/\//i.test(row.trailer_url)) return toast('Treyler havolasi https:// bilan boshlansin', false);
   $('b-save').disabled = true;
   try {
-    for (const kind of ['pdf', 'audio', 'guide']) {
+    for (const kind of ['pdf', 'audio', 'guide', 'qa', 'testpdf', 'trailer']) {
       const f = $(`bf-${kind}`).files[0];
       if (!f) continue;
       if (f.size > 50 * 1024 * 1024) throw new Error(`${kind}: 50 MB dan katta — botda /yukla dan foydalaning`);
+      if (kind === 'trailer') { const d = await videoDuration(f); if (d && d > 300) throw new Error(`Treyler ${fmtDur(d)} — 5 daqiqadan oshmasin`); }
       $('b-progress').textContent = `⏳ ${f.name} yuklanmoqda…`;
-      row[`${kind}_path`] = await upload('ka-books', f, kind);
+      row[`${kind}_path`] = await upload(kind === 'trailer' ? 'ka-videos' : 'ka-books', f, kind);
       row[`${kind}_file_id`] = null; // yangi fayl — Telegram nusxasi qayta yaratiladi
     }
     const cover = $('bf-cover').files[0];
@@ -773,13 +841,9 @@ async function meetFn(action, body = {}) {
   return data;
 }
 // Oyna bosish paytida darhol ochiladi (aks holda brauzer popup'ni bloklaydi), manzil keyin beriladi
-const preOpen = () => { try { return window.open('', 'ka-meet'); } catch (e) { return null; } };
+const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+const preOpen = () => { if (NATIVE) return null; try { return window.open('', 'ka-meet'); } catch (e) { return null; } };
 function openRoom(join, w) {
-  if (join.fallback) { // JaaS hali ulanmagan: bepul Jitsi yangi oynada
-    if (w) w.location.href = join.url; else location.href = join.url;
-    toast('Dars bepul Jitsi’da ochildi. Ilova ichidagi video va avtomatik davomat uchun ⚙️ Sozlamalar → 🎥 Video’ni ulang.');
-    return;
-  }
   try { localStorage.setItem('ka-meet-join', JSON.stringify(join)); } catch (e) { /* */ }
   if (w) w.location.href = 'meet.html'; else location.href = 'meet.html';
 }
@@ -852,12 +916,12 @@ function lessonRow(m, compact = false) {
   const start = new Date(m.starts_at), end = start.getTime() + m.duration_min * 60000, now = Date.now();
   const live = m.status === 'live', ended = m.status === 'ended' || end < now - 3600000;
   const soon = !live && !ended && start.getTime() - now < 15 * 60000;
-  return `<div class="flex items-center gap-3 p-3 rounded-2xl ${live ? 'bg-rose-50 border border-rose-200' : 'bg-white border border-[#ebe3d2]'}">
+  return `<div class="flex items-center gap-3 p-3 rounded-2xl transition hover:shadow-md ${live ? 'bg-gradient-to-r from-rose-50 to-orange-50 border border-rose-200' : 'bg-white/90 border border-violet-100'}">
     <div class="w-16 text-center flex-none"><div class="text-lg font-black leading-none">${hm(start)}</div><div class="text-[10px] text-slate-500">${dayMon(start)}</div></div>
     <div class="flex-1 min-w-0"><div class="font-bold truncate">${live ? '<span class="live-dot mr-1"></span>' : ''}${esc(m.title)}</div>
       <div class="text-xs text-slate-500 truncate">${esc(m.group?.name || 'Guruhsiz')} · ${m.duration_min} daq.${m.lobby ? ' · 🚪' : ''}${m.record ? ' · ⏺' : ''}${ended ? ' · yakunlangan' : ''}</div></div>
     <div class="flex gap-1 flex-none">
-      ${!ended ? `<button class="btn btn-sm ${live || soon ? 'btn-red' : 'btn-green'}" onclick="startLesson(${m.id})">${live ? '● Qaytish' : '▶ Boshlash'}</button>` : ''}
+      ${!ended ? `<button class="btn btn-sm ${live || soon ? 'btn-red' : 'btn-green'}" onclick="startLesson(${m.id})" title="${live ? 'Qaytish' : 'Boshlash'}">${live ? '●' : '▶'}<span class="hidden sm:inline">${live ? ' Qaytish' : ' Boshlash'}</span></button>` : ''}
       <button class="btn btn-sm btn-soft" title="Davomat" onclick="attendance(${m.id})">📋</button>
       ${!compact && !ended && !live ? `<button class="btn btn-sm btn-soft" title="Tahrirlash" onclick="scheduleLesson(${m.id})">✏️</button>` : ''}
     </div></div>`;
@@ -882,31 +946,31 @@ VIEWS.home = async () => {
     <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
       <div class="xl:col-span-3 space-y-6">
         <div>
-          <div class="text-sm text-slate-500">${hello},</div>
+          <div class="text-sm font-bold text-orange-500">${hello} 👋</div>
           <h1 class="font-serif text-3xl font-black">${esc((S.me.full_name || '').split(' ')[0] || 'Ustoz')}</h1>
         </div>
         ${host ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <button class="tile bg-[#e5484d]" onclick="newLesson()"><div class="text-3xl">🎥</div><div class="font-black mt-6">Yangi dars</div><div class="text-xs opacity-80">darhol boshlash</div></button>
-          <button class="tile bg-[#1f6feb]" onclick="scheduleLesson()"><div class="text-3xl">📅</div><div class="font-black mt-6">Rejalashtirish</div><div class="text-xs opacity-80">guruhga dars</div></button>
-          <button class="tile bg-[#b8892d]" onclick="go('groups')"><div class="text-3xl">👥</div><div class="font-black mt-6">Guruhlar</div><div class="text-xs opacity-80">chat va a’zolar</div></button>
-          <button class="tile bg-[#1f2a37]" onclick="go('courses')"><div class="text-3xl">🎓</div><div class="font-black mt-6">Arizalar</div><div class="text-xs opacity-80">${(regs || []).length} ta yangi</div></button>
+          <button class="tile g-coral" onclick="newLesson()"><span class="t-ico">🎥</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Yangi dars</div><div class="text-xs opacity-85">darhol boshlash</div></span></button>
+          <button class="tile g-blue" onclick="scheduleLesson()"><span class="t-ico">📅</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Rejalashtirish</div><div class="text-xs opacity-85">guruhga dars</div></span></button>
+          <button class="tile g-gold" onclick="go('groups')"><span class="t-ico">👥</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Guruhlar</div><div class="text-xs opacity-85">chat va a’zolar</div></span></button>
+          <button class="tile g-violet" onclick="go('courses')"><span class="t-ico">🎓</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Arizalar</div><div class="text-xs opacity-85">${(regs || []).length} ta yangi</div></span></button>
         </div>` : `<div class="grid grid-cols-2 gap-3">
-          <button class="tile bg-[#1f2a37]" onclick="go('courses')"><div class="text-3xl">🎓</div><div class="font-black mt-6">Kurs arizalari</div></button>
-          <button class="tile bg-[#b8892d]" onclick="go('kassa')"><div class="text-3xl">💳</div><div class="font-black mt-6">Kassa</div></button>
+          <button class="tile g-violet" onclick="go('courses')"><span class="t-ico">🎓</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Kurs arizalari</div><div class="text-xs opacity-85">yangi arizalar</div></span></button>
+          <button class="tile g-mint" onclick="go('kassa')"><span class="t-ico">💳</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Kassa</div><div class="text-xs opacity-85">to‘lovlar</div></span></button>
         </div>`}
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          ${[['👤', 'A’zolar', d?.members ?? 0], ['🎓', 'Yangi arizalar', (regs || []).length], ['📚', 'Kitoblar', d?.books ?? 0], ['📅', 'Kelgusi darslar', d?.meetings_next ?? 0]].map(([i, l, v]) => `<div class="card py-4"><div class="text-xs font-bold text-slate-500">${i} ${l}</div><div class="text-2xl font-black">${v}</div></div>`).join('')}
+          ${[['👤', 'A’zolar', d?.members ?? 0, '#ffe4e6'], ['🎓', 'Yangi arizalar', (regs || []).length, '#ede9fe'], ['📚', 'Kitoblar', d?.books ?? 0, '#fef3c7'], ['📅', 'Kelgusi darslar', d?.meetings_next ?? 0, '#d1fae5']].map(([i, l, v, bg]) => `<div class="card py-4 stat"><span class="s-ico" style="background:${bg}">${i}</span><div><div class="text-2xl font-black leading-none">${v}</div><div class="text-[11px] font-bold text-slate-500 mt-1">${l}</div></div></div>`).join('')}
         </div>
-        ${(regs || []).length ? `<div class="card"><div class="flex items-center justify-between mb-2"><h3 class="font-black">🎓 Yangi kurs arizalari</h3><button class="text-xs font-bold text-gold-600" onclick="go('courses')">Hammasi →</button></div>
+        ${(regs || []).length ? `<div class="card"><div class="flex items-center justify-between mb-2"><h3 class="font-black">🎓 Yangi kurs arizalari</h3><button class="text-xs font-bold text-violet-600" onclick="go('courses')">Hammasi →</button></div>
           ${(regs || []).map(r => `<div class="flex flex-wrap items-center gap-x-2 text-sm py-1.5 border-b border-slate-100"><b class="flex-1 min-w-0 truncate">${esc(r.full_name)}</b><span class="text-xs text-slate-500">${esc(r.format || '')} · ${esc(r.time_slot || '')}</span><span class="text-xs text-slate-400">${dayMon(new Date(r.created_at))}</span></div>`).join('')}</div>` : ''}
       </div>
       <div class="xl:col-span-2 space-y-4">
-        <div class="rounded-3xl p-6 text-white" style="background:linear-gradient(135deg,#1f2a37,#0f141c)">
-          <div class="text-5xl font-black tracking-tight" id="home-clock"></div>
-          <div class="text-sm opacity-70 mt-1" id="home-date"></div>
+        <div class="tile g-night" style="min-height:140px">
+          <span class="t-txt"><div class="text-xs font-bold opacity-70">🕒 Hozir</div><div class="text-5xl font-black tracking-tight mt-1" id="home-clock"></div>
+          <div class="text-sm opacity-80 mt-1" id="home-date"></div></span>
         </div>
         ${host ? `<div class="card">
-          <div class="flex items-center justify-between mb-3"><h3 class="font-black">Bugungi darslar</h3><button class="text-xs font-bold text-gold-600" onclick="go('lessons')">Jadval →</button></div>
+          <div class="flex items-center justify-between mb-3"><h3 class="font-black">Bugungi darslar</h3><button class="text-xs font-bold text-violet-600" onclick="go('lessons')">Jadval →</button></div>
           <div class="space-y-2">${today.map(m => lessonRow(m, true)).join('') || '<div class="text-sm text-slate-400 py-4 text-center">Bugun dars yo‘q. “📅 Rejalashtirish” bilan qo‘shing.</div>'}</div>
           ${later.length ? `<h4 class="font-black text-sm mt-4 mb-2 text-slate-500">Keyingi kunlar</h4><div class="space-y-2">${later.map(m => lessonRow(m, true)).join('')}</div>` : ''}
         </div>` : ''}
@@ -933,9 +997,9 @@ VIEWS.lessons = async () => {
     <button class="btn btn-gold" onclick="scheduleLesson()">＋ Rejalashtirish</button><button class="btn btn-red" onclick="newLesson()">🎥 Yangi dars</button>`) + `
     <div class="grid grid-cols-1 md:grid-cols-7 gap-2">
       ${days.map((d, i) => { const isToday = d.toDateString() === new Date().toDateString(); const ms = (meets || []).filter(m => new Date(m.starts_at).toDateString() === d.toDateString()); return `
-        <div class="rounded-2xl ${isToday ? 'bg-gold-50 border-2 border-gold-500' : 'bg-white border border-[#ebe3d2]'} p-2 min-h-[120px] md:min-h-[360px]">
+        <div class="rounded-3xl ${isToday ? 'bg-gradient-to-b from-violet-50 to-orange-50 border-2 border-violet-400 shadow-lg' : 'bg-white/80 border border-white'} p-2 min-h-[120px] md:min-h-[360px] backdrop-blur">
           <div class="flex items-baseline gap-1 mb-2 px-1"><span class="text-xs font-black text-slate-500">${names[i]}</span><span class="text-lg font-black">${d.getDate()}</span></div>
-          <div class="space-y-1.5">${ms.map(m => `<button onclick="lessonCard(${m.id})" class="w-full text-left rounded-xl px-2 py-1.5 text-xs ${m.status === 'live' ? 'bg-rose-500 text-white' : m.status === 'ended' ? 'bg-slate-100 text-slate-500' : 'bg-[#1f2a37] text-white'}">
+          <div class="space-y-1.5">${ms.map(m => `<button onclick="lessonCard(${m.id})" class="w-full text-left rounded-2xl px-2.5 py-2 text-xs shadow-sm transition hover:-translate-y-0.5 ${m.status === 'live' ? 'g-coral text-white' : m.status === 'ended' ? 'bg-slate-100 text-slate-500' : 'g-violet text-white'}">
             <div class="font-black">${hm(new Date(m.starts_at))}${m.status === 'live' ? ' ●' : ''}</div><div class="truncate">${esc(m.title)}</div><div class="opacity-70 truncate">${esc(m.group?.name || '')}${cnt[m.id] ? ` · 👤${cnt[m.id]}` : ''}</div></button>`).join('')}</div>
         </div>`; }).join('')}
     </div>`;
@@ -963,7 +1027,7 @@ window.attendance = async id => {
     <p class="text-sm text-slate-500 mb-3">${esc(m.title)} · ${esc(m.group?.name || 'Guruhsiz')} · ${fmt(m.starts_at)}</p>
     ${total ? `<div class="flex gap-2 mb-3 text-sm"><span class="badge bg-emerald-100 text-emerald-700">Keldi: ${came.size}/${total}</span><span class="badge bg-rose-100 text-rose-700">Kelmadi: ${absent.length}</span><span class="badge bg-gold-100 text-gold-700">${total ? Math.round(came.size / total * 100) : 0}%</span></div>` : ''}
     <table class="tbl"><thead><tr><th>Ism</th><th>Kirdi</th><th>Darsda</th><th>Kirishlar</th><th>Holat</th></tr></thead><tbody>
-    ${(rows || []).map(r => `<tr><td class="font-bold">${r.staff_id ? '🎓 ' : ''}${esc(r.name)}</td><td class="text-xs">${hm(new Date(r.joined_at))}</td><td>${mins(r.seconds)}</td><td>${r.joins}</td><td>${r.left_at ? '<span class="text-slate-400">chiqdi</span>' : '<span class="text-emerald-600 font-bold">● darsda</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="text-slate-400 text-center py-4">Hali hech kim kirmagan</td></tr>'}
+    ${(rows || []).map(r => `<tr><td class="font-bold">${r.staff_id ? '🎓 ' : ''}${esc(r.name)}</td><td class="text-xs">${hm(new Date(r.joined_at))}</td><td>${r.seconds ? mins(r.seconds) : '<span class="text-slate-400">—</span>'}</td><td>${r.joins}</td><td>${r.left_at ? '<span class="text-slate-400">chiqdi</span>' : '<span class="text-emerald-600 font-bold">● darsda</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="text-slate-400 text-center py-4">Hali hech kim kirmagan</td></tr>'}
     ${absent.map(a => `<tr class="bg-rose-50/50"><td class="font-bold text-rose-700">${esc(a.full_name)}</td><td colspan="3" class="text-xs text-slate-500">${esc(a.phone || '')}</td><td class="text-rose-600 font-bold">kelmadi</td></tr>`).join('')}
     </tbody></table>
     <div class="mt-3"><button class="btn btn-soft" onclick="exportAttendance()">📥 Excel</button></div>`);
@@ -976,6 +1040,150 @@ window.exportAttendance = async () => {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), 'Davomat');
   XLSX.writeFile(wb, `Davomat_${m.title.replace(/[^\wА-Яа-яЁё‘’ ]+/g, '').slice(0, 30)}_${fmtDay(m.starts_at)}.xlsx`);
+};
+
+// =========================================================
+// 🎬 Video darslar (30 daqiqagacha) va kitob treylerlari
+// =========================================================
+const VIDEO_MAX_SEC = 30 * 60;
+const VIDEO_MAX_MB = 50;
+const fmtDur = s => (s ? `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}` : '');
+function videoDuration(file) {
+  return new Promise(res => {
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    const done = d => { URL.revokeObjectURL(v.src); res(d); };
+    v.onloadedmetadata = () => done(Number.isFinite(v.duration) ? Math.round(v.duration) : null);
+    v.onerror = () => done(null);
+    setTimeout(() => done(null), 8000);
+    v.src = URL.createObjectURL(file);
+  });
+}
+const ytId = u => { const m = /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/))([\w-]{11})/.exec(u || ''); return m ? m[1] : null; };
+async function playerHtml({ path, url, fileId }) {
+  if (path) {
+    const { data, error } = await sb.storage.from('ka-videos').createSignedUrl(path, 3600);
+    if (!error && data?.signedUrl) return `<video controls autoplay playsinline src="${esc(data.signedUrl)}" class="w-full rounded-2xl bg-black max-h-[70vh]"></video>`;
+  }
+  const yt = ytId(url);
+  if (yt) return `<div class="relative w-full" style="padding-top:56.25%"><iframe class="absolute inset-0 w-full h-full rounded-2xl" src="https://www.youtube-nocookie.com/embed/${yt}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+  if (url) return `<a class="btn btn-gold" href="${esc(url)}" target="_blank" rel="noopener">▶️ Havolada ochish</a>`;
+  if (fileId) return '<div class="card bg-sky-50 text-sky-800 text-sm">✈️ Bu video Telegram’da saqlangan — a’zolar uni botdagi «🎬 Video darslar» bo‘limida ko‘radi.</div>';
+  return '<div class="text-slate-400">Video biriktirilmagan</div>';
+}
+window.playVideo = async (title, src) => {
+  modal(`<h2 class="font-serif text-2xl font-black mb-3 pr-8">${esc(title)}</h2><div id="vplayer" class="text-slate-400">⏳</div>`);
+  $('vplayer').innerHTML = await playerHtml(src);
+};
+
+VIEWS.videos = async () => {
+  const [{ data: vids }, { data: books }] = await Promise.all([
+    sb.from('ka_videos').select('*, book:ka_books(title)').order('sort').order('id', { ascending: false }),
+    sb.from('ka_books').select('id,title').order('title')
+  ]);
+  S.cache.videos = vids || [];
+  S.cache.bookList = books || [];
+  const src = v => [v.video_path ? '☁️ ilovada' : '', v.video_file_id ? '✈️ Telegram' : '', v.video_url ? (ytId(v.video_url) ? '▶️ YouTube' : '🔗 havola') : ''].filter(Boolean).join(' · ');
+  $('view').innerHTML = page('🎬 Video darslar', `Har bir dars ${VIDEO_MAX_SEC / 60} daqiqagacha. A’zolar botdagi «🎬 Video darslar» bo‘limida ko‘radi.`, '<button class="btn btn-gold" onclick="editVideo()">＋ Video dars qo‘shish</button>') + `
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+    ${S.cache.videos.map((v, i) => `
+      <div class="card p-0 overflow-hidden ${v.active ? '' : 'opacity-60'}">
+        <button onclick="playVideoId(${v.id})" class="w-full aspect-video ${['g-violet', 'g-coral', 'g-blue', 'g-mint', 'g-gold'][i % 5]} flex items-center justify-center relative">
+          <span class="w-16 h-16 rounded-full bg-white/90 text-3xl flex items-center justify-center shadow-lg">▶️</span>
+          ${v.duration_sec ? `<span class="absolute bottom-2 right-2 badge bg-black/60 text-white">${fmtDur(v.duration_sec)}</span>` : ''}
+          ${v.premium ? '<span class="absolute top-2 left-2 badge bg-white text-amber-700">🔒 pullik</span>' : ''}
+        </button>
+        <div class="p-4">
+          <div class="font-black leading-tight">${esc(v.title)}</div>
+          <div class="text-xs text-slate-500 mt-0.5">${v.book ? `📖 ${esc(v.book.title)} · ` : ''}👁 ${v.views} · ${src(v) || '<span class="text-rose-600">fayl yo‘q</span>'}</div>
+          <div class="flex gap-1 mt-3 flex-wrap">
+            <button class="btn btn-soft btn-sm" onclick="editVideo(${v.id})">✏️</button>
+            <button class="btn btn-soft btn-sm" onclick="announceVideo(${v.id})">📢 A’zolarga e’lon</button>
+          </div>
+        </div>
+      </div>`).join('') || `<div class="card text-center py-10 sm:col-span-2 xl:col-span-3"><div class="text-5xl">🎬</div><div class="font-black mt-2">Hali video dars yo‘q</div><div class="text-sm text-slate-500 mt-1">«＋ Video dars qo‘shish» — fayl (${VIDEO_MAX_MB} MB gacha) yoki YouTube havolasi.<br>Kattaroq video: botda <b>/video</b> buyrug‘i bilan Telegram’ga yuklang (hajm cheklovi yo‘q).</div></div>`}
+    </div>`;
+};
+window.playTrailer = id => { const b = S.cache.books.find(x => x.id === id); if (b) playVideo(`🎬 ${b.title} — treyler`, { path: b.trailer_path, url: b.trailer_url, fileId: b.trailer_file_id }); };
+window.playVideoId = id => { const v = S.cache.videos.find(x => x.id === id); if (v) playVideo(v.title, { path: v.video_path, url: v.video_url, fileId: v.video_file_id }); };
+window.announceVideo = async id => {
+  if (!confirm('Barcha a’zolarga botda «Yangi video dars» xabari yuborilsinmi?')) return;
+  const r = await fn('video_announce', { id });
+  if (!r.ok) return toast(r.error, false);
+  toast(`📢 ${r.sent} ta a’zoga yuborildi`);
+};
+window.editVideo = id => {
+  const v = S.cache.videos.find(x => x.id === id) || { title: '', description: '', book_id: null, video_url: '', sort: 0, premium: false, active: true };
+  modal(`
+    <h2 class="font-serif text-2xl font-black mb-4">${id ? 'Video darsni tahrirlash' : 'Yangi video dars'}</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <label class="f sm:col-span-2">Nomi *<input id="v-title" class="inp" value="${esc(v.title)}" placeholder="«O‘tkan kunlar» — 1-dars"></label>
+      <label class="f sm:col-span-2">Tavsif<textarea id="v-desc" rows="2" class="inp">${esc(v.description || '')}</textarea></label>
+      <label class="f">Kitob (ixtiyoriy)<select id="v-book" class="inp"><option value="">—</option>${(S.cache.bookList || []).map(b => `<option value="${b.id}" ${b.id === v.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
+      <label class="f">Tartib (kichik — yuqorida)<input id="v-sort" type="number" class="inp" value="${v.sort || 0}"></label>
+    </div>
+    <div class="mt-3 p-3 rounded-xl bg-gold-50 space-y-2 text-sm">
+      <div class="font-bold">🎞 Video fayl <span class="font-normal text-slate-500">— ${VIDEO_MAX_SEC / 60} daqiqagacha, ${VIDEO_MAX_MB} MB gacha (mp4)</span></div>
+      ${v.video_path || v.video_file_id ? `<div class="text-xs text-emerald-700">Hozir: ${v.video_path ? '☁️ ilovada' : ''} ${v.video_file_id ? '✈️ Telegram' : ''} ${v.duration_sec ? `· ${fmtDur(v.duration_sec)}` : ''}</div>` : ''}
+      <input type="file" id="v-file" accept="video/*" class="text-xs w-full" onchange="videoPicked()">
+      <div id="v-info" class="text-xs"></div>
+      <div class="font-bold pt-1">yoki 🔗 havola <span class="font-normal text-slate-500">(YouTube «ro‘yxatsiz» video va h.k.)</span></div>
+      <input id="v-url" class="inp" value="${esc(v.video_url || '')}" placeholder="https://youtu.be/...">
+      <p class="text-[11px] text-slate-500">${VIDEO_MAX_MB} MB dan katta video: botda <b>/video</b> buyrug‘ini yuboring va videoni o‘sha yerga tashlang — Telegram’da saqlanadi.</p>
+    </div>
+    <div class="flex gap-4 mt-3 text-sm">
+      <label class="flex items-center gap-2"><input type="checkbox" id="v-premium" ${v.premium ? 'checked' : ''}> 🔒 Faqat pullik a’zolar</label>
+      <label class="flex items-center gap-2"><input type="checkbox" id="v-active" ${v.active ? 'checked' : ''}> Botda ko‘rinadi</label>
+    </div>
+    <div class="flex gap-2 mt-4 items-center">
+      <button class="btn btn-gold" id="v-save" onclick="saveVideo(${id || 'null'})">💾 Saqlash</button>
+      ${id && is('admin') ? `<button class="btn btn-red" onclick="deleteVideo(${id})">🗑</button>` : ''}
+      <span id="v-progress" class="text-xs text-slate-500"></span>
+    </div>`);
+};
+window.videoPicked = async () => {
+  const f = $('v-file').files[0];
+  if (!f) return;
+  $('v-info').textContent = '⏳ tekshirilmoqda…';
+  const d = await videoDuration(f);
+  const mb = f.size / 1048576;
+  const bad = (d && d > VIDEO_MAX_SEC) || mb > VIDEO_MAX_MB;
+  $('v-info').innerHTML = `<span class="${bad ? 'text-rose-600 font-bold' : 'text-emerald-700'}">${d ? `⏱ ${fmtDur(d)}` : ''} · ${mb.toFixed(1)} MB${d && d > VIDEO_MAX_SEC ? ' — 30 daqiqadan uzun!' : ''}${mb > VIDEO_MAX_MB ? ` — ${VIDEO_MAX_MB} MB dan katta: botga /video bilan yuklang` : ''}</span>`;
+  if (!$('v-title').value.trim()) $('v-title').value = f.name.replace(/\.[^.]+$/, '');
+};
+window.saveVideo = async id => {
+  const v = id ? S.cache.videos.find(x => x.id === id) : null;
+  const title = $('v-title').value.trim();
+  if (!title) return toast('Nomini kiriting', false);
+  const url = $('v-url').value.trim();
+  if (url && !/^https?:\/\//i.test(url)) return toast('Havola https:// bilan boshlansin', false);
+  const row = {
+    title, description: $('v-desc').value.trim() || null, book_id: Number($('v-book').value) || null, sort: Number($('v-sort').value) || 0,
+    video_url: url || null, premium: $('v-premium').checked, active: $('v-active').checked
+  };
+  const f = $('v-file').files[0];
+  $('v-save').disabled = true;
+  try {
+    if (f) {
+      const d = await videoDuration(f);
+      if (d && d > VIDEO_MAX_SEC) throw new Error(`Video ${fmtDur(d)} — 30 daqiqadan oshmasin`);
+      if (f.size > VIDEO_MAX_MB * 1048576) throw new Error(`${VIDEO_MAX_MB} MB dan katta — botda /video bilan yuklang yoki YouTube havolasini qo‘ying`);
+      $('v-progress').textContent = `⏳ ${f.name} yuklanmoqda… (oynani yopmang)`;
+      row.video_path = await upload('ka-videos', f, 'lesson');
+      row.video_file_id = null;
+      row.duration_sec = d || null;
+    }
+    if (!f && !url && !v?.video_path && !v?.video_file_id) throw new Error('Video fayl yoki havola kerak');
+  } catch (e) { $('v-save').disabled = false; $('v-progress').textContent = ''; return toast(e.message || String(e), false); }
+  if (!id) row.created_by = S.me?.id || null;
+  const { error } = id ? await sb.from('ka_videos').update(row).eq('id', id) : await sb.from('ka_videos').insert(row);
+  if (chk(error, 'Video dars saqlandi 🎬')) { closeModal(); render(); } else $('v-save').disabled = false;
+};
+window.deleteVideo = async id => {
+  if (!confirm('Video dars o‘chirilsinmi?')) return;
+  const v = S.cache.videos.find(x => x.id === id);
+  const { error } = await sb.from('ka_videos').delete().eq('id', id);
+  if (chk(error, 'O‘chirildi')) { if (v?.video_path) await sb.storage.from('ka-videos').remove([v.video_path]); closeModal(); render(); }
 };
 
 VIEWS.recordings = async () => {
@@ -995,6 +1203,208 @@ window.delRecording = async id => { const { error } = await sb.from('ka_recordin
 // =========================================================
 // 🏆 Tanlovlar (yakuniy yopiq test)
 // =========================================================
+// =========================================================
+// 🏁 Sinov tanlovi — respublika «Yosh kitobxon» tanlovi tartibida
+// =========================================================
+const SIM_KIND = { test: '📝 Test', blitz: '⚡ Tezkor savol-javob', audio: '🎙 Audio (hakamlar)' };
+const simMax = r => (r.kind === 'audio' ? Number(r.max_points || 0) : (r.questions || []).length * Number(r.points_per_q || 0));
+const simPass = (p, final) => (!p ? '' : final ? `eng yaxshi ${p.value} kishi — g‘olib` : p.type === 'score' ? `${p.value}+ ball` : p.type === 'top' ? `eng yaxshi ${p.value} kishi` : `eng yaxshi ${p.value}%`);
+let simSel = null;
+VIEWS.sim = async () => {
+  const sub = 'Respublika «Yosh kitobxon» tanlovi tartibida mashq: ariza → mahalla → sektor → tuman → viloyat → respublika finali. Qatnashchilar botda topshiradi.';
+  const { data: seasons } = await sb.from('ka_sim_seasons').select('*').order('id', { ascending: false });
+  if (!seasons?.length) {
+    $('view').innerHTML = page('🏁 Sinov tanlovi', sub) + `
+      <div class="card text-center py-10">
+        <div class="text-5xl mb-3">🏁</div>
+        <h2 class="font-serif text-2xl font-black">Birinchi sinov tanlovini yarating</h2>
+        <p class="text-slate-500 text-sm max-w-xl mx-auto mt-2">Andoza rasmiy tanlov tuzilishini takrorlaydi: 5 bosqich, 11 ta shart (test, tezkor savol-javob, «Badiiy asarlar bilimdoni», audio shartlar) va namuna savollar. Savollarni keyin tahrirlashingiz mumkin.</p>
+        <div class="flex gap-2 justify-center mt-5 flex-wrap"><input id="sim-title" class="inp w-80" placeholder="Nomi (masalan: Yosh kitobxon — sinov 2026)"><button class="btn btn-gold" onclick="simCreate()">＋ Andoza bo‘yicha yaratish</button></div>
+      </div>`;
+    return;
+  }
+  const s = seasons.find(x => x.id === simSel) || seasons[0];
+  simSel = s.id;
+  const stages = s.stages || [];
+  const [{ data: rounds }, { data: entries }] = await Promise.all([
+    sb.from('ka_sim_rounds').select('*').eq('season_id', s.id).order('stage').order('ord'),
+    sb.from('ka_sim_entries').select('*, member:ka_members(full_name,city,tg_username)').eq('season_id', s.id)
+  ]);
+  S.cache.simRounds = rounds || [];
+  const rids = (rounds || []).map(r => r.id);
+  const { data: results } = rids.length ? await sb.from('ka_sim_results').select('id,round_id,member_id,score,status,correct,total,late,file_id,duration,jury_comment,duration_sec').in('round_id', rids) : { data: [] };
+  const cur = s.current_stage;
+  const lastN = Math.max(...stages.map(x => x.n));
+  const viewStage = Math.max(1, Math.min(cur || 1, lastN));
+  const stRounds = (rounds || []).filter(r => r.stage === viewStage);
+  const stIds = stRounds.map(r => r.id);
+  const inStage = (entries || []).filter(e => e.stage >= viewStage || (e.history || []).some(h => h.stage === viewStage));
+  const table = inStage.map(e => {
+    const mine = (results || []).filter(r => r.member_id === e.member_id && stIds.includes(r.round_id));
+    return { e, mine, total: Math.round(mine.reduce((a, r) => a + Number(r.score || 0), 0) * 100) / 100, time: mine.reduce((a, r) => a + Number(r.duration_sec || 0), 0) };
+  }).sort((a, b) => b.total - a.total || a.time - b.time);
+  const pending = (results || []).filter(r => r.status === 'pending' && stIds.includes(r.round_id));
+  const statusBadge = s.status === 'registration' ? ['📝 Ariza qabul qilinmoqda', 'bg-sky-100 text-sky-700'] : s.status === 'running' ? ['🟢 Davom etmoqda', 'bg-emerald-100 text-emerald-700'] : ['🏁 Yakunlangan', 'bg-slate-100'];
+  const curStage = stages.find(x => x.n === cur);
+  const counts = n => (entries || []).filter(e => e.stage >= n || (e.history || []).some(h => h.stage === n)).length;
+
+  $('view').innerHTML = page('🏁 Sinov tanlovi', sub, `
+    ${seasons.length > 1 ? `<select class="inp w-56" onchange="simPick(this.value)">${seasons.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>` : ''}
+    <button class="btn btn-soft" onclick="simNew()">＋ Yangi tanlov</button>`) + `
+    <div class="rounded-3xl g-night text-white p-5 shadow-lg">
+      <div class="flex items-start gap-3 flex-wrap">
+        <div class="flex-1 min-w-0">
+          <div class="text-xs font-bold opacity-70">${esc(s.age_group)}</div>
+          <div class="font-serif text-2xl font-black">${esc(s.title)}</div>
+          <span class="badge ${statusBadge[1]} mt-1">${statusBadge[0]}</span> <span class="text-sm opacity-80">· 👤 ${(entries || []).length} ishtirokchi</span>
+        </div>
+        <div class="flex gap-2 flex-wrap">
+          <button class="btn btn-soft btn-sm" onclick="simAct('sim_announce', ${s.id}, 'Barcha a’zolarga e’lon yuborilsinmi?')">📢 E’lon yuborish</button>
+          ${s.status === 'registration' ? `<button class="btn btn-gold btn-sm" onclick="simAct('sim_start', ${s.id}, 'Ariza qabul qilish yopilib, Mahalla bosqichi boshlansinmi?')">🚩 Tanlovni boshlash</button>` : ''}
+          ${s.status === 'running' ? `<button class="btn btn-gold btn-sm" onclick="simFinalize(${s.id})">🏁 «${esc(curStage?.name || '')}»ni yakunlash</button>` : ''}
+        </div>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mt-4">
+        <div class="rounded-2xl p-3 ${cur === 0 ? 'bg-white text-slate-900' : 'bg-white/10'}"><div class="text-xl">📝</div><div class="font-black text-sm">Ariza</div><div class="text-[11px] opacity-70">${(entries || []).length} ta</div></div>
+        ${stages.map(st => {
+          const on = st.n === cur && s.status === 'running', done = s.status === 'finished' || st.n < cur;
+          return `<div class="rounded-2xl p-3 ${on ? 'bg-white text-slate-900 ring-4 ring-amber-300' : done ? 'bg-emerald-400/25' : 'bg-white/10'}">
+            <div class="text-xl">${st.emoji}${done ? ' ✅' : ''}</div><div class="font-black text-sm leading-tight">${esc(st.name)}</div>
+            <div class="text-[11px] opacity-70 mt-0.5">👤 ${counts(st.n)} · ${simPass(st.pass, st.n === lastN)}</div></div>`;
+        }).join('')}
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 xl:grid-cols-5 gap-4 mt-4">
+      <div class="xl:col-span-3 space-y-3">
+        <h3 class="font-black text-lg">${stages.find(x => x.n === viewStage)?.emoji || ''} ${esc(stages.find(x => x.n === viewStage)?.name || '')} — shartlar</h3>
+        <div class="text-xs text-slate-500 -mt-2">Rasmiy tanlovda: ${esc(stages.find(x => x.n === viewStage)?.real || '')}</div>
+        ${stRounds.map(r => {
+          const rs = (results || []).filter(x => x.round_id === r.id);
+          const done = rs.filter(x => x.status !== 'in_progress').length;
+          const st = r.status === 'open' ? [`🟢 Ochiq · ${fmt(r.closes_at)} gacha`, 'bg-emerald-100 text-emerald-700'] : r.status === 'closed' ? ['⌛ Yopilgan', 'bg-slate-100'] : ['🔒 Ochilmagan', 'bg-amber-100 text-amber-800'];
+          const canOpen = s.status === 'running' && r.stage === cur && r.status !== 'open';
+          return `<div class="card">
+            <div class="flex items-start gap-3 flex-wrap">
+              <div class="flex-1 min-w-0"><div class="text-xs font-bold text-slate-500">${SIM_KIND[r.kind]}</div><div class="font-black">${esc(r.name)}</div>
+                <div class="text-sm text-slate-500">${r.kind === 'audio' ? `${r.audio_max_sec} s ovozli xabar · ${r.max_points} ballgacha` : `${(r.questions || []).length} savol × ${r.points_per_q} = ${simMax(r)} ball · ${r.kind === 'blitz' ? `${r.sec_per_q} s/savol` : `${r.time_limit_min} daq.`}`} · ✅ ${done} topshirgan</div>
+                <span class="badge ${st[1]} mt-1">${st[0]}</span></div>
+              <div class="flex gap-2 flex-wrap">
+                <button class="btn btn-soft btn-sm" onclick="simEdit(${r.id})">✏️</button>
+                ${canOpen ? `<button class="btn btn-gold btn-sm" onclick="simOpen(${r.id})">${r.status === 'closed' ? '↻ Qayta ochish' : '🟢 Ochish'}</button>` : ''}
+                ${r.status === 'open' ? `<button class="btn btn-soft btn-sm" onclick="simAct('sim_close', ${r.id}, 'Shart yopilsinmi? Tugallanmagan urinishlar hisoblanadi.')">⏹ Yopish</button>` : ''}
+              </div>
+            </div></div>`;
+        }).join('')}
+        ${pending.length ? `<div class="card border-2 border-amber-300"><h3 class="font-black mb-2">🎙 Hakamlar bahosi kutilmoqda (${pending.length})</h3>
+          <div class="space-y-3">${pending.map(p => {
+            const r = stRounds.find(x => x.id === p.round_id), e = (entries || []).find(x => x.member_id === p.member_id);
+            return `<div class="rounded-2xl bg-slate-50 p-3"><div class="text-sm"><b>${esc(e?.member?.full_name || '')}</b> · ${esc(r?.name || '')} · ${p.duration} s</div>
+              <div class="flex gap-2 items-center flex-wrap mt-2"><button class="btn btn-soft btn-sm" id="spl-${p.id}" onclick="simPlay(${p.id}, '${esc(p.file_id)}')">▶️ Tinglash</button><span id="sau-${p.id}"></span>
+              <input id="ssc-${p.id}" type="number" min="0" max="${r?.max_points}" step="0.5" class="inp w-24" placeholder="0–${r?.max_points}">
+              <input id="scm-${p.id}" class="inp flex-1 min-w-40" placeholder="Izoh (ixtiyoriy)">
+              <button class="btn btn-gold btn-sm" onclick="simGrade(${p.id})">✅ Baholash</button></div></div>`;
+          }).join('')}</div></div>` : ''}
+      </div>
+      <div class="xl:col-span-2 card overflow-x-auto">
+        <h3 class="font-black mb-2">📊 Bosqich reytingi</h3>
+        <table class="tbl"><thead><tr><th>#</th><th>Ishtirokchi</th>${stRounds.map(r => `<th title="${esc(r.name)}">${r.kind === 'blitz' ? '⚡' : r.kind === 'audio' ? '🎙' : '📝'}</th>`).join('')}<th>Jami</th></tr></thead><tbody>
+        ${table.map((t, i) => {
+          const h = (t.e.history || []).find(x => x.stage === viewStage);
+          const mark = t.e.status === 'winner' ? '🏆' : h ? (h.passed ? '✅' : '❌') : '';
+          return `<tr><td class="font-black">${['🥇', '🥈', '🥉'][i] || i + 1}</td><td class="font-semibold">${esc(t.e.member?.full_name || '')} ${mark}<div class="text-[11px] text-slate-400">${esc(t.e.member?.city || '')}</div></td>
+          ${stRounds.map(r => { const x = t.mine.find(m => m.round_id === r.id); return `<td class="text-xs">${!x ? '—' : x.status === 'pending' ? '⏳' : x.status === 'in_progress' ? '▶️' : x.score}</td>`; }).join('')}
+          <td class="font-black">${t.total}</td></tr>`;
+        }).join('') || `<tr><td colspan="${stRounds.length + 3}" class="text-center text-slate-400 py-6">Hali ishtirokchi yo‘q. «📢 E’lon yuborish» bilan a’zolarni taklif qiling.</td></tr>`}
+        </tbody></table>
+      </div>
+    </div>
+
+    <details class="card mt-4"><summary class="font-black cursor-pointer">📚 Barcha bosqichlar va shartlar (oldindan tayyorlash)</summary>
+      <div class="space-y-2 mt-3">${stages.map(st => `<div><div class="font-bold text-sm mt-2">${st.emoji} ${esc(st.name)} <span class="text-xs text-slate-400 font-normal">— ${esc(st.real)}</span></div>
+        ${(rounds || []).filter(r => r.stage === st.n).map(r => `<div class="flex items-center gap-2 text-sm pl-6"><span class="flex-1">${SIM_KIND[r.kind]} · <b>${esc(r.name)}</b> · ${r.kind === 'audio' ? `${r.max_points} ball` : `${(r.questions || []).length} savol, ${simMax(r)} ball`}</span><button class="btn btn-soft btn-sm" onclick="simEdit(${r.id})">✏️</button></div>`).join('')}</div>`).join('')}</div>
+    </details>`;
+};
+window.simPick = id => { simSel = Number(id); render(); };
+window.simNew = () => modal(`<h2 class="font-serif text-2xl font-black mb-3">Yangi sinov tanlovi</h2>
+  <p class="text-sm text-slate-500 mb-3">Rasmiy «Yosh kitobxon» tuzilishi bo‘yicha 5 bosqich va namuna savollar bilan yaratiladi.</p>
+  <input id="sim-title" class="inp w-full" placeholder="Yosh kitobxon — sinov tanlovi ${new Date().getFullYear()}">
+  <button class="btn btn-gold mt-4" onclick="simCreate()">＋ Yaratish</button>`);
+window.simCreate = async () => {
+  const r = await fn('sim_create', { title: $('sim-title')?.value || '' });
+  if (!r.ok) return toast(r.error, false);
+  simSel = r.id; closeModal(); toast('Sinov tanlovi yaratildi 🏁'); render();
+};
+window.simAct = async (action, id, q) => {
+  if (q && !confirm(q)) return;
+  const r = await fn(action, { id });
+  if (!r.ok) return toast(r.error, false);
+  toast(r.sent !== undefined ? `Bajarildi · ${r.sent} ta xabar yuborildi` : 'Bajarildi'); render();
+};
+window.simOpen = id => modal(`<h2 class="font-serif text-2xl font-black mb-3">Shartni ochish</h2>
+  <p class="text-sm text-slate-500">Shu bosqichdagi barcha ishtirokchilarga botda «▶️ Boshlash» tugmasi bilan xabar boradi.</p>
+  <label class="f mt-3">Necha soat ochiq tursin?<select id="sim-h" class="inp">${[[1, '1 soat'], [3, '3 soat'], [24, '1 kun'], [48, '2 kun'], [72, '3 kun'], [168, '1 hafta']].map(([v, l]) => `<option value="${v}" ${v === 24 ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+  <button class="btn btn-gold mt-4" onclick="simOpenGo(${id})">🟢 Ochish va xabar yuborish</button>`);
+window.simOpenGo = async id => {
+  const r = await fn('sim_open', { id, hours: Number($('sim-h').value) });
+  if (!r.ok) return toast(r.error, false);
+  closeModal(); toast(`Ochildi · ${r.sent} ta ishtirokchiga xabar`); render();
+};
+window.simFinalize = async id => {
+  if (!confirm('Bosqich yakunlanadi: ochiq shartlar yopiladi, ballar hisoblanadi, o‘tganlar keyingi bosqichga chiqadi va hammaga natija yuboriladi. Davom etasizmi?')) return;
+  let r = await fn('sim_finalize', { id });
+  if (!r.ok && r.pending) {
+    if (!confirm(`${r.error}. Baholanmaganlar 0 ball bilan hisoblansinmi?`)) return;
+    r = await fn('sim_finalize', { id, force: true });
+  }
+  if (!r.ok) return toast(r.error, false);
+  toast(r.finished ? `🏆 Final yakunlandi! G‘oliblar va sertifikatlar yuborildi` : `✅ ${r.stage}: ${r.passed}/${r.participants} keyingi bosqichga o‘tdi`); render();
+};
+window.simPlay = async (id, fileId) => {
+  $(`spl-${id}`).textContent = '⏳';
+  try { const url = await mediaUrl(fileId); $(`sau-${id}`).innerHTML = `<audio controls autoplay src="${url}" class="w-64 max-w-full"></audio>`; $(`spl-${id}`).remove(); }
+  catch (e) { $(`spl-${id}`).textContent = '⚠️ Qayta'; toast(e.message, false); }
+};
+window.simGrade = async id => {
+  const v = $(`ssc-${id}`).value;
+  if (v === '') return toast('Ballni kiriting', false);
+  const r = await fn('sim_grade', { id, score: Number(v), comment: $(`scm-${id}`).value });
+  if (!r.ok) return toast(r.error, false);
+  toast(`Baholandi: ${r.score}`); render();
+};
+window.simEdit = id => {
+  const r = S.cache.simRounds.find(x => x.id === id);
+  if (!r) return;
+  modal(`<h2 class="font-serif text-2xl font-black mb-1">${esc(r.name)}</h2><div class="text-xs text-slate-500 mb-3">${SIM_KIND[r.kind]}</div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <label class="f sm:col-span-2">Nomi<input id="se-name" class="inp" value="${esc(r.name)}"></label>
+      <label class="f sm:col-span-2">Ishtirokchiga ko‘rsatma<textarea id="se-intro" rows="2" class="inp">${esc(r.intro || '')}</textarea></label>
+      ${r.kind === 'audio' ? `
+        <label class="f">Ovozli xabar (soniya)<input id="se-asec" type="number" class="inp" value="${r.audio_max_sec}"></label>
+        <label class="f">Eng yuqori ball<input id="se-max" type="number" class="inp" value="${r.max_points}"></label>` : `
+        <label class="f">Har savolga ball<input id="se-ppq" type="number" step="0.5" class="inp" value="${r.points_per_q}"></label>
+        ${r.kind === 'blitz' ? `<label class="f">Har savolga soniya<input id="se-sec" type="number" class="inp" value="${r.sec_per_q}"></label>` : `<label class="f">Umumiy vaqt (daqiqa)<input id="se-min" type="number" class="inp" value="${r.time_limit_min}"></label>`}
+        <label class="f sm:col-span-2">Savollar <span class="font-normal text-slate-400">— to‘g‘ri javob oldiga <b>*</b> qo‘ying. Rasmiy tanlov kitoblari bo‘yicha savollarni shu yerga yozing.</span>
+          <textarea id="t-qs" rows="14" class="inp font-mono text-xs">${esc(questionsToText(r.questions))}</textarea></label>`}
+    </div>
+    <div id="t-check" class="text-xs mt-2"></div>
+    <div class="flex gap-2 mt-4"><button class="btn btn-gold" onclick="simSave(${r.id})">💾 Saqlash</button>${r.kind !== 'audio' ? '<button class="btn btn-soft" onclick="checkQs()">🔎 Tekshirish</button>' : ''}</div>
+    ${r.status !== 'draft' ? '<div class="text-xs text-amber-700 mt-2">⚠️ Shart allaqachon ochilgan — savollarni o‘zgartirish boshlagan ishtirokchilarga ta’sir qiladi.</div>' : ''}`);
+};
+window.simSave = async id => {
+  const r = S.cache.simRounds.find(x => x.id === id);
+  const row = { name: $('se-name').value.trim() || r.name, intro: $('se-intro').value.trim() || null };
+  if (r.kind === 'audio') Object.assign(row, { audio_max_sec: Number($('se-asec').value) || 120, max_points: Number($('se-max').value) || 10 });
+  else {
+    const qs = checkQs();
+    if (!qs) return toast('Savollarni tekshiring', false);
+    Object.assign(row, { questions: qs, points_per_q: Number($('se-ppq').value) || 1 });
+    if (r.kind === 'blitz') row.sec_per_q = Number($('se-sec').value) || 15; else row.time_limit_min = Number($('se-min').value) || 30;
+  }
+  const { error } = await sb.from('ka_sim_rounds').update(row).eq('id', id);
+  if (chk(error, 'Saqlandi')) { closeModal(); render(); }
+};
+
 VIEWS.contests = async () => {
   const [{ data: tests }, { data: atts }] = await Promise.all([
     sb.from('ka_tests').select('*').eq('kind', 'contest').order('opens_at', { ascending: false }),
@@ -1163,7 +1573,8 @@ VIEWS.settings = async () => {
         <button class="btn btn-gold" onclick="saveRules()">💾 Saqlash</button>
       </div>
       <div class="card space-y-3 xl:col-span-2" id="jaas-card">
-        <h3 class="font-black">🎥 Video-darslar — 8x8 Jitsi as a Service (JaaS)</h3>
+        <h3 class="font-black">🎥 Video-darslar — 8x8 JaaS <span class="badge bg-slate-100 text-slate-600 align-middle">ixtiyoriy</span></h3>
+        <p class="text-xs text-slate-600">Hozir darslar <b>bepul Jitsi Meet</b>’da ochiladi: kim va qachon kirgani davomatga yoziladi. 8x8 ulansa, video ilova ichida ochiladi, darsda o‘tirilgan vaqt, kutish xonasi va yozib olish qo‘shiladi.</p>
         <div class="text-sm" id="jaas-status">⏳ tekshirilmoqda…</div>
         <ol class="text-xs text-slate-600 list-decimal pl-5 space-y-1">
           <li><a class="text-sky-600" href="https://jaas.8x8.vc" target="_blank" rel="noopener">jaas.8x8.vc</a> da bepul hisob oching (Dev / Free tarif).</li>

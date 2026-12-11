@@ -2,9 +2,9 @@
 <html lang="uz">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Kitobxonlik Akademiyasi</title>
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#2a1f6b">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -21,72 +21,149 @@
     } } };
   </script>
   <script src="config.js"></script>
+  <script src="demo.js"></script>
   <style>
-    body { background: #f6f2e9; }
-    .nav-item { color: #c3cad5; }
-    .nav-item:hover { background: rgba(255,255,255,.06); color: #fff; }
-    .nav-item.active { background: #b8892d; color: #fff; }
+    :root {
+      --ink: #1e1b3a; --muted: #6b6889; --line: rgba(99, 88, 160, .14);
+      --indigo: #4f46e5; --violet: #7c3aed; --coral: #ff6b6b; --amber: #f59e0b; --mint: #10b981; --sky: #0ea5e9;
+      --card: rgba(255, 255, 255, .82);
+      --shadow: 0 1px 2px rgba(30, 27, 58, .04), 0 8px 24px rgba(30, 27, 58, .07);
+      --shadow-lg: 0 18px 40px rgba(30, 27, 58, .14);
+    }
+    html { -webkit-tap-highlight-color: transparent; }
+    body {
+      color: var(--ink);
+      background-color: #f7f5ff;
+      background-image:
+        radial-gradient(900px 600px at 0% 0%, rgba(255, 196, 160, .45), transparent 60%),
+        radial-gradient(800px 600px at 100% 0%, rgba(167, 139, 250, .35), transparent 60%),
+        radial-gradient(900px 700px at 100% 100%, rgba(110, 231, 183, .28), transparent 60%),
+        radial-gradient(700px 600px at 0% 100%, rgba(125, 211, 252, .28), transparent 60%);
+      background-attachment: fixed;
+    }
+    ::selection { background: #c4b5fd; }
+    /* Yon panel */
+    .sidebar { background: linear-gradient(180deg, #2a1f6b 0%, #1e1b4b 55%, #17153a 100%); }
+    .nav-item { color: #c7c4ee; transition: background .15s, color .15s, transform .15s; }
+    .nav-item:hover { background: rgba(255, 255, 255, .08); color: #fff; transform: translateX(2px); }
+    .nav-item.active { background: linear-gradient(135deg, #f59e0b, #f97316); color: #fff; box-shadow: 0 8px 18px rgba(249, 115, 22, .35); }
+    .nav-ico { width: 30px; height: 30px; border-radius: 10px; display: inline-grid; place-items: center; background: rgba(255, 255, 255, .08); font-size: 15px; flex: none; }
+    .nav-item.active .nav-ico { background: rgba(255, 255, 255, .22); }
+    .nav-sep { font-size: 10px; letter-spacing: .16em; color: #8b86c9; font-weight: 800; padding: 16px 12px 6px; }
     .btn.hidden { display: none; }
     @media (min-width: 1024px) { .btn.lg\:hidden { display: none; } }
-    .nav-sep { font-size: 10px; letter-spacing: .14em; color: #6b7686; font-weight: 800; padding: 14px 12px 4px; }
-    .tile { border-radius: 1.25rem; padding: 1.25rem; color: #fff; text-align: left; transition: transform .12s, box-shadow .12s; }
-    .tile:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0,0,0,.12); }
-    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #e5484d; display: inline-block; animation: pulse 1.4s infinite; }
-    @keyframes pulse { 50% { opacity: .35; } }
-    .inp { width: 100%; padding: .55rem .75rem; border-radius: .75rem; border: 1px solid #d9d2c3; background: #fff; font-size: .85rem; }
-    .inp:focus { outline: 2px solid #e2bf6a; border-color: transparent; }
-    .btn { display: inline-flex; align-items: center; gap: .35rem; padding: .5rem .9rem; border-radius: .75rem; font-weight: 700; font-size: .8rem; background: #1f2a37; color: #fff; }
-    .btn:hover { opacity: .9; }
-    .btn-gold { background: #b8892d; }
-    .btn-soft { background: #efe7d6; color: #1f2a37; }
-    .btn-red { background: #e11d48; }
-    .btn-green { background: #059669; }
-    .btn-sm { padding: .3rem .6rem; font-size: .72rem; border-radius: .6rem; }
-    .card { background: #fff; border-radius: 1.25rem; border: 1px solid #ebe3d2; padding: 1.25rem; }
+    /* Kartalar va shakllar */
+    .card { background: var(--card); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-radius: 1.5rem; border: 1px solid rgba(255, 255, 255, .7); box-shadow: var(--shadow); padding: 1.25rem; }
+    .inp { width: 100%; padding: .6rem .85rem; border-radius: .9rem; border: 1.5px solid #e4e0f5; background: rgba(255, 255, 255, .9); font-size: .85rem; transition: border-color .15s, box-shadow .15s; }
+    .inp:focus { outline: none; border-color: #a78bfa; box-shadow: 0 0 0 4px rgba(167, 139, 250, .22); }
+    .btn { display: inline-flex; align-items: center; gap: .4rem; padding: .55rem 1rem; border-radius: 999px; font-weight: 800; font-size: .8rem; color: #fff;
+      background: linear-gradient(135deg, #4f46e5, #7c3aed); box-shadow: 0 6px 14px rgba(79, 70, 229, .28); transition: transform .12s, box-shadow .12s, filter .12s; }
+    .btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
+    .btn:active { transform: translateY(0) scale(.98); }
+    .btn:disabled { opacity: .6; transform: none; }
+    .btn-gold { background: linear-gradient(135deg, #f59e0b, #f97316); box-shadow: 0 6px 14px rgba(249, 115, 22, .3); }
+    .btn-soft { background: #efeafe; color: #3b2f8f; box-shadow: none; }
+    .btn-soft:hover { background: #e4dcfd; }
+    .btn-red { background: linear-gradient(135deg, #ff6b6b, #f43f5e); box-shadow: 0 6px 14px rgba(244, 63, 94, .3); }
+    .btn-green { background: linear-gradient(135deg, #10b981, #059669); box-shadow: 0 6px 14px rgba(16, 185, 129, .3); }
+    .btn-sm { padding: .32rem .7rem; font-size: .72rem; }
     .tbl { width: 100%; font-size: .8rem; }
-    .tbl th { text-align: left; color: #7b8491; font-weight: 700; padding: .5rem .5rem; border-bottom: 1px solid #ebe3d2; white-space: nowrap; }
-    .tbl td { padding: .55rem .5rem; border-bottom: 1px solid #f3eee3; vertical-align: top; }
-    .badge { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .68rem; font-weight: 800; }
-    label.f { display: block; font-size: .75rem; font-weight: 700; color: #4b5563; }
-    label.f > .inp, label.f > select, label.f > textarea { margin-top: .25rem; }
-    #toast { transition: all .25s; }
+    .tbl th { text-align: left; color: var(--muted); font-weight: 800; font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; padding: .6rem .5rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    .tbl td { padding: .6rem .5rem; border-bottom: 1px solid rgba(99, 88, 160, .08); vertical-align: top; }
+    .tbl tbody tr { transition: background .12s; }
+    .tbl tbody tr:hover { background: rgba(167, 139, 250, .07); }
+    .badge { display: inline-block; padding: .14rem .55rem; border-radius: 999px; font-size: .68rem; font-weight: 800; }
+    label.f { display: block; font-size: .75rem; font-weight: 700; color: #4b4870; }
+    label.f > .inp, label.f > select, label.f > textarea { margin-top: .3rem; }
+    h1.font-serif { background: linear-gradient(135deg, #1e1b4b, #6d28d9); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    /* Plitkalar (bosh sahifa) */
+    .tile { position: relative; overflow: hidden; border-radius: 1.5rem; padding: 1.1rem 1.2rem; color: #fff; text-align: left; min-height: 150px;
+      display: flex; flex-direction: column; justify-content: space-between; box-shadow: var(--shadow); transition: transform .18s, box-shadow .18s; }
+    .tile::before { content: ''; position: absolute; width: 140px; height: 140px; border-radius: 50%; right: -40px; top: -50px; background: rgba(255, 255, 255, .16); }
+    .tile::after { content: ''; position: absolute; width: 90px; height: 90px; border-radius: 50%; right: 30px; bottom: -45px; background: rgba(255, 255, 255, .1); }
+    .tile:hover { transform: translateY(-4px) rotate(-.4deg); box-shadow: var(--shadow-lg); }
+    .tile .t-ico { width: 48px; height: 48px; border-radius: 16px; display: grid; place-items: center; font-size: 24px; background: rgba(255, 255, 255, .22); backdrop-filter: blur(4px); position: relative; z-index: 1; }
+    .tile .t-txt { position: relative; z-index: 1; }
+    .g-coral { background: linear-gradient(135deg, #ff8a5b, #ff4d6d); }
+    .g-blue { background: linear-gradient(135deg, #4facfe, #4f46e5); }
+    .g-gold { background: linear-gradient(135deg, #fbbf24, #f97316); }
+    .g-violet { background: linear-gradient(135deg, #a855f7, #6d28d9); }
+    .g-mint { background: linear-gradient(135deg, #34d399, #0d9488); }
+    .g-night { background: linear-gradient(135deg, #312e81, #1e1b4b); }
+    .stat { display: flex; align-items: center; gap: .8rem; }
+    .stat .s-ico { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; font-size: 20px; flex: none; }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #f43f5e; display: inline-block; animation: pulse 1.4s infinite; }
+    @keyframes pulse { 50% { opacity: .35; transform: scale(.85); } }
+    @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+    #view > * { animation: rise .35s ease both; }
+    #view > *:nth-child(2) { animation-delay: .05s; }
+    #modal { backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+    #modal-box { animation: rise .25s ease both; background: rgba(255, 255, 255, .96); }
+    #toast { transition: all .25s; border-radius: 999px !important; }
+    /* Kirish ekrani */
+    .auth-bg { background:
+      radial-gradient(600px 400px at 15% 15%, rgba(255, 138, 91, .45), transparent 60%),
+      radial-gradient(600px 500px at 85% 20%, rgba(168, 85, 247, .45), transparent 60%),
+      radial-gradient(700px 500px at 50% 100%, rgba(52, 211, 153, .35), transparent 60%), #f7f5ff; }
+    .float { animation: float 5s ease-in-out infinite; }
+    @keyframes float { 50% { transform: translateY(-8px) rotate(-2deg); } }
+    /* Telefon: pastki menyu */
+    .tabbar { position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 30; display: flex; justify-content: space-around;
+      background: rgba(30, 27, 75, .92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-radius: 22px; padding: 6px; box-shadow: 0 14px 34px rgba(30, 27, 75, .35); }
+    .tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 2px; border-radius: 16px; color: #c7c4ee; font-size: 10px; font-weight: 800; }
+    .tabbar button span:first-child { font-size: 19px; line-height: 1; }
+    .tabbar button.on { background: linear-gradient(135deg, #f59e0b, #f97316); color: #fff; }
+    @media (min-width: 1024px) { .tabbar { display: none; } }
+    @media (max-width: 1023px) { main { padding-bottom: 110px !important; } }
   </style>
 </head>
-<body class="font-sans text-ink">
+<body class="font-sans">
   <!-- Kirish -->
-  <div id="auth" class="hidden min-h-screen flex items-center justify-center p-4">
-    <div class="card w-full max-w-sm shadow-xl">
+  <div id="auth" class="hidden min-h-screen flex items-center justify-center p-4 auth-bg">
+    <div class="card w-full max-w-sm" style="box-shadow: var(--shadow-lg); padding: 1.75rem">
       <div class="text-center mb-5">
-        <div class="text-[11px] tracking-[0.2em] font-extrabold text-gold-500">LAYLO PARDAYEVA</div>
-        <h1 class="font-serif text-3xl font-black mt-1">Kitobxonlik Akademiyasi</h1>
-        <p class="text-xs text-slate-500 mt-1">Boshqaruv paneli</p>
+        <img src="icon-192.png" alt="" class="w-20 h-20 rounded-3xl mx-auto mb-3 float shadow-xl">
+        <div class="text-[11px] tracking-[0.22em] font-extrabold text-orange-500">LAYLO PARDAYEVA</div>
+        <h1 class="font-serif text-3xl font-black mt-1 leading-tight">Kitobxonlik Akademiyasi</h1>
+        <p class="text-xs text-slate-500 mt-1">Video-darslar · kurslar · kitobxonlik CRM</p>
       </div>
-      <div class="space-y-3">
+      <div class="space-y-2 mb-4 p-4 rounded-2xl" style="background: linear-gradient(135deg, #fff7ed, #f3e8ff); border: 1px solid #ede9fe">
+        <div class="font-black text-sm">📲 Telegram kodi bilan kirish</div>
+        <p class="text-[11px] text-slate-600">Parol shart emas: <b>@Kitobchaxonbot</b>’ga <code>/kirish</code> yozing (yoki 🛠 Admin panel → 📱 Ilovaga kirish) va kelgan kodni kiriting.</p>
+        <input id="c-code" class="inp text-center font-mono text-xl tracking-[0.3em] uppercase" maxlength="9" placeholder="XXXX-XXXX" autocomplete="one-time-code" autocapitalize="characters">
+        <button id="c-btn" class="btn btn-gold w-full justify-center py-3 text-sm">Kod bilan kirish →</button>
+      </div>
+      <button onclick="startDemo()" class="btn btn-soft w-full justify-center py-2.5 mb-3">👀 Demo rejimda ko‘rish</button>
+      <details class="group">
+        <summary class="text-xs text-slate-500 font-bold cursor-pointer text-center list-none">yoki email va parol bilan ▾</summary>
+      <div class="space-y-3 mt-3">
         <label class="f" id="name-wrap" style="display:none">Ism-familiya<input id="a-name" class="inp"></label>
         <label class="f">Email<input id="a-email" type="email" class="inp" autocomplete="email"></label>
         <label class="f">Parol<input id="a-pass" type="password" class="inp" autocomplete="current-password"></label>
         <button id="a-btn" class="btn btn-gold w-full justify-center py-2.5">Kirish</button>
         <button id="a-toggle" class="text-xs text-gold-600 font-bold w-full">Yangi xodim — ro‘yxatdan o‘tish</button>
-        <div id="a-msg" class="text-xs text-center text-rose-600 font-semibold"></div>
       </div>
+      </details>
+        <div id="a-msg" class="text-xs text-center text-rose-600 font-semibold mt-3"></div>
+        <div class="text-center mt-4"><a href="privacy.html" class="text-[11px] text-slate-400 hover:text-violet-600 underline">Maxfiylik siyosati</a></div>
     </div>
   </div>
 
   <!-- Ilova -->
   <div id="app" class="hidden min-h-screen lg:flex">
-    <aside class="lg:w-64 lg:min-h-screen bg-[#111827] text-white lg:sticky lg:top-0 lg:h-screen flex flex-col">
+    <aside class="sidebar lg:w-72 lg:min-h-screen text-white lg:sticky lg:top-0 lg:h-screen flex flex-col">
       <div class="p-5 flex items-center justify-between lg:block">
         <div class="flex items-center gap-3">
-          <img src="icon-192.png" alt="" class="w-10 h-10 rounded-xl">
+          <img src="icon-192.png" alt="" class="w-11 h-11 rounded-2xl shadow-lg ring-2 ring-white/10">
           <div>
-            <div class="text-[10px] tracking-[0.18em] font-extrabold text-gold-300">LAYLO PARDAYEVA</div>
+            <div class="text-[10px] tracking-[0.18em] font-extrabold text-amber-300">LAYLO PARDAYEVA</div>
             <div class="font-serif text-lg font-black leading-tight">Kitobxonlik Akademiyasi</div>
           </div>
         </div>
-        <button class="lg:hidden btn btn-gold btn-sm" onclick="document.getElementById('nav').classList.toggle('hidden')">☰</button>
+        <button class="lg:hidden btn btn-gold btn-sm" onclick="toggleNav()">☰</button>
       </div>
       <nav id="nav" class="hidden lg:block px-3 space-y-1 flex-1 overflow-y-auto pb-4"></nav>
-      <div class="p-4 border-t border-white/10 text-xs">
+      <div class="p-4 border-t border-white/10 text-xs hidden lg:block" id="side-foot">
         <button id="install-btn" class="hidden w-full mb-3 btn btn-gold justify-center" onclick="installApp()">⬇️ Ilovani o‘rnatish</button>
         <div class="font-bold" id="me-name"></div>
         <div class="text-slate-400" id="me-role"></div>
@@ -94,8 +171,13 @@
       </div>
     </aside>
     <main class="flex-1 p-4 lg:p-8 min-w-0 overflow-x-hidden">
-      <div id="view"></div>
+      <div id="demo-bar" class="hidden max-w-[1400px] mx-auto mb-4 rounded-2xl px-4 py-2.5 text-sm font-bold text-white flex items-center gap-3" style="background:linear-gradient(135deg,#f59e0b,#f97316)">
+        <span class="flex-1">👀 DEMO rejim — namuna ma’lumotlar. O‘zgarishlar saqlanmaydi.</span>
+        <button onclick="stopDemo()" class="bg-white/25 hover:bg-white/35 rounded-full px-3 py-1 text-xs">Chiqish</button>
+      </div>
+      <div id="view" class="max-w-[1400px] mx-auto"></div>
     </main>
+    <nav class="tabbar" id="tabbar"></nav>
   </div>
 
   <div id="pending" class="hidden min-h-screen flex items-center justify-center p-4">
@@ -107,15 +189,16 @@
     </div>
   </div>
 
-  <div id="modal" class="hidden fixed inset-0 bg-black/40 z-40 flex items-start justify-center p-4 overflow-y-auto">
+  <div id="modal" class="hidden fixed inset-0 bg-[#1e1b4b]/40 z-40 flex items-start justify-center p-4 overflow-y-auto">
     <div class="card w-full max-w-2xl my-8 relative" id="modal-box"></div>
   </div>
-  <div id="toast" class="fixed bottom-5 right-5 z-50 opacity-0 translate-y-4 pointer-events-none bg-ink text-white text-sm font-semibold px-4 py-3 rounded-xl shadow-lg"></div>
+  <div id="toast" class="fixed bottom-28 lg:bottom-6 right-4 left-4 lg:left-auto z-50 opacity-0 translate-y-4 pointer-events-none text-white text-sm font-semibold px-5 py-3 shadow-lg text-center lg:text-left"></div>
 
   <script type="module" src="app.js"></script>
   <script>
+    if (window.KA_DEMO) { document.getElementById('demo-bar').classList.remove('hidden'); addEventListener('ka-demo-write', () => window.toast && setTimeout(() => window.toast('Demo rejim: o‘zgarishlar saqlanmaydi', false), 300)); }
     // PWA: o'rnatish va oflayn qobiq
-    if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    if ('serviceWorker' in navigator && !window.Capacitor) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
     let deferredInstall = null;
     addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; document.getElementById('install-btn').classList.remove('hidden'); });
     window.installApp = async () => { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; document.getElementById('install-btn').classList.add('hidden'); };
