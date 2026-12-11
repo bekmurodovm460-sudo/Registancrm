@@ -147,7 +147,12 @@ async function bookFile(chatId: number, member: any, bookId: number, kind: 'pdf'
   if (b.premium && !isPaid(member, ms)) return membershipBlock(chatId);
   if (kind === 'audio') {
     const { count } = await admin.from('ka_book_parts').select('id', { count: 'exact', head: true }).eq('book_id', bookId);
-    if ((count || 0) > 1) return showParts(chatId, member, bookId);
+    if ((count || 0) > 1) {
+      // Birinchi tugallanmagan qismdan boshlanadi; hammasi tugagan bo'lsa — ro'yxat
+      const st = await partsState(member, bookId);
+      const cur = st.find(p => !p.passed);
+      return cur ? playPart(chatId, member, cur.id) : showParts(chatId, member, bookId);
+    }
   }
   await tg('sendChatAction', { chat_id: chatId, action: kind === 'audio' ? 'upload_voice' : 'upload_document' });
   const ok = kind === 'audio' ? await sendBookAudio(chatId, b) : await sendBookFile(chatId, b, kind);
@@ -188,12 +193,17 @@ async function partsState(member: any, bookId: number) {
     ? await admin.from('ka_attempts').select('test_id').eq('member_id', member.id).eq('passed', true).in('test_id', tids)
     : { data: [] as any[] };
   const passedTests = new Set((atts || []).map(a => a.test_id));
+  const { data: ls } = ids.length
+    ? await admin.from('ka_part_listens').select('part_id').eq('member_id', member.id).in('part_id', ids)
+    : { data: [] as any[] };
+  const listened = new Set((ls || []).map(l => l.part_id));
   const out: any[] = [];
   list.forEach((p, i) => {
     const test = testByPart.get(p.id) || null;
-    const passed = !!test && passedTests.has(test.id);
+    // Tugallangan: savol-javobi bor qism — testdan o'tilgan; yo'q qism — eshitilgan
+    const passed = test ? passedTests.has(test.id) : listened.has(p.id);
     const prev = out[i - 1];
-    const unlocked = i === 0 || !prev || !prev.test || prev.passed;
+    const unlocked = i === 0 || !prev || prev.passed;
     out.push({ ...p, idx: i, test, passed, unlocked });
   });
   return out;
@@ -209,7 +219,7 @@ async function showParts(chatId: number, member: any, bookId: number, messageId?
   const st = await partsState(member, bookId);
   const done = st.filter(p => p.passed).length;
   const rows: any[] = st.map(p => [{ text: `${p.passed ? '✅' : p.unlocked ? '▶️' : '🔒'} ${partLabel(p)}`.slice(0, 60), callback_data: `pa:${p.id}` }]);
-  const text = `🎧 <b>${esc(b.title)}</b>${b.author ? ` — ${esc(b.author)}` : ''}\n\nQismni tanlang. ▶️ — eshitish mumkin, ✅ — savol-javobdan o‘tilgan, 🔒 — oldingi qism savol-javobidan o‘tgach ochiladi.\nTugallangan: <b>${done}/${st.length}</b>`;
+  const text = `🎧 <b>${esc(b.title)}</b>${b.author ? ` — ${esc(b.author)}` : ''}\n\nQismni tanlang. ▶️ — eshitish mumkin, ✅ — savol-javobdan o‘tilgan, 🔒 — oldingi qism tugatilgach ochiladi (savol-javobdan o‘tish yoki eshitish).\nTugallangan: <b>${done}/${st.length}</b>`;
   if (messageId) {
     const r = await tg('editMessageText', { chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML', reply_markup: { inline_keyboard: rows } });
     if (r.ok) return;
@@ -238,6 +248,8 @@ async function playPart(chatId: number, member: any, partId: number) {
   const r = await tg('sendAudio', { chat_id: chatId, audio: part.file_id, caption, parse_mode: 'HTML' });
   if (!r.ok) return void send(chatId, '⚠️ Fayl yuborilmadi. Administratorga xabar berdik.');
   await admin.from('ka_book_opens').insert({ member_id: member.id, book_id: part.book_id, kind: 'audio' });
+  await admin.from('ka_part_listens').upsert({ member_id: member.id, part_id: partId });
+  if (!cur.test) cur.passed = true; // savol-javobsiz qism eshitilgach tugallangan
   const next = st[cur.idx + 1];
   const rows: any[] = [];
   if (cur.test && !cur.passed) rows.push([{ text: '📝 Savol-javobdan o‘tish', callback_data: `tq:${cur.id}` }]);
