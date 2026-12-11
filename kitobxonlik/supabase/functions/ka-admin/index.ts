@@ -4,7 +4,7 @@
 //  meeting_notify · broadcast · resend_cert · cron
 // =========================================================
 import {
-  admin, ACADEMY, callerStaff, cors, DEFAULT_MEMBERSHIP, esc, fmtDate, getSecret, getSetting, json, meetButton, notifyStaff,
+  admin, ACADEMY, authClient, callerStaff, cors, DEFAULT_MEMBERSHIP, esc, fmtDate, getSecret, getSetting, json, meetButton, notifyStaff,
   Membership, money, send, sha256Hex, sleep, SUPABASE_URL, tg, webhookSecret
 } from '../_shared/common.ts';
 import { gradeReview, publishContest, sendCertificate } from '../_shared/academy.ts';
@@ -168,7 +168,7 @@ async function codeLogin(raw: string) {
   if (!email) return json({ ok: false, error: 'Hisob topilmadi' }, 404);
   const { data: link, error: le } = await admin.auth.admin.generateLink({ type: 'magiclink', email });
   if (le || !link?.properties?.hashed_token) throw le || new Error('link');
-  const { data: ses, error: ve } = await admin.auth.verifyOtp({ type: 'magiclink', token_hash: link.properties.hashed_token });
+  const { data: ses, error: ve } = await authClient().auth.verifyOtp({ type: 'magiclink', token_hash: link.properties.hashed_token });
   if (ve || !ses?.session) throw ve || new Error('session');
   return json({ ok: true, access_token: ses.session.access_token, refresh_token: ses.session.refresh_token, name: st.full_name, role: st.role });
 }

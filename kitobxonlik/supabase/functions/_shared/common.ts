@@ -3,7 +3,9 @@ import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2.45.4';
 
 export const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 export const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-export const admin: SupabaseClient = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+export const admin: SupabaseClient = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+/** Sessiya o'rnatadigan auth amallari (verifyOtp) uchun alohida mijoz — umumiy `admin` mijozning service huquqi buzilmasin */
+export const authClient = () => createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 
 export const ACADEMY = 'Laylo Pardayeva Kitobxonlik Akademiyasi';
 
