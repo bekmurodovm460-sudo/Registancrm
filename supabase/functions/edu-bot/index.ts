@@ -79,6 +79,7 @@ const B_BELL = '🔔 Qo‘ng‘iroqchalar';
 const B_PRICE = '💲 Narx nazorati';
 const B_NEW = '🆕 Yangi talabalar';
 const B_MGR = '🎧 Menejerlar';
+const B_RB = '📦 REGBOOKS';
 const B_CANCEL = '❌ Bekor qilish';
 const B_SKIP = '⏭ O‘tkazib yuborish';
 
@@ -94,7 +95,7 @@ const MENU_FINANCE = persist([[B_DMY, B_P25], [B_FCALL, B_FPROM], [B_FDAY, B_FKP
 const MENU_MEDIA = persist([[B_DMY], [B_MEDIA, B_AI], [B_SCHED, B_PHONES]]);
 const MENU_TEACHER_BOOK = persist([[B_DMY], [B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
 // Bosh sahifadagi bosib tanlanadigan (inline) bo'limlar — rolga qarab
-const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT, chal: B_CHAL, daraja: B_LVT, kartochka: B_CARDS, dmy: B_DMY, dt: B_DT, xodim: B_HIRE, ketdi: B_LEAVE, p25: B_P25, avto: B_AC };
+const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT, chal: B_CHAL, daraja: B_LVT, kartochka: B_CARDS, dmy: B_DMY, dt: B_DT, xodim: B_HIRE, ketdi: B_LEAVE, p25: B_P25, avto: B_AC, regbooks: B_RB };
 const GO_ROWS: Record<string, string[][]> = {
   top: [['kirim', 'chiqim'], ['fcall', 'fday'], ['fprom', 'fkpi'], ['inkassa', 'inkchek'], ['xarajat'], ['bell', 'narx'], ['yangi', 'mgr'], ['davomat', 'xavf'], ['stat', 'jadval'], ['kitob', 'kitoblar'], ['nashriyot', 'ombor'], ['montaj', 'ai'], ['hisobot', 'raqam'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon'], ['admin']],
   senior: [['davomat', 'xavf'], ['yangi', 'mgr'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['jadval'], ['ombor', 'montaj'], ['ai', 'hisobot'], ['raqam'], ['bell', 'narx'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon']],
@@ -110,7 +111,7 @@ const SECTIONS: Record<string, { label: string; title: string; items: string[] }
   fin: { label: S_FIN, title: '💼 <b>Moliya</b> — kassa, qarzdorlar, to‘lov va’dalari, inkassa, xarajatlar, arenda, KPI', items: ['kirim', 'chiqim', 'p25', 'avto', 'fcall', 'fday', 'fprom', 'fkpi', 'qarz', 'qidir', 'kartochka', 'arenda', 'xarajat', 'inkassa', 'inkchek', 'narx'] },
   edu: { label: S_EDU, title: '🎓 <b>O‘quv jarayoni</b> — davomat, xavf ostidagilar, o‘qituvchilar, vazifalar, jadval, imtihon boti', items: ['davomat', 'xavf', 'ustoz', 'vazifa', 'jadval', 'bell', 'imtihon'] },
   sale: { label: S_SALE, title: '🎧 <b>Sotuv va lidlar</b> — yangi talabalar, menejerlar, lidlar, buyurtmalar, call center, vaucherlar', items: ['chal', 'yangi', 'mgr', 'lid', 'buyurtma', 'lidsorov', 'call', 'vaucher'] },
-  book: { label: S_BOOK, title: '📚 <b>Kitob va media</b> — kitob buyurtmalari, nashriyotlar, ombor, video montaj', items: ['kitob', 'kitoblar', 'daraja', 'nashriyot', 'ombor', 'montaj'] },
+  book: { label: S_BOOK, title: '📚 <b>Kitob va media</b> — kitob buyurtmalari, REGBOOKS, nashriyotlar, ombor, video montaj', items: ['kitob', 'kitoblar', 'regbooks', 'daraja', 'nashriyot', 'ombor', 'montaj'] },
   adm: { label: S_ADM, title: '⚙️ <b>Boshqaruv va hisobot</b> — hisobotlar, statistika, rollar va sozlamalar, AI, raqamlar', items: ['dt', 'xodim', 'ketdi', 'dmy', 'hisobot', 'stat', 'admin', 'ai', 'raqam'] }
 };
 const SECTION_ROLES = ['top', 'senior'];
@@ -3548,12 +3549,12 @@ const C = (command: string, description: string) => ({ command, description });
 const CMDS: Record<string, any[]> = {
   top: [C('start', '🏠 Bosh menyu'), C('davomat', '📅 Davomat — kelmaganlar va izohlar'), C('xavf', '⚠️ Xavf ostida — notcoming'),
     C('kirim', '💰 Kassaga kirim'), C('chiqim', '💸 Kassadan chiqim'), C('statistika', '📈 Aktiv o‘quvchilar va qarz'),
-    C('xarajat', '🧾 Xarajatlar — haftalik'), C('xarajat_oy', '🗓 Xarajatlar — oylik'), C('inkassa', '💵 Naqd inkassa — Juma bankka'), C('jadval', '🗓 Dars jadvali (PDF)'), C('kitoblar', '📚 Kitob buyurtmalari'), C('ombor', '📦 Kitoblar ombori'), C('montaj', '🎬 Video montaj'), C('ai', '🤖 AI yordamchi'), C('raqamlar', '📞 Kerakli raqamlar'), C('qarz', '🔴 Qarzdorlar'),
+    C('xarajat', '🧾 Xarajatlar — haftalik'), C('xarajat_oy', '🗓 Xarajatlar — oylik'), C('inkassa', '💵 Naqd inkassa — Juma bankka'), C('jadval', '🗓 Dars jadvali (PDF)'), C('kitoblar', '📚 Kitob buyurtmalari'), C('regbooks', '📦 REGBOOKS — kitob buyurtma'), C('ombor', '📦 Kitoblar ombori'), C('montaj', '🎬 Video montaj'), C('ai', '🤖 AI yordamchi'), C('raqamlar', '📞 Kerakli raqamlar'), C('qarz', '🔴 Qarzdorlar'),
     C('qidir', '🔍 O‘quvchini qidirish'), C('oqituvchilar', '👩‍🏫 O‘qituvchilar hisoboti va Excel'), C('yangilar', '🆕 Yangi talabalar'), C('menejerlar', '🎧 Menejerlar konversiyasi'), C('vazifalar', '📋 Ustozlar vazifalari'),
     C('lid', '➕ Yangi lid'), C('buyurtma', '📝 O‘quvchiga buyurtma'), C('lidsorov', '📥 Menga kelgan lid so‘rovlari'), C('vaucher', '🎟 Vaucherlar — kiritilishi kerak summa'), C('boshqaruv', '⚙️ Rollar, hisobot, sinxron'), C('akkaunt', '🔑 Edutizim akkauntim'), C('cancel', '❌ Bekor qilish')],
   senior: [C('start', '🏠 Bosh menyu'), C('davomat', '📅 Davomat — kelmaganlar va izohlar'), C('xavf', '⚠️ Xavf ostida — notcoming'),
     C('yangilar', '🆕 Yangi talabalar'), C('menejerlar', '🎧 Menejerlar konversiyasi'), C('statistika', '📈 Aktiv o‘quvchilar va qarz'),
-    C('xarajat', '🧾 Xarajatlar — haftalik'), C('xarajat_oy', '🗓 Xarajatlar — oylik'), C('inkassa', '💵 Naqd inkassa — Juma bankka'), C('jadval', '🗓 Dars jadvali (PDF)'), C('ombor', '📦 Kitoblar ombori'), C('raqamlar', '📞 Kerakli raqamlar'), C('qongiroq', '🔔 Kassa qo‘ng‘iroqchalari'), C('narx', '💲 Narx nazorati'),
+    C('xarajat', '🧾 Xarajatlar — haftalik'), C('xarajat_oy', '🗓 Xarajatlar — oylik'), C('inkassa', '💵 Naqd inkassa — Juma bankka'), C('jadval', '🗓 Dars jadvali (PDF)'), C('ombor', '📦 Kitoblar ombori'), C('regbooks', '📦 REGBOOKS — kitob buyurtma'), C('raqamlar', '📞 Kerakli raqamlar'), C('qongiroq', '🔔 Kassa qo‘ng‘iroqchalari'), C('narx', '💲 Narx nazorati'),
     C('qarz', '🔴 Qarzdorlar'), C('qidir', '🔍 O‘quvchini qidirish'), C('oqituvchilar', '👩‍🏫 O‘qituvchilar hisoboti va Excel'), C('vazifalar', '📋 Ustozlar vazifalari'),
     C('lid', '➕ Yangi lid'), C('buyurtma', '📝 O‘quvchiga buyurtma'), C('lidsorov', '📥 Menga kelgan lid so‘rovlari'), C('vaucher', '🎟 Vaucherlar — kiritilishi kerak summa'), C('akkaunt', '🔑 Edutizim akkauntim'), C('cancel', '❌ Bekor qilish')],
   service: [C('start', '🏠 Bosh menyu'), C('davomat', '📅 Davomat — kelmaganlar va izohlar'), C('xavf', '⚠️ Xavf ostida — notcoming'),
@@ -6849,11 +6850,271 @@ async function gfSubmit(chatId: number, F: FormDef, d: any, from: any) {
   await notifyTops(`<b>${F.title}</b> #${row?.id || '—'} · ${esc(who)}\n${ok ? '✅ Google Formaga yuborildi' : '⚠️ Formaga yuborilmadi — qo‘lda kiriting'}\n\n${gfSummary(F, d)}`, {}, chatId);
 }
 
+// ---------------------------------------------------------
+// 📦 REGBOOKS (@Regbooks_bot) — filial Telegram akkaunti orqali kitob buyurtma (regbooks funksiyasi)
+// Telegram'da bot boshqa botga yozolmaydi: akkaunt bir marta ulanadi (top menejer), REGBOOKS xabarlari va tugmalari shu yerda
+// ko'rinadi, bosilgan tugma/yozilgan matn shu akkaunt nomidan REGBOOKS'ga boradi. Kim nima qilgani — crm_regbooks_log.
+// ---------------------------------------------------------
+const RB_PHONE = '+998976592700';
+const RB_TTL = 15 * 60_000;
+const RB_API_HELP = `🔐 <b>REGBOOKS akkauntini ulash</b> — 1-qadam (bir marta)
+
+Serverdan Telegram'ga kirish uchun API kalit kerak:
+1) https://my.telegram.org saytiga <b>${RB_PHONE}</b> raqami bilan kiring (kod shu akkauntning Telegram'iga keladi)
+2) <b>API development tools</b> → forma:
+   • App title: <code>Registan CRM</code>
+   • Short name: <code>registancrm</code>
+   • Platform: <b>Other</b>
+3) <b>Create application</b> → chiqqan <b>App api_id</b> va <b>App api_hash</b> ni shu yerga <b>bitta xabarda</b> yozing:
+<code>1234567 0123456789abcdef0123456789abcdef</code>
+<i>Boshqa raqam bilan ulash kerak bo‘lsa, oxiriga raqamni qo‘shing.</i>
+
+🔒 Xabaringiz darhol o‘chiriladi, kalit faqat serverda saqlanadi.`;
+async function rbCall(action: string, body: Record<string, unknown> = {}): Promise<any> {
+  try {
+    const r = await fetch(`${SUPABASE_URL}/functions/v1/regbooks`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') }, body: JSON.stringify({ action, ...body })
+    });
+    return await r.json().catch(() => ({ ok: false, error: `REGBOOKS xizmati javob bermadi (HTTP ${r.status})` }));
+  } catch (e) { return { ok: false, error: String((e as Error)?.message || e) }; }
+}
+const rbWho = (from: any) => [from?.first_name, from?.last_name].filter(Boolean).join(' ') || from?.username || String(from?.id || '');
+const rbIn = (msgs: any[] = []) => msgs.filter((m: any) => !m.out).map((m: any) => ({ dir: 'in' as const, kind: m.media || 'text', text: m.text || (m.file ? '📎 ' + m.file : ''), msg_id: m.id }));
+async function rbLog(from: any, rows: { dir: 'out' | 'in'; kind: string; text: string; msg_id?: number | null }[]) {
+  const recs = rows.map(r => ({ by_tg: from?.id ?? null, by_name: from ? rbWho(from) : null, dir: r.dir, kind: r.kind, text: String(r.text || '').slice(0, 4000), msg_id: r.msg_id ?? null }));
+  const ins = recs.filter(r => r.msg_id == null), up = recs.filter(r => r.msg_id != null);
+  if (ins.length) { const { error } = await admin.from('crm_regbooks_log').insert(ins); if (error) console.error('rbLog', error.message); }
+  if (up.length) { const { error } = await admin.from('crm_regbooks_log').upsert(up, { onConflict: 'msg_id', ignoreDuplicates: true }); if (error) console.error('rbLog', error.message); }
+}
+const rbTouch = (chatId: number) => setSession(chatId, 'rb', { at: Date.now() });
+const rbDel = async (chatId: number, m: any) => { if (m?.message_id) await tg(await token(), 'deleteMessage', { chat_id: chatId, message_id: m.message_id }).catch(() => {}); };
+const rbCtl = () => [ib('🔄 Yangilash', 'rb:r'), ib('🏠 Boshiga', 'rb:s'), ib('✖️ Chiqish', 'rb:x')];
+const rbUnb64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const rbMediaNote = (m: any) => m.media === 'doc' ? `\n📎 <b>${esc(m.file || 'Fayl')}</b>` : m.media === 'contact' ? '\n📇 Kontakt' : m.media === 'invoice' ? '\n🧾 To‘lov (hisob-faktura)' : m.media === 'other' ? '\n📎 Media' : '';
+// REGBOOKS tugmalari → bizning inline tugmalar (url — to'g'ridan-to'g'ri, qolgani rb:c orqali akkaunt nomidan bosiladi)
+function rbKb(m: any) {
+  const rows: any[][] = [];
+  (m.inline || []).forEach((row: any[], ri: number) => rows.push(row.map((b: any, ci: number) => b.kind === 'url' && /^(https?|tg):\/\//i.test(b.url || '')
+    ? { text: b.text || '🔗', url: b.url }
+    : ib(((b.kind === 'web' ? '🌐 ' : b.kind === 'copy' ? '📋 ' : '') + (b.text || '·')).slice(0, 60), `rb:c:${m.id}:${ri}:${ci}`))));
+  (m.keyboard || []).forEach((row: any[], ri: number) => rows.push(row.map((b: any, ci: number) => ib(('⌨️ ' + (b.kind === 'phone' ? '📱 ' : '') + (b.text || '·')).slice(0, 60), `rb:c:${m.id}:${ri}:${ci}`))));
+  return rows;
+}
+const rbKbRows = (kb: any) => (kb?.rows || []).map((row: any[], ri: number) => row.map((b: any, ci: number) => ib(('⌨️ ' + (b.kind === 'phone' ? '📱 ' : '') + (b.text || '·')).slice(0, 60), `rb:c:${kb.id}:${ri}:${ci}`)));
+// Xabarlarni ko'rsatish: rasmlar (kitob muqovalari) bilan; oxirgisiga faol klaviatura va boshqaruv qatori
+async function rbRender(chatId: number, msgs: any[], photos: Record<string, string> = {}, kb: any = null, history = false) {
+  const shown = (msgs || []).filter((m: any) => history || !m.out);
+  if (!shown.length) {
+    return void send(chatId, '📭 REGBOOKS hali javob bermadi. Birozdan keyin 🔄 <b>Yangilash</b> ni bosing.', { reply_markup: { inline_keyboard: [...rbKbRows(kb), rbCtl()] } });
+  }
+  for (let i = 0; i < shown.length; i++) {
+    const m = shown[i], last = i === shown.length - 1;
+    const rows = m.out ? [] : rbKb(m);
+    if (m.media === 'doc' && !m.out) rows.unshift([ib('⬇️ Faylni olish', `rb:f:${m.id}`)]);
+    if (last) { if (kb && kb.id !== m.id) rows.push(...rbKbRows(kb)); rows.push(rbCtl()); }
+    const body = ((m.out ? '➡️ <i>Siz:</i> ' : '') + esc(m.text) + rbMediaNote(m)).slice(0, 4000);
+    const markup = rows.length ? { inline_keyboard: rows } : undefined;
+    const ph = photos?.[String(m.id)];
+    if (ph) {
+      const fits = body.length <= 1000;
+      const f = new FormData();
+      f.append('chat_id', String(chatId));
+      f.append('photo', new Blob([rbUnb64(ph) as BlobPart], { type: 'image/jpeg' }), 'regbooks.jpg');
+      if (fits && body) { f.append('caption', body); f.append('parse_mode', 'HTML'); }
+      if (fits && markup) f.append('reply_markup', JSON.stringify(markup));
+      const r = await tg(await token(), 'sendPhoto', f).catch(() => null);
+      if (r?.ok && fits) continue;
+    }
+    if (body.trim() || markup) await send(chatId, body.trim() || (m.media === 'photo' ? '🖼' : '·'), markup ? { reply_markup: markup } : {});
+  }
+}
+async function rbFail(chatId: number, r: any) {
+  if (r?.needLogin) return rbNotConnected(chatId, r.error);
+  if (r?.stale) return void send(chatId, '♻️ ' + esc(r.error || 'Xabar o‘zgargan'), { reply_markup: { inline_keyboard: [[ib('🔄 Yangilash', 'rb:r')]] } });
+  return void send(chatId, '⚠️ ' + esc(r?.error || 'REGBOOKS bilan bog‘lanib bo‘lmadi'), { reply_markup: { inline_keyboard: [[ib('🔄 Qayta urinish', 'rb:r'), ib('✖️ Chiqish', 'rb:x')]] } });
+}
+async function rbNotConnected(chatId: number, err?: string) {
+  const top = role() === 'top';
+  await setSession(chatId, null);
+  return void send(chatId, `📦 <b>REGBOOKS</b> — @Regbooks_bot orqali kitob buyurtma\n\n${err ? '⚠️ ' + esc(err) + '\n\n' : ''}🔌 Filial Telegram akkaunti (<b>${RB_PHONE}</b>) hali ulanmagan.\nTelegram'da bot boshqa botga yozolmaydi — shuning uchun buyurtma shu akkaunt nomidan yuboriladi.${top ? '\n\n👇 Ulash bir marta qilinadi (~2 daqiqa).' : '\n\nUlashni top menejer bajaradi.'}`, { reply_markup: top ? { inline_keyboard: [[ib('🔐 Akkauntni ulash', 'rb:login')]] } : menu() });
+}
+async function rbOpen(chatId: number, from: any) {
+  await typing(chatId);
+  const st = await rbCall('status');
+  if (!st?.ok) return rbFail(chatId, st);
+  if (!st.connected) return rbNotConnected(chatId);
+  await rbTouch(chatId);
+  await send(chatId, `📦 <b>REGBOOKS</b> — kitob buyurtma (@Regbooks_bot)\n👤 Akkaunt: <b>${esc(st.me?.name || '')}</b>${st.me?.phone ? ' · ' + esc(st.me.phone) : ''}\n\nQuyidagi tugmalarni bosing yoki matn / rasm (masalan to‘lov cheki) yuboring — hammasi shu akkaunt nomidan REGBOOKS'ga boradi.\n<i>15 daqiqa harakatsiz qolsa rejim o‘chadi. Chiqish: ✖️ yoki “🏠 Bosh menyu”.</i>`, { reply_markup: { inline_keyboard: [[ib('📜 Oxirgi xabarlar va kim nima qildi', 'rb:log')], ...(role() === 'top' ? [[ib('⚙️ Akkaunt', 'rb:acc')]] : [])] } });
+  const h = await rbCall('history', { limit: 3, photos: true });
+  if (!h?.ok) return rbFail(chatId, h);
+  if (!(h.msgs || []).length) return rbSend(chatId, '/start', from);
+  await rbRender(chatId, h.msgs, h.photos || {}, h.kb, true);
+}
+async function rbSend(chatId: number, text: string, from: any) {
+  await typing(chatId);
+  const r = await rbCall('send', { text });
+  await rbTouch(chatId);
+  if (!r?.ok) return rbFail(chatId, r);
+  await rbLog(from, [{ dir: 'out', kind: 'text', text }, ...rbIn(r.msgs)]);
+  await rbRender(chatId, r.msgs || [], r.photos || {}, r.kb);
+}
+async function rbEdit(chatId: number, qm: any, m: any, kb: any, withCtl: boolean) {
+  if (!qm?.message_id) return false;
+  const rows = rbKb(m);
+  if (m.media === 'doc') rows.unshift([ib('⬇️ Faylni olish', `rb:f:${m.id}`)]);
+  if (withCtl) { if (kb && kb.id !== m.id) rows.push(...rbKbRows(kb)); rows.push(rbCtl()); }
+  const body = (esc(m.text) + rbMediaNote(m)).slice(0, 4000) || '·';
+  const cap = !!(qm.photo || qm.caption !== undefined);
+  if (cap && body.length > 1000) return false;
+  const r = await tg(await token(), cap ? 'editMessageCaption' : 'editMessageText', { chat_id: chatId, message_id: qm.message_id, ...(cap ? { caption: body } : { text: body, disable_web_page_preview: true }), parse_mode: 'HTML', reply_markup: { inline_keyboard: rows } }).catch(() => null);
+  return !!r?.ok || /not modified/i.test(String(r?.description || ''));
+}
+async function rbPress(chatId: number, q: any, msgId: number, row: number, col: number) {
+  await typing(chatId);
+  const r = await rbCall('press', { msgId, row, col });
+  await rbTouch(chatId);
+  if (!r?.ok) return rbFail(chatId, r);
+  const outs = [r.pressed && { dir: 'out' as const, kind: 'press', text: r.pressed }, r.sentText && { dir: 'out' as const, kind: 'text', text: r.sentText }].filter(Boolean) as any[];
+  await rbLog(q.from, [...outs, ...rbIn([...(r.msgs || []), ...(r.edited ? [r.edited] : [])])]);
+  if (r.url) await send(chatId, r.web ? '🌐 REGBOOKS veb-ilovasi — tugma orqali oching:' : '🔗 Havola:', { reply_markup: { inline_keyboard: [[{ text: r.web ? '🌐 Ochish' : '🔗 Ochish', url: r.url }]] } });
+  if (r.copy) await send(chatId, `📋 <code>${esc(r.copy)}</code>`);
+  if (r.answer) await send(chatId, (r.alert ? '⚠️ ' : '💬 ') + esc(r.answer));
+  const news = r.msgs || [];
+  if (r.edited && !(await rbEdit(chatId, q.message, r.edited, r.kb, !news.length))) news.unshift(r.edited);
+  if (news.length) await rbRender(chatId, news, r.photos || {}, r.kb);
+  else if (!r.edited && !r.url && !r.copy && !r.answer) await rbRender(chatId, [], {}, r.kb);
+}
+async function rbFile(chatId: number, m: any) {
+  const ph = m.photo ? m.photo[m.photo.length - 1] : null, doc = m.document;
+  if (Number(ph?.file_size || doc?.file_size || 0) > 5_000_000) return void send(chatId, '⚠️ Fayl 5 MB dan katta — kichikroq yuboring.');
+  await typing(chatId);
+  const bytes = await tgFileBytes(ph?.file_id || doc?.file_id);
+  if (!bytes) return void send(chatId, '⚠️ Faylni olib bo‘lmadi.');
+  const r = await rbCall('sendFile', { b64: b64(bytes), kind: ph ? 'photo' : 'doc', name: ph ? 'rasm.jpg' : (doc?.file_name || 'fayl'), caption: String(m.caption || '') });
+  await rbTouch(chatId);
+  if (!r?.ok) return rbFail(chatId, r);
+  await rbLog(m.from, [{ dir: 'out', kind: ph ? 'photo' : 'doc', text: String(m.caption || doc?.file_name || '🖼 rasm') }, ...rbIn(r.msgs)]);
+  await send(chatId, ph ? '🖼 Rasm REGBOOKS’ga yuborildi.' : '📎 Fayl REGBOOKS’ga yuborildi.');
+  await rbRender(chatId, r.msgs || [], r.photos || {}, r.kb);
+}
+async function rbGetFile(chatId: number, msgId: number) {
+  await typing(chatId);
+  const r = await rbCall('file', { msgId });
+  if (!r?.ok) return rbFail(chatId, r);
+  const f = new FormData();
+  f.append('chat_id', String(chatId));
+  f.append('document', new Blob([rbUnb64(r.b64) as BlobPart], { type: r.mime || 'application/octet-stream' }), r.name || 'regbooks');
+  const res = await tg(await token(), 'sendDocument', f).catch(() => null);
+  if (!res?.ok) await send(chatId, '⚠️ Faylni yuborib bo‘lmadi.');
+}
+async function rbHistory(chatId: number) {
+  await typing(chatId);
+  const [h, lg] = await Promise.all([rbCall('history', { limit: 10 }), admin.from('crm_regbooks_log').select('at,by_name,kind,text').eq('dir', 'out').order('at', { ascending: false }).limit(10)]);
+  if (!h?.ok) return rbFail(chatId, h);
+  const t = (d: number) => new Date(d * 1000).toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const lines = (h.msgs || []).map((m: any) => `${m.out ? '➡️' : '⬅️'} <i>${t(m.date)}</i> ${esc(String(m.text || (m.file ? '📎 ' + m.file : m.media ? '🖼' : '')).replace(/\s+/g, ' ').slice(0, 160))}`);
+  const who = (lg.data || []).map((x: any) => `• <i>${new Date(x.at).toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</i> <b>${esc(x.by_name || '—')}</b>: ${x.kind === 'press' ? '🔘 ' : ''}${esc(String(x.text || '').replace(/\s+/g, ' ').slice(0, 80))}`);
+  await send(chatId, `📜 <b>REGBOOKS — oxirgi xabarlar</b>\n${lines.join('\n') || '—'}\n\n👤 <b>Kim nima qildi</b> (CRM orqali)\n${who.join('\n') || '—'}`, { reply_markup: { inline_keyboard: [rbCtl()] } });
+}
+async function rbAccount(chatId: number) {
+  await typing(chatId);
+  const st = await rbCall('status');
+  if (!st?.ok) return rbFail(chatId, st);
+  if (!st.connected) return rbNotConnected(chatId);
+  await send(chatId, `⚙️ <b>REGBOOKS akkaunti</b>\n👤 ${esc(st.me?.name || '')}${st.me?.username ? ' (@' + esc(st.me.username) + ')' : ''}\n📱 ${esc(st.me?.phone || '')}\n\n<i>Telegram → Sozlamalar → Qurilmalar ro‘yxatida “Registan CRM” ko‘rinadi — o‘sha yerdan ham uzish mumkin.</i>`, { reply_markup: { inline_keyboard: [[ib('🔑 API kalitni almashtirish', 'rb:api')], [ib('🔌 Akkauntni uzish', 'rb:out')], [ib('⬅️ REGBOOKS', 'rb:r')]] } });
+}
+async function rbLoginStart(chatId: number) {
+  await typing(chatId);
+  const st = await rbCall('status');
+  if (st?.connected) return rbAccount(chatId);
+  if (st?.hasApi) return rbAskCode(chatId, {});
+  await setSession(chatId, 'rb_api', {});
+  return void send(chatId, RB_API_HELP, { reply_markup: CANCEL_KB });
+}
+async function rbAskCode(chatId: number, api: { apiId?: number; apiHash?: string; phone?: string }) {
+  await typing(chatId);
+  const phone = api.phone || RB_PHONE;
+  const r = await rbCall('loginStart', { ...api, phone });
+  if (!r?.ok) {
+    await setSession(chatId, 'rb_api', {});
+    return void send(chatId, `⚠️ ${esc(r?.error || 'Kod yuborilmadi')}\n\n<b>api_id</b> va <b>api_hash</b> ni qaytadan yuboring (yoki ❌ Bekor qilish).`, { reply_markup: CANCEL_KB });
+  }
+  await setSession(chatId, 'rb_code', { phone });
+  return void send(chatId, `🔐 2-qadam: <b>${esc(phone)}</b> akkauntining Telegram ilovasiga (rasmiy “Telegram” chatiga) tasdiqlash kodi yuborildi${r.viaApp ? '' : ' (SMS orqali)'}.\n\n✍️ Kodni <b>raqamlar orasida bo‘sh joy bilan</b> yozing, masalan: <code>1 2 3 4 5</code>\n<i>Bo‘sh joysiz yuborilsa, Telegram kodni “tarqatilgan” deb bekor qiladi.</i>\n🔒 Xabaringiz darhol o‘chiriladi.`, { reply_markup: CANCEL_KB });
+}
+async function rbConnected(chatId: number, info: any, from: any) {
+  await send(chatId, `✅ <b>REGBOOKS akkaunti ulandi</b>\n👤 ${esc(info?.name || '')}${info?.phone ? ' · ' + esc(info.phone) : ''}\n\nEndi “📚 Kitob va media → 📦 REGBOOKS” orqali kitob buyurtma qilish mumkin.\n<i>Telegram → Sozlamalar → Qurilmalar ro‘yxatida “Registan CRM” ko‘rinadi.</i>`, { reply_markup: menu() });
+  await notifyOthers(`🔐 <b>${esc(rbWho(from))}</b> REGBOOKS akkauntini ulab qo‘ydi (${esc(info?.phone || '')}). Kitob buyurtma: 📚 Kitob va media → 📦 REGBOOKS`, from?.id);
+  return rbOpen(chatId, from);
+}
+// Sessiya qadamlari: rb_api / rb_code / rb_pass (ulash, faqat top) va rb (REGBOOKS bilan yozishma rejimi)
+async function rbStep(chatId: number, s: Session, m: any, text: string): Promise<boolean> {
+  const r = role();
+  if (s.step === 'rb_api' || s.step === 'rb_code' || s.step === 'rb_pass') {
+    if (r !== 'top') return false;
+    await rbDel(chatId, m);
+    if (s.step === 'rb_api') {
+      const mm = /(\d{4,12})\D+?([0-9a-f]{32})(?:\D+?(\+?\d[\d\s()-]{8,}))?/i.exec(text);
+      if (!mm) { await send(chatId, '❓ Format: <code>api_id api_hash</code>\nMasalan: <code>1234567 0123456789abcdef0123456789abcdef</code>', { reply_markup: CANCEL_KB }); return true; }
+      const phone = mm[3] ? normPhone(mm[3]) : null;
+      await send(chatId, '🔒 Kalit qabul qilindi (xabaringiz o‘chirildi).');
+      await rbAskCode(chatId, { apiId: Number(mm[1]), apiHash: mm[2].toLowerCase(), ...(phone ? { phone } : {}) });
+      return true;
+    }
+    await typing(chatId);
+    const res = s.step === 'rb_code'
+      ? await (async () => { const code = text.replace(/\D/g, ''); return code.length >= 5 && code.length <= 6 ? rbCall('loginCode', { code }) : { ok: false, error: 'Kod 5 xonali bo‘ladi. Masalan: 1 2 3 4 5' }; })()
+      : await rbCall('loginPassword', { password: String(m.text || '') });
+    if (res?.ok) { await setSession(chatId, null); await rbConnected(chatId, res.me, m.from); return true; }
+    if (res?.needPassword) {
+      await setSession(chatId, 'rb_pass', {});
+      await send(chatId, `🔑 3-qadam: akkauntda <b>ikki bosqichli parol (2FA)</b> yoqilgan.${res.hint ? `\nMaslahat: <i>${esc(res.hint)}</i>` : ''}\n\nParolni yozing — xabar darhol o‘chiriladi.`, { reply_markup: CANCEL_KB });
+      return true;
+    }
+    if (res?.expired) { await setSession(chatId, null); await send(chatId, '⌛ ' + esc(res.error || 'Kod eskirgan'), { reply_markup: { inline_keyboard: [[ib('🔁 Yangi kod so‘rash', 'rb:login')]] } }); return true; }
+    await send(chatId, `⚠️ ${esc(res?.error || 'Xatolik')}\n${s.step === 'rb_code' ? 'Kodni qaytadan yozing (bo‘sh joy bilan).' : 'Parolni qaytadan yozing.'}`, { reply_markup: CANCEL_KB });
+    return true;
+  }
+  if (s.step !== 'rb' || !['top', 'senior'].includes(r)) return false;
+  if (Date.now() - Number(s.data?.at || 0) > RB_TTL) { await setSession(chatId, null); return false; }
+  if (m.photo || m.document) { await rbFile(chatId, m); return true; }
+  if (!text) return false;
+  await rbSend(chatId, text, m.from);
+  return true;
+}
+async function rbCallback(chatId: number, data: string, q: any) {
+  const top = role() === 'top';
+  const [, act, a, b, c] = data.split(':');
+  if (['login', 'api', 'acc', 'out', 'outy'].includes(act) && !top) return void send(chatId, '⛔ Bu amal faqat top menejer uchun.');
+  if (act === 'login') return rbLoginStart(chatId);
+  if (act === 'api') { await setSession(chatId, 'rb_api', {}); return void send(chatId, RB_API_HELP, { reply_markup: CANCEL_KB }); }
+  if (act === 'acc') return rbAccount(chatId);
+  if (act === 'out') return void send(chatId, '🔌 REGBOOKS akkauntini CRM’dan uzamizmi?\n<i>Telegram akkauntining o‘zi o‘chmaydi — faqat serverdagi ulanish.</i>', { reply_markup: { inline_keyboard: [[ib('✅ Ha, uzish', 'rb:outy'), ib('❌ Yo‘q', 'rb:acc')]] } });
+  if (act === 'outy') {
+    const res = await rbCall('logout');
+    await setSession(chatId, null);
+    await send(chatId, res?.ok ? '🔌 REGBOOKS akkaunti uzildi.' : '⚠️ ' + esc(res?.error || 'Uzib bo‘lmadi'), { reply_markup: menu() });
+    if (res?.ok) await notifyOthers(`🔌 <b>${esc(rbWho(q.from))}</b> REGBOOKS akkauntini uzdi.`, q.from?.id);
+    return;
+  }
+  if (act === 'x') { await setSession(chatId, null); return void send(chatId, '✖️ REGBOOKS rejimidan chiqildi.', { reply_markup: menu() }); }
+  if (act === 'log') return rbHistory(chatId);
+  if (act === 'f') return rbGetFile(chatId, Number(a));
+  await rbTouch(chatId);
+  if (act === 'r') {
+    await typing(chatId);
+    const h = await rbCall('history', { limit: 3, photos: true });
+    return h?.ok ? rbRender(chatId, h.msgs || [], h.photos || {}, h.kb, true) : rbFail(chatId, h);
+  }
+  if (act === 's') return rbSend(chatId, '/start', q.from);
+  if (act === 'c') return rbPress(chatId, q, Number(a), Number(b), Number(c));
+}
+
 const ACCESS: Record<string, Role[]> = {
   // matn tugmalari
   [B_IN]: ['top'], [B_OUT]: ['top'], [B_STATS]: ['top', 'senior'], [B_EXP]: ['top', 'senior'], [B_INK]: ['top', 'senior'], [B_INKD]: ['top', 'senior'], [B_SCHED]: ['top', 'senior', 'service', 'teacher', 'media'], [B_PHONES]: ['top', 'senior', 'service', 'teacher', 'media'], [B_BOOK]: ['teacher', 'top'], [B_BOOKS]: ['top'], [B_PUB]: ['top'], [B_STOCK]: ['top', 'senior'], [B_MEDIA]: ['top', 'senior', 'media'], [B_REPORTS]: ['top', 'senior'], [B_AI]: ['top', 'senior', 'service', 'teacher', 'media'], [B_TEACH]: ['top', 'senior'], [B_TASKS]: ['top', 'senior'], [B_ADMIN]: ['top'], [B_BELL]: ['top', 'senior'], [B_PRICE]: ['top', 'senior'], [B_NEW]: ['top', 'senior', 'service'], [B_MGR]: ['top', 'senior'],
   [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_RENT]: ['top', 'senior', 'finance'], [B_CHAL]: ['top', 'senior', 'service'], [B_LVT]: ['top', 'senior'], [B_CARDS]: ['top', 'senior', 'finance'], [B_DMY]: ['finance', 'service', 'teacher', 'senior', 'media'], [B_DT]: ['top', 'senior'], [B_HIRE]: ['top', 'senior', 'service'], [B_LEAVE]: ['top', 'senior', 'service'], [B_P25]: ['top', 'senior', 'finance'], [B_AC]: ['top', 'senior', 'finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior'],
-  [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher'], [B_PDF]: ['teacher']
+  [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher'], [B_PDF]: ['teacher'], [B_RB]: ['top', 'senior']
 };
 function cbAllowed(data: string, r: Role) {
   const p = data.split(':')[0];
@@ -7001,6 +7262,7 @@ async function onMessage(m: any) {
   if (isTop && (text === B_BOOK || cmd === '/kitob')) return bookPickTeacher(chatId);
   if (isTop && (text === B_BOOKS || cmd === '/kitoblar')) return bookOrdersTop(chatId);
   if (isTop && (text === B_PUB || cmd === '/nashriyotlar')) return pubsView(chatId);
+  if (isMgr && (text === B_RB || cmd === '/regbooks')) { await setSession(chatId, null); return rbOpen(chatId, m.from); }
   if (isMgr && (text === B_STOCK || cmd === '/ombor')) { await setSession(chatId, null); return stockView(chatId); }
   if (isMgr && (text === B_TEACH || cmd === '/oqituvchilar')) return teachersView(chatId, 'm');
   if (isMgr && (text === B_TASKS || cmd === '/vazifalar')) return tasksTop(chatId);
@@ -7041,6 +7303,7 @@ async function onMessage(m: any) {
   if (isStaff && (text === B_HIRE || cmd === '/xodim')) return gfStart(chatId, 'hire');
   if (isStaff && (text === B_LEAVE || cmd === '/ketdi')) return gfStart(chatId, 'leave');
   const s = await getSession(chatId);
+  if (/^rb(_|$)/.test(String(s.step || '')) && await rbStep(chatId, s, m, text)) return;
   if ((s.step === 'gform' || s.step === 'hire') && isStaff) return gfAnswer(chatId, s.data, text, m);
   // ovozli xabar, ochiq qadam yo'q — AI yordamchiga savol sifatida
   if (m._voice && !s.step) { await setSession(chatId, 'ai', {}); return aiAsk(chatId, text, m.from, true); }
@@ -7281,6 +7544,7 @@ async function onCallback(q: any) {
   if (data.startsWith('dt:')) return dtCallback(chatId, data, s, q.from);
   if (data.startsWith('aq:')) return acCallback(chatId, data, s, q.from);
   if (data.startsWith('p25:')) return p25Callback(chatId, data);
+  if (data.startsWith('rb:')) return rbCallback(chatId, data, q);
   if (data === 'x') { await setSession(chatId, null); return void send(chatId, '❌ Bekor qilindi.', { reply_markup: menu() }); }
   // Bosh sahifa tugmalari → xuddi menyu tugmasi bosilgandek
   if (data === 'bkf:get' || data === 'bkf:new') return booksLinkSend(chatId, data === 'bkf:new');

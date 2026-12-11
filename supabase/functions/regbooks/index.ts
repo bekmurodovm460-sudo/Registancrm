@@ -3,7 +3,8 @@
 // FAQAT @Regbooks_bot bilan yozishamiz: xabar yuborish, tugma bosish, oxirgi xabarlarni o'qish. Boshqa chatlar o'qilmaydi.
 // Faqat ichki chaqiruv (x-cron-secret) — markaz boti (edu-bot).
 // Amallar: status · ping · loginStart {apiId?, apiHash?, phone} · loginCode {code} · loginPassword {password} · logout
-//          history {limit, photos} · send {text} · press {msgId, row, col} · contact
+//          history {limit, photos} · send {text} · press {msgId, row, col} · contact · sendFile {b64, kind, name, caption} · file {msgId}
+// Har javobda kb — REGBOOKS'ning hozir faol pastki klaviaturasi ({id, rows}) yoki null.
 import { cryptoFix } from './cryptofix.ts'; // teleproto'dan oldin — serverda yo'q shifrlarni chetlatadi
 import { admin, getSecret, json } from '../_shared/common.ts';
 import { Api, TelegramClient } from 'npm:teleproto@1.236.0';
@@ -13,6 +14,7 @@ import { tpFix } from './tpfix.ts'; // gzip javoblar (fflate zaxira) va crc32
 import { Logger } from 'npm:teleproto@1.236.0/extensions';
 import { ConnectionTCPFull, ConnectionTCPIntermediate, ConnectionTCPObfuscated } from 'npm:teleproto@1.236.0/network/connection';
 import net from 'node:net';
+import { Buffer } from 'node:buffer';
 
 const CONNS: Record<string, any> = { full: ConnectionTCPFull, int: ConnectionTCPIntermediate, obf: ConnectionTCPObfuscated };
 // Diagnostika uchun: teleproto loglarini yig'ib oladi
@@ -164,6 +166,16 @@ async function finish(c: any) {
   const me: any = await c.getMe();
   return { ok: true, me: meOf(me) };
 }
+// Pastki klaviatura (ReplyKeyboardMarkup) keyingi xabarlarda ham saqlanadi — oxirgisini topamiz
+async function activeKb(c: any, p: any) {
+  for (const m of [...(await c.getMessages(p, { limit: 15 }))]) {
+    if (m.out) continue;
+    const s = ser(m);
+    if (s.hideKb) return null;
+    if (s.keyboard.length) return { id: s.id, rows: s.keyboard };
+  }
+  return null;
+}
 const meOf = (u: any) => ({ name: [u?.firstName, u?.lastName].filter(Boolean).join(' '), username: u?.username || '', phone: u?.phone ? '+' + String(u.phone).replace(/^\+/, '') : '' });
 
 Deno.serve(async req => {
@@ -239,28 +251,48 @@ Deno.serve(async req => {
         await Promise.all([put(K.sess, ''), put(K.login, ''), put(K.peer, '')]);
         return json({ ok: true });
       }
-      case 'history': case 'send': case 'press': case 'contact': {
+      case 'history': case 'send': case 'press': case 'contact': case 'sendFile': case 'file': {
         const sess = await getSecret(K.sess);
         if (!sess) return json({ ok: false, needLogin: true, error: 'REGBOOKS akkaunti ulanmagan' });
         c = await connect(sess);
         const p = await peerOf(c);
         if (b.action === 'history') {
           const list = [...(await c.getMessages(p, { limit: Math.min(20, Number(b.limit) || 5) }))].reverse();
-          return json({ ok: true, msgs: list.map(ser), photos: b.photos ? await photos(c, list.filter((m: any) => !m.out)) : {} });
+          return json({ ok: true, msgs: list.map(ser), photos: b.photos ? await photos(c, list.filter((m: any) => !m.out)) : {}, kb: await activeKb(c, p) });
         }
         if (b.action === 'send') {
           const text = String(b.text || '').trim().slice(0, 4000);
           if (!text) return json({ ok: false, error: 'Bo‘sh xabar' });
           const sent: any = await c.sendMessage(p, { message: text });
           const { got } = await waitReply(c, p, sent.id);
-          return json({ ok: true, sent: sent.id, msgs: got.map(ser), photos: await photos(c, got) });
+          return json({ ok: true, sent: sent.id, msgs: got.map(ser), photos: await photos(c, got), kb: await activeKb(c, p) });
+        }
+        if (b.action === 'sendFile') {
+          const buf: any = Buffer.from(String(b.b64 || ''), 'base64');
+          if (!buf.length || buf.length > 5_000_000) return json({ ok: false, error: 'Fayl hajmi 5 MB gacha bo‘lishi kerak' });
+          const photo = b.kind === 'photo';
+          buf.name = (String(b.name || (photo ? 'rasm.jpg' : 'fayl.bin')).replace(/[^\w.\-]+/g, '_').slice(-80)) || 'fayl.bin';
+          if (photo && !/\.(jpe?g|png|webp)$/i.test(buf.name)) buf.name += '.jpg';
+          const sent: any = await c.sendFile(p, { file: buf, caption: String(b.caption || '').slice(0, 1000), forceDocument: !photo, workers: 1 } as any);
+          const { got } = await waitReply(c, p, sent.id);
+          return json({ ok: true, sent: sent.id, msgs: got.map(ser), photos: await photos(c, got), kb: await activeKb(c, p) });
+        }
+        if (b.action === 'file') {
+          const [fm]: any = await c.getMessages(p, { ids: Number(b.msgId) });
+          if (!fm?.media || fm.out) return json({ ok: false, error: 'Fayl topilmadi' });
+          const size = Number(fm.media.document?.size || 0);
+          if (size > 5_000_000) return json({ ok: false, error: 'Fayl 5 MB dan katta — REGBOOKS ilovasining o‘zidan oling' });
+          const buf: any = await c.downloadMedia(fm, {});
+          if (!buf?.length) return json({ ok: false, error: 'Faylni yuklab bo‘lmadi' });
+          const isPhoto = fm.media.className === 'MessageMediaPhoto';
+          return json({ ok: true, name: ser(fm).file || (isPhoto ? `regbooks_${fm.id}.jpg` : `regbooks_${fm.id}`), mime: isPhoto ? 'image/jpeg' : String(fm.media.document?.mimeType || 'application/octet-stream'), b64: Buffer.from(buf).toString('base64') });
         }
         const top = (await c.getMessages(p, { limit: 1 }))[0]?.id || 0;
         if (b.action === 'contact') {
           const me: any = await c.getMe();
           await c.invoke(new Api.messages.SendMedia({ peer: p, message: '', media: new Api.InputMediaContact({ phoneNumber: String(me.phone || ''), firstName: me.firstName || 'Registan', lastName: me.lastName || '', vcard: '' }) }));
           const { got } = await waitReply(c, p, top);
-          return json({ ok: true, msgs: got.map(ser), photos: await photos(c, got) });
+          return json({ ok: true, msgs: got.map(ser), photos: await photos(c, got), kb: await activeKb(c, p) });
         }
         // press: inline tugma (callback/url/web) yoki pastki klaviatura tugmasi (matn/telefon)
         const [m]: any = await c.getMessages(p, { ids: Number(b.msgId) });
@@ -280,19 +312,19 @@ Deno.serve(async req => {
             const me: any = await c.getMe();
             await c.invoke(new Api.messages.SendMedia({ peer: p, message: '', media: new Api.InputMediaContact({ phoneNumber: String(me.phone || ''), firstName: me.firstName || 'Registan', lastName: me.lastName || '', vcard: '' }) }));
             const { got } = await waitReply(c, p, top);
-            return json({ ok: true, sentText: '📱 Telefon raqam', msgs: got.map(ser), photos: await photos(c, got) });
+            return json({ ok: true, sentText: '📱 Telefon raqam', msgs: got.map(ser), photos: await photos(c, got), kb: await activeKb(c, p) });
           }
           if (k !== 'text') return json({ ok: false, error: 'Bu tugma turi qo‘llab-quvvatlanmaydi' });
           const sent: any = await c.sendMessage(p, { message: String(btn.text) });
           const { got } = await waitReply(c, p, sent.id);
-          return json({ ok: true, sentText: String(btn.text), msgs: got.map(ser), photos: await photos(c, got) });
+          return json({ ok: true, sentText: String(btn.text), msgs: got.map(ser), photos: await photos(c, got), kb: await activeKb(c, p) });
         }
         if (k !== 'cb') return json({ ok: false, error: 'Bu tugma turi qo‘llab-quvvatlanmaydi' });
         let ans: any = null;
         try { ans = await c.invoke(new Api.messages.GetBotCallbackAnswer({ peer: p, msgId: m.id, data: btn.type.data })); }
         catch (e) { if (!/BOT_RESPONSE_TIMEOUT|DATA_INVALID/.test(errMsg(e))) throw e; }
         const { got, edited } = await waitReply(c, p, top, { id: m.id, edit: Number(m.editDate) || 0 }, 7000);
-        return json({ ok: true, pressed: String(btn.text), answer: String(ans?.message || ''), alert: !!ans?.alert, url: String(ans?.url || ''), edited: edited ? ser(edited) : null, msgs: got.map(ser), photos: await photos(c, edited ? [...got, edited] : got) });
+        return json({ ok: true, pressed: String(btn.text), answer: String(ans?.message || ''), alert: !!ans?.alert, url: String(ans?.url || ''), edited: edited ? ser(edited) : null, msgs: got.map(ser), photos: await photos(c, edited ? [...got, edited] : got), kb: await activeKb(c, p) });
       }
       default:
         return json({ ok: false, error: 'Noma’lum amal' }, 400);
