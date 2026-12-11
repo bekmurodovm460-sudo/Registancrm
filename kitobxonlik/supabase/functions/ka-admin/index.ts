@@ -8,11 +8,14 @@ import {
   Membership, money, send, sha256Hex, sleep, SUPABASE_URL, tg, webhookSecret
 } from '../_shared/common.ts';
 import { gradeReview, publishContest, sendCertificate } from '../_shared/academy.ts';
+import { simAnnounce, simCloseRound, simCreate, simFinalize, simGrade, simOpenRound, simStart } from '../_shared/sim.ts';
 
 const ROLES: Record<string, string[]> = {
   setup: ['admin'], status: ['admin'], broadcast: ['admin'], resend_cert: ['admin', 'moderator'],
   media: ['admin', 'moderator', 'kassir'], grade_review: ['admin', 'moderator'], contest_publish: ['admin', 'moderator'],
-  payment_decide: ['admin', 'kassir'], payment_add: ['admin', 'kassir'], meeting_notify: ['admin', 'moderator']
+  payment_decide: ['admin', 'kassir'],
+  sim_create: ['admin', 'moderator'], sim_announce: ['admin', 'moderator'], sim_start: ['admin', 'moderator'], sim_open: ['admin', 'moderator'],
+  sim_close: ['admin', 'moderator'], sim_grade: ['admin', 'moderator'], sim_finalize: ['admin', 'moderator'], payment_add: ['admin', 'kassir'], meeting_notify: ['admin', 'moderator']
 };
 
 async function canGroup(staff: { id: string; role: string }, groupId: number) {
@@ -49,6 +52,7 @@ const BOT_COMMANDS = [
   { command: 'royxat', description: '📋 Tanlov kitoblari ro‘yxati' },
   { command: 'kurs', description: '🎓 Tayyorlov kurslariga ro‘yxat' },
   { command: 'testlar', description: 'Kitob testlari' },
+  { command: 'sinov', description: '🏁 Sinov tanlovi (Yosh kitobxon tartibida)' },
   { command: 'tanlovlar', description: 'Yakuniy tanlovlar' },
   { command: 'natijalar', description: 'Natijalarim va sertifikatlar' },
   { command: 'kirish', description: '📱 Ilovaga kirish kodi (xodimlar)' },
@@ -100,6 +104,10 @@ async function runCron() {
       await sleep(40);
     }
   }
+  // 2b) Sinov tanlovi: muddati o'tgan shartlarni yopish
+  const { data: simDue } = await admin.from('ka_sim_rounds').select('id').eq('status', 'open').lt('closes_at', new Date().toISOString());
+  for (const r of simDue || []) await simCloseRound(r.id);
+  out.simClosed = (simDue || []).length;
   // 3) A'zolik muddati 3 kun ichida tugaydiganlar (bir marta eslatish)
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
   if (ms.enabled) {
@@ -215,10 +223,12 @@ Deno.serve(async req => {
       case 'media': {
         // Faqat bazada mavjud fayllar (taqriz ovozi yoki to'lov cheki) — bot tokeni brauzerga chiqmaydi
         const fileId = String(body.fileId || '');
-        const [{ data: rv }, { data: pay }] = await Promise.all([
+        const [{ data: rv0 }, { data: pay }, { data: simr }] = await Promise.all([
           admin.from('ka_reviews').select('id').eq('file_id', fileId).limit(1).maybeSingle(),
-          admin.from('ka_payments').select('id').eq('receipt_file_id', fileId).limit(1).maybeSingle()
+          admin.from('ka_payments').select('id').eq('receipt_file_id', fileId).limit(1).maybeSingle(),
+          admin.from('ka_sim_results').select('id').eq('file_id', fileId).limit(1).maybeSingle()
         ]);
+        const rv = rv0 || simr;
         const allowed = (rv && ['admin', 'moderator'].includes(staff.role)) || (pay && ['admin', 'kassir'].includes(staff.role));
         if (!allowed) return json({ ok: false, error: 'Fayl topilmadi' }, 404);
         const info = await tg('getFile', { file_id: fileId }, token);
@@ -235,6 +245,13 @@ Deno.serve(async req => {
       }
       case 'contest_publish':
         return json(await publishContest(Number(body.id)));
+      case 'sim_create': return json(await simCreate(String(body.title || '').trim().slice(0, 120)));
+      case 'sim_announce': return json(await simAnnounce(Number(body.id)));
+      case 'sim_start': return json(await simStart(Number(body.id)));
+      case 'sim_open': return json(await simOpenRound(Number(body.id), Number(body.hours) || 24));
+      case 'sim_close': return json(await simCloseRound(Number(body.id)));
+      case 'sim_grade': return json(await simGrade(Number(body.id), Number(body.score) || 0, String(body.comment || '').slice(0, 1000), staff.id));
+      case 'sim_finalize': return json(await simFinalize(Number(body.id), !!body.force));
       case 'resend_cert':
         return json(await sendCertificate(Number(body.id)));
       case 'payment_decide': {

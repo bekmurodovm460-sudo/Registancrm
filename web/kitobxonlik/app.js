@@ -150,6 +150,7 @@ const NAV = [
   { id: 'reviews', icon: '🎙', label: 'Audio taqrizlar', roles: ['admin', 'moderator'], badge: 'reviews_new' },
   { id: 'groups', icon: '👥', label: 'Guruhlar va chat', roles: ['admin', 'moderator'] },
   { id: 'contests', icon: '🏆', label: 'Tanlovlar', roles: ['admin', 'moderator'] },
+  { id: 'sim', icon: '🏁', label: 'Sinov tanlovi', roles: ['admin', 'moderator'] },
   { id: 'kassa', icon: '💳', label: 'Kassa', roles: ['admin', 'kassir'], badge: 'payments_pending' },
   { id: 'broadcast', icon: '📢', label: 'Xabar yuborish', roles: ['admin'] },
   { id: 'settings', icon: '⚙️', label: 'Sozlamalar', roles: ['admin'] },
@@ -1048,6 +1049,208 @@ window.delRecording = async id => { const { error } = await sb.from('ka_recordin
 // =========================================================
 // 🏆 Tanlovlar (yakuniy yopiq test)
 // =========================================================
+// =========================================================
+// 🏁 Sinov tanlovi — respublika «Yosh kitobxon» tanlovi tartibida
+// =========================================================
+const SIM_KIND = { test: '📝 Test', blitz: '⚡ Tezkor savol-javob', audio: '🎙 Audio (hakamlar)' };
+const simMax = r => (r.kind === 'audio' ? Number(r.max_points || 0) : (r.questions || []).length * Number(r.points_per_q || 0));
+const simPass = (p, final) => (!p ? '' : final ? `eng yaxshi ${p.value} kishi — g‘olib` : p.type === 'score' ? `${p.value}+ ball` : p.type === 'top' ? `eng yaxshi ${p.value} kishi` : `eng yaxshi ${p.value}%`);
+let simSel = null;
+VIEWS.sim = async () => {
+  const sub = 'Respublika «Yosh kitobxon» tanlovi tartibida mashq: ariza → mahalla → sektor → tuman → viloyat → respublika finali. Qatnashchilar botda topshiradi.';
+  const { data: seasons } = await sb.from('ka_sim_seasons').select('*').order('id', { ascending: false });
+  if (!seasons?.length) {
+    $('view').innerHTML = page('🏁 Sinov tanlovi', sub) + `
+      <div class="card text-center py-10">
+        <div class="text-5xl mb-3">🏁</div>
+        <h2 class="font-serif text-2xl font-black">Birinchi sinov tanlovini yarating</h2>
+        <p class="text-slate-500 text-sm max-w-xl mx-auto mt-2">Andoza rasmiy tanlov tuzilishini takrorlaydi: 5 bosqich, 11 ta shart (test, tezkor savol-javob, «Badiiy asarlar bilimdoni», audio shartlar) va namuna savollar. Savollarni keyin tahrirlashingiz mumkin.</p>
+        <div class="flex gap-2 justify-center mt-5 flex-wrap"><input id="sim-title" class="inp w-80" placeholder="Nomi (masalan: Yosh kitobxon — sinov 2026)"><button class="btn btn-gold" onclick="simCreate()">＋ Andoza bo‘yicha yaratish</button></div>
+      </div>`;
+    return;
+  }
+  const s = seasons.find(x => x.id === simSel) || seasons[0];
+  simSel = s.id;
+  const stages = s.stages || [];
+  const [{ data: rounds }, { data: entries }] = await Promise.all([
+    sb.from('ka_sim_rounds').select('*').eq('season_id', s.id).order('stage').order('ord'),
+    sb.from('ka_sim_entries').select('*, member:ka_members(full_name,city,tg_username)').eq('season_id', s.id)
+  ]);
+  S.cache.simRounds = rounds || [];
+  const rids = (rounds || []).map(r => r.id);
+  const { data: results } = rids.length ? await sb.from('ka_sim_results').select('id,round_id,member_id,score,status,correct,total,late,file_id,duration,jury_comment,duration_sec').in('round_id', rids) : { data: [] };
+  const cur = s.current_stage;
+  const lastN = Math.max(...stages.map(x => x.n));
+  const viewStage = Math.max(1, Math.min(cur || 1, lastN));
+  const stRounds = (rounds || []).filter(r => r.stage === viewStage);
+  const stIds = stRounds.map(r => r.id);
+  const inStage = (entries || []).filter(e => e.stage >= viewStage || (e.history || []).some(h => h.stage === viewStage));
+  const table = inStage.map(e => {
+    const mine = (results || []).filter(r => r.member_id === e.member_id && stIds.includes(r.round_id));
+    return { e, mine, total: Math.round(mine.reduce((a, r) => a + Number(r.score || 0), 0) * 100) / 100, time: mine.reduce((a, r) => a + Number(r.duration_sec || 0), 0) };
+  }).sort((a, b) => b.total - a.total || a.time - b.time);
+  const pending = (results || []).filter(r => r.status === 'pending' && stIds.includes(r.round_id));
+  const statusBadge = s.status === 'registration' ? ['📝 Ariza qabul qilinmoqda', 'bg-sky-100 text-sky-700'] : s.status === 'running' ? ['🟢 Davom etmoqda', 'bg-emerald-100 text-emerald-700'] : ['🏁 Yakunlangan', 'bg-slate-100'];
+  const curStage = stages.find(x => x.n === cur);
+  const counts = n => (entries || []).filter(e => e.stage >= n || (e.history || []).some(h => h.stage === n)).length;
+
+  $('view').innerHTML = page('🏁 Sinov tanlovi', sub, `
+    ${seasons.length > 1 ? `<select class="inp w-56" onchange="simPick(this.value)">${seasons.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>` : ''}
+    <button class="btn btn-soft" onclick="simNew()">＋ Yangi tanlov</button>`) + `
+    <div class="rounded-3xl g-night text-white p-5 shadow-lg">
+      <div class="flex items-start gap-3 flex-wrap">
+        <div class="flex-1 min-w-0">
+          <div class="text-xs font-bold opacity-70">${esc(s.age_group)}</div>
+          <div class="font-serif text-2xl font-black">${esc(s.title)}</div>
+          <span class="badge ${statusBadge[1]} mt-1">${statusBadge[0]}</span> <span class="text-sm opacity-80">· 👤 ${(entries || []).length} ishtirokchi</span>
+        </div>
+        <div class="flex gap-2 flex-wrap">
+          <button class="btn btn-soft btn-sm" onclick="simAct('sim_announce', ${s.id}, 'Barcha a’zolarga e’lon yuborilsinmi?')">📢 E’lon yuborish</button>
+          ${s.status === 'registration' ? `<button class="btn btn-gold btn-sm" onclick="simAct('sim_start', ${s.id}, 'Ariza qabul qilish yopilib, Mahalla bosqichi boshlansinmi?')">🚩 Tanlovni boshlash</button>` : ''}
+          ${s.status === 'running' ? `<button class="btn btn-gold btn-sm" onclick="simFinalize(${s.id})">🏁 «${esc(curStage?.name || '')}»ni yakunlash</button>` : ''}
+        </div>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mt-4">
+        <div class="rounded-2xl p-3 ${cur === 0 ? 'bg-white text-slate-900' : 'bg-white/10'}"><div class="text-xl">📝</div><div class="font-black text-sm">Ariza</div><div class="text-[11px] opacity-70">${(entries || []).length} ta</div></div>
+        ${stages.map(st => {
+          const on = st.n === cur && s.status === 'running', done = s.status === 'finished' || st.n < cur;
+          return `<div class="rounded-2xl p-3 ${on ? 'bg-white text-slate-900 ring-4 ring-amber-300' : done ? 'bg-emerald-400/25' : 'bg-white/10'}">
+            <div class="text-xl">${st.emoji}${done ? ' ✅' : ''}</div><div class="font-black text-sm leading-tight">${esc(st.name)}</div>
+            <div class="text-[11px] opacity-70 mt-0.5">👤 ${counts(st.n)} · ${simPass(st.pass, st.n === lastN)}</div></div>`;
+        }).join('')}
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 xl:grid-cols-5 gap-4 mt-4">
+      <div class="xl:col-span-3 space-y-3">
+        <h3 class="font-black text-lg">${stages.find(x => x.n === viewStage)?.emoji || ''} ${esc(stages.find(x => x.n === viewStage)?.name || '')} — shartlar</h3>
+        <div class="text-xs text-slate-500 -mt-2">Rasmiy tanlovda: ${esc(stages.find(x => x.n === viewStage)?.real || '')}</div>
+        ${stRounds.map(r => {
+          const rs = (results || []).filter(x => x.round_id === r.id);
+          const done = rs.filter(x => x.status !== 'in_progress').length;
+          const st = r.status === 'open' ? [`🟢 Ochiq · ${fmt(r.closes_at)} gacha`, 'bg-emerald-100 text-emerald-700'] : r.status === 'closed' ? ['⌛ Yopilgan', 'bg-slate-100'] : ['🔒 Ochilmagan', 'bg-amber-100 text-amber-800'];
+          const canOpen = s.status === 'running' && r.stage === cur && r.status !== 'open';
+          return `<div class="card">
+            <div class="flex items-start gap-3 flex-wrap">
+              <div class="flex-1 min-w-0"><div class="text-xs font-bold text-slate-500">${SIM_KIND[r.kind]}</div><div class="font-black">${esc(r.name)}</div>
+                <div class="text-sm text-slate-500">${r.kind === 'audio' ? `${r.audio_max_sec} s ovozli xabar · ${r.max_points} ballgacha` : `${(r.questions || []).length} savol × ${r.points_per_q} = ${simMax(r)} ball · ${r.kind === 'blitz' ? `${r.sec_per_q} s/savol` : `${r.time_limit_min} daq.`}`} · ✅ ${done} topshirgan</div>
+                <span class="badge ${st[1]} mt-1">${st[0]}</span></div>
+              <div class="flex gap-2 flex-wrap">
+                <button class="btn btn-soft btn-sm" onclick="simEdit(${r.id})">✏️</button>
+                ${canOpen ? `<button class="btn btn-gold btn-sm" onclick="simOpen(${r.id})">${r.status === 'closed' ? '↻ Qayta ochish' : '🟢 Ochish'}</button>` : ''}
+                ${r.status === 'open' ? `<button class="btn btn-soft btn-sm" onclick="simAct('sim_close', ${r.id}, 'Shart yopilsinmi? Tugallanmagan urinishlar hisoblanadi.')">⏹ Yopish</button>` : ''}
+              </div>
+            </div></div>`;
+        }).join('')}
+        ${pending.length ? `<div class="card border-2 border-amber-300"><h3 class="font-black mb-2">🎙 Hakamlar bahosi kutilmoqda (${pending.length})</h3>
+          <div class="space-y-3">${pending.map(p => {
+            const r = stRounds.find(x => x.id === p.round_id), e = (entries || []).find(x => x.member_id === p.member_id);
+            return `<div class="rounded-2xl bg-slate-50 p-3"><div class="text-sm"><b>${esc(e?.member?.full_name || '')}</b> · ${esc(r?.name || '')} · ${p.duration} s</div>
+              <div class="flex gap-2 items-center flex-wrap mt-2"><button class="btn btn-soft btn-sm" id="spl-${p.id}" onclick="simPlay(${p.id}, '${esc(p.file_id)}')">▶️ Tinglash</button><span id="sau-${p.id}"></span>
+              <input id="ssc-${p.id}" type="number" min="0" max="${r?.max_points}" step="0.5" class="inp w-24" placeholder="0–${r?.max_points}">
+              <input id="scm-${p.id}" class="inp flex-1 min-w-40" placeholder="Izoh (ixtiyoriy)">
+              <button class="btn btn-gold btn-sm" onclick="simGrade(${p.id})">✅ Baholash</button></div></div>`;
+          }).join('')}</div></div>` : ''}
+      </div>
+      <div class="xl:col-span-2 card overflow-x-auto">
+        <h3 class="font-black mb-2">📊 Bosqich reytingi</h3>
+        <table class="tbl"><thead><tr><th>#</th><th>Ishtirokchi</th>${stRounds.map(r => `<th title="${esc(r.name)}">${r.kind === 'blitz' ? '⚡' : r.kind === 'audio' ? '🎙' : '📝'}</th>`).join('')}<th>Jami</th></tr></thead><tbody>
+        ${table.map((t, i) => {
+          const h = (t.e.history || []).find(x => x.stage === viewStage);
+          const mark = t.e.status === 'winner' ? '🏆' : h ? (h.passed ? '✅' : '❌') : '';
+          return `<tr><td class="font-black">${['🥇', '🥈', '🥉'][i] || i + 1}</td><td class="font-semibold">${esc(t.e.member?.full_name || '')} ${mark}<div class="text-[11px] text-slate-400">${esc(t.e.member?.city || '')}</div></td>
+          ${stRounds.map(r => { const x = t.mine.find(m => m.round_id === r.id); return `<td class="text-xs">${!x ? '—' : x.status === 'pending' ? '⏳' : x.status === 'in_progress' ? '▶️' : x.score}</td>`; }).join('')}
+          <td class="font-black">${t.total}</td></tr>`;
+        }).join('') || `<tr><td colspan="${stRounds.length + 3}" class="text-center text-slate-400 py-6">Hali ishtirokchi yo‘q. «📢 E’lon yuborish» bilan a’zolarni taklif qiling.</td></tr>`}
+        </tbody></table>
+      </div>
+    </div>
+
+    <details class="card mt-4"><summary class="font-black cursor-pointer">📚 Barcha bosqichlar va shartlar (oldindan tayyorlash)</summary>
+      <div class="space-y-2 mt-3">${stages.map(st => `<div><div class="font-bold text-sm mt-2">${st.emoji} ${esc(st.name)} <span class="text-xs text-slate-400 font-normal">— ${esc(st.real)}</span></div>
+        ${(rounds || []).filter(r => r.stage === st.n).map(r => `<div class="flex items-center gap-2 text-sm pl-6"><span class="flex-1">${SIM_KIND[r.kind]} · <b>${esc(r.name)}</b> · ${r.kind === 'audio' ? `${r.max_points} ball` : `${(r.questions || []).length} savol, ${simMax(r)} ball`}</span><button class="btn btn-soft btn-sm" onclick="simEdit(${r.id})">✏️</button></div>`).join('')}</div>`).join('')}</div>
+    </details>`;
+};
+window.simPick = id => { simSel = Number(id); render(); };
+window.simNew = () => modal(`<h2 class="font-serif text-2xl font-black mb-3">Yangi sinov tanlovi</h2>
+  <p class="text-sm text-slate-500 mb-3">Rasmiy «Yosh kitobxon» tuzilishi bo‘yicha 5 bosqich va namuna savollar bilan yaratiladi.</p>
+  <input id="sim-title" class="inp w-full" placeholder="Yosh kitobxon — sinov tanlovi ${new Date().getFullYear()}">
+  <button class="btn btn-gold mt-4" onclick="simCreate()">＋ Yaratish</button>`);
+window.simCreate = async () => {
+  const r = await fn('sim_create', { title: $('sim-title')?.value || '' });
+  if (!r.ok) return toast(r.error, false);
+  simSel = r.id; closeModal(); toast('Sinov tanlovi yaratildi 🏁'); render();
+};
+window.simAct = async (action, id, q) => {
+  if (q && !confirm(q)) return;
+  const r = await fn(action, { id });
+  if (!r.ok) return toast(r.error, false);
+  toast(r.sent !== undefined ? `Bajarildi · ${r.sent} ta xabar yuborildi` : 'Bajarildi'); render();
+};
+window.simOpen = id => modal(`<h2 class="font-serif text-2xl font-black mb-3">Shartni ochish</h2>
+  <p class="text-sm text-slate-500">Shu bosqichdagi barcha ishtirokchilarga botda «▶️ Boshlash» tugmasi bilan xabar boradi.</p>
+  <label class="f mt-3">Necha soat ochiq tursin?<select id="sim-h" class="inp">${[[1, '1 soat'], [3, '3 soat'], [24, '1 kun'], [48, '2 kun'], [72, '3 kun'], [168, '1 hafta']].map(([v, l]) => `<option value="${v}" ${v === 24 ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+  <button class="btn btn-gold mt-4" onclick="simOpenGo(${id})">🟢 Ochish va xabar yuborish</button>`);
+window.simOpenGo = async id => {
+  const r = await fn('sim_open', { id, hours: Number($('sim-h').value) });
+  if (!r.ok) return toast(r.error, false);
+  closeModal(); toast(`Ochildi · ${r.sent} ta ishtirokchiga xabar`); render();
+};
+window.simFinalize = async id => {
+  if (!confirm('Bosqich yakunlanadi: ochiq shartlar yopiladi, ballar hisoblanadi, o‘tganlar keyingi bosqichga chiqadi va hammaga natija yuboriladi. Davom etasizmi?')) return;
+  let r = await fn('sim_finalize', { id });
+  if (!r.ok && r.pending) {
+    if (!confirm(`${r.error}. Baholanmaganlar 0 ball bilan hisoblansinmi?`)) return;
+    r = await fn('sim_finalize', { id, force: true });
+  }
+  if (!r.ok) return toast(r.error, false);
+  toast(r.finished ? `🏆 Final yakunlandi! G‘oliblar va sertifikatlar yuborildi` : `✅ ${r.stage}: ${r.passed}/${r.participants} keyingi bosqichga o‘tdi`); render();
+};
+window.simPlay = async (id, fileId) => {
+  $(`spl-${id}`).textContent = '⏳';
+  try { const url = await mediaUrl(fileId); $(`sau-${id}`).innerHTML = `<audio controls autoplay src="${url}" class="w-64 max-w-full"></audio>`; $(`spl-${id}`).remove(); }
+  catch (e) { $(`spl-${id}`).textContent = '⚠️ Qayta'; toast(e.message, false); }
+};
+window.simGrade = async id => {
+  const v = $(`ssc-${id}`).value;
+  if (v === '') return toast('Ballni kiriting', false);
+  const r = await fn('sim_grade', { id, score: Number(v), comment: $(`scm-${id}`).value });
+  if (!r.ok) return toast(r.error, false);
+  toast(`Baholandi: ${r.score}`); render();
+};
+window.simEdit = id => {
+  const r = S.cache.simRounds.find(x => x.id === id);
+  if (!r) return;
+  modal(`<h2 class="font-serif text-2xl font-black mb-1">${esc(r.name)}</h2><div class="text-xs text-slate-500 mb-3">${SIM_KIND[r.kind]}</div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <label class="f sm:col-span-2">Nomi<input id="se-name" class="inp" value="${esc(r.name)}"></label>
+      <label class="f sm:col-span-2">Ishtirokchiga ko‘rsatma<textarea id="se-intro" rows="2" class="inp">${esc(r.intro || '')}</textarea></label>
+      ${r.kind === 'audio' ? `
+        <label class="f">Ovozli xabar (soniya)<input id="se-asec" type="number" class="inp" value="${r.audio_max_sec}"></label>
+        <label class="f">Eng yuqori ball<input id="se-max" type="number" class="inp" value="${r.max_points}"></label>` : `
+        <label class="f">Har savolga ball<input id="se-ppq" type="number" step="0.5" class="inp" value="${r.points_per_q}"></label>
+        ${r.kind === 'blitz' ? `<label class="f">Har savolga soniya<input id="se-sec" type="number" class="inp" value="${r.sec_per_q}"></label>` : `<label class="f">Umumiy vaqt (daqiqa)<input id="se-min" type="number" class="inp" value="${r.time_limit_min}"></label>`}
+        <label class="f sm:col-span-2">Savollar <span class="font-normal text-slate-400">— to‘g‘ri javob oldiga <b>*</b> qo‘ying. Rasmiy tanlov kitoblari bo‘yicha savollarni shu yerga yozing.</span>
+          <textarea id="t-qs" rows="14" class="inp font-mono text-xs">${esc(questionsToText(r.questions))}</textarea></label>`}
+    </div>
+    <div id="t-check" class="text-xs mt-2"></div>
+    <div class="flex gap-2 mt-4"><button class="btn btn-gold" onclick="simSave(${r.id})">💾 Saqlash</button>${r.kind !== 'audio' ? '<button class="btn btn-soft" onclick="checkQs()">🔎 Tekshirish</button>' : ''}</div>
+    ${r.status !== 'draft' ? '<div class="text-xs text-amber-700 mt-2">⚠️ Shart allaqachon ochilgan — savollarni o‘zgartirish boshlagan ishtirokchilarga ta’sir qiladi.</div>' : ''}`);
+};
+window.simSave = async id => {
+  const r = S.cache.simRounds.find(x => x.id === id);
+  const row = { name: $('se-name').value.trim() || r.name, intro: $('se-intro').value.trim() || null };
+  if (r.kind === 'audio') Object.assign(row, { audio_max_sec: Number($('se-asec').value) || 120, max_points: Number($('se-max').value) || 10 });
+  else {
+    const qs = checkQs();
+    if (!qs) return toast('Savollarni tekshiring', false);
+    Object.assign(row, { questions: qs, points_per_q: Number($('se-ppq').value) || 1 });
+    if (r.kind === 'blitz') row.sec_per_q = Number($('se-sec').value) || 15; else row.time_limit_min = Number($('se-min').value) || 30;
+  }
+  const { error } = await sb.from('ka_sim_rounds').update(row).eq('id', id);
+  if (chk(error, 'Saqlandi')) { closeModal(); render(); }
+};
+
 VIEWS.contests = async () => {
   const [{ data: tests }, { data: atts }] = await Promise.all([
     sb.from('ka_tests').select('*').eq('kind', 'contest').order('opens_at', { ascending: false }),
