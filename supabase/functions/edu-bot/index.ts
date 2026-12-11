@@ -6873,10 +6873,11 @@ Serverdan Telegram'ga kirish uchun API kalit kerak:
 async function rbCall(action: string, body: Record<string, unknown> = {}): Promise<any> {
   try {
     const r = await fetch(`${SUPABASE_URL}/functions/v1/regbooks`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') }, body: JSON.stringify({ action, ...body })
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') }, body: JSON.stringify({ action, ...body }),
+      signal: AbortSignal.timeout(55_000)
     });
     return await r.json().catch(() => ({ ok: false, error: `REGBOOKS xizmati javob bermadi (HTTP ${r.status})` }));
-  } catch (e) { return { ok: false, error: String((e as Error)?.message || e) }; }
+  } catch (e) { return { ok: false, error: /abort|timeout/i.test(String(e)) ? 'REGBOOKS javobi kechikdi — 🔄 Yangilang' : String((e as Error)?.message || e) }; }
 }
 const rbWho = (from: any) => [from?.first_name, from?.last_name].filter(Boolean).join(' ') || from?.username || String(from?.id || '');
 const rbIn = (msgs: any[] = []) => msgs.filter((m: any) => !m.out).map((m: any) => ({ dir: 'in' as const, kind: m.media || 'text', text: m.text || (m.file ? '📎 ' + m.file : ''), msg_id: m.id }));
