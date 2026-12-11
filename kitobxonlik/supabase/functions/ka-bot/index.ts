@@ -10,7 +10,7 @@ import {
   admin, ACADEMY, botToken, DEFAULT_MEMBERSHIP, DEFAULT_RULES, esc, fmtDate, getSecret, getSetting, isPaid, meetButton,
   Membership, money, notifyStaff, Rules, send, tg, webhookSecret
 } from '../_shared/common.ts';
-import { sendBookFile, sendCertificate } from '../_shared/academy.ts';
+import { sendBookFile, sendBookAudio, sendCertificate } from '../_shared/academy.ts';
 
 // ---------------- Tugmalar ----------------
 const B_BOOKS = '📚 Kitoblar';
@@ -145,7 +145,7 @@ async function bookFile(chatId: number, member: any, bookId: number, kind: 'pdf'
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
   if (b.premium && !isPaid(member, ms)) return membershipBlock(chatId);
   await tg('sendChatAction', { chat_id: chatId, action: kind === 'audio' ? 'upload_voice' : 'upload_document' });
-  const ok = await sendBookFile(chatId, b, kind);
+  const ok = kind === 'audio' ? await sendBookAudio(chatId, b) : await sendBookFile(chatId, b, kind);
   if (!ok) return void send(chatId, '⚠️ Fayl hali yuklanmagan yoki juda katta. Administratorga xabar berdik.');
   await admin.from('ka_book_opens').insert({ member_id: member.id, book_id: bookId, kind });
 }
@@ -533,6 +533,15 @@ async function onUploadFile(chatId: number, s: Session, m: any) {
   else fid = m.document?.file_id || null;
   if (!fid) return void send(chatId, kind === 'audio' ? '🎧 Audio fayl yuboring (mp3/m4a).' : '📄 Faylni <b>hujjat (document)</b> sifatida yuboring.');
   const col = kind === 'pdf' ? 'pdf_file_id' : kind === 'audio' ? 'audio_file_id' : 'guide_file_id';
+  if (kind === 'audio') {
+    // Audio — yangi qism sifatida qo'shiladi (eskisi o'chmaydi)
+    const { data: last } = await admin.from('ka_book_parts').select('sort').eq('book_id', s.data.bookId).order('sort', { ascending: false }).limit(1).maybeSingle();
+    const no = (last?.sort || 0) + 1;
+    await admin.from('ka_book_parts').insert({ book_id: s.data.bookId, title: `${no}-qism`, file_id: fid, sort: no });
+    await admin.from('ka_books').update({ audio_file_id: fid }).eq('id', s.data.bookId).is('audio_file_id', null);
+    await send(chatId, `✅ 🎧 ${no}-qism biriktirildi. Yana qism qo‘shish uchun /yukla.`);
+    return void setSession(chatId, null);
+  }
   await admin.from('ka_books').update({ [col]: fid }).eq('id', s.data.bookId);
   await setSession(chatId, null);
   await send(chatId, `✅ Fayl biriktirildi (${kind === 'pdf' ? '📄 PDF' : kind === 'audio' ? '🎧 Audio' : '📘 Qo‘llanma'}). A’zolar endi uni botdan oladi.\nYana biriktirish: /yukla`);
@@ -672,7 +681,7 @@ async function adminLogin(chatId: number, m: any, code: string) {
   if (!code || !real || code.trim().toUpperCase() !== real) return void send(chatId, '❌ Kod noto‘g‘ri.');
   await admin.from('ka_bot_admins').upsert({ tg_user_id: m.from.id, chat_id: chatId, full_name: [m.from.first_name, m.from.last_name].filter(Boolean).join(' '), username: m.from.username || null });
   await send(chatId, '✅ Siz bot adminisiz.\n\n' +
-    '📤 <b>Kitob qo‘shish:</b> audio (mp3/m4a) yoki PDF faylni shu chatga yuboring. Izohiga (caption) <code>Kitob nomi — Muallif</code> yozing; yozmasangiz, bot nomini so‘raydi. Nomi bir xil kitobga audio va PDF birga biriktiriladi.\n' +
+    '📤 <b>Kitob qo‘shish:</b> audio (mp3/m4a) yoki PDF faylni shu chatga yuboring. Izohiga (caption) <code>Kitob nomi — Muallif</code> yozing; yozmasangiz, bot nomini so‘raydi. Audio qismlari (<code>Jon 1</code>, <code>Jon 2</code>…) bitta kitobga qo‘shiladi; birinchisini izoh bilan, qolganlarini <b>izohsiz</b> yuboring — ular shu kitobning keyingi qismlari bo‘ladi. PDF ham nomi bir xil kitobga biriktiriladi.\n' +
     '📋 /arizalar — kurs arizalari (+ Excel/CSV fayl)\n📊 /statistika — umumiy ko‘rsatkichlar\n📚 /kitobadmin — kitoblar ro‘yxati va o‘chirish\n\nYangi a’zo va arizalar haqida xabarlar shu yerga keladi.');
 }
 
@@ -683,8 +692,16 @@ async function adminFile(chatId: number, m: any) {
   const guess = String(m.caption || '').trim() ||
     (m.audio ? [m.audio.title, m.audio.performer].filter(Boolean).join(' — ') : '') ||
     String(file.file_name || '').replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' ').trim();
-  if (m.caption) return adminSaveFile(chatId, kind, file.file_id, String(m.caption));
-  await setSession(chatId, 'adm_title', { kind, fileId: file.file_id, guess });
+  if (m.caption) return adminSaveFile(chatId, kind, file.file_id, String(m.caption), m.from.id, file.file_name || m.audio?.title);
+  if (kind === 'audio') {
+    // Izohsiz audio: yaqinda yuklangan kitobning keyingi qismi
+    const { data: ad } = await admin.from('ka_bot_admins').select('last_book_id,last_book_at').eq('tg_user_id', m.from.id).maybeSingle();
+    if (ad?.last_book_id && ad.last_book_at && Date.now() - new Date(ad.last_book_at).getTime() < 30 * 60000) {
+      const { data: bk } = await admin.from('ka_books').select('id,title').eq('id', ad.last_book_id).maybeSingle();
+      if (bk) return addAudioPart(chatId, m.from.id, bk, file.file_id, file.file_name || m.audio?.title);
+    }
+  }
+  await setSession(chatId, 'adm_title', { kind, fileId: file.file_id, guess, tgUserId: m.from.id });
   await send(chatId, `${kind === 'audio' ? '🎧 Audio' : '📄 PDF'} fayl qabul qilindi.\n\nKitob nomini yozing (<code>Nomi — Muallif</code>)${guess ? ` yoki tugmani bosing` : ''}:`, {
     reply_markup: guess ? { keyboard: [[{ text: guess.slice(0, 60) }], [{ text: B_CANCEL }]], resize_keyboard: true } : CANCEL_KB
   });
@@ -695,25 +712,56 @@ async function adminTitle(chatId: number, s: Session, raw: string) {
   if (!raw || raw.length < 2) return void send(chatId, 'Kitob nomini yozing.');
   await setSession(chatId, null);
   await send(chatId, '⏳', { reply_markup: { remove_keyboard: true } });
-  return adminSaveFile(chatId, s.data.kind, s.data.fileId, raw);
+  return adminSaveFile(chatId, s.data.kind, s.data.fileId, raw, s.data.tgUserId);
 }
 
-async function adminSaveFile(chatId: number, kind: 'audio' | 'pdf', fileId: string, caption: string) {
+/** "Jon 3", "Jon (2)", "Jon 2-qism", "Jon qism 2" -> "Jon" (qism raqamini olib tashlaydi) */
+function baseTitle(t: string) {
+  let x = t.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  for (let i = 0; i < 3; i++) {
+    const y = x.replace(/[\s\-–]*(\(\d+\)|\d+\s*[-]?\s*(qism|chast|part)|(qism|chast|part)\s*\d+|\d+)\s*$/i, '').trim();
+    if (y === x || y.replace(/[^\p{L}]/gu, '').length < 2) break;
+    x = y;
+  }
+  return x;
+}
+
+async function addAudioPart(chatId: number, tgUserId: number, book: { id: number; title: string }, fileId: string, partName?: string | null) {
+  const { data: last } = await admin.from('ka_book_parts').select('sort').eq('book_id', book.id).order('sort', { ascending: false }).limit(1).maybeSingle();
+  const { count } = await admin.from('ka_book_parts').select('id', { count: 'exact', head: true }).eq('book_id', book.id);
+  const no = (last?.sort || 0) + 1;
+  const { error } = await admin.from('ka_book_parts').insert({ book_id: book.id, title: (partName || '').replace(/\.[a-z0-9]{2,4}$/i, '').slice(0, 120) || `${no}-qism`, file_id: fileId, sort: no });
+  if (error) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error.message)}`);
+  await admin.from('ka_books').update({ audio_file_id: fileId, active: true }).eq('id', book.id).is('audio_file_id', null);
+  await admin.from('ka_bot_admins').update({ last_book_id: book.id, last_book_at: new Date().toISOString() }).eq('tg_user_id', tgUserId);
+  await send(chatId, `🎧 <b>${esc(book.title)}</b> — ${no}-qism qo‘shildi (jami ${(count || 0) + 1}).\n<i>Keyingi qismlarni izohsiz yuboring — ular shu kitobga qo‘shiladi.</i>`, {
+    reply_markup: { inline_keyboard: [[{ text: '🗑 O‘chirish', callback_data: `bd:${book.id}` }]] }
+  });
+}
+
+async function adminSaveFile(chatId: number, kind: 'audio' | 'pdf', fileId: string, caption: string, tgUserId?: number, partName?: string | null) {
   const [titleRaw, ...rest] = caption.split(/\s+[—–-]\s+/);
-  const title = titleRaw.replace(/\s+/g, ' ').trim().slice(0, 150);
+  const full = titleRaw.replace(/\s+/g, ' ').trim().slice(0, 150);
+  // Audio: "Jon 1", "Jon 2" kabi qismlar bitta kitob — "Jon"
+  const title = kind === 'audio' ? (baseTitle(full) || full) : full;
   const author = rest.join(' — ').trim().slice(0, 100) || null;
   const col = kind === 'audio' ? 'audio_file_id' : 'pdf_file_id';
-  const { data: existing } = await admin.from('ka_books').select('id,title').ilike('title', title).limit(1).maybeSingle();
+  const { data: existing } = await admin.from('ka_books').select('id,title').ilike('title', title.replace(/[%_]/g, '\\$&')).limit(1).maybeSingle();
   let id: number;
+  let bookRow: { id: number; title: string };
   if (existing) {
     id = existing.id;
-    await admin.from('ka_books').update({ [col]: fileId, active: true, ...(author ? { author } : {}) }).eq('id', id);
+    bookRow = existing;
+    if (kind === 'pdf') await admin.from('ka_books').update({ [col]: fileId, active: true, ...(author ? { author } : {}) }).eq('id', id);
+    else if (author) await admin.from('ka_books').update({ author }).eq('id', id);
   } else {
-    const { data: b, error } = await admin.from('ka_books').insert({ title, author, [col]: fileId }).select('id').single();
+    const { data: b, error } = await admin.from('ka_books').insert({ title, author, ...(kind === 'pdf' ? { [col]: fileId } : {}) }).select('id,title').single();
     if (error) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error.message)}`);
     id = b.id;
+    bookRow = b;
   }
-  await send(chatId, `✅ ${kind === 'audio' ? '🎧 Audio' : '📄 PDF'} ${existing ? 'mavjud kitobga biriktirildi' : 'kitob qo‘shildi'}: <b>${esc(title)}</b>${author ? ` — ${esc(author)}` : ''} (#${id})\nA’zolar endi uni “${kind === 'audio' ? B_AUDIO : B_PDF}” bo‘limidan yuklab oladi.`, {
+  if (kind === 'audio') return addAudioPart(chatId, tgUserId || 0, bookRow, fileId, partName || (full !== title ? full : null));
+  await send(chatId, `✅ 📄 PDF ${existing ? 'mavjud kitobga biriktirildi' : 'kitob qo‘shildi'}: <b>${esc(title)}</b>${author ? ` — ${esc(author)}` : ''} (#${id})\nA’zolar endi uni “${B_PDF}” bo‘limidan yuklab oladi.`, {
     reply_markup: { inline_keyboard: [[{ text: '🗑 O‘chirish', callback_data: `bd:${id}` }]] }
   });
 }

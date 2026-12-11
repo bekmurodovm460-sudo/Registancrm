@@ -149,3 +149,18 @@ export async function sendBookFile(chatId: number, book: any, kind: 'pdf' | 'aud
   }
   return false;
 }
+
+/** Audio kitob: barcha qismlarni tartib bilan yuborish (qism bo'lmasa — eski bitta fayl) */
+export async function sendBookAudio(chatId: number, book: any) {
+  const { data: parts } = await admin.from('ka_book_parts').select('id,title,file_id').eq('book_id', book.id).order('sort').order('id');
+  if (!parts?.length) return sendBookFile(chatId, book, 'audio');
+  let sent = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const caption = `🎧 <b>${esc(book.title)}</b>${book.author ? ` — ${esc(book.author)}` : ''}\n${parts.length > 1 ? `Qism ${i + 1}/${parts.length}` : ''}`.trim();
+    const r = await tg('sendAudio', { chat_id: chatId, audio: parts[i].file_id, caption, parse_mode: 'HTML' });
+    if (r.ok) sent++;
+    else console.error('send audio part', parts[i].id, r.description);
+    if (i < parts.length - 1) await sleep(300);
+  }
+  return sent > 0;
+}
