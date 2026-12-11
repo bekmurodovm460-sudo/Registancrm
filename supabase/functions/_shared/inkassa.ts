@@ -24,6 +24,10 @@ const wdd = (ms: number) => `${WD[dow(ms)]} ${dmy(ms)}`;
 export const isInk = (m: string) => /inkassa/i.test(String(m || ''));
 // Xarajatlardan chiqariladi: kategoriyasiz "Naqd" chiqim — bu Naqd Inkassa'ga ko'chirma
 export const isMoveOut = (t: any) => t.type === 'payOut' && (!t.category || t.category === '—') && !t.subtype && !t.person && /naqd/i.test(t.method || '') && !isInk(t.method);
+// "Naqd Inkassa"dan o'quvchi bo'yicha chiqim (Adashib kiritilgan, talabaga qaytarish) — bu pul bankka bormaydi, kirimdan ayiriladi
+export const isInkRev = (t: any) => t.type === 'payOut' && isInk(t.method) && (t.subtype === 'student' || /adashib|xato|qaytar/i.test(t.category || ''));
+/** Bankka topshiriladigan sof summa: kirim − adashib kiritilgan / qaytarilgan */
+export const inkNet = (tx: any[]) => tx.reduce((a, t) => a + (t.type === 'payIn' ? t.amount : isInkRev(t) ? -t.amount : 0), 0);
 
 /** Inkassa davri (Shanba–Juma) */
 export function cycleOf(ms: number) {
@@ -53,6 +57,13 @@ export async function inkTx(edu: Edu, from: number, to: number) {
     const o = outs.find((x: any) => !used.has(x) && x.amount === t.amount && Math.abs(new Date(x.date).getTime() - tm) <= 10_000);
     if (o) { used.add(o); t.moved = true; }
   });
+  // Adashib kiritilgan kirimni topamiz: shu o'quvchiga, shu summada, chiqimdan oldingi eng yaqin kirim
+  ink.filter(isInkRev).sort((a: any, b: any) => +new Date(a.date) - +new Date(b.date)).forEach((r: any) => {
+    const rt = +new Date(r.date);
+    const p = ink.filter((t: any) => t.type === 'payIn' && !t.reversed && t.amount === r.amount && +new Date(t.date) <= rt && (r.studentId && t.studentId ? t.studentId === r.studentId : !!r.person && t.person === r.person))
+      .sort((a: any, b: any) => +new Date(b.date) - +new Date(a.date))[0];
+    if (p) { p.reversed = true; r.pair = p; }
+  });
   return ink;
 }
 
@@ -75,10 +86,13 @@ export const P_INK: Record<InkP, string> = { cur: 'Joriy davr', prev: 'O‘tgan 
 export async function inkassaReport(edu: Edu, p: InkP, now = Date.now(), short = false): Promise<string> {
   const r = periodOf(p, now)!;
   const tx = await inkTx(edu, r.from, r.to);
-  const ins = tx.filter(t => t.type === 'payIn'), outs = tx.filter(t => t.type !== 'payIn');
-  const inSum = ins.reduce((a, t) => a + t.amount, 0), outSum = outs.reduce((a, t) => a + t.amount, 0);
+  // Adashib kiritilgan kirim va uning chiqimi bir-birini yopadi; jufti shu davrda bo'lmagan chiqim (lone) kirimdan ayiriladi
+  const revs = tx.filter(isInkRev), lone = revs.filter((t: any) => !t.pair);
+  const ins = tx.filter((t: any) => t.type === 'payIn' && !t.reversed), outs = tx.filter((t: any) => t.type !== 'payIn' && !isInkRev(t));
+  const revSum = revs.reduce((a, t) => a + t.amount, 0), loneSum = lone.reduce((a, t) => a + t.amount, 0);
+  const inSum = ins.reduce((a, t) => a + t.amount, 0) - loneSum, outSum = outs.reduce((a, t) => a + t.amount, 0);
   const moved = ins.filter(t => t.moved), direct = ins.filter(t => !t.moved);
-  const movedSum = moved.reduce((a, t) => a + t.amount, 0), directSum = inSum - movedSum;
+  const movedSum = moved.reduce((a, t) => a + t.amount, 0), directSum = direct.reduce((a, t) => a + t.amount, 0);
   const lines = [`💵 <b>Naqd inkassa · ${r.label}</b>`, ''];
   if (r.bank) {
     const today = dayStart(now);
@@ -86,10 +100,11 @@ export async function inkassaReport(edu: Edu, p: InkP, now = Date.now(), short =
     lines.push(p === 'cur'
       ? `🏦 Bankka topshirish: <b>${WD_FULL[dow(r.bank)]}, ${dmy(r.bank)}</b>${left === 0 ? ' — <b>bugun</b>' : left > 0 ? ` · ${left} kun qoldi` : ''}`
       : `🏦 ${WD_FULL[dow(r.bank)]}, ${dmy(r.bank)} kuni bankka topshirilgan bo‘lishi kerak`);
-    lines.push(`💰 ${p === 'cur' ? 'Bankka topshiriladigan summa (hozirgacha)' : 'Bankka topshiriladigan summa'}: <b>${mln(inSum)}</b>`);
+    lines.push(`💰 ${p === 'cur' ? 'Bankka topshiriladigan summa (hozirgacha)' : 'Bankka topshiriladigan summa'}: <b>${sum(inSum)}</b>`);
   } else lines.push(`📥 Jami yig‘ilgan: <b>${mln(inSum)}</b>`);
   lines.push(`   🧑‍🎓 To‘g‘ridan-to‘g‘ri to‘lovlar: <b>${mln(directSum)}</b> · ${direct.length} ta`);
   lines.push(`   🔁 Naqddan ko‘chirilgan: <b>${mln(movedSum)}</b> · ${moved.length} marta`);
+  if (revs.length) lines.push(`   ↩️ Adashib kiritilgan / qaytarilgan: <b>${mln(revSum)}</b> · ${revs.length} ta — bankka topshiriladigan summadan chiqarildi`);
   if (!short) {
     const bal = inSum - outSum;
     lines.push(`📤 Kassadan kunlik o‘tkazilgan: ${mln(outSum)}${bal ? ` · ⚖️ farq ${mln(bal)}` : ' ✅'}`);
@@ -98,6 +113,7 @@ export async function inkassaReport(edu: Edu, p: InkP, now = Date.now(), short =
     const cyc = new Map<number, { i: number; m: number; n: number }>();
     if (p === 'w8') for (let w = r.from; w <= now; w += 7 * DAY) cyc.set(cycleOf(w).from, { i: 0, m: 0, n: 0 });
     ins.forEach(t => { const k = cycleOf(new Date(t.date).getTime()).from; const x = cyc.get(k) || { i: 0, m: 0, n: 0 }; x.i += t.amount; x.n++; if (t.moved) x.m += t.amount; cyc.set(k, x); });
+    lone.forEach(t => { const k = cycleOf(new Date(t.date).getTime()).from; const x = cyc.get(k) || { i: 0, m: 0, n: 0 }; x.i -= t.amount; cyc.set(k, x); });
     const max = Math.max(1, ...[...cyc.values()].map(x => x.i));
     lines.push('', '<b>Davrlar bo‘yicha (Shanba–Juma · jami · shundan ko‘chirma):</b>');
     [...cyc.entries()].sort((a, b) => b[0] - a[0]).forEach(([k, x]) =>
@@ -112,6 +128,7 @@ export async function inkassaReport(edu: Edu, p: InkP, now = Date.now(), short =
     }
     const days = new Map<number, { i: number; m: number }>();
     ins.forEach(t => { const k = dayStart(new Date(t.date).getTime()); const x = days.get(k) || { i: 0, m: 0 }; x.i += t.amount; if (t.moved) x.m += t.amount; days.set(k, x); });
+    lone.forEach(t => { const k = dayStart(new Date(t.date).getTime()); const x = days.get(k) || { i: 0, m: 0 }; x.i -= t.amount; days.set(k, x); });
     if (days.size) {
       lines.push('', '<b>📅 Kunlar bo‘yicha:</b>');
       [...days.entries()].sort((a, b) => a[0] - b[0]).forEach(([k, x]) => lines.push(`${wdd(k)} · <b>${mln(x.i)}</b>${x.m ? ` (🔁 ${mln(x.m)})` : ''}`));
@@ -120,6 +137,10 @@ export async function inkassaReport(edu: Edu, p: InkP, now = Date.now(), short =
     if (pays.length) {
       lines.push('', `<b>🧾 To‘g‘ridan-to‘g‘ri to‘lovlar${pays.length > 20 ? ' (oxirgi 20)' : ''}:</b>`);
       pays.slice(0, 20).forEach(t => lines.push(`• ${dmy(new Date(t.date).getTime())} · ${esc(t.person || t.category || '—')} — <b>${sum(t.amount)}</b>${ustozOf(t.comment) !== 'Izohsiz' ? ` · <i>${esc(ustozOf(t.comment))}</i>` : ''}`));
+    }
+    if (revs.length) {
+      lines.push('', '<b>↩️ Adashib kiritilgan / qaytarilgan (bankka bormaydi):</b>');
+      revs.forEach((t: any) => lines.push(`• ${dmy(new Date(t.date).getTime())} · ${esc(t.person || '—')} — <b>${sum(t.amount)}</b> · <i>${esc(t.category || '')}</i>${t.pair ? ` (kirim ${dmy(new Date(t.pair.date).getTime())})` : ''}`));
     }
   }
   if (!tx.length) lines.push('', 'Bu davrda “Naqd Inkassa” usulida amal yo‘q.');

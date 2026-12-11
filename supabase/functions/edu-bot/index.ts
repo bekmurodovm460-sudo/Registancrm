@@ -9,7 +9,7 @@ import { betaTool } from 'npm:@anthropic-ai/sdk@1.8.0/helpers/beta/json-schema';
 import { Mp3Encoder } from 'npm:@breezystack/lamejs@1.2.7';
 import { daysLabel, schedulePdf, toLessons } from '../_shared/schedule.ts';
 import { approveProctor, examSend, olqLine, OLQ_ST, proctorRequests, PR_ROLE, rejectProctor, schoolsList } from '../_shared/proctors.ts';
-import { cycleOf, inkassaReport, inkTx, isMoveOut, P_INK, type InkP } from '../_shared/inkassa.ts';
+import { cycleOf, inkassaReport, inkNet, inkTx, isInkRev, isMoveOut, P_INK, type InkP } from '../_shared/inkassa.ts';
 import { smsDirectors } from '../_shared/sms.ts';
 import { svgPng } from '../_shared/card.ts';
 import { cardsPdf } from '../_shared/cards.ts';
@@ -2391,7 +2391,7 @@ async function summaryReport(p: RepP): Promise<string> {
   } catch (e) { L.push(`💰 Kassa: ⚠️ ${esc((e as Error).message)}`); }
   // 💵 Inkassa (hafta / oy)
   if (p !== 'day') {
-    try { const ink = stripHtml(await inkassaReport(edu, p === 'week' ? 'cur' : p === 'pweek' ? 'prev' : p as InkP, Date.now(), true)).split('\n').filter(x => /topshiriladigan|Jami yig|To‘g‘ridan|ko‘chirilgan/.test(x)).map(x => '   ' + x.trim()); if (ink.length) L.push('', '💵 <b>Naqd inkassa</b>', ...ink.map(esc)); } catch { /* ixtiyoriy */ }
+    try { const ink = stripHtml(await inkassaReport(edu, p === 'week' ? 'cur' : p === 'pweek' ? 'prev' : p as InkP, Date.now(), true)).split('\n').filter(x => /topshiriladigan|Jami yig|To‘g‘ridan|ko‘chirilgan|Adashib/.test(x)).map(x => '   ' + x.trim()); if (ink.length) L.push('', '💵 <b>Naqd inkassa</b>', ...ink.map(esc)); } catch { /* ixtiyoriy */ }
   }
   // 👥 O'quvchilar va qarz
   try {
@@ -2426,7 +2426,7 @@ async function smsReportText(kind: 'day' | 'week' | 'month' | 'inkassa'): Promis
   if (kind === 'inkassa') {
     const c = cycleOf(Date.now());
     const tx = await inkTx(edu, c.from, Math.min(Date.now(), c.to));
-    const total = tx.filter((t: any) => t.type === 'payIn').reduce((a: number, t: any) => a + t.amount, 0);
+    const total = inkNet(tx);
     return `Registan LC: ${dmy(c.bank)} Juma kuni bankka topshiriladigan naqd inkassa ${sum(total).replace('so‘m', "so'm")}.`;
   }
   const per: Period = kind === 'day' ? 'today' : kind === 'week' ? 'pweek' : 'pmonth';
@@ -2583,7 +2583,7 @@ async function inkExpected(cycles: { from: number; to: number }[]) {
   const from = Math.min(...cycles.map(c => c.from)), to = Math.min(Date.now(), Math.max(...cycles.map(c => c.to)));
   const tx = await inkTx(edu, from, to);
   const m = new Map<string, number>();
-  for (const t of tx) if (t.type === 'payIn') { const k = isoD(cycleOf(new Date(t.date).getTime()).from); m.set(k, (m.get(k) || 0) + t.amount); }
+  for (const t of tx) if (t.type === 'payIn' || isInkRev(t)) { const k = isoD(cycleOf(new Date(t.date).getTime()).from); m.set(k, (m.get(k) || 0) + (t.type === 'payIn' ? t.amount : -t.amount)); }
   return m;
 }
 const cycLabel = (c: { from: number; bank: number }) => `${dmy(c.from)}–${dmy(c.bank)}`;
