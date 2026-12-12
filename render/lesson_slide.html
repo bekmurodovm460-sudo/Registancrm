@@ -104,14 +104,16 @@ if (S.kind === 'cover') {
 } else if (S.kind === 'outro') {
   st.innerHTML = `<div class="cv">${S.logo ? `<img class="big" src="${esc(S.logo)}" alt="">` : '<h2>Registan LC</h2><div class="slogan">you belong here!</div>'}
     <h2 style="font-size:46px;margin-top:34px">${esc(S.label || 'Dars')} yakunlandi</h2>
-    <p>${hasTest ? 'Endi 📝 bob testini topshiring.' : 'Endi 📖 keyingi bobga o‘ting.'}</p>
+    <p>${hasTest ? `Endi 📝 ${/modul/i.test(S.label || '') ? 'modul' : 'bob'} testini topshiring.` : 'Endi 📖 keyingi bobga o‘ting.'}</p>
     <div class="brand">Registan LC · 🎓 Akademiya</div></div>`;
 } else {
   const s = S.slide || {};
   let body = '';
   if (s.t === 'points') {
     const b = s.bullets || [];
-    body = `<ol class="pts${b.length > 5 && b.every(x => String(x).length <= 64) ? ' two' : ''}">${b.map((x, i) => `<li><b>${i + 1}</b><span>${inl(x)}</span></li>`).join('')}</ol>`;
+    // Matnning o'zida "1. …" bo'lsa, doiradagi raqam bilan takrorlanmasin
+    const clean = b.every(x => /^\s*\d+[.)]\s+/.test(String(x))) ? b.map(x => String(x).replace(/^\s*\d+[.)]\s+/, '')) : b;
+    body = `<ol class="pts${clean.length > 5 && clean.every(x => String(x).length <= 64) ? ' two' : ''}">${clean.map((x, i) => `<li><b>${i + 1}</b><span>${inl(x)}</span></li>`).join('')}</ol>`;
   } else if (s.t === 'summary') {
     body = `<ul class="sum">${(s.bullets || []).map(x => `<li><span>${inl(x)}</span></li>`).join('')}</ul>`;
   } else if (s.t === 'table') {
