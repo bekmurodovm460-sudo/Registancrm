@@ -531,15 +531,21 @@ async function periodicReports(force?: 'week' | 'month') {
 async function devReportLines(day: string, sunday: boolean): Promise<string> {
   if (sunday) return '';
   try {
-    const { data, error } = await admin.rpc('crm_academy_dev_report', { p_day: day });
+    const used = (track: string) => admin.from('crm_academy_daily').select('day').eq('track', track).lte('day', day)
+      .or('read_sec.gt.0,video_sec.gt.0,typing_sec.gt.0').limit(1);
+    const [{ data, error }, uc, um] = await Promise.all([
+      admin.rpc('crm_academy_dev_report', { p_day: day }), used('call'), used('moliya'),
+    ]);
     if (error || !data) return '';
+    // Bo'lim hali ishga tushmagan bo'lsa (hech kim bir marta ham vaqt yozmagan) — hammani ❌ qilib ko'rsatmaymiz
+    const live: Record<string, boolean> = { call: !uc.error && !!uc.data?.length, moliya: !um.error && !!um.data?.length };
     const label: Record<string, string> = { call: '🎧 Call', moliya: '💰 Moliya' };
     const min = (s: unknown) => Math.floor((Number(s) || 0) / 60);
     const parts: string[] = [];
     for (const t of (data as any).tracks || []) {
       const need = Number(t.dev) || 0, needT = Number(t.typing) || 0;
       const people: any[] = t.people || [];
-      if ((!need && !needT) || !people.length) continue;
+      if ((!need && !needT) || !people.length || !live[t.track]) continue;
       const ok = (p: any) => min(p.dev) >= need && min(p.typing) >= needT;
       const done = people.filter(ok).length;
       const miss = people.filter(p => !ok(p)).map(p => `❌ ${esc(p.op)} — 🌱 ${min(p.dev)}/${need}` +
