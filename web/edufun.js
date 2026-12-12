@@ -235,7 +235,23 @@ const FD_CSS = `
 @keyframes fdIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
 @keyframes fdPop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:none}}
 @keyframes fdShake{0%,86%,100%{transform:none}89%{transform:translateX(-3px)}92%{transform:translateX(3px)}95%{transform:translateX(-2px)}}
-@media (prefers-reduced-motion:reduce){.fd-spark{display:none}.fd-bob,.fd-bob2,.fd-crown,.fd-vs,.fd-bolt,.fd-knot,.fd-today,.fd-shake,.fd-anim .fd-grow,.fd-anim .fd-in,.fd-anim .fd-in2,.fd-anim .fd-in3,.fd-anim .fd-pop{animation:none!important}}`;
+.fd-banner{background:linear-gradient(110deg,#7c3aed,#db2777 45%,#f59e0b 55%,#7c3aed);background-size:250% 100%;animation:fdShine 4s linear infinite}
+.fr-road{background:linear-gradient(180deg,#475569,#334155 18%,#1e293b 50%,#334155 82%,#475569);box-shadow:inset 0 2px 0 rgba(255,255,255,.12),inset 0 -2px 0 rgba(0,0,0,.35)}
+.fr-dash{position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.5) 0 16px,transparent 16px 32px);animation:frDash .55s linear infinite}
+.fr-finish{position:absolute;top:0;bottom:0;right:10px;width:10px;background:repeating-conic-gradient(#fff 0 25%,#0f172a 0 50%) 0 0/10px 10px;opacity:.9}
+.fr-road::before{content:'';position:absolute;top:0;bottom:0;left:40px;width:3px;background:rgba(255,255,255,.35)}
+.fr-car{position:absolute;top:50%;transform:translate(-50%,-50%);line-height:1;transition:left 1.2s cubic-bezier(.2,.9,.2,1);z-index:1;white-space:nowrap}
+.fd-anim .fr-car{animation:frDrive 1.6s cubic-bezier(.2,.85,.25,1.05) both}
+.fr-emoji{display:inline-block;transform:scaleX(-1);animation:frBounce .32s ease-in-out infinite alternate;filter:drop-shadow(0 3px 2px rgba(0,0,0,.45))}
+.fr-puff{position:absolute;right:100%;top:50%;margin-top:-.5em;opacity:0;animation:frPuff .9s ease-out infinite}
+.fr-nitro{position:absolute;right:calc(100% + 2px);top:50%;margin-top:-.55em;transform:rotate(-90deg);animation:frNitro .25s steps(2) infinite}
+@keyframes fdShine{to{background-position:-250% 0}}
+@keyframes frDash{to{background-position:-32px 0}}
+@keyframes frDrive{from{left:var(--from)}}
+@keyframes frBounce{from{transform:scaleX(-1) translateY(0)}to{transform:scaleX(-1) translateY(-2px) rotate(-2deg)}}
+@keyframes frPuff{0%{opacity:.8;transform:translateX(0) scale(.6)}100%{opacity:0;transform:translateX(-18px) scale(1.3)}}
+@keyframes frNitro{0%{opacity:1}50%{opacity:.4}}
+@media (prefers-reduced-motion:reduce){.fd-spark,.fr-puff,.fr-nitro{display:none}.fd-bob,.fd-bob2,.fd-crown,.fd-vs,.fd-bolt,.fd-knot,.fd-today,.fd-shake,.fd-anim .fd-grow,.fd-anim .fd-in,.fd-anim .fd-in2,.fd-anim .fd-in3,.fd-anim .fd-pop,.fd-banner,.fr-dash,.fr-emoji,.fd-anim .fr-car{animation:none!important}.fr-car{transition:none}}`;
 function fdStyles() { if (document.getElementById('fd-css')) return; const s = document.createElement('style'); s.id = 'fd-css'; s.textContent = FD_CSS; document.head.appendChild(s); }
 // Raqamlar 0 dan (yoki oldingi qiymatdan) yangi qiymatgacha "yugurib" chiqadi
 function fdCount() {
@@ -330,7 +346,142 @@ function duelHtml(name) {
     </div>
   </div>`;
 }
-setInterval(() => { if (UI.tab === 'duel' && document.visibilityState === 'visible' && document.querySelector('[data-fduel]')) loadDuel(true); }, 120000);
+setInterval(() => { if (['duel', 'race'].includes(UI.tab) && document.visibilityState === 'visible' && document.querySelector('[data-fduel]')) loadDuel(true); }, 120000);
+
+// ---------- ⚔️ Duelga chaqirish (crm_fin_ch_*) + 🏎 Poyga ----------
+const CH_M = { prom: ['🤝', 'Va’da'], call: ['📞', 'Qo‘ng‘iroq'], money: ['💰', 'Pul'] };
+const CH_T = { prom: [3, 5, 10], call: [10, 20, 30], money: [500000, 1000000, 2000000] };
+const CH_D = [[30, '30 daq'], [60, '1 soat'], [120, '2 soat'], [240, '4 soat'], [0, 'Kun oxirigacha']];
+const chVal = (m, v) => m === 'money' ? short(num(v)) : String(Math.round(num(v)));
+const chWhat = c => `${CH_M[c.metric][0]} ${c.mode === 'race' ? `Poyga: birinchi bo‘lib ${chVal(c.metric, c.target)}${c.metric === 'money' ? ' so‘m' : ' ta ' + CH_M[c.metric][1].toLowerCase()}` : `${CH_M[c.metric][1]} jangi · ${c.minutes ? (CH_D.find(d => d[0] === c.minutes) || [0, c.minutes + ' daq'])[1] : 'kun oxirigacha'}`}`;
+function loadCh(force = false) {
+  const sb = crm().sb; if (!sb?.rpc || UI.chLoading || !['admin', 'finance'].includes(crm().role)) return;
+  if (!force && UI.ch && Date.now() - UI.ch.at < 30000) return;
+  UI.chLoading = true;
+  sb.rpc('crm_fin_ch_list').then(({ data, error }) => {
+    UI.chLoading = false;
+    if (error) { UI.ch = { at: Date.now(), rows: UI.ch?.rows || [], skew: UI.ch?.skew || 0, err: error.message }; return; }
+    const rows = data || [], name = me(), first = !UI.chSeen;
+    if (first) UI.chSeen = new Set();
+    let won = false;
+    rows.forEach(r => { const k = r.id + ':' + r.status; if (UI.chSeen.has(k)) return; UI.chSeen.add(k);
+      if (first && !(r.status === 'pending' && r.b === name)) return;
+      if (r.status === 'pending' && r.b === name) toast(`⚔️ ${r.a} sizni duelga chaqirdi! ${chWhat(r)}`, '🔥');
+      else if (r.status === 'active' && r.a === name) toast(`⚔️ ${r.b} qabul qildi — jang boshlandi!`, '🔥');
+      else if (r.status === 'declined' && r.a === name) toast(`🙅 ${r.b} hozircha rad etdi`, '⚔️');
+      else if (r.status === 'done' && (r.a === name || r.b === name)) { if (r.winner === name) { won = true; toast('🏆 Duelda g‘alaba! +40 XP', '🎉'); } else toast(r.winner ? `${r.winner} yutdi — keyingisida qasos olasiz! 💪` : '🤝 Duel durang tugadi', '⚔️'); } });
+    if (won) setTimeout(() => FG()?.burst?.(), 300);
+    const sig = r => JSON.stringify(r.map(x => [x.id, x.status, x.a_score, x.b_score]));
+    const changed = !UI.ch || sig(rows) !== sig(UI.ch.rows || []);
+    UI.ch = { at: Date.now(), rows, skew: rows[0]?.server_now ? new Date(rows[0].server_now).getTime() - Date.now() : 0 };
+    if (won) FG()?.load?.();
+    if (changed) window.crmEduPay?.redraw();
+  }, () => { UI.chLoading = false; });
+}
+const chRows = () => UI.ch?.rows || [];
+const mmss = ms => { if (ms <= 0) return '00:00'; const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(x).padStart(2, '0'); };
+const cdLeft = c => new Date(c.ends_at).getTime() - (Date.now() + (UI.ch?.skew || 0));
+setInterval(() => {
+  const els = document.querySelectorAll('[data-chcd]'); let ended = false;
+  els.forEach(el => { const ms = new Date(el.dataset.chcd).getTime() - (Date.now() + (UI.ch?.skew || 0)); el.textContent = mmss(ms); if (ms <= 0) ended = true; });
+  if (ended && !UI.chEndPing) { UI.chEndPing = true; setTimeout(() => { UI.chEndPing = false; loadCh(true); }, 2500); }
+}, 1000);
+setInterval(() => { if (document.visibilityState === 'visible' && document.getElementById('edu-pay')) loadCh(true); }, 30000);
+
+// 🏎 Poyga yo'li: har chiziqda mashina marraga qarab yuradi
+function raceLanes(lanes, anim) {
+  return lanes.map((l, i) => { const p = Math.max(0, Math.min(1, l.p)), pf = anim ? 0 : p, pos = q => `calc(58px + (100% - 76px) * ${q.toFixed(4)})`;
+    return `<div class="${i ? 'mt-2.5' : ''}">
+      <div class="flex items-center justify-between gap-2 text-[11px] sm:text-xs font-black text-white/90"><span class="truncate">${l.rank || ''} ${esc(l.name)}${l.me ? ' <span class="text-amber-300">(siz)</span>' : ''}</span><span class="shrink-0">${l.label}</span></div>
+      <div class="relative h-11 sm:h-12 mt-1 rounded-xl fr-road overflow-hidden ${l.lead ? 'ring-2 ring-amber-300/70' : ''}">
+        <div class="fr-dash"></div><div class="fr-finish"></div>
+        ${p >= 1 ? '<span class="absolute right-5 top-1/2 -translate-y-1/2 text-xl fd-pop">🏆</span>' : ''}
+        <div class="fr-car text-2xl sm:text-3xl" style="left:${pos(p)};--from:${pos(pf)}"><span class="fr-puff text-xs">💨</span>${l.lead && p < 1 ? '<span class="fr-nitro text-sm">🔥</span>' : ''}<span class="fr-emoji" style="${l.hue ? `filter:hue-rotate(${l.hue}deg) saturate(1.3)` : ''}">🏎️</span></div>
+      </div></div>`; }).join('');
+}
+function chArenaHtml(c, name) {
+  const sa = num(c.a_score), sb = num(c.b_score), race = c.mode === 'race', T = race ? num(c.target) : Math.max(sa, sb, c.metric === 'money' ? 100000 : 2) * 1.25;
+  const lead = sa === sb ? null : sa > sb ? 'a' : 'b', sig = `${c.id}:${sa}:${sb}`, anim = (UI.chSig = UI.chSig || {})[c.id] !== sig; UI.chSig[c.id] = sig;
+  const lane = (who, s, side, hue) => ({ name: who, me: who === name, p: s / T, lead: lead === side, hue, rank: lead === side ? '👑' : '', label: `${chVal(c.metric, s)}${race ? ' / ' + chVal(c.metric, c.target) : ''}` });
+  const mine = c.a === name || c.b === name, ms = cdLeft(c);
+  return `<div class="${anim ? 'fd-anim' : ''} fd-arena rounded-3xl p-3 sm:p-5 text-white relative overflow-hidden mb-3">
+    <div class="relative flex items-center justify-between gap-2 flex-wrap">
+      <div><div class="text-[10px] font-black uppercase tracking-wider text-amber-300">⚔️ Jang ketyapti${mine ? '' : ' · tomosha'}</div><div class="text-sm sm:text-base font-black">${chWhat(c)}</div></div>
+      <div class="text-center px-3 py-1.5 rounded-2xl bg-white/10 ${ms < 300000 ? 'fd-shake' : ''}"><div class="text-[9px] font-black uppercase text-white/70">${race ? 'Marra yopiladi' : 'Qoldi'}</div><div class="text-xl sm:text-2xl font-black tabular-nums" data-chcd="${esc(c.ends_at)}">${mmss(ms)}</div></div>
+    </div>
+    <div class="relative mt-3">${raceLanes([lane(c.a, sa, 'a', 250), lane(c.b, sb, 'b', 0)], anim)}</div>
+    <div class="relative mt-2 text-center text-[11px] sm:text-xs font-bold text-amber-100">${lead ? `🔥 ${esc(lead === 'a' ? c.a : c.b)} oldinda — ${chVal(c.metric, Math.abs(sa - sb))}${c.metric === 'money' ? ' so‘m' : ' ta'} farq` : '🤝 Hozircha teng — kim birinchi?'}${c.metric === 'money' ? ' · 💰 pul soatlik yangilanadi' : ''}</div>
+  </div>`;
+}
+function chBannerHtml(name) {
+  loadCh();
+  const R = chRows(), fin = crm().role === 'finance';
+  const inc = R.filter(r => r.status === 'pending' && r.b === name), out = R.filter(r => r.status === 'pending' && r.a === name), act = R.filter(r => r.status === 'active' && (!fin || r.a === name || r.b === name));
+  return inc.map(r => `<div class="fd-banner rounded-2xl p-3 mb-2 text-white flex items-center gap-3 flex-wrap shadow-lg">
+      <span class="text-3xl fd-vs inline-block">⚔️</span><div class="flex-1 min-w-[180px]"><div class="text-sm font-black">${esc(r.a)} sizni duelga chaqirdi!</div><div class="text-[11px] font-bold opacity-90">${chWhat(r)} · g‘olibga +40 XP</div></div>
+      <button onclick="crmFinFun.chAnswer(${r.id},true)" class="px-4 py-2 rounded-xl bg-white text-violet-700 text-xs font-black fg-pulse">✅ Qabul qilaman</button><button onclick="crmFinFun.chAnswer(${r.id},false)" class="px-3 py-2 rounded-xl bg-white/20 text-xs font-black">🙅 Keyinroq</button></div>`).join('')
+    + out.map(r => `<div class="rounded-2xl p-2.5 mb-2 bg-violet-50 border border-violet-200 flex items-center gap-2 flex-wrap text-xs font-bold text-violet-800"><span class="text-lg fd-bob inline-block">⏳</span><span class="flex-1">${esc(r.b)} javobini kutyapmiz… ${chWhat(r)}</span><button onclick="crmFinFun.chAnswer(${r.id},false)" class="px-2.5 py-1 rounded-lg bg-white border border-violet-200 font-black">Bekor qilish</button></div>`).join('')
+    + (UI.tab === 'duel' ? '' : act.map(r => `<div class="rounded-2xl p-2.5 mb-2 fd-arena text-white flex items-center gap-2 flex-wrap text-xs font-black"><span class="text-lg fd-vs inline-block">⚔️</span><span class="flex-1 truncate">${esc(initials(r.a))} ${chVal(r.metric, r.a_score)} : ${chVal(r.metric, r.b_score)} ${esc(initials(r.b))} · ${CH_M[r.metric][0]} ${r.mode === 'race' ? 'poyga' : 'jang'}</span><span class="px-2 py-0.5 rounded-lg bg-white/15 tabular-nums" data-chcd="${esc(r.ends_at)}">${mmss(cdLeft(r))}</span><button onclick="crmFinFun.tab('duel')" class="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-900">Ko‘rish →</button></div>`).join(''));
+}
+function chSectionHtml(name) {
+  fdStyles(); loadCh();
+  const R = chRows(), fin = crm().role === 'finance', act = R.filter(r => r.status === 'active'), done = R.filter(r => r.status === 'done').slice(0, 5);
+  const busy = R.some(r => ['pending', 'active'].includes(r.status) && (r.a === name || r.b === name));
+  const recW = n => R.filter(r => r.status === 'done' && r.winner === n).length;
+  return `<div data-chsec><div class="flex items-center gap-2 flex-wrap mb-3">
+      ${fin ? (busy ? '<span class="text-[11px] font-bold text-slate-500">⚔️ Faol chaqiruvingiz bor — avval uni yakunlang</span>' : `<button onclick="crmFinFun.chOpen()" class="px-4 py-2.5 rounded-2xl text-white text-sm font-black shadow-lg fd-banner">⚔️ Duelga chaqirish</button><span class="text-[11px] font-bold text-slate-500">Raqib qabul qilgach taymer boshlanadi · g‘olibga +40 XP</span>`) : '<span class="text-[11px] font-bold text-slate-500">⚔️ Duelga moliyachilar o‘z loginidan chaqiradi — bu yerda tomosha qilasiz</span>'}
+      ${R.some(r => r.status === 'done') ? `<span class="ml-auto text-[11px] font-black text-slate-500">🏆 3 kunda: ${[...new Set(R.flatMap(r => [r.a, r.b]))].map(n => `${esc(initials(n))} ${recW(n)}`).join(' · ')}</span>` : ''}
+    </div>
+    ${act.map(c => chArenaHtml(c, name)).join('')}
+    ${done.length ? `<div class="mb-3 rounded-2xl border border-slate-200 bg-white p-3"><div class="text-xs font-black text-slate-800 mb-1.5">📜 Oxirgi duellar</div>${done.map(r => `<div class="flex items-start gap-2 text-[11px] sm:text-xs font-bold py-1 border-t border-slate-100 first:border-0"><span>${r.winner ? '🏆' : '🤝'}</span><div class="flex-1 min-w-0 sm:flex sm:items-center sm:gap-2"><div class="sm:flex-1 sm:truncate">${r.winner ? `<b>${esc(r.winner)}</b> yutdi` : 'Durang'} · ${esc(r.a)} ${chVal(r.metric, r.a_score)} : ${chVal(r.metric, r.b_score)} ${esc(r.b)}</div><div class="text-slate-400 sm:shrink-0">${chWhat(r)}</div></div></div>`).join('')}</div>` : ''}</div>`;
+}
+function chModalHtml() {
+  const f = UI.chForm, name = me(), riv = staffNames().filter(n => n !== name);
+  if (!f.rival || !riv.includes(f.rival)) f.rival = riv[0] || '';
+  if (f.mode === 'race' && !CH_T[f.metric].includes(f.target)) f.target = CH_T[f.metric][1];
+  if (f.mode === 'time' && f.metric === 'money' && [30, 60].includes(f.minutes)) f.minutes = 120;
+  const chip = (k, v, label, dis) => `<button ${dis ? 'disabled' : ''} onclick="crmFinFun.chSet('${k}',${typeof v === 'number' ? v : `'${esc(v)}'`})" class="px-3 py-2 rounded-xl text-xs font-black border-2 ${f[k] === v ? 'border-violet-600 bg-violet-600 text-white shadow' : dis ? 'border-slate-100 bg-slate-50 text-slate-300' : 'border-slate-200 bg-white text-slate-700 hover:border-violet-300'}">${label}</button>`;
+  const row = (t, inner) => `<div><div class="text-[11px] font-black uppercase text-slate-500 mb-1.5">${t}</div><div class="flex flex-wrap gap-1.5">${inner}</div></div>`;
+  const sum = f.mode === 'race' ? `🏁 Kim birinchi bo‘lib <b>${chVal(f.metric, f.target)}${f.metric === 'money' ? ' so‘m' : ' ta ' + CH_M[f.metric][1].toLowerCase()}</b>ga yetsa — g‘olib (bugun 20:00 gacha)` : `⏱ <b>${f.minutes ? CH_D.find(d => d[0] === f.minutes)[1] : 'Kun oxirigacha (20:00)'}</b> ichida kim ko‘proq ${CH_M[f.metric][1].toLowerCase()}${f.metric === 'money' ? ' yig‘sa' : ' olsa'} — g‘olib`;
+  return `<div class="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl overflow-hidden bg-white max-h-[92vh] overflow-y-auto shadow-2xl">
+    <div class="fd-arena p-5 text-white relative"><button onclick="document.getElementById('fd-ch-modal').remove()" class="absolute top-4 right-4 w-9 h-9 rounded-xl bg-white/15 font-black">✕</button>
+      <div class="text-4xl fd-vs inline-block">⚔️</div><div class="text-xl font-black mt-1">Duelga chaqirish</div><div class="text-xs font-bold text-white/80">Raqib qabul qilgach taymer boshlanadi · g‘olibga +40 XP (kuniga 1 marta)</div></div>
+    <div class="p-4 sm:p-5 space-y-4">
+      ${row('🥊 Raqib', riv.map(n => chip('rival', n, '🥷 ' + esc(n))).join('') || '<span class="text-xs text-slate-400 font-bold">Boshqa moliyachi yo‘q</span>')}
+      ${row('🎯 Nima bo‘yicha', Object.entries(CH_M).map(([k, v]) => chip('metric', k, v[0] + ' ' + v[1])).join(''))}
+      ${row('🎮 Turi', chip('mode', 'race', '🏁 Poyga — birinchi bo‘lib') + chip('mode', 'time', '⏱ Vaqtli jang'))}
+      ${f.mode === 'race' ? row('🏁 Marra', CH_T[f.metric].map(v => chip('target', v, chVal(f.metric, v) + (f.metric === 'money' ? '' : ' ta'))).join('')) : row('⏱ Davomiyligi', CH_D.map(([v, l]) => chip('minutes', v, l, f.metric === 'money' && v > 0 && v < 120)).join(''))}
+      ${f.metric === 'money' ? '<div class="text-[11px] font-bold text-amber-700 bg-amber-50 rounded-xl p-2">💰 Pul Edutizim bo‘yicha soatlik yangilanadi — qisqa jang uchun 🤝 va’da yoki 📞 qo‘ng‘iroqni tanlang</div>' : ''}
+      <div class="rounded-2xl bg-violet-50 border border-violet-200 p-3 text-sm font-bold text-violet-900">${sum}</div>
+      <button ${f.rival && !UI.chSending ? '' : 'disabled'} onclick="crmFinFun.chSend()" class="w-full py-3.5 rounded-2xl text-white text-base font-black fd-banner shadow-lg">${UI.chSending ? '⏳ Yuborilmoqda…' : `⚔️ ${esc(f.rival || '')} ni chaqirish`}</button>
+    </div></div>`;
+}
+const chModalDraw = () => { const m = document.getElementById('fd-ch-modal'); if (m) m.innerHTML = chModalHtml(); };
+
+// 🏎 Kunlik poyga: har kim o'z ertalabki va'dasi (marra) sari
+function raceTabHtml(name) {
+  fdStyles(); loadDuel();
+  const rows = duelRows();
+  if (!rows) return `<div data-fduel class="fd-arena rounded-3xl p-8 text-center text-white"><div class="text-5xl">🏎️</div><div class="mt-3 text-sm font-black">⏳ Poyga yo‘li tayyorlanmoqda…</div></div>`;
+  const goalOf2 = r => num(r.commit_today) || num(window.crmEduDebt?.personGoal?.(today())) || 0;
+  const maxG = Math.max(1, ...rows.map(r => r.got_today)), maxP = Math.max(5, ...rows.map(r => r.prom_today)) * 1.15;
+  const mon = rows.map(r => { const g = goalOf2(r); return { r, g, p: g ? r.got_today / g : r.got_today / (maxG * 1.25) }; }).sort((x, y) => y.p - x.p);
+  const prm = [...rows].sort((x, y) => y.prom_today - x.prom_today);
+  const sig = JSON.stringify(rows.map(r => [r.who, r.got_today, r.prom_today, r.commit_today])), anim = UI.raceSig !== sig; UI.raceSig = sig;
+  const medal = i => ['🥇', '🥈', '🥉'][i] || `#${i + 1}`, hue = n => (hashOf(n) % 6) * 60;
+  return `<div data-fduel class="${anim ? 'fd-anim' : ''} rounded-3xl overflow-hidden border border-slate-200">
+    <div class="fd-arena relative overflow-hidden p-3 sm:p-5 text-white">
+      <div class="relative flex items-center justify-between gap-2 flex-wrap"><div><div class="text-[10px] font-black uppercase tracking-wider text-amber-300">🏁 Kunlik poyga · ${DAYW[new Date().getDay()]} ${new Date().getDate()}-kun</div><div class="text-base sm:text-lg font-black">💰 Marra — ertalabki va’dangiz</div></div><div class="ml-auto text-3xl fd-bob"><span class="inline-block" style="transform:scaleX(-1)">🏎️</span></div></div>
+      <div class="relative mt-3">${raceLanes(mon.map((x, i) => ({ name: x.r.who, me: x.r.who === name, p: x.p, lead: i === 0 && x.r.got_today > 0, hue: hue(x.r.who), rank: medal(i), label: `${short(x.r.got_today)} / ${x.g ? short(x.g) : '—'}${x.g ? ` · ${Math.round(x.p * 100)}%` : ''}` })), anim)}</div>
+      <div class="relative mt-2 text-center text-[11px] font-bold text-amber-100">${mon[0] && mon[0].p >= 1 ? `🏆 ${esc(mon[0].r.who)} marraga yetdi!` : mon[0]?.g ? `🔥 ${esc(mon[0].r.who)} oldinda — marragacha ${short(Math.max(0, mon[0].g - mon[0].r.got_today))}` : 'Ertalabki va’da tasdiqlansa, marra shu summa bo‘ladi'}</div>
+    </div>
+    <div class="fd-arena relative overflow-hidden p-3 sm:p-5 text-white border-t border-white/10">
+      <div class="relative text-base sm:text-lg font-black">🤝 Va’da poygasi <span class="text-[11px] font-bold text-white/70">· bugun olingan</span></div>
+      <div class="relative mt-2">${raceLanes(prm.map((r, i) => ({ name: r.who, me: r.who === name, p: r.prom_today / maxP, lead: i === 0 && r.prom_today > 0, hue: hue(r.who), rank: medal(i), label: `${r.prom_today} ta va’da` })), anim)}</div>
+    </div>
+    <div class="p-3 text-[10px] font-bold text-slate-400 bg-slate-50">💰 Edutizim bo‘yicha haqiqiy pul (soatlik) · marra — ertalab tasdiqlangan va’da, bo‘lmasa xodim kunlik maqsadi · 🤝 bir o‘quvchi bir marta</div>
+  </div>`;
+}
 
 function bingoHtml(name) {
   const cells = bingoCard(), st = weekStats(name), wk = wkKey();
@@ -521,12 +672,14 @@ async function saveShop(items) {
   UI.shop.items = items; window.crmEduPay?.redraw();
 }
 
-const TABS = [['sniper', '🎯 Snayper'], ['league', '🏆 Liga'], ['shop', '🛍 XP do‘koni'], ['streak', '🔥 Streak & nishonlar'], ['challenge', '⚡ Challenge & jekpot'], ['duel', '🤝 Duel'], ['bingo', '🎰 Bingo'], ['month', '📅 Oylik musobaqa']];
+const TABS = [['sniper', '🎯 Snayper'], ['league', '🏆 Liga'], ['shop', '🛍 XP do‘koni'], ['streak', '🔥 Streak & nishonlar'], ['challenge', '⚡ Challenge & jekpot'], ['duel', '🤝 Duel'], ['race', '🏎 Poyga'], ['bingo', '🎰 Bingo'], ['month', '📅 Oylik musobaqa']];
 function html() {
   if (!G().pays) return '';
   const name = me(), t = TABS.some(x => x[0] === UI.tab) ? UI.tab : 'streak';
-  const body = { sniper: sniperHtml, league: leagueHtml, shop: shopHtml, streak: streakHtml, challenge: challengeHtml, duel: duelHtml, bingo: bingoHtml, month: monthHtml }[t](name);
+  const body = { sniper: sniperHtml, league: leagueHtml, shop: shopHtml, streak: streakHtml, challenge: challengeHtml, duel: n => chSectionHtml(n) + duelHtml(n), race: raceTabHtml, bingo: bingoHtml, month: monthHtml }[t](name);
+  fdStyles();
   return `<div class="rounded-3xl p-3 mb-4 border border-slate-200 bg-white">
+    ${chBannerHtml(name)}
     <div class="flex items-center gap-1 flex-wrap mb-3"><span class="text-xs font-black text-slate-800 mr-1">🎪 O‘yinlar</span>
       ${TABS.map(([k, l]) => `<button onclick="crmFinFun.tab('${k}')" class="px-3 py-1.5 rounded-xl text-xs font-black ${t === k ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}">${l}</button>`).join('')}</div>
     ${body}
@@ -541,6 +694,32 @@ window.crmFinDuelClaim = () => { const yw = yWinner(); if (yw !== me()) return; 
 window.crmFinFun = {
   html, streakOf,
   tab(k) { UI.tab = k; try { localStorage.setItem('finFunTab', k); } catch { /* */ } window.crmEduPay?.redraw(); },
+  chOpen() {
+    if (crm().role !== 'finance') return toast('Duelga moliyachi o‘z loginidan chaqiradi', '⚔️');
+    UI.chForm = UI.chForm || { metric: 'prom', mode: 'race', minutes: 60, target: 5, rival: '' };
+    document.getElementById('fd-ch-modal')?.remove();
+    const el = document.createElement('div'); el.id = 'fd-ch-modal';
+    el.className = 'fixed inset-0 z-[95] bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+    el.onclick = e => { if (e.target === el) el.remove(); };
+    document.body.appendChild(el); chModalDraw();
+  },
+  chSet(k, v) { if (!UI.chForm) return; UI.chForm[k] = v; chModalDraw(); },
+  async chSend() {
+    const f = UI.chForm; if (!f?.rival || UI.chSending) return;
+    UI.chSending = true; chModalDraw();
+    const { error } = await crm().sb.rpc('crm_fin_ch_create', { p_rival: f.rival, p_metric: f.metric, p_mode: f.mode, p_minutes: f.mode === 'time' ? f.minutes : 0, p_target: f.mode === 'race' ? f.target : null });
+    UI.chSending = false;
+    if (error) { chModalDraw(); return toast(error.message, '⚠️'); }
+    document.getElementById('fd-ch-modal')?.remove();
+    toast(`⚔️ Chaqiruv yuborildi — ${f.rival} javobini kutyapmiz`, '🔥'); loadCh(true);
+  },
+  async chAnswer(id, accept) {
+    const { data, error } = await crm().sb.rpc('crm_fin_ch_answer', { p_id: id, p_accept: accept });
+    if (error) return toast(error.message, '⚠️');
+    if (data === 'active') { FG()?.burst?.(); toast('⚔️ Jang boshlandi! Omad!', '🔥'); UI.tab = 'duel'; try { localStorage.setItem('finFunTab', 'duel'); } catch { /* */ } }
+    else toast(data === 'expired' ? '⌛ Chaqiruv muddati o‘tgan' : chRows().find(x => x.id === id)?.a === me() ? 'Chaqiruv bekor qilindi' : 'Mayli, keyingi safar! 💪', '⚔️');
+    loadCh(true);
+  },
   streakBadge(name) { if (!G().pays) return ''; const s = streakOf(name); return `<div class="ml-auto text-center shrink-0 ${s.todayDone ? 'fg-glow' : ''}" title="Streak: ketma-ket kunlik maqsad · rekord ${s.best}"><div class="text-2xl ${s.cur ? '' : 'grayscale opacity-50'}">🔥</div><div class="text-[11px] font-black ${s.todayDone ? 'text-amber-300' : 'text-violet-200'}">${s.cur} kun</div></div>`; },
   streakMini(name) { const s = streakOf(name); return s.cur ? ` <span class="text-[10px] font-black text-orange-600">🔥${s.cur}</span>` : ''; },
   claimStreak(n) { const name = me(), s = streakOf(name), m = STREAK_MS.find(x => x[0] === n); if (!m || s.cur < n || !s.start) return; award('streak', m[2], `s${n}-${s.start}`, `${m[1]} ${n} kunlik streak! +${m[2]} XP`); },
