@@ -494,7 +494,9 @@ function showLogin(mode = 'login', msg = '') {
       if (error) return showLogin('signup', error.message);
       if (!data.session) return showLogin('login', '✅ Emailingizga tasdiqlash xati yuborildi. Tasdiqlab, so‘ng kiring.');
     } else {
-      const login = email.includes('@') ? email : `${email.toLowerCase()}@op.registan-crm.local`;
+      // Haqiqiy email bo'lsa o'zi; aks holda (masalan "Kitob@.uz12") ichki login: <login>@op.registan-crm.local
+      const isEmail = /^[^\s@]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(email);
+      const login = isEmail ? email : `${email.toLowerCase().replace(/[^a-z0-9._-]/g, '_')}@op.registan-crm.local`;
       const { error } = await sb.auth.signInWithPassword({ email: login, password });
       if (error) return showLogin('login', error.message === 'Invalid login credentials' ? 'Login yoki parol noto‘g‘ri' : error.message);
       try { sessionStorage.removeItem('crmStaffLogin'); } catch (e) { /* */ }
