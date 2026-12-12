@@ -101,7 +101,25 @@ function duelPair() {
   return [...S].sort((a, b) => sumOn(b, td) - sumOn(a, td)).slice(0, 2);
 }
 const yday = () => { const d = new Date(); d.setDate(d.getDate() - 1); if (d.getDay() === 0) d.setDate(d.getDate() - 1); return ymd(d); };
-function yWinner() { const S = staffNames(), y = yday(); const r = S.map(n => [n, sumOn(n, y)]).sort((a, b) => b[1] - a[1]); return r.length >= 2 && r[0][1] > 0 && r[0][1] > r[1][1] ? r[0][0] : null; }
+// 🤝 Duel 2.0: crm_fin_duel — haqiqiy yig'ilgan pul (Edutizim, soatlik) + shu kuni olingan va'dalar
+function loadDuel(force = false) {
+  const sb = crm().sb; if (!sb?.rpc || UI.duelLoading) return;
+  if (!force && UI.duel && Date.now() - UI.duel.at < 120000) return;
+  UI.duelLoading = true;
+  const done = (rows, err) => { UI.duelLoading = false; UI.duel = { at: Date.now(), rows: err ? (UI.duel?.rows || null) : rows, err: err || null }; window.crmEduPay?.redraw(); };
+  sb.rpc('crm_fin_duel').then(({ data, error }) => done(data || [], error?.message), e => done(null, String(e?.message || e)));
+}
+const num = v => Number(v) || 0;
+// RPC bo'lmasa (yoki xato) — eski usul: faqat CRM orqali yopilgan to'lovlar
+function duelRows() {
+  const R = UI.duel?.rows;
+  if (Array.isArray(R) && R.length) return R.map(r => ({ ...r, got_today: num(r.got_today), got_yday: num(r.got_yday), got_week: num(r.got_week), prom_today: num(r.prom_today), prom_yday: num(r.prom_yday), prom_week: num(r.prom_week), n_today: num(r.n_today), days: Array.isArray(r.days) ? r.days : [] }));
+  if (!UI.duel?.err && !(UI.duel && Array.isArray(R))) return null;
+  const td = today(), y = yday(), ws = weekStart(), pc = (n, from, to) => new Set(proms().filter(p => p.by_name === n && new Date(p.created_at).getTime() >= from && (!to || new Date(p.created_at).getTime() < to)).map(p => p.student_id)).size;
+  return staffNames().map(n => { const days = []; for (let x = new Date(ws); ymd(x) <= td; x.setDate(x.getDate() + 1)) { if (x.getDay() === 0 && ymd(x) !== td) continue; const a = new Date(x); a.setHours(0, 0, 0, 0); days.push({ d: ymd(x), got: sumOn(n, ymd(x)), prom: pc(n, a.getTime(), a.getTime() + 864e5) }); }
+    const yd0 = new Date(y + 'T00:00:00').getTime(); return { who: n, got_today: sumOn(n, td), got_yday: sumOn(n, y), got_week: sumFrom(n, ws.getTime()), prom_today: pc(n, t0()), prom_yday: pc(n, yd0, yd0 + 864e5), prom_week: pc(n, ws.getTime()), n_today: myPaysToday(n).length, days, crmOnly: true }; });
+}
+function yWinner() { const r = (duelRows() || []).map(x => [x.who, x.got_yday]).sort((a, b) => b[1] - a[1]); return r.length >= 2 && r[0][1] > 0 && r[0][1] > r[1][1] ? r[0][0] : null; }
 
 // ---------- 🎰 Bingo ----------
 function weekStats(name) {
@@ -192,30 +210,127 @@ function challengeHtml(name) {
   </div>`;
 }
 
+const FD_CSS = `
+.fd-arena{background:radial-gradient(120% 90% at 0% 0%,rgba(124,58,237,.55),transparent 60%),radial-gradient(120% 90% at 100% 0%,rgba(225,29,72,.5),transparent 60%),linear-gradient(160deg,#1e1b4b,#0f172a 60%,#111827)}
+.fd-spark{position:absolute;bottom:-20px;font-size:14px;opacity:0;animation:fdRise 7s linear infinite;pointer-events:none;z-index:0}
+.fd-bob{animation:fdBob 2.4s ease-in-out infinite}.fd-bob2{animation:fdBob 2.4s ease-in-out .9s infinite}
+.fd-crown{display:inline-block;animation:fdCrown 1.8s ease-in-out infinite;filter:drop-shadow(0 0 8px rgba(250,204,21,.9))}
+.fd-vs{animation:fdVs 1.6s ease-in-out infinite;text-shadow:0 0 18px rgba(250,204,21,.8)}
+.fd-bolt{animation:fdBolt 2.2s steps(1) infinite}
+.fd-knot{animation:fdKnot 1.2s ease-in-out infinite}
+.fd-today{animation:fdRing 1.8s ease-out infinite}
+.fd-anim .fd-grow{animation:fdGrow 1.1s cubic-bezier(.2,.9,.2,1.15) both}
+.fd-anim .fd-in{animation:fdIn .55s ease-out both}.fd-anim .fd-in2{animation:fdIn .55s ease-out .12s both}.fd-anim .fd-in3{animation:fdIn .55s ease-out .24s both}
+.fd-anim .fd-pop{animation:fdPop .6s cubic-bezier(.2,.9,.3,1.4) both}
+.fd-shake{animation:fdShake 2.8s ease-in-out infinite}
+.fd-glow{box-shadow:0 0 0 2px rgba(250,204,21,.85),0 0 22px rgba(250,204,21,.55)}
+@keyframes fdRise{0%{transform:translateY(0) scale(.7);opacity:0}15%{opacity:.4}100%{transform:translateY(-230px) scale(1.15);opacity:0}}
+@keyframes fdBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes fdCrown{0%,100%{transform:translateY(0) rotate(-8deg)}50%{transform:translateY(-4px) rotate(8deg)}}
+@keyframes fdVs{0%,100%{transform:scale(1) rotate(-4deg)}50%{transform:scale(1.18) rotate(4deg)}}
+@keyframes fdBolt{0%,100%{opacity:.25}8%,12%{opacity:1}10%{opacity:.4}}
+@keyframes fdKnot{0%,100%{transform:translate(-50%,-50%) rotate(-12deg)}50%{transform:translate(-50%,-50%) rotate(12deg) scale(1.15)}}
+@keyframes fdRing{0%{box-shadow:0 0 0 0 rgba(245,158,11,.6)}80%,100%{box-shadow:0 0 0 9px rgba(245,158,11,0)}}
+@keyframes fdGrow{from{width:50%}}
+@keyframes fdIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes fdPop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:none}}
+@keyframes fdShake{0%,86%,100%{transform:none}89%{transform:translateX(-3px)}92%{transform:translateX(3px)}95%{transform:translateX(-2px)}}
+@media (prefers-reduced-motion:reduce){.fd-spark{display:none}.fd-bob,.fd-bob2,.fd-crown,.fd-vs,.fd-bolt,.fd-knot,.fd-today,.fd-shake,.fd-anim .fd-grow,.fd-anim .fd-in,.fd-anim .fd-in2,.fd-anim .fd-in3,.fd-anim .fd-pop{animation:none!important}}`;
+function fdStyles() { if (document.getElementById('fd-css')) return; const s = document.createElement('style'); s.id = 'fd-css'; s.textContent = FD_CSS; document.head.appendChild(s); }
+// Raqamlar 0 dan (yoki oldingi qiymatdan) yangi qiymatgacha "yugurib" chiqadi
+function fdCount() {
+  document.querySelectorAll('[data-fdc]').forEach(el => {
+    const to = num(el.dataset.fdc), from = num(el.dataset.fdf), money = el.dataset.fdm === '1', t1 = performance.now();
+    if (from === to) return;
+    const step = t => { const k = Math.min(1, (t - t1) / 1100), e = 1 - Math.pow(1 - k, 3), v = from + (to - from) * e; el.textContent = money ? short(v) : String(Math.round(v)); if (k < 1 && el.isConnected) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+const initials = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
+const DAYW = ['Ya', 'Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh'];
 function duelHtml(name) {
-  const pair = duelPair();
-  if (!pair) return '<div class="py-6 text-center text-sm font-bold text-slate-400">🤝 Duel uchun kamida 2 ta moliyachi kerak (👥 Xodimlar bo‘limida 💰 Moliyachi roli)</div>';
-  const [a, b] = pair, td = today(), ws = weekStart().getTime();
-  const side = (sa, sb) => { const t = sa + sb; return t ? Math.round(sa * 100 / t) : 50; };
-  const row = (label, sa, sb) => { const p = side(sa, sb); return `<div class="mt-3"><div class="flex justify-between text-xs font-black"><span class="text-violet-700">${short(sa)}</span><span class="text-slate-500">${label}</span><span class="text-rose-600">${short(sb)}</span></div>
-    <div class="relative h-5 rounded-full overflow-hidden mt-1 flex"><div class="h-full" style="width:${p}%;background:linear-gradient(90deg,#7c3aed,#a78bfa)"></div><div class="h-full flex-1" style="background:linear-gradient(90deg,#fda4af,#e11d48)"></div><div class="absolute inset-y-0 left-1/2 w-0.5 bg-white"></div></div>
-    <div class="flex justify-between text-[10px] font-bold text-slate-400 mt-0.5"><span>${p}%</span><span>${100 - p}%</span></div></div>`; };
+  fdStyles(); loadDuel();
+  const rows = duelRows();
+  if (!rows) return `<div data-fduel class="fd-arena rounded-3xl p-8 text-center text-white"><div class="text-5xl fd-vs inline-block">⚔️</div><div class="mt-3 text-sm font-black">⏳ Duel maydoni yuklanmoqda…</div><div class="text-[11px] font-bold opacity-70 mt-1">Edutizim bo‘yicha haqiqiy pul va va’dalar hisoblanmoqda</div></div>`;
+  if (rows.length < 2) return '<div class="py-6 text-center text-sm font-bold text-slate-400">🤝 Duel uchun kamida 2 ta moliyachi kerak (👥 Xodimlar bo‘limida 💰 Moliyachi roli)</div>';
+  const mine = rows.find(r => r.who === name);
+  const [A, B] = mine ? [mine, rows.filter(r => r !== mine).sort((x, y) => Math.abs(x.got_today - mine.got_today) - Math.abs(y.got_today - mine.got_today))[0]] : [...rows].sort((x, y) => y.got_today - x.got_today).slice(0, 2);
+  const sig = JSON.stringify([A.who, B.who, A.got_today, B.got_today, A.prom_today, B.prom_today, A.got_week, B.got_week]);
+  const anim = UI.duelSig !== sig, prev = UI.duelPrev || {};
+  const lead = A.got_today === B.got_today ? null : A.got_today > B.got_today ? A.who : B.who;
+  if (anim) {
+    if (mine && lead === name && UI.duelLead !== undefined && UI.duelLead !== name) setTimeout(() => { FG()?.burst?.(); toast('👑 Siz oldinga chiqdingiz! Bo‘sh kelmang!', '🔥'); }, 400);
+    UI.duelLead = lead; UI.duelSig = sig;
+    UI.duelPrev = { at: A.got_today, bt: B.got_today, ap: A.prom_today, bp: B.prom_today };
+    setTimeout(fdCount, 40);
+  }
+  const cnt = (v, k, money = true) => `<span data-fdc="${v}" data-fdf="${anim ? num(prev[k]) : v}" data-fdm="${money ? 1 : 0}">${money ? short(anim ? num(prev[k]) : v) : (anim ? num(prev[k]) : v)}</span>`;
+  const pct = (a, b) => { const t = a + b; return t ? Math.round(a * 100 / t) : 50; };
+  const tug = (a, b, big) => { const p = pct(a, b); return `<div class="relative ${big ? 'h-7 sm:h-8' : 'h-3.5'} rounded-full overflow-hidden flex bg-white/10 ${big ? 'ring-2 ring-white/20' : ''}">
+      <div class="fd-grow h-full" style="width:${p}%;background:linear-gradient(90deg,#6d28d9,#a78bfa)"></div><div class="h-full flex-1" style="background:linear-gradient(90deg,#fb7185,#be123c)"></div>
+      ${big ? `<span class="fd-knot absolute top-1/2 text-lg sm:text-xl" style="left:${Math.max(6, Math.min(94, p))}%">⚡</span>` : `<span class="absolute inset-y-0 left-1/2 w-0.5 bg-white/80"></span>`}</div>`; };
+  const fighter = (r, side) => { const isLead = lead === r.who, col = side === 'a' ? 'from-violet-500 to-fuchsia-600' : 'from-rose-500 to-orange-500';
+    return `<div class="flex-1 min-w-0 text-center">
+      <div class="h-7 text-2xl">${isLead ? '<span class="fd-crown">👑</span>' : ''}</div>
+      <div class="${side === 'a' ? 'fd-bob' : 'fd-bob2'} mx-auto w-14 h-14 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br ${col} grid place-items-center text-xl sm:text-3xl font-black text-white ${isLead ? 'fd-glow' : 'ring-2 ring-white/30'}">${esc(initials(r.who))}</div>
+      <div class="mt-2 text-xs sm:text-sm font-black truncate">${esc(r.who)}${r.who === name ? ' <span class="text-amber-300">(siz)</span>' : ''}</div>
+      <div class="text-2xl sm:text-4xl font-black tracking-tight fd-pop">${cnt(r.got_today, side + 't')}</div>
+      <div class="text-[10px] sm:text-[11px] font-bold text-white/70">so‘m · ${r.n_today} ta o‘quvchi</div>
+      <div class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-[11px] font-black">🤝 ${cnt(r.prom_today, side + 'p', false)} va’da</div>
+      ${r.commit_today ? `<div class="mt-1 text-[10px] font-bold text-white/70">🎯 ertalabki va’da: ${short(num(r.commit_today))} · <b class="${r.got_today >= num(r.commit_today) ? 'text-emerald-300' : 'text-amber-300'}">${Math.round(r.got_today * 100 / num(r.commit_today))}%</b></div>` : ''}
+    </div>`; };
+  // 💬 Kim qancha orqada
+  const me2 = mine ? A : null, rv = mine ? B : null, diff = me2 ? me2.got_today - rv.got_today : Math.abs(A.got_today - B.got_today);
+  const taunt = me2 ? (diff < 0 ? `<span class="fd-shake inline-block">🏃 ${esc(rv.who)} dan <b>${short(-diff)}</b> orqadasiz — bitta to‘lov bilan o‘zib ketasiz!</span>` : diff > 0 ? `🛡 <b>${short(diff)}</b> oldindasiz — bo‘sh kelmang, ${esc(rv.who)} quvib kelyapti!` : '🤝 Durang — birinchi to‘lov hammasini hal qiladi!')
+    : (lead ? `👑 ${esc(lead)} <b>${short(diff)}</b> oldinda` : '🤝 Hozircha durang');
+  const pTaunt = me2 && me2.prom_today !== rv.prom_today ? (me2.prom_today < rv.prom_today ? `🤝 Va’dada ${rv.prom_today - me2.prom_today} ta orqadasiz — qo‘ng‘iroqqa!` : `🤝 Va’dada ${me2.prom_today - rv.prom_today} ta oldindasiz!`) : '';
+  // 📆 Haftalik jadval: har kun pul raundi g'olibi
+  const dA = Object.fromEntries((A.days || []).map(x => [x.d, x])), dB = Object.fromEntries((B.days || []).map(x => [x.d, x]));
+  const dlist = [...new Set([...Object.keys(dA), ...Object.keys(dB)])].sort();
+  const winOf = d => { const a = num(dA[d]?.got), b = num(dB[d]?.got); return a === b ? null : a > b ? 'a' : 'b'; };
+  const pastW = dlist.filter(d => d < today()).map(winOf), score = { a: pastW.filter(w => w === 'a').length, b: pastW.filter(w => w === 'b').length };
+  let streakW = null, streakN = 0; for (let i = pastW.length - 1; i >= 0; i--) { if (!pastW[i]) break; if (!streakW) streakW = pastW[i]; if (pastW[i] !== streakW) break; streakN++; }
+  const chip = d => { const w = winOf(d), isT = d === today(), dt = new Date(d + 'T12:00:00'), a = num(dA[d]?.got), b = num(dB[d]?.got);
+    return `<div class="rounded-xl p-1.5 sm:p-2 text-center border ${isT ? 'fd-today border-amber-400 bg-amber-50' : w === 'a' ? 'border-violet-200 bg-violet-50' : w === 'b' ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-slate-50'}" title="${esc(A.who)}: ${short(a)} · ${esc(B.who)}: ${short(b)}">
+      <div class="text-[10px] font-black text-slate-500">${DAYW[dt.getDay()]} ${dt.getDate()}</div>
+      <div class="text-lg leading-6">${isT ? '⚔️' : w ? '👑' : '·'}</div>
+      <div class="text-[9px] sm:text-[10px] font-black truncate ${w === 'a' ? 'text-violet-700' : w === 'b' ? 'text-rose-600' : 'text-slate-400'}">${isT ? 'bugun' : w ? esc(initials(w === 'a' ? A.who : B.who)) : (a || b ? 'durang' : '—')}</div></div>`; };
+  const round = (ic, title, a, b, money, cls) => { const ar = money ? short : String; return `<div class="${cls} rounded-2xl p-3 sm:p-4 border-2 ${money ? 'border-violet-100' : 'border-amber-100'} bg-white">
+      <div class="flex items-center justify-between"><div class="text-sm font-black text-slate-900">${ic} ${title}</div><div class="text-[10px] font-black ${a.t === b.t ? 'text-slate-400' : a.t > b.t ? 'text-violet-700' : 'text-rose-600'}">${a.t === b.t ? 'teng' : '👑 ' + esc(initials(a.t > b.t ? A.who : B.who))}</div></div>
+      ${[['⚔️ Bugun', a.t, b.t], ['🌙 Kecha', a.y, b.y], ['📆 Bu hafta', a.w, b.w]].map(([l, x, y]) => `<div class="mt-2.5"><div class="flex justify-between text-[11px] sm:text-xs font-black"><span class="text-violet-700">${ar(x)}</span><span class="text-slate-500">${l}</span><span class="text-rose-600">${ar(y)}</span></div><div class="mt-1">${tug(x, y)}</div></div>`).join('')}
+    </div>`; };
   const yw = yWinner(), dkey = 'd-' + yday(), dhas = got(name, 'duel', dkey);
-  const lead = sumOn(a, td) === sumOn(b, td) ? null : sumOn(a, td) > sumOn(b, td) ? a : b;
-  return `<div class="rounded-2xl p-4 border-2 border-violet-200 bg-gradient-to-br from-violet-50 to-rose-50">
-    <div class="flex items-center justify-between gap-2">
-      <div class="text-center flex-1"><div class="text-3xl">${lead === a ? '👑' : '🥷'}</div><div class="text-sm font-black text-violet-800 truncate">${esc(a)}</div></div>
-      <div class="text-2xl font-black text-slate-400">VS</div>
-      <div class="text-center flex-1"><div class="text-3xl">${lead === b ? '👑' : '🥷'}</div><div class="text-sm font-black text-rose-700 truncate">${esc(b)}</div></div>
+  const upd = A.upd ? new Date(A.upd) : null;
+  const sparks = ['💰', '⚡', '✨', '🤝', '💸', '⭐', '🔥', '💎'].map((e, i) => `<span class="fd-spark" style="left:${6 + i * 12}%;animation-delay:${(i * 0.9).toFixed(1)}s">${e}</span>`).join('');
+  return `<div data-fduel class="${anim ? 'fd-anim' : ''} rounded-3xl overflow-hidden border border-slate-200">
+    <div class="fd-arena relative overflow-hidden p-3 sm:p-5 text-white">
+      ${sparks}
+      <div class="relative flex items-center justify-between text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-white/70"><span>🤝 Duel · ${DAYW[new Date().getDay()]} ${new Date().getDate()}-kun</span><span>${streakN >= 2 ? `🔥 ${esc(initials(streakW === 'a' ? A.who : B.who))} ${streakN} kun ketma-ket` : `Hafta: ${score.a} – ${score.b}`}</span></div>
+      <div class="relative flex items-start justify-between gap-1 sm:gap-3 mt-1">
+        ${fighter(A, 'a')}
+        <div class="shrink-0 w-12 sm:w-20 pt-10 sm:pt-14 text-center"><div class="fd-vs text-2xl sm:text-4xl font-black text-amber-300">VS</div><div class="fd-bolt text-xl sm:text-2xl">⚡</div></div>
+        ${fighter(B, 'b')}
+      </div>
+      <div class="relative mt-3 fd-in">${tug(A.got_today, B.got_today, true)}
+        <div class="flex justify-between text-[10px] font-black text-white/70 mt-1"><span>${pct(A.got_today, B.got_today)}%</span><span>💰 bugungi haqiqiy pul</span><span>${100 - pct(A.got_today, B.got_today)}%</span></div></div>
+      <div class="relative mt-2 text-center text-xs sm:text-sm font-bold text-amber-100">${taunt}${pTaunt ? `<div class="text-[11px] text-white/70 mt-0.5">${pTaunt}</div>` : ''}</div>
     </div>
-    ${row('⚔️ Bugun', sumOn(a, td), sumOn(b, td))}
-    ${row('📆 Bu hafta', sumFrom(a, ws), sumFrom(b, ws))}
-    <div class="mt-3 flex items-center justify-between gap-2 flex-wrap text-xs font-bold">
-      <span class="text-slate-500">Kecha g‘olib: <b class="text-slate-900">${yw ? '🏆 ' + esc(yw) : '—'}</b> · g‘olibga +40 XP</span>
-      ${yw === name ? (dhas ? '<span class="font-black text-emerald-600">✓ olindi</span>' : btn('crmFinDuelClaim()', '🎁 +40 XP', '#7c3aed')) : ''}
+    <div class="p-3 sm:p-4 bg-slate-50 grid sm:grid-cols-2 gap-3">
+      ${round('💰', 'Pul raundi', { t: A.got_today, y: A.got_yday, w: A.got_week }, { t: B.got_today, y: B.got_yday, w: B.got_week }, true, 'fd-in')}
+      ${round('🤝', 'Va’da raundi', { t: A.prom_today, y: A.prom_yday, w: A.prom_week }, { t: B.prom_today, y: B.prom_yday, w: B.prom_week }, false, 'fd-in2')}
+    </div>
+    <div class="px-3 sm:px-4 pb-3 bg-slate-50 fd-in3">
+      <div class="flex items-center justify-between text-[11px] font-black text-slate-600 mb-1.5"><span>📆 Shu hafta (pul raundi g‘oliblari)</span><span><span class="text-violet-700">${esc(initials(A.who))} ${score.a}</span> : <span class="text-rose-600">${score.b} ${esc(initials(B.who))}</span></span></div>
+      <div class="grid grid-cols-6 gap-1 sm:gap-2">${dlist.slice(-6).map(chip).join('')}</div>
+      <div class="mt-3 flex items-center justify-between gap-2 flex-wrap text-xs font-bold">
+        <span class="text-slate-500">🌙 Kecha g‘olib: <b class="text-slate-900">${yw ? '🏆 ' + esc(yw) : '—'}</b> · g‘olibga +40 XP</span>
+        ${yw === name ? (dhas ? '<span class="font-black text-emerald-600">✓ olindi</span>' : btn('crmFinDuelClaim()', '🎁 +40 XP olish', '#7c3aed')) : ''}
+      </div>
+      <div class="text-[10px] font-bold text-slate-400 mt-2">${A.crmOnly ? '⚠️ Haqiqiy pul hisobi yuklanmadi — hozircha faqat CRM orqali yopilgan to‘lovlar' : `💰 Edutizim bo‘yicha: biriktirilgan o‘quvchilarning «to‘lanishi kerak» summasi kamaygani (pul tushganlar)${upd ? ` · ${String(upd.getHours()).padStart(2, '0')}:${String(upd.getMinutes()).padStart(2, '0')} holati` : ''} · soatlik yangilanadi`} · 🤝 va’da — shu kuni CRM’da olingan (bir o‘quvchi bir marta)</div>
     </div>
   </div>`;
 }
+setInterval(() => { if (UI.tab === 'duel' && document.visibilityState === 'visible' && document.querySelector('[data-fduel]')) loadDuel(true); }, 120000);
 
 function bingoHtml(name) {
   const cells = bingoCard(), st = weekStats(name), wk = wkKey();
