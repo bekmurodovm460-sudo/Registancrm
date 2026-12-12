@@ -1206,19 +1206,25 @@ window.delRecording = async id => { const { error } = await sb.from('ka_recordin
 // =========================================================
 // 🏁 Sinov tanlovi — respublika «Yosh kitobxon» tanlovi tartibida
 // =========================================================
-const SIM_KIND = { test: '📝 Test', blitz: '⚡ Tezkor savol-javob', audio: '🎙 Audio (hakamlar)' };
-const simMax = r => (r.kind === 'audio' ? Number(r.max_points || 0) : (r.questions || []).length * Number(r.points_per_q || 0));
+const SIM_KIND = { test: '📝 Test', blitz: '⚡ Tezkor (tugmali)', audio: '🎙 Audio (hakamlar)', voiceqa: '⚡🎙 Tezkor savol-javob (ovozli)', bookdraw: '🎲 Tasodifiy asar + ovozli sharh' };
+const simJury = k => k === 'audio' || k === 'bookdraw';
+const simMax = r => (simJury(r.kind) ? Number(r.max_points || 0) : (r.questions || []).length * Number(r.points_per_q || 0));
 const simPass = (p, final) => (!p ? '' : final ? `eng yaxshi ${p.value} kishi — g‘olib` : p.type === 'score' ? `${p.value}+ ball` : p.type === 'top' ? `eng yaxshi ${p.value} kishi` : `eng yaxshi ${p.value}%`);
 let simSel = null;
+const simDesc = r => r.kind === 'audio' ? `${r.audio_max_sec} s ovozli xabar · ${r.max_points} ballgacha`
+  : r.kind === 'bookdraw' ? `🎲 ${(r.questions || []).length} ta asardan tasodifiy · ${Math.round(r.audio_max_sec / 6) / 10} daq. sharh · ${r.max_points} ballgacha${r.time_limit_min ? ` · ${r.time_limit_min} daq. muddat` : ''}`
+  : r.kind === 'voiceqa' ? `${(r.questions || []).length} ovozli savol × ${r.points_per_q} = ${simMax(r)} ball · ${r.sec_per_q} s javob · 🎙 ${(r.questions || []).filter(q => q.voice).length}/${(r.questions || []).length} ovoz yozilgan`
+  : `${(r.questions || []).length} savol × ${r.points_per_q} = ${simMax(r)} ball · ${r.kind === 'blitz' ? `${r.sec_per_q} s/savol` : `${r.time_limit_min} daq.`}`;
+const simIco = k => ({ blitz: '⚡', audio: '🎙', voiceqa: '⚡🎙', bookdraw: '🎲' }[k] || '📝');
 VIEWS.sim = async () => {
-  const sub = 'Respublika «Yosh kitobxon» tanlovi tartibida mashq: ariza → mahalla → sektor → tuman → viloyat → respublika finali. Qatnashchilar botda topshiradi.';
+  const sub = 'Respublika «Yosh kitobxon» tanlovi tartibida mashq: ariza → mahalla → tuman → viloyat → respublika finali. Qatnashchilar botda topshiradi.';
   const { data: seasons } = await sb.from('ka_sim_seasons').select('*').order('id', { ascending: false });
   if (!seasons?.length) {
     $('view').innerHTML = page('🏁 Sinov tanlovi', sub) + `
       <div class="card text-center py-10">
         <div class="text-5xl mb-3">🏁</div>
         <h2 class="font-serif text-2xl font-black">Birinchi sinov tanlovini yarating</h2>
-        <p class="text-slate-500 text-sm max-w-xl mx-auto mt-2">Andoza rasmiy tanlov tuzilishini takrorlaydi: 5 bosqich, 11 ta shart (test, tezkor savol-javob, «Badiiy asarlar bilimdoni», audio shartlar) va namuna savollar. Savollarni keyin tahrirlashingiz mumkin.</p>
+        <p class="text-slate-500 text-sm max-w-xl mx-auto mt-2">Andoza: 4 bosqich (mahalla → tuman → viloyat → final). Tuman bosqichida ovozli «Tezkor savol-javob» (30 soniyada ovozli javob) va «Badiiy asarlar bilimdoni» (tasodifiy asar, 2 daqiqalik ovozli sharh). Namuna savollar bilan — keyin tahrirlaysiz. Savollarni keyin tahrirlashingiz mumkin.</p>
         <div class="flex gap-2 justify-center mt-5 flex-wrap"><input id="sim-title" class="inp w-80" placeholder="Nomi (masalan: Yosh kitobxon — sinov 2026)"><button class="btn btn-gold" onclick="simCreate()">＋ Andoza bo‘yicha yaratish</button></div>
       </div>`;
     return;
@@ -1232,7 +1238,7 @@ VIEWS.sim = async () => {
   ]);
   S.cache.simRounds = rounds || [];
   const rids = (rounds || []).map(r => r.id);
-  const { data: results } = rids.length ? await sb.from('ka_sim_results').select('id,round_id,member_id,score,status,correct,total,late,file_id,duration,jury_comment,duration_sec').in('round_id', rids) : { data: [] };
+  const { data: results } = rids.length ? await sb.from('ka_sim_results').select('id,round_id,member_id,score,status,correct,total,late,file_id,duration,jury_comment,duration_sec,answers,qorder,drawn').in('round_id', rids) : { data: [] };
   const cur = s.current_stage;
   const lastN = Math.max(...stages.map(x => x.n));
   const viewStage = Math.max(1, Math.min(cur || 1, lastN));
@@ -1287,7 +1293,7 @@ VIEWS.sim = async () => {
           return `<div class="card">
             <div class="flex items-start gap-3 flex-wrap">
               <div class="flex-1 min-w-0"><div class="text-xs font-bold text-slate-500">${SIM_KIND[r.kind]}</div><div class="font-black">${esc(r.name)}</div>
-                <div class="text-sm text-slate-500">${r.kind === 'audio' ? `${r.audio_max_sec} s ovozli xabar · ${r.max_points} ballgacha` : `${(r.questions || []).length} savol × ${r.points_per_q} = ${simMax(r)} ball · ${r.kind === 'blitz' ? `${r.sec_per_q} s/savol` : `${r.time_limit_min} daq.`}`} · ✅ ${done} topshirgan</div>
+                <div class="text-sm text-slate-500">${simDesc(r)} · ✅ ${done} topshirgan</div>
                 <span class="badge ${st[1]} mt-1">${st[0]}</span></div>
               <div class="flex gap-2 flex-wrap">
                 <button class="btn btn-soft btn-sm" onclick="simEdit(${r.id})">✏️</button>
@@ -1299,7 +1305,21 @@ VIEWS.sim = async () => {
         ${pending.length ? `<div class="card border-2 border-amber-300"><h3 class="font-black mb-2">🎙 Hakamlar bahosi kutilmoqda (${pending.length})</h3>
           <div class="space-y-3">${pending.map(p => {
             const r = stRounds.find(x => x.id === p.round_id), e = (entries || []).find(x => x.member_id === p.member_id);
-            return `<div class="rounded-2xl bg-slate-50 p-3"><div class="text-sm"><b>${esc(e?.member?.full_name || '')}</b> · ${esc(r?.name || '')} · ${p.duration} s</div>
+            if (r?.kind === 'voiceqa') {
+              const qs = r.questions || [];
+              return `<div class="rounded-2xl bg-slate-50 p-3"><div class="text-sm"><b>${esc(e?.member?.full_name || '')}</b> · ${esc(r.name)} — har javobni tinglab ✅ yoki ❌ belgilang</div>
+                <div class="space-y-1.5 mt-2" id="qa-${p.id}">${(p.qorder || []).map((qi, i) => { const a = (p.answers || [])[i] || {}; const q = qs[qi] || {}; return `
+                  <div class="flex items-center gap-2 flex-wrap text-xs bg-white rounded-xl p-2">
+                    <span class="font-black w-6">${i + 1}.</span>
+                    <span class="flex-1 min-w-48">${esc(q.q || '')}<br><span class="text-emerald-700">✔️ ${esc(q.ans || '')}</span></span>
+                    ${a.f ? `<span>${a.late ? `<span class="badge bg-rose-100 text-rose-700">⏱ ${a.t} s</span>` : `<span class="badge bg-slate-100">${a.t ?? ''} s</span>`}</span>
+                      <button class="btn btn-soft btn-sm" id="qp-${p.id}-${i}" onclick="simPlayQA(${p.id}, ${i}, '${esc(a.f)}')">▶️</button><span id="qa-au-${p.id}-${i}"></span>
+                      <span class="flex gap-1" data-mark="${a.late ? 0 : ''}"><button class="btn btn-sm ${a.late ? 'btn-soft' : 'btn-soft'}" onclick="simMark(${p.id}, ${i}, 1, this)">✅</button><button class="btn btn-sm btn-soft" onclick="simMark(${p.id}, ${i}, 0, this)" ${a.late ? 'style="outline:3px solid #f43f5e"' : ''}>❌</button></span>`
+                      : `<span class="badge bg-slate-200">${a.skip ? '⏭ bilmayman' : '— javob yo‘q'}</span>`}
+                  </div>`; }).join('')}</div>
+                <div class="flex gap-2 mt-2 flex-wrap"><input id="scm-${p.id}" class="inp flex-1 min-w-40" placeholder="Izoh (ixtiyoriy)"><button class="btn btn-gold btn-sm" onclick="simGradeQA(${p.id}, ${(p.qorder || []).length})">✅ Baholash</button></div></div>`;
+            }
+            return `<div class="rounded-2xl bg-slate-50 p-3"><div class="text-sm"><b>${esc(e?.member?.full_name || '')}</b> · ${esc(r?.name || '')} · ${p.duration} s${p.drawn ? `<br>🎲 Tushgan asar: <b>${esc(p.drawn)}</b>` : ''}${p.late ? ` <span class="badge bg-rose-100 text-rose-700">⏱ ${Math.ceil(p.late / 60)} daq. kech</span>` : ''}</div>
               <div class="flex gap-2 items-center flex-wrap mt-2"><button class="btn btn-soft btn-sm" id="spl-${p.id}" onclick="simPlay(${p.id}, '${esc(p.file_id)}')">▶️ Tinglash</button><span id="sau-${p.id}"></span>
               <input id="ssc-${p.id}" type="number" min="0" max="${r?.max_points}" step="0.5" class="inp w-24" placeholder="0–${r?.max_points}">
               <input id="scm-${p.id}" class="inp flex-1 min-w-40" placeholder="Izoh (ixtiyoriy)">
@@ -1308,7 +1328,7 @@ VIEWS.sim = async () => {
       </div>
       <div class="xl:col-span-2 card overflow-x-auto">
         <h3 class="font-black mb-2">📊 Bosqich reytingi</h3>
-        <table class="tbl"><thead><tr><th>#</th><th>Ishtirokchi</th>${stRounds.map(r => `<th title="${esc(r.name)}">${r.kind === 'blitz' ? '⚡' : r.kind === 'audio' ? '🎙' : '📝'}</th>`).join('')}<th>Jami</th></tr></thead><tbody>
+        <table class="tbl"><thead><tr><th>#</th><th>Ishtirokchi</th>${stRounds.map(r => `<th title="${esc(r.name)}">${simIco(r.kind)}</th>`).join('')}<th>Jami</th></tr></thead><tbody>
         ${table.map((t, i) => {
           const h = (t.e.history || []).find(x => x.stage === viewStage);
           const mark = t.e.status === 'winner' ? '🏆' : h ? (h.passed ? '✅' : '❌') : '';
@@ -1322,7 +1342,7 @@ VIEWS.sim = async () => {
 
     <details class="card mt-4"><summary class="font-black cursor-pointer">📚 Barcha bosqichlar va shartlar (oldindan tayyorlash)</summary>
       <div class="space-y-2 mt-3">${stages.map(st => `<div><div class="font-bold text-sm mt-2">${st.emoji} ${esc(st.name)} <span class="text-xs text-slate-400 font-normal">— ${esc(st.real)}</span></div>
-        ${(rounds || []).filter(r => r.stage === st.n).map(r => `<div class="flex items-center gap-2 text-sm pl-6"><span class="flex-1">${SIM_KIND[r.kind]} · <b>${esc(r.name)}</b> · ${r.kind === 'audio' ? `${r.max_points} ball` : `${(r.questions || []).length} savol, ${simMax(r)} ball`}</span><button class="btn btn-soft btn-sm" onclick="simEdit(${r.id})">✏️</button></div>`).join('')}</div>`).join('')}</div>
+        ${(rounds || []).filter(r => r.stage === st.n).map(r => `<div class="flex items-center gap-2 text-sm pl-6"><span class="flex-1">${SIM_KIND[r.kind]} · <b>${esc(r.name)}</b> · ${simMax(r)} ball</span><button class="btn btn-soft btn-sm" onclick="simEdit(${r.id})">✏️</button></div>`).join('')}</div>`).join('')}</div>
     </details>`;
 };
 window.simPick = id => { simSel = Number(id); render(); };
@@ -1365,6 +1385,28 @@ window.simPlay = async (id, fileId) => {
   try { const url = await mediaUrl(fileId); $(`sau-${id}`).innerHTML = `<audio controls autoplay src="${url}" class="w-64 max-w-full"></audio>`; $(`spl-${id}`).remove(); }
   catch (e) { $(`spl-${id}`).textContent = '⚠️ Qayta'; toast(e.message, false); }
 };
+const qaMarks = {};
+window.simMark = (id, i, v, btn) => {
+  (qaMarks[id] = qaMarks[id] || {})[i] = !!v;
+  btn.parentElement.querySelectorAll('button').forEach(b => b.style.outline = '');
+  btn.style.outline = `3px solid ${v ? '#10b981' : '#f43f5e'}`;
+};
+window.simPlayQA = async (id, i, fileId) => {
+  const b = $(`qp-${id}-${i}`); b.textContent = '⏳';
+  try { const url = await mediaUrl(fileId); $(`qa-au-${id}-${i}`).innerHTML = `<audio controls autoplay src="${url}" class="h-8 w-48"></audio>`; b.remove(); }
+  catch (e) { b.textContent = '⚠️'; toast(e.message, false); }
+};
+window.simGradeQA = async (id, n) => {
+  const m = qaMarks[id] || {};
+  const answered = [...document.querySelectorAll(`#qa-${id} [data-mark]`)].length;
+  const marked = Object.keys(m).length;
+  if (marked < answered && !confirm(`${answered - marked} ta javob belgilanmagan — ular ❌ hisoblanadi. Davom etasizmi?`)) return;
+  const marks = Array.from({ length: n }, (_, i) => !!m[i]);
+  const r = await fn('sim_grade_qa', { id, marks, comment: $(`scm-${id}`).value });
+  if (!r.ok) return toast(r.error, false);
+  delete qaMarks[id];
+  toast(`Baholandi: ${r.correct} ta to‘g‘ri · ${r.score} ball`); render();
+};
 window.simGrade = async id => {
   const v = $(`ssc-${id}`).value;
   if (v === '') return toast('Ballni kiriting', false);
@@ -1381,21 +1423,48 @@ window.simEdit = id => {
       <label class="f sm:col-span-2">Ishtirokchiga ko‘rsatma<textarea id="se-intro" rows="2" class="inp">${esc(r.intro || '')}</textarea></label>
       ${r.kind === 'audio' ? `
         <label class="f">Ovozli xabar (soniya)<input id="se-asec" type="number" class="inp" value="${r.audio_max_sec}"></label>
-        <label class="f">Eng yuqori ball<input id="se-max" type="number" class="inp" value="${r.max_points}"></label>` : `
+        <label class="f">Eng yuqori ball<input id="se-max" type="number" class="inp" value="${r.max_points}"></label>` : r.kind === 'bookdraw' ? `
+        <label class="f">Sharh davomiyligi (soniya)<input id="se-asec" type="number" class="inp" value="${r.audio_max_sec}"></label>
+        <label class="f">Eng yuqori ball<input id="se-max" type="number" class="inp" value="${r.max_points}"></label>
+        <label class="f">Javob muddati (daqiqa, asar tushgandan keyin)<input id="se-min" type="number" class="inp" value="${r.time_limit_min || ''}"></label>
+        <label class="f sm:col-span-2">Asarlar ro‘yxati <span class="font-normal text-slate-400">— har qatorda bitta: <i>Nomi — Muallif</i>. Har ishtirokchiga shulardan biri tasodifiy tushadi.</span>
+          <textarea id="se-works" rows="12" class="inp text-xs">${esc((r.questions || []).map(w => w.title || w).join('\n'))}</textarea></label>` : r.kind === 'voiceqa' ? `
+        <label class="f">Har to‘g‘ri javobga ball<input id="se-ppq" type="number" step="0.5" class="inp" value="${r.points_per_q}"></label>
+        <label class="f">Javob vaqti (soniya)<input id="se-sec" type="number" class="inp" value="${r.sec_per_q}"></label>
+        <label class="f sm:col-span-2">Savollar va to‘g‘ri javoblar <span class="font-normal text-slate-400">— savol, keyingi qatorda <b>=</b> bilan javob (hakam uchun)</span>
+          <textarea id="se-vq" rows="14" class="inp font-mono text-xs" placeholder="1. «O‘tkan kunlar» muallifi kim?&#10;= Abdulla Qodiriy">${esc((r.questions || []).map((q, i) => `${i + 1}. ${q.q}\n= ${q.ans || ''}`).join('\n\n'))}</textarea></label>
+        <div class="sm:col-span-2 text-xs rounded-xl bg-sky-50 text-sky-800 p-3">🎙 Ovozli savollar: <b>${(r.questions || []).filter(q => q.voice).length}/${(r.questions || []).length}</b> yozilgan. Yozish: botda <b>🛠 Admin panel → «🎙 Sinov tanlovi: ovozli savollarni yozish»</b> — bot savollarni ko‘rsatadi, siz ovozli o‘qib yuborasiz. Ovozi yo‘q savol matn ko‘rinishida boradi. Savol matnini o‘zgartirsangiz, o‘sha savolning ovozi o‘chadi.</div>` : `
         <label class="f">Har savolga ball<input id="se-ppq" type="number" step="0.5" class="inp" value="${r.points_per_q}"></label>
         ${r.kind === 'blitz' ? `<label class="f">Har savolga soniya<input id="se-sec" type="number" class="inp" value="${r.sec_per_q}"></label>` : `<label class="f">Umumiy vaqt (daqiqa)<input id="se-min" type="number" class="inp" value="${r.time_limit_min}"></label>`}
         <label class="f sm:col-span-2">Savollar <span class="font-normal text-slate-400">— to‘g‘ri javob oldiga <b>*</b> qo‘ying. Rasmiy tanlov kitoblari bo‘yicha savollarni shu yerga yozing.</span>
           <textarea id="t-qs" rows="14" class="inp font-mono text-xs">${esc(questionsToText(r.questions))}</textarea></label>`}
     </div>
     <div id="t-check" class="text-xs mt-2"></div>
-    <div class="flex gap-2 mt-4"><button class="btn btn-gold" onclick="simSave(${r.id})">💾 Saqlash</button>${r.kind !== 'audio' ? '<button class="btn btn-soft" onclick="checkQs()">🔎 Tekshirish</button>' : ''}</div>
+    <div class="flex gap-2 mt-4"><button class="btn btn-gold" onclick="simSave(${r.id})">💾 Saqlash</button>${['test', 'blitz'].includes(r.kind) ? '<button class="btn btn-soft" onclick="checkQs()">🔎 Tekshirish</button>' : ''}</div>
     ${r.status !== 'draft' ? '<div class="text-xs text-amber-700 mt-2">⚠️ Shart allaqachon ochilgan — savollarni o‘zgartirish boshlagan ishtirokchilarga ta’sir qiladi.</div>' : ''}`);
 };
 window.simSave = async id => {
   const r = S.cache.simRounds.find(x => x.id === id);
   const row = { name: $('se-name').value.trim() || r.name, intro: $('se-intro').value.trim() || null };
   if (r.kind === 'audio') Object.assign(row, { audio_max_sec: Number($('se-asec').value) || 120, max_points: Number($('se-max').value) || 10 });
-  else {
+  else if (r.kind === 'bookdraw') {
+    const works = $('se-works').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean).map(title => ({ title }));
+    if (!works.length) return toast('Kamida bitta asar kiriting', false);
+    Object.assign(row, { questions: works, audio_max_sec: Number($('se-asec').value) || 120, max_points: Number($('se-max').value) || 10, time_limit_min: Number($('se-min').value) || null });
+  } else if (r.kind === 'voiceqa') {
+    const qs = []; let cur = null;
+    $('se-vq').value.split(/\r?\n/).forEach(line => {
+      const l = line.trim(); if (!l) return;
+      if (l.startsWith('=')) { if (cur) cur.ans = l.slice(1).trim(); return; }
+      cur = { q: l.replace(/^\d+\s*[).:-]\s*/, ''), ans: '' }; qs.push(cur);
+    });
+    const bad = qs.findIndex(q => !q.ans);
+    if (!qs.length || bad >= 0) return toast(bad >= 0 ? `${bad + 1}-savolga «= javob» qatorini yozing` : 'Savollar kiriting', false);
+    // Matni o'zgarmagan savollarning ovozi saqlanadi
+    const old = r.questions || [];
+    qs.forEach(q => { const o = old.find(x => x.q === q.q); if (o?.voice) q.voice = o.voice; });
+    Object.assign(row, { questions: qs, points_per_q: Number($('se-ppq').value) || 1, sec_per_q: Number($('se-sec').value) || 30 });
+  } else {
     const qs = checkQs();
     if (!qs) return toast('Savollarni tekshiring', false);
     Object.assign(row, { questions: qs, points_per_q: Number($('se-ppq').value) || 1 });

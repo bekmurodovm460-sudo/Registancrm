@@ -95,33 +95,33 @@
       { id: 2, title: 'Tanlovga tayyorgarlik: tezkor savol-javob sirlari', book: null, video_file_id: 'x', duration_sec: 960, views: 21, active: true, premium: false, sort: 1 },
       { id: 3, title: '«Kichkina shahzoda» — muhokama', book_id: 3, book: { title: 'Kichkina shahzoda' }, video_path: 'lesson/demo.mp4', duration_sec: 1785, views: 12, active: true, premium: true, sort: 2 }
     ],
-    ka_sim_seasons: [{ id: 1, title: 'Yosh kitobxon — sinov tanlovi 2026', age_group: '20–30 yosh', status: 'running', current_stage: 3, created_at: iso(now - 20 * D), stages: [
-      { n: 1, name: 'Mahalla bosqichi', emoji: '🏘', real: 'Sentabr · 25 test savoli, har biri 4 ball', pass: { type: 'score', value: 60 } },
-      { n: 2, name: 'Sektor bosqichi', emoji: '🏢', real: 'Oktabr boshi · 40 test savoli', pass: { type: 'pct', value: 50 } },
-      { n: 3, name: 'Tuman (shahar) bosqichi', emoji: '🏙', real: 'Oktabr oxiri · «Tezkor savol-javob» va «Badiiy asarlar bilimdoni»', pass: { type: 'top', value: 20 } },
-      { n: 4, name: 'Viloyat bosqichi', emoji: '🗺', real: 'Noyabr–dekabr', pass: { type: 'top', value: 10 } },
-      { n: 5, name: 'Respublika finali', emoji: '🏆', real: 'Dekabr o‘rtasi · 5 ta shart', pass: { type: 'top', value: 3 } }] }],
+    ka_sim_seasons: [{ id: 1, title: 'Yosh kitobxon — sinov tanlovi 2026', age_group: '20–30 yosh', status: 'running', current_stage: 2, created_at: iso(now - 20 * D), stages: [
+      { n: 1, name: 'Mahalla bosqichi', emoji: '🏘', real: '25 test savoli, har biri 4 ball', pass: { type: 'score', value: 60 } },
+      { n: 2, name: 'Tuman (shahar) bosqichi', emoji: '🏙', real: '«Tezkor savol-javob» (10 ta ovozli savol, 30 soniyada ovozli javob) va «Badiiy asarlar bilimdoni» (tasodifiy asar, 2 daqiqa ovozli sharh)', pass: { type: 'top', value: 20 } },
+      { n: 3, name: 'Viloyat bosqichi', emoji: '🗺', real: 'Badiiy asarlar bilimdoni va asar taqdimoti', pass: { type: 'top', value: 10 } },
+      { n: 4, name: 'Respublika finali', emoji: '🏆', real: '5 ta shart', pass: { type: 'top', value: 3 } }] }],
     ka_sim_rounds: [
       { id: 1, season_id: 1, stage: 1, ord: 1, name: 'Kitobxonlik testi', kind: 'test', questions: Array(25).fill({ q: 'Savol', o: ['A', 'B', 'C', 'D'], a: 0 }), points_per_q: 4, time_limit_min: 30, status: 'closed' },
-      { id: 2, season_id: 1, stage: 2, ord: 2, name: 'Kitobxonlik testi', kind: 'test', questions: Array(40).fill({ q: 'Savol', o: ['A', 'B', 'C', 'D'], a: 0 }), points_per_q: 2.5, time_limit_min: 45, status: 'closed' },
-      { id: 3, season_id: 1, stage: 3, ord: 3, name: 'Tezkor savol-javob', kind: 'blitz', questions: Array(20).fill({ q: '«O‘tkan kunlar» asarining muallifi kim?', o: ['Cho‘lpon', 'Abdulla Qodiriy', 'Oybek', 'Abdulla Qahhor'], a: 1 }), points_per_q: 2, sec_per_q: 15, status: 'closed' },
-      { id: 4, season_id: 1, stage: 3, ord: 4, name: 'Badiiy asarlar bilimdoni', kind: 'test', questions: Array(20).fill({ q: 'Zebi qaysi asar qahramoni?', o: ['«O‘tkan kunlar»', '«Kecha va kunduz»', '«Qutlug‘ qon»', '«Ufq»'], a: 1 }), points_per_q: 3, time_limit_min: 20, status: 'open', closes_at: iso(now + 20 * H) },
-      { id: 5, season_id: 1, stage: 4, ord: 5, name: 'Badiiy asarlar bilimdoni', kind: 'test', questions: Array(20).fill({ q: 'Savol', o: ['A', 'B'], a: 0 }), points_per_q: 2.5, time_limit_min: 20, status: 'draft' },
-      { id: 6, season_id: 1, stage: 4, ord: 6, name: 'Asar taqdimoti', kind: 'audio', questions: [], audio_max_sec: 180, max_points: 50, status: 'draft' },
-      { id: 7, season_id: 1, stage: 5, ord: 7, name: 'Tezkor savol-javob', kind: 'blitz', questions: Array(15).fill({ q: 'Savol', o: ['A', 'B'], a: 0 }), points_per_q: 2, sec_per_q: 15, status: 'draft' },
-      { id: 8, season_id: 1, stage: 5, ord: 8, name: 'Sevimli asarim', kind: 'audio', questions: [], audio_max_sec: 120, max_points: 15, status: 'draft' }
+      { id: 2, season_id: 1, stage: 2, ord: 2, name: 'Tezkor savol-javob', kind: 'voiceqa', points_per_q: 5, sec_per_q: 30, status: 'closed', questions: [
+        { q: '«O‘tkan kunlar» asarining muallifi kim?', ans: 'Abdulla Qodiriy', voice: 'x' }, { q: 'Zebi qaysi asar qahramoni?', ans: '«Kecha va kunduz»', voice: 'x' },
+        { q: '«Boburnoma» asarining muallifi kim?', ans: 'Zahiriddin Muhammad Bobur' }] },
+      { id: 3, season_id: 1, stage: 2, ord: 3, name: 'Badiiy asarlar bilimdoni', kind: 'bookdraw', audio_max_sec: 120, max_points: 50, time_limit_min: 10, status: 'open', closes_at: iso(now + 20 * H),
+        questions: [{ title: 'O‘tkan kunlar — Abdulla Qodiriy' }, { title: 'Kecha va kunduz — Cho‘lpon' }, { title: 'Sarob — Abdulla Qahhor' }, { title: 'Kichkina shahzoda — Antuan de Sent-Ekzyuperi' }] },
+      { id: 4, season_id: 1, stage: 3, ord: 4, name: 'Badiiy asarlar bilimdoni', kind: 'test', questions: Array(20).fill({ q: 'Savol', o: ['A', 'B'], a: 0 }), points_per_q: 2.5, time_limit_min: 20, status: 'draft' },
+      { id: 5, season_id: 1, stage: 3, ord: 5, name: 'Asar taqdimoti', kind: 'audio', questions: [], audio_max_sec: 180, max_points: 50, status: 'draft' },
+      { id: 6, season_id: 1, stage: 4, ord: 6, name: 'Tezkor savol-javob', kind: 'voiceqa', questions: Array(10).fill({ q: 'Savol', ans: 'Javob' }), points_per_q: 3, sec_per_q: 30, status: 'draft' }
     ],
     ka_sim_entries: [
-      { id: 1, season_id: 1, member_id: 3, stage: 3, status: 'active', history: [{ stage: 1, score: 92, rank: 1, of: 5, passed: true }, { stage: 2, score: 87.5, rank: 1, of: 4, passed: true }], member: { full_name: 'Tursunova Madina', city: 'Qarshi' } },
-      { id: 2, season_id: 1, member_id: 1, stage: 3, status: 'active', history: [{ stage: 1, score: 84, rank: 2, of: 5, passed: true }, { stage: 2, score: 80, rank: 2, of: 4, passed: true }], member: { full_name: 'Karimova Dilnoza', city: 'Qarshi' } },
-      { id: 3, season_id: 1, member_id: 2, stage: 2, status: 'out', out_stage: 2, history: [{ stage: 1, score: 72, rank: 3, of: 5, passed: true }, { stage: 2, score: 55, rank: 3, of: 4, passed: false }], member: { full_name: 'Rahimov Jasur', city: 'Shahrisabz' } },
+      { id: 1, season_id: 1, member_id: 3, stage: 2, status: 'active', history: [{ stage: 1, score: 92, rank: 1, of: 5, passed: true }], member: { full_name: 'Tursunova Madina', city: 'Qarshi' } },
+      { id: 2, season_id: 1, member_id: 1, stage: 2, status: 'active', history: [{ stage: 1, score: 84, rank: 2, of: 5, passed: true }], member: { full_name: 'Karimova Dilnoza', city: 'Qarshi' } },
+      { id: 3, season_id: 1, member_id: 2, stage: 2, status: 'active', history: [{ stage: 1, score: 72, rank: 3, of: 5, passed: true }], member: { full_name: 'Rahimov Jasur', city: 'Shahrisabz' } },
       { id: 4, season_id: 1, member_id: 4, stage: 1, status: 'out', out_stage: 1, history: [{ stage: 1, score: 48, rank: 5, of: 5, passed: false }], member: { full_name: 'Aliyev Sardor', city: 'Kitob' } }
     ],
     ka_sim_results: [
-      { id: 1, round_id: 3, member_id: 3, score: 36, status: 'done', correct: 18, total: 20, duration_sec: 210 },
-      { id: 2, round_id: 3, member_id: 1, score: 32, status: 'done', correct: 16, total: 20, duration_sec: 240 },
-      { id: 3, round_id: 4, member_id: 3, score: 0, status: 'in_progress', duration_sec: 0 },
-      { id: 4, round_id: 4, member_id: 1, score: 51, status: 'done', correct: 17, total: 20, duration_sec: 900 }
+      { id: 1, round_id: 2, member_id: 3, score: 0, status: 'pending', qorder: [0, 1, 2], answers: [{ f: 'a1', d: 4, t: 9 }, { f: 'a2', d: 6, t: 41, late: true }, { skip: true }], duration_sec: 0 },
+      { id: 2, round_id: 2, member_id: 1, score: 10, status: 'graded', correct: 2, total: 3, duration_sec: 0 },
+      { id: 3, round_id: 3, member_id: 1, score: 0, status: 'pending', file_id: 'v1', duration: 112, drawn: 'Kecha va kunduz — Cho‘lpon', late: 0 },
+      { id: 4, round_id: 3, member_id: 2, score: 0, status: 'in_progress', drawn: 'Sarob — Abdulla Qahhor' }
     ]
   };
   const rpc = {

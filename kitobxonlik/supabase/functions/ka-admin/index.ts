@@ -8,14 +8,14 @@ import {
   Membership, money, send, sha256Hex, sleep, SUPABASE_URL, tg, webhookSecret
 } from '../_shared/common.ts';
 import { gradeReview, publishContest, sendCertificate } from '../_shared/academy.ts';
-import { simAnnounce, simCloseRound, simCreate, simFinalize, simGrade, simOpenRound, simStart } from '../_shared/sim.ts';
+import { simAnnounce, simCloseRound, simCreate, simFinalize, simGrade, simGradeQA, simOpenRound, simStart } from '../_shared/sim.ts';
 
 const ROLES: Record<string, string[]> = {
   setup: ['admin'], status: ['admin'], broadcast: ['admin'], resend_cert: ['admin', 'moderator'],
   media: ['admin', 'moderator', 'kassir'], grade_review: ['admin', 'moderator'], contest_publish: ['admin', 'moderator'],
   payment_decide: ['admin', 'kassir'],
   video_announce: ['admin', 'moderator'], sim_create: ['admin', 'moderator'], sim_announce: ['admin', 'moderator'], sim_start: ['admin', 'moderator'], sim_open: ['admin', 'moderator'],
-  sim_close: ['admin', 'moderator'], sim_grade: ['admin', 'moderator'], sim_finalize: ['admin', 'moderator'], payment_add: ['admin', 'kassir'], meeting_notify: ['admin', 'moderator']
+  sim_close: ['admin', 'moderator'], sim_grade: ['admin', 'moderator'], sim_grade_qa: ['admin', 'moderator'], sim_finalize: ['admin', 'moderator'], payment_add: ['admin', 'kassir'], meeting_notify: ['admin', 'moderator']
 };
 
 async function canGroup(staff: { id: string; role: string }, groupId: number) {
@@ -229,7 +229,15 @@ Deno.serve(async req => {
           admin.from('ka_payments').select('id').eq('receipt_file_id', fileId).limit(1).maybeSingle(),
           admin.from('ka_sim_results').select('id').eq('file_id', fileId).limit(1).maybeSingle()
         ]);
-        const rv = rv0 || simr;
+        let rv: any = rv0 || simr;
+        if (!rv && !pay) {
+          // Ovozli savol-javob: qatnashchi javobi yoki admin yozgan savol ovozi
+          const [{ data: a1 }, { data: a2 }] = await Promise.all([
+            admin.from('ka_sim_results').select('id').contains('answers', [{ f: fileId }]).limit(1).maybeSingle(),
+            admin.from('ka_sim_rounds').select('id').contains('questions', [{ voice: fileId }]).limit(1).maybeSingle()
+          ]);
+          rv = a1 || a2;
+        }
         const allowed = (rv && ['admin', 'moderator'].includes(staff.role)) || (pay && ['admin', 'kassir'].includes(staff.role));
         if (!allowed) return json({ ok: false, error: 'Fayl topilmadi' }, 404);
         const info = await tg('getFile', { file_id: fileId }, token);
@@ -265,6 +273,7 @@ Deno.serve(async req => {
       case 'sim_open': return json(await simOpenRound(Number(body.id), Number(body.hours) || 24));
       case 'sim_close': return json(await simCloseRound(Number(body.id)));
       case 'sim_grade': return json(await simGrade(Number(body.id), Number(body.score) || 0, String(body.comment || '').slice(0, 1000), staff.id));
+      case 'sim_grade_qa': return json(await simGradeQA(Number(body.id), Array.isArray(body.marks) ? body.marks.map(Boolean) : [], String(body.comment || '').slice(0, 1000), staff.id));
       case 'sim_finalize': return json(await simFinalize(Number(body.id), !!body.force));
       case 'resend_cert':
         return json(await sendCertificate(Number(body.id)));

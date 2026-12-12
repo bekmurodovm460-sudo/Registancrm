@@ -115,37 +115,49 @@ const pick = (bank: Q[], n: number, seed: number) => {
 // Rasmiy tanlov tuzilishiga mos andoza
 // ---------------------------------------------------------
 export const SIM_STAGES: Stage[] = [
-  { n: 1, name: 'Mahalla bosqichi', emoji: '🏘', real: 'Sentabr · 25 test savoli, har biri 4 ball', pass: { type: 'score', value: 60 } },
-  { n: 2, name: 'Sektor bosqichi', emoji: '🏢', real: 'Oktabr boshi · 40 test savoli', pass: { type: 'pct', value: 50 } },
-  { n: 3, name: 'Tuman (shahar) bosqichi', emoji: '🏙', real: 'Oktabr oxiri · «Tezkor savol-javob» va «Badiiy asarlar bilimdoni»', pass: { type: 'top', value: 20 } },
-  { n: 4, name: 'Viloyat bosqichi', emoji: '🗺', real: 'Noyabr–dekabr', pass: { type: 'top', value: 10 } },
-  { n: 5, name: 'Respublika finali', emoji: '🏆', real: 'Dekabr o‘rtasi · 5 ta shart', pass: { type: 'top', value: 3 } }
+  { n: 1, name: 'Mahalla bosqichi', emoji: '🏘', real: '25 test savoli, har biri 4 ball', pass: { type: 'score', value: 60 } },
+  { n: 2, name: 'Tuman (shahar) bosqichi', emoji: '🏙', real: '«Tezkor savol-javob» (10 ta ovozli savol, 30 soniyada ovozli javob) va «Badiiy asarlar bilimdoni» (tasodifiy asar, 2 daqiqa ovozli sharh)', pass: { type: 'top', value: 20 } },
+  { n: 3, name: 'Viloyat bosqichi', emoji: '🗺', real: 'Badiiy asarlar bilimdoni va asar taqdimoti', pass: { type: 'top', value: 10 } },
+  { n: 4, name: 'Respublika finali', emoji: '🏆', real: '5 ta shart', pass: { type: 'top', value: 3 } }
 ];
 
-type RoundTpl = { stage: number; name: string; kind: 'test' | 'blitz' | 'audio'; intro: string; n?: number; bank?: 'g' | 'h' | 'mix'; ppq?: number; sec?: number; min?: number; audioSec?: number; max?: number };
+/** Ovozli tezkor savol-javob: { q: savol matni, ans: to'g'ri javob, voice: admin yozgan ovoz (Telegram file_id) } */
+export type VQ = { q: string; ans: string; voice?: string | null };
+const vq = (x: Q): VQ => ({ q: x.q.replace(/\?$/, '?'), ans: x.o[x.a] });
+
+/** «Badiiy asarlar bilimdoni» uchun asarlar ro'yxati (CRM'da tahrirlanadi; bo'sh bo'lsa — kitoblar bo'limidan olinadi) */
+export const DEFAULT_WORKS = [
+  'O‘tkan kunlar — Abdulla Qodiriy', 'Mehrobdan chayon — Abdulla Qodiriy', 'Kecha va kunduz — Cho‘lpon', 'Sarob — Abdulla Qahhor',
+  'Qutlug‘ qon — Oybek', 'Shum bola — G‘afur G‘ulom', 'Yulduzli tunlar — Pirimqul Qodirov', 'Ikki eshik orasi — O‘tkir Hoshimov',
+  'Dunyoning ishlari — O‘tkir Hoshimov', 'Ulug‘bek xazinasi — Odil Yoqubov', 'Otamdan qolgan dalalar — Tog‘ay Murod',
+  'Asrga tatigulik kun — Chingiz Aytmatov', 'Kichkina shahzoda — Antuan de Sent-Ekzyuperi', 'Chol va dengiz — Ernest Xeminguey'
+];
+
+type Kind = 'test' | 'blitz' | 'audio' | 'voiceqa' | 'bookdraw';
+type RoundTpl = { stage: number; name: string; kind: Kind; intro: string; n?: number; bank?: 'g' | 'h' | 'mix'; ppq?: number; sec?: number; min?: number; audioSec?: number; max?: number };
 const ROUNDS: RoundTpl[] = [
   { stage: 1, name: 'Kitobxonlik testi', kind: 'test', n: 25, bank: 'mix', ppq: 4, min: 30, intro: '25 ta savol, har biri 4 ball (jami 100). 30 daqiqa.' },
-  { stage: 2, name: 'Kitobxonlik testi', kind: 'test', n: 40, bank: 'mix', ppq: 2.5, min: 45, intro: '40 ta savol, har biri 2,5 ball (jami 100). 45 daqiqa.' },
-  { stage: 3, name: 'Tezkor savol-javob', kind: 'blitz', n: 20, bank: 'mix', ppq: 2, sec: 15, intro: '20 ta savol, har biriga 15 soniya. Kechikkan javob hisoblanmaydi.' },
-  { stage: 3, name: 'Badiiy asarlar bilimdoni', kind: 'test', n: 20, bank: 'h', ppq: 3, min: 20, intro: 'Asar, muallif va qahramonlar bo‘yicha 20 ta savol, har biri 3 ball.' },
-  { stage: 4, name: 'Badiiy asarlar bilimdoni', kind: 'test', n: 20, bank: 'mix', ppq: 2.5, min: 20, intro: '20 ta savol, har biri 2,5 ball.' },
-  { stage: 4, name: 'Asar taqdimoti', kind: 'audio', audioSec: 180, max: 50, intro: 'Ro‘yxatdagi bir asarni 3 daqiqagacha ovozli xabarda taqdim eting: mazmuni, g‘oyasi, qahramonlari va sizga bergan saboq. Hakamlar 50 ballgacha baholaydi.' },
-  { stage: 5, name: 'Tezkor savol-javob', kind: 'blitz', n: 15, bank: 'mix', ppq: 2, sec: 15, intro: '15 ta savol, har biriga 15 soniya.' },
-  { stage: 5, name: 'Badiiy asarlar bilimdoni', kind: 'test', n: 10, bank: 'g', ppq: 2, min: 10, intro: '10 ta savol, har biri 2 ball.' },
-  { stage: 5, name: 'Qahramonni top', kind: 'test', n: 10, bank: 'h', ppq: 2, min: 10, intro: 'Qahramon qaysi asardan? 10 ta savol, har biri 2 ball.' },
-  { stage: 5, name: 'Sevimli asarim', kind: 'audio', audioSec: 120, max: 15, intro: 'Sevimli asaringiz haqida 2 daqiqagacha gapiring. 15 ballgacha.' },
-  { stage: 5, name: 'Yoddan she’r', kind: 'audio', audioSec: 90, max: 15, intro: 'Yoddan bir she’r o‘qing (1,5 daqiqagacha). Ifoda va yodlash baholanadi — 15 ballgacha.' }
+  { stage: 2, name: 'Tezkor savol-javob', kind: 'voiceqa', n: 10, bank: 'mix', ppq: 5, sec: 30, intro: 'Bot 10 ta savolni ovozli yuboradi. Har biriga 30 soniya ichida ovozli javob yuboring. Har to‘g‘ri javob — 5 ball (jami 50).' },
+  { stage: 2, name: 'Badiiy asarlar bilimdoni', kind: 'bookdraw', audioSec: 120, max: 50, min: 10, intro: 'Bot ro‘yxatdan tasodifiy bitta asar tanlaydi. Uni 2 daqiqagacha ovozli xabarda sharhlaysiz: mazmuni, g‘oyasi, qahramonlari, sizga bergan saboq. 10 daqiqa ichida yuboring. Hakamlar 50 ballgacha baholaydi.' },
+  { stage: 3, name: 'Badiiy asarlar bilimdoni', kind: 'test', n: 20, bank: 'mix', ppq: 2.5, min: 20, intro: '20 ta savol, har biri 2,5 ball.' },
+  { stage: 3, name: 'Asar taqdimoti', kind: 'audio', audioSec: 180, max: 50, intro: 'Ro‘yxatdagi bir asarni 3 daqiqagacha ovozli xabarda taqdim eting: mazmuni, g‘oyasi, qahramonlari va sizga bergan saboq. Hakamlar 50 ballgacha baholaydi.' },
+  { stage: 4, name: 'Tezkor savol-javob', kind: 'voiceqa', n: 10, bank: 'mix', ppq: 3, sec: 30, intro: '10 ta ovozli savol, har biriga 30 soniyada ovozli javob. Har to‘g‘ri javob — 3 ball.' },
+  { stage: 4, name: 'Badiiy asarlar bilimdoni', kind: 'bookdraw', audioSec: 120, max: 20, min: 10, intro: 'Tasodifiy asar — 2 daqiqalik ovozli sharh. 20 ballgacha.' },
+  { stage: 4, name: 'Qahramonni top', kind: 'test', n: 10, bank: 'h', ppq: 2, min: 10, intro: 'Qahramon qaysi asardan? 10 ta savol, har biri 2 ball.' },
+  { stage: 4, name: 'Sevimli asarim', kind: 'audio', audioSec: 120, max: 15, intro: 'Sevimli asaringiz haqida 2 daqiqagacha gapiring. 15 ballgacha.' },
+  { stage: 4, name: 'Yoddan she’r', kind: 'audio', audioSec: 90, max: 15, intro: 'Yoddan bir she’r o‘qing (1,5 daqiqagacha). Ifoda va yodlash baholanadi — 15 ballgacha.' }
 ];
 
+export const isJuryKind = (k: string) => k === 'audio' || k === 'bookdraw';
 export function roundMax(r: any) {
-  return r.kind === 'audio' ? Number(r.max_points || 0) : (r.questions as any[]).length * Number(r.points_per_q || 0);
+  return isJuryKind(r.kind) ? Number(r.max_points || 0) : (r.questions as any[]).length * Number(r.points_per_q || 0);
 }
 export function passText(p: Pass | null, final = false) {
   if (!p) return '';
   if (final) return `eng yaxshi ${p.value} kishi — g‘olib`;
   return p.type === 'score' ? `${p.value} ball va undan yuqori` : p.type === 'top' ? `eng yaxshi ${p.value} kishi` : `eng yaxshi ${p.value}%`;
 }
-export const kindLabel: Record<string, string> = { test: '📝 Test', blitz: '⚡ Tezkor savol-javob', audio: '🎙 Audio (hakamlar)' };
+export const kindLabel: Record<string, string> = { test: '📝 Test', blitz: '⚡ Tezkor savol-javob (tugmali)', audio: '🎙 Audio (hakamlar)', voiceqa: '⚡🎙 Tezkor savol-javob (ovozli)', bookdraw: '🎲 Tasodifiy asar + ovozli sharh' };
 
 export async function simCreate(title: string) {
   const { data: s, error } = await admin.from('ka_sim_seasons').insert({
@@ -155,12 +167,16 @@ export async function simCreate(title: string) {
   }).select('*').single();
   if (error) return { ok: false, error: error.message };
   const seed = Date.now() % 100000;
-  const rows = ROUNDS.map((r, i) => ({
+  const { data: books } = await admin.from('ka_books').select('title,author').eq('active', true).order('sort').limit(60);
+  const works = (books || []).length >= 5 ? (books || []).map(b => `${b.title}${b.author ? ` — ${b.author}` : ''}`) : DEFAULT_WORKS;
+  const rows = ROUNDS.map((r, i) => {
+    const qs = r.n ? pick(r.bank === 'g' ? BANK_GENERAL : r.bank === 'h' ? BANK_HEROES : [...BANK_GENERAL, ...BANK_HEROES], r.n, seed + i * 13) : [];
+    return {
     season_id: s.id, stage: r.stage, ord: i + 1, name: r.name, kind: r.kind, intro: r.intro,
-    questions: r.n ? pick(r.bank === 'g' ? BANK_GENERAL : r.bank === 'h' ? BANK_HEROES : [...BANK_GENERAL, ...BANK_HEROES], r.n, seed + i * 13) : [],
+    questions: r.kind === 'voiceqa' ? qs.map(vq) : r.kind === 'bookdraw' ? works.map(w => ({ title: w })) : qs,
     points_per_q: r.ppq ?? 1, sec_per_q: r.sec ?? null, time_limit_min: r.min ?? null,
     audio_max_sec: r.audioSec ?? null, max_points: r.max ?? null
-  }));
+  }; });
   const { error: e2 } = await admin.from('ka_sim_rounds').insert(rows);
   if (e2) return { ok: false, error: e2.message };
   return { ok: true, id: s.id };
@@ -210,7 +226,7 @@ export async function simOpenRound(roundId: number, hours: number) {
   const { data: r } = await admin.from('ka_sim_rounds').select('*, season:ka_sim_seasons(*)').eq('id', roundId).maybeSingle();
   if (!r) return { ok: false, error: 'Shart topilmadi' };
   if (r.season.status !== 'running' || r.season.current_stage !== r.stage) return { ok: false, error: 'Bu shart joriy bosqichga tegishli emas' };
-  if (r.kind !== 'audio' && !(r.questions as any[]).length) return { ok: false, error: 'Savollar kiritilmagan' };
+  if (r.kind !== 'audio' && !(r.questions as any[]).length) return { ok: false, error: r.kind === 'bookdraw' ? 'Asarlar ro‘yxati bo‘sh' : 'Savollar kiritilmagan' };
   await admin.from('ka_sim_rounds').update({ status: 'open', closes_at: closes }).eq('id', roundId);
   const { data: en } = await admin.from('ka_sim_entries').select('member_id').eq('season_id', r.season_id).eq('stage', r.stage).eq('status', 'active');
   const chats = await memberChats((en || []).map(e => e.member_id));
@@ -224,7 +240,20 @@ export async function simOpenRound(roundId: number, hours: number) {
 /** Javoblar bo'yicha ballni hisoblash va natijani yopish */
 export async function simFinishResult(resultId: number) {
   const { data: res } = await admin.from('ka_sim_results').select('*, round:ka_sim_rounds(*)').eq('id', resultId).maybeSingle();
-  if (!res || res.status !== 'in_progress' || res.round.kind === 'audio') return null;
+  if (!res || res.status !== 'in_progress') return null;
+  const now0 = new Date().toISOString();
+  if (isJuryKind(res.round.kind)) {
+    // Ovoz yuborilmagan — 0 ball
+    if (res.file_id) return null;
+    await admin.from('ka_sim_results').update({ status: 'done', score: 0, finished_at: now0 }).eq('id', res.id).eq('status', 'in_progress');
+    return null;
+  }
+  if (res.round.kind === 'voiceqa') {
+    const given = ((res.answers as any[]) || []).filter(a => a && a.f).length;
+    const { data: upd } = await admin.from('ka_sim_results').update({ status: given ? 'pending' : 'done', total: (res.qorder as any[]).length, finished_at: now0, score: 0 })
+      .eq('id', res.id).eq('status', 'in_progress').select('*').maybeSingle();
+    return upd ? { ...upd, round: res.round } : null;
+  }
   const qs = res.round.questions as Q[];
   const order = (res.qorder as number[]).length ? res.qorder as number[] : qs.map((_, i) => i);
   const answers = res.answers as (number | null)[];
@@ -256,6 +285,19 @@ export async function simGrade(resultId: number, score: number, comment: string,
   await admin.from('ka_sim_results').update({ score: s, status: 'graded', jury_comment: comment || null, graded_by: staffId }).eq('id', resultId);
   if (res.member?.chat_id) await send(res.member.chat_id, `🎙 «${esc(res.round.name)}» sharti baholandi: <b>${s}/${max}</b> ball.${comment ? `\n💬 Hakam izohi: <i>${esc(comment)}</i>` : ''}`).catch(() => {});
   return { ok: true, score: s };
+}
+
+/** Hakam bahosi: ovozli tezkor savol-javob — har javobga ✅/❌ */
+export async function simGradeQA(resultId: number, marks: boolean[], comment: string, staffId: string | null) {
+  const { data: res } = await admin.from('ka_sim_results').select('*, round:ka_sim_rounds(name,points_per_q,kind), member:ka_members(chat_id)').eq('id', resultId).maybeSingle();
+  if (!res || res.round.kind !== 'voiceqa') return { ok: false, error: 'Natija topilmadi' };
+  const answers = ((res.answers as any[]) || []).map((a, i) => (a ? { ...a, ok: !!marks[i] && !!a.f } : a));
+  const correct = answers.filter(a => a?.ok).length;
+  const score = Math.round(correct * Number(res.round.points_per_q) * 100) / 100;
+  const total = (res.qorder as any[]).length;
+  await admin.from('ka_sim_results').update({ answers, correct, score, status: 'graded', jury_comment: comment || null, graded_by: staffId }).eq('id', resultId);
+  if (res.member?.chat_id) await send(res.member.chat_id, `⚡ «${esc(res.round.name)}» baholandi: <b>${correct}/${total}</b> to‘g‘ri javob — <b>${score}</b> ball.${comment ? `\n💬 Hakam izohi: <i>${esc(comment)}</i>` : ''}`).catch(() => {});
+  return { ok: true, score, correct };
 }
 
 /** Joriy bosqich natijalari (reyting) */
