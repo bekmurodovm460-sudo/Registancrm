@@ -10,10 +10,12 @@ const sb = () => crm().sb;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const toast = (m, i = '✅') => (window.showToast ? window.showToast(m, i) : alert(m));
 const BUCKET = 'call-academy';
+const CERT_BUCKET = 'academy-certs';
+const TYPING_URL = 'https://www.typing.com/student/lessons';
 const TRACK = {
   call: { title: 'Akademiya', book: '“Mahsulot mijozga sotilmaydi”', sub: 'Call markaz uchun darslik · video darslar · testlar va imtihonlar', unit: 'bob', exams: ['narx', 'vaziyat', 'final'],
     grad: 'radial-gradient(130% 160% at 0% 0%,#1e3a8a 0%,#0F1F45 45%,#0b132b 100%)' },
-  moliya: { title: 'Moliya akademiyasi', book: 'Moliyachi qo‘llanmasi', sub: 'Moliyachilar uchun bilimlar · video darslar · testlar', unit: 'modul', exams: ['mfinal'],
+  moliya: { title: 'Moliya akademiyasi', book: 'Moliyachi qo‘llanmasi', sub: 'Moliyachilar uchun bilimlar · video darslar · testlar', unit: 'modul', exams: ['mfinal'], cert: true,
     grad: 'radial-gradient(130% 160% at 0% 0%,#047857 0%,#064e3b 45%,#022c22 100%)' }
 };
 const EXAM = {
@@ -26,7 +28,8 @@ const KIND = { calc: ['🧮', 'Hisob-kitob', '#0369a1', '#e0f2fe'], case: ['🎭
 
 const A = window.__acad = window.__acad || { t: {}, el: null, opts: {} };
 const track = () => (A.opts.track === 'moliya' ? 'moliya' : 'call');
-const T = () => A.t[track()] || (A.t[track()] = { view: 'home', tab: 'text', lessons: null, board: null, vurl: {}, vmark: {}, adm: 'res' });
+const S = tr => A.t[tr] || (A.t[tr] = { view: 'home', tab: 'text', lessons: null, board: null, dev: null, vurl: {}, vmark: {}, adm: 'res' });
+const T = () => S(track());
 const isCh = id => /^[bm]\d{2}$/.test(id || '');
 const lessonOf = id => (T().lessons || []).find(l => l.id === id);
 const chNo = l => (l?.no ?? '');
@@ -36,6 +39,29 @@ const examTitle = ex => {
 };
 const dmy = t => { if (!t) return '—'; const d = new Date(t); return isNaN(d) ? '—' : d.toLocaleDateString('ru-RU'); };
 const ago = t => { if (!t) return ''; const m = Math.round((Date.now() - new Date(t).getTime()) / 60000); if (m < 1) return 'hozir'; if (m < 60) return `${m} daq oldin`; const h = Math.round(m / 60); if (h < 24) return `${h} soat oldin`; return `${Math.round(h / 24)} kun oldin`; };
+// Kunlar (YYYY-MM-DD, Toshkent sanasi serverdan keladi)
+const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const isSun = iso => new Date(iso + 'T00:00:00Z').getUTCDay() === 0;
+const WD = ['Ya', 'Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh'];
+const wd = iso => WD[new Date(iso + 'T00:00:00Z').getUTCDay()];
+const dmyD = iso => (iso ? String(iso).slice(0, 10).split('-').reverse().join('.') : '—');
+const dmyT = t => { const d = new Date(t || ''); return isNaN(d) ? '—' : d.toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+const fmin = s => { s = Math.round(s || 0); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} daq`; };
+const clock = s => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const devSec = r => (r?.read || 0) + (r?.video || 0);
+// ⏰ Rivojlanish soati — Toshkent vaqti (server soati bilan farq hisobga olinadi). win: {from,to,own} | from=null → kun bo'yi
+const hm = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
+const tash = d => new Date(Date.now() + (d?.skew || 0) + 5 * 3600000);
+const tashDay = d => tash(d).toISOString().slice(0, 10);
+const hmLeft = m => { m = Math.max(0, Math.ceil(m)); return m >= 60 ? `${Math.floor(m / 60)} soat${m % 60 ? ' ' + (m % 60) + ' daq' : ''}` : `${m} daq`; };
+function winState(d) {
+  const w = d?.win, f = hm(w?.from), e = hm(w?.to);
+  if (f == null || e == null) return { all: true, now: true, own: !!w?.own, key: 'all' };
+  const x = tash(d), n = x.getUTCHours() * 60 + x.getUTCMinutes() + x.getUTCSeconds() / 60;
+  const now = n >= f && n < e, before = n < f;
+  return { from: w.from, to: w.to, own: !!w.own, now, before, after: !now && !before, left: e - n, until: f - n, key: now ? 'now' : before ? 'before' : 'after' };
+}
+const winTxt = d => { const w = winState(d); return w.all ? '' : `⏰ ${w.from}–${w.to}`; };
 
 // ---------------------------------------------------------
 // Yuklash
@@ -47,13 +73,15 @@ async function load(force = false) {
   t.loading = Promise.all([
     sb().from('crm_academy_lessons').select('id,no,title,subtitle,pages,body_md,key_points,video_path,video_sec,video_status,video_error').eq('track', tr).order('no'),
     sb().rpc('crm_academy_board', { p_name: A.opts.me || null, p_track: tr }),
-    sb().storage.from(BUCKET).list('pdf', { limit: 20 }).catch(() => ({ data: [] }))
-  ]).then(([l, b, p]) => {
+    sb().storage.from(BUCKET).list('pdf', { limit: 20 }).catch(() => ({ data: [] })),
+    devFetch(tr, A.opts.me)
+  ]).then(([l, b, p, d]) => {
     if (l.error) throw new Error(l.error.message);
     t.lessons = l.data || [];
     t.board = b.error ? null : b.data;
     t.boardErr = b.error ? b.error.message : null;
     t.pdf = (p?.data || []).some(f => f.name === `${tr}.pdf`);
+    if (d) { t.dev = d; devSync(tr); }
     t.err = null; t.me = A.opts.me || '';
   }).catch(e => { t.err = e.message || String(e); }).finally(() => { t.loading = null; draw(); });
   return t.loading;
@@ -62,6 +90,21 @@ async function reloadBoard() {
   const t = T();
   const { data, error } = await sb().rpc('crm_academy_board', { p_name: A.opts.me || null, p_track: track() });
   if (!error) { t.board = data; t.me = A.opts.me || ''; }
+}
+// 🌱 Rivojlanish vaqti / ⌨️ typing / sertifikat holati (xato bo'lsa — null, Akademiya baribir ishlaydi)
+async function devFetch(tr, me) {
+  const st = S(tr); st.devAt = Date.now(); st.devMe = me || '';
+  try {
+    const t0 = Date.now();
+    const { data, error } = await sb().rpc('crm_academy_dev', { p_name: me || null, p_track: tr });
+    if (error || !data) return null;
+    data.skew = data.now ? new Date(data.now).getTime() - Math.round((t0 + Date.now()) / 2) : 0;   // server soati farqi
+    return data;
+  } catch { return null; }
+}
+async function reloadDev() {
+  const tr = track(), d = await devFetch(tr, A.opts.me);
+  if (d) { S(tr).dev = d; devSync(tr); paintBadges(); }
 }
 function my() {
   const b = T().board || {}, me = b.me || A.opts.me || '';
@@ -138,6 +181,7 @@ function draw() {
   el.innerHTML = `<div class="ac">${body()}</div>`;
   if (t.view === 'test') tick();
   if (t.view === 'lesson' && t.tab === 'video') bindVideo();
+  if (TYP.k) typLoop();
 }
 function needName() { return !(T().board?.me || A.opts.me); }
 const nameWarn = () => needName() ? `<div class="ac-warn">👤 Natijalar ism bilan yoziladi — avval yuqorida <b>“Men kimman?”</b> dan ismingizni tanlang.</div>` : '';
@@ -196,11 +240,106 @@ function homeHtml() {
     </div>
   </div>
   ${nameWarn()}
+  ${devCardHtml()}
   ${openList.length ? `<div class="ac-open">⏳ Tugallanmagan test: ${openList.map(o => `<button class="ac-btn ac-pri ac-sm" onclick="crmAcademy.start('${o.exam}')">▶️ ${esc(examTitle(o.exam))} · ${Math.max(0, Math.round((new Date(o.deadline) - Date.now()) / 60000))} daq qoldi</button>`).join(' ')}</div>` : ''}
   <div class="ac-sec"><div class="ac-h3">📚 ${tr.unit === 'bob' ? 'Boblar' : 'Modullar'}</div><div class="ac-mut ac-small">Har ${tr.unit}: 📖 matn → 🎬 video → 📝 test (10 savol, 10 daqiqa, o‘tish 80%, cheksiz qayta topshirish)</div></div>
   <div class="ac-grid">${L.map(chCard).join('')}</div>
-  <div class="ac-sec"><div class="ac-h3">🏆 Imtihonlar</div></div>
-  <div class="ac-exams">${tr.exams.map(exCard).join('')}</div>`;
+  <div class="ac-sec"><div class="ac-h3">🏆 Imtihonlar${tr.cert ? ' va sertifikat' : ''}</div></div>
+  <div class="ac-exams">${tr.exams.map(exCard).join('')}${tr.cert ? certCard() : ''}</div>`;
+}
+
+// ---------- 🌱 Rivojlanish vaqti (bosh sahifa kartasi) ----------
+function devCardHtml() {
+  const t = T(), d = t.dev; if (!d) return '';
+  const c = d.cfg || {}, m = d.me || {}, goal = c.dev || 0, tg = c.typing || 0;
+  if (!goal && !tg) return '';
+  const sec = devSec(m), min = Math.floor(sec / 60), ok = !goal || min >= goal;
+  const tmin = Math.floor((m.typing || 0) / 60), tok = !tg || tmin >= tg;
+  const bar = (v, n, cls = '') => `<div class="ac-bar ${cls}"><i style="width:${Math.min(100, Math.round(100 * v / Math.max(1, n)))}%"></i></div>`;
+  const prog = my().prog, L = t.lessons || [];
+  const next = L.find(l => l.body_md && !prog.get(l.id)?.read) || L.find(l => l.body_md);
+  const wk = new Map((d.week || []).map(w => [String(w.d).slice(0, 10), w]));
+  const cells = [...Array(7)].map((_, i) => addDays(d.day, i - 6)).map(x => {
+    const w = wk.get(x), dv = Math.floor((w?.dev || 0) / 60), ty = Math.floor((w?.typing || 0) / 60);
+    const done = !!w && (!goal || dv >= goal) && (!tg || ty >= tg), today = x === d.day;
+    const cls = done ? 'ok' : dv || ty ? 'part' : isSun(x) ? 'off' : today ? 'today' : 'miss';
+    const lbl = done ? '✅' : dv || ty ? `${dv}${tg ? '+' + ty : ''}` : isSun(x) ? '—' : today ? '·' : '✗';
+    return `<div class="ac-wd ${cls} ${today ? 'now' : ''}" title="${dmyD(x)} · 📖+🎬 ${dv} daq${tg ? ` · ⌨️ ${ty} daq` : ''}"><b>${wd(x)}</b><span>${lbl}</span></div>`;
+  }).join('');
+  const run = TYP.k && TYP.tr === track(), w = winState(d);
+  const devBtn = !next ? ''
+    : ok || w.now ? `<button class="ac-btn ${ok ? 'ac-ghost' : 'ac-ok'}" onclick="crmAcademy.open('${next.id}')">▶️ ${sec ? 'O‘qishni davom ettirish' : 'Rivojlanish vaqtini boshlash'}</button>`
+    : `<button class="ac-btn ac-ghost" onclick="crmAcademy.open('${next.id}')">📖 Darsni ochish</button><div class="ac-mut ac-small">${w.before ? `Vaqt ⏰ ${w.from} dan hisoblanadi.` : `Bugungi vaqt tugadi — ertaga ⏰ ${w.from}–${w.to}.`}</div>`;
+  const devB = !goal ? '' : `
+    <div class="ac-devb">
+      <div class="ac-devh"><span>📖 Kitob + 🎬 video</span><b class="${ok ? 'okc' : ''}">${min}/${goal} daq${ok ? ' ✅' : ''}</b></div>
+      ${bar(sec, goal * 60)}
+      <div class="ac-mut ac-small">📖 ${fmin(m.read)} · 🎬 ${fmin(m.video)}${ok ? ' · bugungi me’yor bajarildi 🎉' : w.after ? ' · bugun bajarilmadi' : ` · yana ${goal - min} daqiqa`}</div>
+      ${devBtn}
+    </div>`;
+  const typB = !tg ? '' : `
+    <div class="ac-devb">
+      <div class="ac-devh"><span>⌨️ Typing.com mashqi</span><b class="${tok ? 'okc' : ''}">${tmin}/${tg} daq${tok ? ' ✅' : ''}</b></div>
+      ${bar(m.typing || 0, tg * 60, 'typ')}
+      ${t.typForm ? `<div class="ac-tform">
+          <div class="ac-mut ac-small">Typing.com’dagi oxirgi mashq natijasini yozing (dars oxirida chiqadi):</div>
+          <div class="ac-row"><label>⚡ WPM <input id="ac-twpm" type="number" min="1" max="300" inputmode="numeric" class="ac-in sm"></label><label>🎯 Aniqlik % <input id="ac-tacc" type="number" min="1" max="100" step="0.1" inputmode="decimal" class="ac-in sm"></label></div>
+          <div class="ac-row"><button class="ac-btn ac-ok" onclick="crmAcademy.typDone()">💾 Saqlash</button><button class="ac-btn ac-ghost" onclick="crmAcademy.typForm(false)">Orqaga</button></div>
+        </div>`
+      : run ? `<div class="ac-trun"><span class="ac-live"></span> Mashg‘ulot ketmoqda · ⏱ <b data-typclock>${clock(typAway())}</b></div>
+          <div class="ac-mut ac-small">Typing.com oynasida (CRM ichida yoki alohida oynada) yozayotgan vaqtingiz hisoblanadi. CRM’ning boshqa joyiga qaytsangiz, taymer to‘xtaydi.</div>
+          <div class="ac-row"><button class="ac-btn ac-pri ac-sm" onclick="crmAcademy.typOpen()">⌨️ Davom ettirish</button><button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.typNewTab()">↗️ Yangi oynada</button><button class="ac-btn ac-ok ac-sm" onclick="crmAcademy.typForm(true)">✅ Tugatdim</button><button class="ac-btn ac-ghost ac-sm" title="Bekor qilish" onclick="crmAcademy.typCancel()">✖️</button></div>`
+      : `<div class="ac-mut ac-small">Tugmani bosing — typing.com shu yerda, CRM ichida ochiladi. Mashqdan keyin «✅ Tugatdim» ni bosib natijani yozasiz.${m.wpm ? ` Oxirgi natija: ⚡ <b>${m.wpm}</b> WPM · 🎯 <b>${+m.acc}%</b>` : ''}</div>
+         <button class="ac-btn ${tok ? 'ac-ghost' : 'ac-pri'}" onclick="crmAcademy.typStart()">⌨️ Typing.com’da mashq qilish</button>`}
+    </div>`;
+  const need = [goal && `${w.all ? '' : `<b>⏰ ${w.from}–${w.to}</b> oralig‘ida `}kamida <b>${goal} daqiqa</b> kitob va video dars`, tg && `<b>${tg} daqiqa</b> typing.com${goal && !w.all ? ' (istalgan vaqtda)' : ''}`].filter(Boolean).join(' + ');
+  return `<div class="ac-card ac-pad ac-dev ${ok && tok ? 'done' : ''}">
+    <div class="ac-devtop">
+      <div><div class="ac-h3">🌱 Rivojlanish vaqti — bugun</div>
+        <div class="ac-mut ac-small">Majburiy: har kuni ${need}. Vaqt Akademiya ochiq va siz faol bo‘lganingizda o‘zi hisoblanadi${goal && !w.all ? ' — faqat shu oraliqda' : ''} (PDF alohida oynada hisoblanmaydi).</div>
+        <div data-acwin>${goal ? winPill(d) : ''}</div></div>
+      <div class="ac-week">${cells}</div>
+    </div>
+    <div class="ac-devg">${devB}${typB}</div>
+  </div>`;
+}
+// ⏰ Holat: 🟢 hozir / ⏳ boshlanadi / ⌛ tugadi (har 5 s yangilanadi)
+function winPill(d) {
+  const w = winState(d);
+  if (w.all) return w.own ? '<span class="ac-wpill all">🕘 Siz uchun — kun bo‘yi</span>' : '';
+  return w.now ? `<span class="ac-wpill now"><span class="ac-live"></span> Hozir rivojlanish vaqti · tugashiga ${hmLeft(w.left)}</span>`
+    : w.before ? `<span class="ac-wpill wait">⏳ ${w.from} da boshlanadi · ${hmLeft(w.until)} qoldi</span>`
+    : `<span class="ac-wpill end">⌛ Bugungi vaqt tugadi (${w.from}–${w.to})</span>`;
+}
+function devChip() {
+  const d = T().dev, goal = d?.cfg?.dev || 0; if (!goal) return '';
+  const m = Math.floor(devSec(d.me) / 60), ok = m >= goal, w = winState(d), off = !ok && !w.now;
+  return `<span class="ac-devchip ${ok ? 'ok' : off ? 'off' : ''}" data-acdev title="${off ? `Vaqt faqat ${w.from}–${w.to} oralig‘ida hisoblanadi` : 'Bugungi rivojlanish vaqti (📖 matn + 🎬 video). Sahifa ochiq va siz faol bo‘lganingizda hisoblanadi.'}">🌱 ${ok ? '✅ ' : off ? `⏰ ${w.from}–${w.to} · ` : ''}${m}/${goal} daq</span>`;
+}
+
+// ---------- ⌨️ Typing.com Advanced sertifikati ----------
+const CST = { pending: '🕐 Tekshirilmoqda', approved: '✅ Tasdiqlangan', rejected: '✖️ Rad etilgan' };
+function certCard() {
+  const t = T(), d = t.dev; if (!d) return '';
+  const c = d.cert, st = c?.status, showForm = st !== 'approved' && (!c || st === 'rejected' || t.certForm);
+  const head = st === 'approved' ? `<b class="okc">✅ Tasdiqlangan · ⚡ ${c.wpm} WPM · 🎯 ${+c.acc}%</b>${c.by ? ` · ${esc(c.by)}` : ''}${c.rev ? ` · ${dmy(c.rev)}` : ''}`
+    : st === 'pending' ? `<b>🕐 Tekshirilmoqda · ⚡ ${c.wpm} WPM · 🎯 ${+c.acc}%</b> · yuborildi ${dmy(c.at)}`
+    : st === 'rejected' ? `<b class="badc">✖️ Rad etildi${c.note ? ': ' + esc(c.note) : ''}</b> — qayta yuboring`
+    : '<b>⏳ Hali yuklanmagan</b>';
+  return `<div class="ac-ex ac-cert ${st === 'approved' ? 'passed' : ''}">
+    <div class="ic">⌨️</div>
+    <div class="bd"><div class="tt">Typing.com — Advanced sertifikati <span class="ac-tag">Majburiy</span></div>
+      <div class="ds">1) typing.com’da o‘z hisobingizga kiring (Settings’da ism-familiyangiz to‘g‘ri bo‘lsin) · 2) Advanced darslarini tugating · 3) «Tests» bo‘limida test topshirib, «Print Certificate» orqali PDF yoki rasm qilib saqlang · 4) shu yerga yuklang — admin tekshirib tasdiqlaydi.</div>
+      <div class="mt">${head}${c && (c.path || c.link) ? ` · <button class="ac-lnk" onclick="crmAcademy.certOpen(${c.id})">📎 ko‘rish</button>` : ''}</div>
+      ${showForm ? `<div class="ac-cform">
+        <label class="ac-file">📄 Fayl (PDF yoki rasm, ≤10 MB) <input type="file" id="ac-cfile" accept="application/pdf,image/png,image/jpeg,image/webp"></label>
+        <input id="ac-clink" class="ac-in" placeholder="yoki sertifikat havolasi: https://…" inputmode="url">
+        <div class="ac-row"><label>⚡ WPM <input id="ac-cwpm" type="number" min="1" max="300" inputmode="numeric" class="ac-in sm" value="${c?.wpm || ''}"></label><label>🎯 Aniqlik % <input id="ac-cacc" type="number" min="1" max="100" step="0.1" inputmode="decimal" class="ac-in sm" value="${c?.acc != null ? +c.acc : ''}"></label>
+          <button class="ac-btn ac-pri" onclick="crmAcademy.certSend()">📤 Yuborish</button>${st === 'pending' ? '<button class="ac-btn ac-ghost" onclick="crmAcademy.certForm(false)">Orqaga</button>' : ''}</div>
+      </div>` : ''}
+    </div>
+    ${st === 'pending' && !t.certForm ? '<div class="ac-exb"><button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.certForm(true)">♻️ Qayta yuklash</button></div>' : ''}
+  </div>`;
 }
 
 function lessonHtml() {
@@ -242,7 +381,7 @@ function lessonHtml() {
   return `
   <div class="ac-top">
     <button class="ac-btn ac-ghost" onclick="crmAcademy.home()">← Akademiya</button>
-    <div class="ac-nav">${prev ? `<button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.open('${prev.id}')">‹ ${isCh(prev.id) ? chNo(prev) + '-' + tr.unit : esc(prev.title)}</button>` : ''}${next ? `<button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.open('${next.id}')">${isCh(next.id) ? chNo(next) + '-' + tr.unit : esc(next.title)} ›</button>` : ''}</div>
+    <div class="ac-nav">${devChip()}${prev ? `<button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.open('${prev.id}')">‹ ${isCh(prev.id) ? chNo(prev) + '-' + tr.unit : esc(prev.title)}</button>` : ''}${next ? `<button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.open('${next.id}')">${isCh(next.id) ? chNo(next) + '-' + tr.unit : esc(next.title)} ›</button>` : ''}</div>
   </div>
   <div class="ac-lhead">
     <div class="ac-kick2">${isCh(l.id) ? `${chNo(l)}-${tr.unit.toUpperCase()}` : esc(l.title).toUpperCase()}${l.pages ? ` · ${esc(l.pages)}-betlar` : ''}</div>
@@ -325,6 +464,7 @@ function adminHtml() {
   const tab = (k, lbl) => `<button class="${t.adm === k ? 'on' : ''}" onclick="crmAcademy.adm('${k}')">${lbl}</button>`;
   let body = '';
   if (t.adm === 'q') body = qAdminHtml();
+  else if (t.adm === 'dev') body = devAdminHtml();
   else if (t.adm === 'vid') body = vidAdminHtml();
   else if (t.adm === 'pdf') body = `<div class="ac-card ac-pad">
       <div class="ac-h4">📄 Kitob PDF</div>
@@ -335,7 +475,7 @@ function adminHtml() {
   else body = resHtml();
   return `
   <div class="ac-top"><button class="ac-btn ac-ghost" onclick="crmAcademy.home()">← Akademiya</button><div class="ac-h3">📊 ${esc(tr.title)} — boshqaruv</div></div>
-  <div class="ac-tabs" style="margin-bottom:12px">${tab('res', '📊 Natijalar')}${tab('q', '❓ Savollar')}${tab('vid', '🎬 Videolar')}${tab('pdf', '📄 PDF')}</div>
+  <div class="ac-tabs" style="margin-bottom:12px">${tab('res', '📊 Natijalar')}${tab('dev', '🌱 Rivojlanish')}${tab('q', '❓ Savollar')}${tab('vid', '🎬 Videolar')}${tab('pdf', '📄 PDF')}</div>
   ${body}`;
 }
 function matrix() {
@@ -389,6 +529,228 @@ function vidAdminHtml() {
       <td>${b.realAdmin && l.body_md && !['queued', 'rendering'].includes(l.video_status) ? `<button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.vQueue('${l.id}')">${l.video_status === 'done' ? '🔁 Qayta yasash' : '🎬 Navbatga'}</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div></div>`;
 }
+// 🌱 Admin: kim har kuni rivojlanish vaqtini bajardi (7 kun) + me'yor + sertifikatlar
+const devDone = (r, c) => !!r && (!c.dev || devSec(r) >= c.dev * 60) && (!c.typing || (r.typing || 0) >= c.typing * 60);
+function devAdminHtml() {
+  const t = T(), d = t.dev, tr = TRACK[track()];
+  if (!d) {   // har chizishda qayta so'ramaymiz: 15 s ichida xato bo'lsa — «↻ Qayta»
+    if (!t.devBusy && Date.now() - (t.devAt || 0) > 15000) api.devRetry(true);
+    return t.devBusy ? '<div class="ac-card ac-pad ac-mut">⏳ Yuklanmoqda…</div>'
+      : '<div class="ac-card ac-pad ac-mut">⚠️ Rivojlanish ma’lumoti yuklanmadi. <button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.devRetry()">↻ Qayta</button></div>';
+  }
+  const c = d.cfg || {}, goal = c.dev || 0, tg = c.typing || 0, ops = d.ops || {};
+  const days = [...Array(7)].map((_, i) => addDays(d.day, i - 6)), past = days.filter(x => x !== d.day && !isSun(x));
+  const by = new Map();
+  (d.rows || []).forEach(r => { const k = String(r.d).slice(0, 10); if (!by.has(r.op)) by.set(r.op, new Map()); by.get(r.op).set(k, r); });
+  const rows = [...new Set([...(d.roster || []), ...by.keys()])].filter(Boolean).map(op => {
+    const m = by.get(op) || new Map(), today = m.get(d.day);
+    const lastT = [...m.values()].filter(r => r.wpm).sort((a, b) => String(b.d).localeCompare(String(a.d)))[0];
+    return { op, m, today, ok: devDone(today, c), okN: past.filter(x => devDone(m.get(x), c)).length, lastT };
+  }).sort((a, b) => (a.ok - b.ok) || (devSec(b.today) - devSec(a.today)) || a.op.localeCompare(b.op));
+  const okToday = rows.filter(r => r.ok).length;
+  const cell = (r, x) => {
+    const dv = Math.floor(devSec(r) / 60), ty = Math.floor((r?.typing || 0) / 60);
+    if (devDone(r, c)) return `<td class="p" title="${dmyD(x)} · 📖+🎬 ${dv} daq${tg ? ` · ⌨️ ${ty} daq` : ''}">✅</td>`;
+    if (dv || ty) return `<td class="h" title="${dmyD(x)} · 📖+🎬 ${dv} daq${tg ? ` · ⌨️ ${ty} daq` : ''}">${dv}${tg ? '+' + ty : ''}</td>`;
+    return isSun(x) ? '<td class="e">—</td>' : x === d.day ? '<td class="e">·</td>' : '<td class="f">✗</td>';
+  };
+  const certs = d.certs || [], withCert = new Set(certs.map(x => x.op));
+  const noCert = (d.roster || []).filter(n => !withCert.has(n));
+  A.devOps = rows.map(r => r.op);   // ✏️ tugmalari indeks bilan (ismdagi belgilar onclick'ni buzmasin)
+  const last = [c.at && { by: c.by, at: c.at }, c.ops_at && { by: c.ops_by, at: c.ops_at }].filter(Boolean).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+  const winCell = (r, i) => {
+    const o = ops[r.op];
+    if (t.winEdit === r.op) return `<td class="ac-wedit"><input type="time" id="ac-w-f" class="ac-in sm" value="${esc(o?.from || c.from || '')}"> – <input type="time" id="ac-w-t" class="ac-in sm" value="${esc(o?.to || c.to || '')}">
+      <button class="ac-btn ac-pri ac-sm" onclick="crmAcademy.winSave(${i})">💾</button><button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.winSave(${i},'*')">Kun bo‘yi</button>${o ? `<button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.winSave(${i},'')">Umumiy</button>` : ''}<button class="ac-btn ac-ghost ac-sm" title="Yopish" onclick="crmAcademy.winEdit(-1)">✖</button></td>`;
+    const txt = o?.all ? '<b>kun bo‘yi</b>' : o?.from ? `<b>${esc(o.from)}–${esc(o.to)}</b>` : c.from ? `<span class="ac-mut">${esc(c.from)}–${esc(c.to)}</span>` : '<span class="ac-mut">kun bo‘yi</span>';
+    return `<td title="${o ? 'Alohida soat' : 'Umumiy soat'}">${txt}${d.all ? ` <button class="ac-lnk" title="Alohida soat qo‘yish" onclick="crmAcademy.winEdit(${i})">✏️</button>` : ''}</td>`;
+  };
+  return `
+  <div class="ac-card ac-pad ac-cfg">
+    <div class="ac-h4">⚙️ Kunlik me’yor va rivojlanish soati</div>
+    <div class="ac-small" style="font-weight:700">🌱 <b>${goal} daq</b> kitob + video · ⌨️ ${tg ? `<b>${tg} daq</b> typing.com (istalgan vaqtda)` : 'typing — yo‘q'} · ${c.from && c.to ? `⏰ <b>${esc(c.from)}–${esc(c.to)}</b> — vaqt faqat shu oraliqda hisoblanadi` : '⏰ <b class="badc">Soat belgilanmagan</b> — vaqt kun bo‘yi hisoblanadi'}</div>
+    ${d.all ? `<div class="ac-row">
+      <label>🌱 daq <input id="ac-cfg-dev" type="number" min="0" max="240" value="${goal}" class="ac-in sm"></label>
+      <label>⌨️ daq <input id="ac-cfg-typ" type="number" min="0" max="120" value="${tg}" class="ac-in sm"></label>
+      <label>⏰ dan <input id="ac-cfg-from" type="time" value="${esc(c.from || '')}" class="ac-in sm"></label>
+      <label>gacha <input id="ac-cfg-to" type="time" value="${esc(c.to || '')}" class="ac-in sm"></label>
+      <button class="ac-btn ac-pri ac-sm" onclick="crmAcademy.devCfg()">💾 Saqlash</button>${c.from ? '<button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.devCfg(true)">Kun bo‘yi qilish</button>' : ''}
+    </div>
+    <div class="ac-mut ac-small">Soatni bo‘sh qoldirsangiz — kun bo‘yi. Xodimga alohida soat: jadvaldagi ⏰ ustunida ✏️ (alohida soat umumiysidan ustun turadi). Typing.com soatga bog‘lanmaydi.${last ? ` · Oxirgi o‘zgartirish: <b>${esc(last.by || '—')}</b> · ${dmyT(last.at)}` : ''}</div>` : ''}
+  </div>
+  <div class="ac-card ac-pad">
+    <div class="ac-row" style="justify-content:space-between"><div class="ac-h4">🌱 Bugun bajardi: ${okToday}/${rows.length} · ${dmyD(d.day)}</div>
+      <button class="ac-btn ac-ok ac-sm" onclick="crmAcademy.xlsx()">⬇️ Excel</button></div>
+    ${rows.length ? `<div class="ac-tbl mx"><table><thead><tr><th>Xodim</th><th>⏰ Soat</th><th>📖+🎬 bugun</th>${tg ? '<th>⌨️ bugun</th><th>⚡ WPM</th>' : ''}${days.map(x => `<th title="${dmyD(x)}">${wd(x)} ${x.slice(8)}</th>`).join('')}<th>6 ish kuni</th></tr></thead>
+      <tbody>${rows.map((r, i) => `<tr><td class="nm">${esc(r.op)}</td>${winCell(r, i)}<td class="${r.ok ? 'p' : ''}"><b>${Math.floor(devSec(r.today) / 60)}</b>/${goal}</td>${tg ? `<td><b>${Math.floor((r.today?.typing || 0) / 60)}</b>/${tg}</td><td>${r.lastT ? `${r.lastT.wpm} · ${+r.lastT.acc}%` : '—'}</td>` : ''}${days.map(x => cell(r.m.get(x), x)).join('')}<td><b>${r.okN}/${past.length}</b></td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="ac-mut" style="margin-top:8px">Hali hech kim boshlamagan.</div>'}
+    <div class="ac-mut ac-small">✅ me’yor bajarildi · raqam — daqiqa (kitob+video${tg ? ' + typing' : ''}) · ✗ umuman qilinmagan · — yakshanba. Vaqt faqat Akademiya ochiq, oyna faol, xodim harakatda va ⏰ soat oralig‘ida bo‘lganda yoziladi.</div>
+  </div>
+  ${tr.cert ? `<div class="ac-card ac-pad" style="margin-top:12px"><div class="ac-h4">⌨️ Typing.com Advanced sertifikatlari</div>
+    ${certs.length ? `<div class="ac-tbl"><table><thead><tr><th>Xodim</th><th>Holat</th><th>⚡ WPM</th><th>🎯 %</th><th>Yuborildi</th><th></th></tr></thead><tbody>
+      ${certs.map(x => `<tr><td><b>${esc(x.op)}</b></td><td>${CST[x.status] || x.status}${x.note ? `<div class="ac-small ac-mut">${esc(x.note)}</div>` : ''}${x.by ? `<div class="ac-small ac-mut">${esc(x.by)} · ${dmy(x.rev)}</div>` : ''}</td><td>${x.wpm ?? '—'}</td><td>${x.acc != null ? +x.acc : '—'}</td><td>${dmy(x.at)}</td>
+        <td><div class="ac-row" style="flex-wrap:nowrap">${x.path || x.link ? `<button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.certOpen(${x.id})">📎 Ko‘rish</button>` : ''}${x.status !== 'approved' ? `<button class="ac-btn ac-ok ac-sm" onclick="crmAcademy.certReview(${x.id},'approved')">✅</button>` : ''}${x.status !== 'rejected' ? `<button class="ac-btn ac-ghost ac-sm" title="Rad etish" onclick="crmAcademy.certReview(${x.id},'rejected')">✖️</button>` : ''}</div></td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="ac-mut" style="margin-top:8px">Hali hech kim yubormagan.</div>'}
+    ${noCert.length ? `<div class="ac-small ac-mut">Hali yubormaganlar: <b>${noCert.map(esc).join(', ')}</b></div>` : ''}
+  </div>` : ''}`;
+}
+
+// ---------------------------------------------------------
+// 🌱 Vaqt hisobi: 📖 matn (oyna faol + 2 daqiqa ichida harakat) va 🎬 video (ijro etilayotganda).
+//   Har 5 s tekshiradi, ~60 s da serverga yuboradi; server real vaqtdan tez yig'ishga yo'l qo'ymaydi.
+// ---------------------------------------------------------
+const DEV = A.devq = A.devq || { act: Date.now(), read: 0, video: 0, lesson: null, tr: null, busy: false };
+function devKind() {
+  const t = T(), el = A.el;
+  if (!el || !el.isConnected || !el.offsetParent || t.view !== 'lesson' || document.visibilityState !== 'visible' || needName() || !t.dev?.cfg?.dev) return null;
+  if (!winState(t.dev).now) return null;   // ⏰ soat oralig'idan tashqarida yozilmaydi
+  if (t.tab === 'video') { const v = document.getElementById('ac-video'); return v && !v.paused && !v.ended && v.readyState > 2 ? 'video' : null; }
+  if (t.tab === 'text' && lessonOf(t.lessonId)?.body_md) return document.hasFocus() && Date.now() - DEV.act < 120000 ? 'read' : null;
+  return null;
+}
+function devAdd(kind, sec) {
+  const tr = track(), t = T();
+  if (DEV.tr && DEV.tr !== tr) devFlush();
+  DEV.tr = tr; DEV.lesson = t.lessonId; DEV[kind] += sec;
+  if (t.dev) { t.dev.me = t.dev.me || { read: 0, video: 0, typing: 0 }; t.dev.me[kind] = (t.dev.me[kind] || 0) + sec; }
+  devPaint();
+  if (DEV.read + DEV.video >= 60) devFlush();
+}
+async function devFlush() {
+  const r = DEV.read, v = DEV.video, lesson = DEV.lesson, tr = DEV.tr;
+  if (!(r + v) || !lesson || DEV.busy || !sb()) return;
+  DEV.read = 0; DEV.video = 0; DEV.busy = true;
+  try {
+    const { data, error } = await sb().rpc('crm_academy_tick', { p_name: A.opts.me || null, p_lesson: lesson, p_read: Math.min(r, 90), p_video: Math.min(v, 90) });
+    const st = A.t[tr];
+    if (!error && data && st?.dev) {
+      if (data.day && String(data.day) !== String(st.dev.day).slice(0, 10)) {   // yarim tun o'tdi — yangi kun
+        devFetch(tr, st.devMe).then(x => { if (x) { st.dev = x; devSync(tr); paintBadges(); draw(); } });
+        return;
+      }
+      const same = DEV.tr === tr;
+      st.dev.me = { ...(st.dev.me || {}), read: data.read + (same ? DEV.read : 0), video: data.video + (same ? DEV.video : 0), typing: data.typing };
+      if (data.win) st.dev.win = data.win;   // admin soatni o'zgartirgan bo'lsa
+      devPaint(); paintBadges();
+    }
+  } catch { /* tarmoq: bu daqiqa yo'qoladi, keyingisi yoziladi */ }
+  finally { DEV.busy = false; }
+}
+function devPaint() { document.querySelectorAll('[data-acdev]').forEach(el => { el.outerHTML = devChip(); }); }
+
+// ---------- ⌨️ Typing.com mashg'uloti ----------
+//   Mashq vaqti = typing.com'da yozayotgan vaqt: CRM ichidagi typing.com oynasi (iframe) fokusda bo'lsa,
+//   yoki CRM yashirin / faol emas bo'lsa (typing.com alohida oynada). CRM'ning o'ziga qaytilsa — to'xtaydi.
+const TYP = A.typ = A.typ || (() => { try { return JSON.parse(localStorage.getItem('acTyp') || 'null') || {}; } catch { return {}; } })();
+const typSave = () => { try { localStorage.setItem('acTyp', JSON.stringify(TYP)); } catch { /* */ } };
+const typClear = () => { Object.keys(TYP).forEach(k => delete TYP[k]); typSave(); };
+const typAway = () => (TYP.away || 0) + (TYP.since != null ? (Date.now() - TYP.since) / 1000 : 0);
+function typVis() {
+  if (!TYP.k) return;
+  const fr = document.getElementById('ac-tframe');
+  const away = document.visibilityState === 'hidden' || !document.hasFocus() || (!!fr && document.activeElement === fr);
+  if (away && TYP.since == null) { TYP.since = Date.now(); typSave(); }
+  else if (!away && TYP.since != null) { TYP.away = (TYP.away || 0) + (Date.now() - TYP.since) / 1000; TYP.since = null; typSave(); }
+}
+// Sessiya davomida har soniya: holat + barcha taymerlar ([data-typclock])
+function typLoop() {
+  if (A.typTimer || !TYP.k) return;
+  A.typTimer = setInterval(() => {
+    if (!TYP.k) { clearInterval(A.typTimer); A.typTimer = null; return; }
+    typVis();
+    const s = clock(typAway());
+    document.querySelectorAll('[data-typclock]').forEach(el => { if (el.textContent !== s) el.textContent = s; });
+  }, 1000);
+}
+// Server holati bilan moslash (sahifa yangilansa ham taymer davom etadi)
+function devSync(tr) {
+  const st = S(tr).dev?.me?.started;
+  if (!st) { if (TYP.k && TYP.k !== 'pending' && TYP.tr === tr) { typClear(); typOv(false); } return; }
+  if (TYP.k !== st) {
+    if (TYP.k === 'pending' && TYP.tr === tr) TYP.k = st;
+    else Object.assign(TYP, { k: st, tr, away: 0, since: null });
+    typSave();
+  }
+  typLoop();
+}
+// CRM ichidagi typing.com oynasi — document.body'da: Akademiya yoki host qayta chizsa ham sahifa qayta yuklanmaydi
+function typOv(show) {
+  let ov = document.getElementById('ac-typ-ov');
+  if (!show) { ov?.remove(); return null; }
+  styles();
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'ac-typ-ov'; ov.className = 'ac-tov';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Typing.com mashqi');
+    ov.innerHTML = `
+      <div class="ac-tov-bar">
+        <div class="ac-tov-t"><span class="ac-live"></span><span>⌨️ Typing.com</span> · ⏱ <b data-typclock>${clock(typAway())}</b><small>mashq vaqti</small></div>
+        <div class="ac-tov-a">
+          <button class="ac-btn ac-glass ac-sm" onclick="crmAcademy.typNewTab()">↗️ Yangi oynada</button>
+          <button class="ac-btn ac-ok ac-sm" onclick="crmAcademy.typOvForm(true)">✅ Tugatdim</button>
+          <button class="ac-btn ac-glass ac-sm" title="Yig‘ish — mashg‘ulot davom etadi" onclick="crmAcademy.typMin()">— Yig‘ish</button>
+          <button class="ac-btn ac-glass ac-sm" title="Bekor qilish" onclick="crmAcademy.typCancel()">✖️</button>
+        </div>
+      </div>
+      <div class="ac-tov-form">
+        <span>Natijani yozing (typing.com dars oxirida ko‘rsatadi):</span>
+        <label>⚡ WPM <input id="ac-ov-wpm" type="number" min="1" max="300" inputmode="numeric" class="ac-in sm"></label>
+        <label>🎯 Aniqlik % <input id="ac-ov-acc" type="number" min="1" max="100" step="0.1" inputmode="decimal" class="ac-in sm"></label>
+        <button class="ac-btn ac-ok ac-sm" onclick="crmAcademy.typDone()">💾 Saqlash</button>
+        <button class="ac-btn ac-ghost ac-sm" onclick="crmAcademy.typOvForm(false)">Orqaga</button>
+      </div>
+      <div class="ac-tov-hint">💡 Mashq vaqti shu oynada yozayotganingizda hisoblanadi. Oyna bo‘sh qolsa, «ulanishni rad etdi» chiqsa yoki kirish ishlamasa — <button class="ac-lnk" onclick="crmAcademy.typNewTab()">↗️ yangi oynada oching</button>, vaqt u yerda ham hisoblanadi.</div>
+      <iframe id="ac-tframe" src="${TYPING_URL}" title="Typing.com" allow="fullscreen; clipboard-read; clipboard-write" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+      <button class="ac-tov-pill" onclick="crmAcademy.typOpen()"><span class="ac-live"></span>⌨️ Typing · ⏱ <b data-typclock>${clock(typAway())}</b> · ↩️ Ochish</button>`;
+    document.body.appendChild(ov);
+  }
+  ov.classList.remove('min');
+  return ov;
+}
+
+// Tashqi modullar uchun (tab yonidagi belgi): 🌱 12/30; soat oralig'i ichida bajarilmagan bo'lsa — qizil «Hozir!»
+function badgeHtml(tr) {
+  const d = A.t[tr]?.dev; if (!d) return '';
+  const c = d.cfg || {}, m = d.me || {}, goal = c.dev || 0, tg = c.typing || 0;
+  if (!goal && !tg) return '';
+  if (devDone(m, c)) return ' <span class="ml-0.5 px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px]">🌱 ✅</span>';
+  const w = winState(d), txt = `${Math.floor(devSec(m) / 60)}/${goal}${tg ? ` · ⌨️ ${Math.floor((m.typing || 0) / 60)}/${tg}` : ''}`;
+  if (goal && !w.all && w.now && devSec(m) < goal * 60) return ` <span class="ml-0.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] animate-pulse" title="Hozir rivojlanish vaqti (${w.from}–${w.to})">🌱 Hozir! ${txt}</span>`;
+  return ` <span class="ml-0.5 px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px]" title="Bugungi rivojlanish vaqti${w.all ? '' : ` · ⏰ ${w.from}–${w.to}`}">🌱 ${txt}</span>`;
+}
+// ⏰ Har 5 s: holat o'zgarsa (boshlandi/tugadi) — belgi, chip va bosh sahifa yangilanadi; yarim tundan keyin — yangi kun
+function winTick() {
+  ['call', 'moliya'].forEach(tr => {
+    const st = A.t[tr], d = st?.dev; if (!d) return;
+    if (d.day && tashDay(d) !== String(d.day).slice(0, 10)) {
+      if (!st.devBusy && Date.now() - (st.devAt || 0) > 60000) {
+        st.devBusy = true;
+        devFetch(tr, st.devMe).then(x => { st.devBusy = false; if (x) { st.dev = x; devSync(tr); paintBadges(); if (tr === track()) draw(); } });
+      }
+      return;
+    }
+    const key = winState(d).key, prev = st.winKey; st.winKey = key;
+    if (prev == null || prev === key) return;
+    paintBadges();
+    if (tr !== track()) return;
+    devPaint();
+    const a = document.activeElement;
+    if (T().view === 'home' && !(A.el?.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a?.tagName || ''))) draw();
+  });
+  const d = T().dev;
+  if (d) document.querySelectorAll('[data-acwin]').forEach(el => { const h = winPill(d); if (el.innerHTML !== h) el.innerHTML = h; });
+}
+// Umumiy kirishda (kiosk) kim o'zgartirayotgani so'raladi; shaxsiy hisobda — server profil ismini oladi. null — bekor
+function askBy(q = 'Kim o‘zgartiryapti? Ismingizni yozing (jadvalda ko‘rinadi):') {
+  if (!(T().dev?.kiosk || crm().isKiosk?.())) return '';
+  let last = ''; try { last = localStorage.getItem('acRevBy') || ''; } catch { /* */ }
+  const by = (prompt(q, last) || '').trim();
+  if (!by) return null;
+  try { localStorage.setItem('acRevBy', by); } catch { /* */ }
+  return by;
+}
+function paintBadges() { document.querySelectorAll('[data-acbadge]').forEach(el => { el.innerHTML = badgeHtml(el.dataset.acbadge); }); }
+
 async function loadQs(id) {
   const t = T(); t.qBusy = true;
   const { data, error } = await sb().rpc('crm_academy_questions_admin', { p_lesson: id });
@@ -440,16 +802,31 @@ function confetti(n = 160) {
 const api = window.crmAcademy = {
   mount(el, opts = {}) {
     const prevTrack = track();
+    if (prevTrack !== (opts.track === 'moliya' ? 'moliya' : 'call')) devFlush();
     A.el = el; A.opts = { ...opts, track: opts.track === 'moliya' ? 'moliya' : 'call' };
     const t = T();
     if (!t.lessons && !t.loading) load();
-    else if (prevTrack === track() && (opts.me || '') !== (t.me || '') && t.lessons) reloadBoard().then(draw);
+    else if (prevTrack === track() && (opts.me || '') !== (t.me || '') && t.lessons) { reloadBoard().then(draw); reloadDev().then(draw); }
+    else if (t.lessons && (t.devMe ?? null) !== (opts.me || '')) reloadDev().then(draw);
     draw();
   },
+  // Tab yonidagi belgi (calls.js / edupay.js): ma'lumot yo'q yoki eskirgan bo'lsa — fonda yuklaydi (5 daqiqada ko'pi bilan 1 marta)
+  badge(tr, me) {
+    tr = tr === 'moliya' ? 'moliya' : 'call';
+    const st = A.t[tr];
+    if (me && sb() && !st?.devBusy && (!st?.dev || st.devMe !== me || Date.now() - (st.devAt || 0) > 5 * 60000)) {
+      const s = S(tr); s.devBusy = true; s.devAt = Date.now();
+      devFetch(tr, me).then(d => { s.devBusy = false; if (d) { s.dev = d; devSync(tr); paintBadges(); } });
+    }
+    return `<span data-acbadge="${tr}">${me ? badgeHtml(tr) : ''}</span>`;
+  },
   // Test yoki video davomida tashqi qayta chizish kerak emas
-  busy() { const t = T(); const v = document.getElementById('ac-video'); return t.view === 'test' || !!(v && !v.paused); },
+  busy() {
+    const t = T(), v = document.getElementById('ac-video'), a = document.activeElement;
+    return t.view === 'test' || !!(v && !v.paused) || !!(A.el?.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a?.tagName || ''));
+  },
   reload() { T().lessons = null; load(true); draw(); },
-  home() { const t = T(); t.view = 'home'; t.result = null; draw(); window.scrollTo?.({ top: 0, behavior: 'smooth' }); reloadBoard().then(draw); },
+  home() { const t = T(); t.view = 'home'; t.result = null; devFlush(); draw(); window.scrollTo?.({ top: 0, behavior: 'smooth' }); reloadBoard().then(draw); reloadDev().then(() => { if (T().view === 'home') draw(); }); },
   open(id) { const t = T(), l = lessonOf(id); if (!l) return; t.view = 'lesson'; t.lessonId = id; t.tab = l.body_md || !isCh(id) ? 'text' : 'test'; draw(); A.el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); },
   tab(k) { T().tab = k; draw(); },
   async read(id) {
@@ -509,7 +886,140 @@ const api = window.crmAcademy = {
     if (error) return toast(error.message, '⚠️');
     T().pdf = true; toast('📄 PDF yuklandi', '✅'); draw();
   },
-  admin() { T().view = 'admin'; draw(); reloadBoard().then(draw); },
+  admin() { T().view = 'admin'; draw(); reloadBoard().then(draw); reloadDev().then(() => { if (T().view === 'admin') draw(); }); },
+  // ⌨️ Typing.com: CRM ichida ochiladi (iframe); kerak bo'lsa — yangi oynada. Tugatish (WPM, aniqlik), bekor qilish
+  typStart() {
+    if (needName()) return toast('Avval “Men kimman?” dan ismingizni tanlang', '👤');
+    const tr = track();
+    if (TYP.k && TYP.tr === tr) return api.typOpen();
+    Object.assign(TYP, { k: 'pending', tr, away: 0, since: null }); typSave();
+    typOv(true); typLoop();
+    sb().rpc('crm_academy_typing', { p_name: A.opts.me || null, p_track: tr, p_action: 'start' }).then(({ data, error }) => {
+      if (error) { typClear(); typOv(false); toast(error.message, '⚠️'); return draw(); }
+      TYP.k = data.started; typSave();
+      const d = S(tr).dev; if (d) d.me = { ...(d.me || { read: 0, video: 0 }), started: data.started, typing: data.typing };
+      draw();
+    });
+    draw();
+  },
+  typOpen() { if (!TYP.k) return api.typStart(); typOv(true); typLoop(); setTimeout(typVis, 0); },
+  typMin() { document.getElementById('ac-typ-ov')?.classList.add('min'); setTimeout(typVis, 0); draw(); },
+  typNewTab() {
+    if (!TYP.k) api.typStart();
+    window.open(TYPING_URL, '_blank', 'noopener');
+    document.getElementById('ac-typ-ov')?.classList.add('min');
+    setTimeout(typVis, 300);
+  },
+  typOvForm(on) {
+    const ov = document.getElementById('ac-typ-ov'); if (!ov) return api.typForm(on);
+    ov.classList.toggle('form', !!on); typVis();
+    if (on) setTimeout(() => document.getElementById('ac-ov-wpm')?.focus(), 30);
+  },
+  typForm(on) { T().typForm = !!on; typVis(); draw(); if (on) setTimeout(() => document.getElementById('ac-twpm')?.focus(), 50); },
+  async typDone() {
+    const ov = document.getElementById('ac-typ-ov'), inOv = !!ov?.classList.contains('form') && !ov.classList.contains('min');
+    const wpm = parseInt(document.getElementById(inOv ? 'ac-ov-wpm' : 'ac-twpm')?.value, 10);
+    const acc = parseFloat(String(document.getElementById(inOv ? 'ac-ov-acc' : 'ac-tacc')?.value || '').replace(',', '.'));
+    if (!(wpm >= 1 && wpm <= 300)) return toast('Tezlikni (WPM) kiriting: 1–300', '⚡');
+    if (!(acc >= 1 && acc <= 100)) return toast('Aniqlikni kiriting: 1–100 %', '🎯');
+    const tr = TYP.tr || track(), t = S(tr); if (t.typBusy) return; t.typBusy = true;
+    typVis();
+    const { data, error } = await sb().rpc('crm_academy_typing', { p_name: A.opts.me || null, p_track: tr, p_action: 'finish', p_wpm: wpm, p_acc: acc, p_away: Math.round(typAway()) });
+    t.typBusy = false;
+    if (error) return toast(error.message, '⚠️');
+    typClear(); typOv(false); t.typForm = false;
+    const d = t.dev; if (d) d.me = { ...(d.me || { read: 0, video: 0 }), typing: data.typing, n: data.n, wpm: data.wpm, acc: data.acc, started: null };
+    toast(`⌨️ +${fmin(data.credited)} mashq yozildi`, '✅');
+    draw(); paintBadges();
+    if (d && devDone(d.me, d.cfg || {})) confetti(160);
+  },
+  async typCancel() {
+    if (!confirm('Mashg‘ulotni bekor qilasizmi? Bu safargi vaqt yozilmaydi.')) return;
+    const tr = TYP.tr || track();
+    const { data, error } = await sb().rpc('crm_academy_typing', { p_name: A.opts.me || null, p_track: tr, p_action: 'cancel' });
+    if (error) return toast(error.message, '⚠️');
+    typClear(); typOv(false); S(tr).typForm = false;
+    const d = S(tr).dev; if (d) d.me = { ...(d.me || {}), started: null, typing: data.typing };
+    draw();
+  },
+  // ⌨️ Sertifikat
+  certForm(on) { T().certForm = !!on; draw(); },
+  async certSend() {
+    if (needName()) return toast('Avval “Men kimman?” dan ismingizni tanlang', '👤');
+    const f = document.getElementById('ac-cfile')?.files?.[0], link = (document.getElementById('ac-clink')?.value || '').trim();
+    const wpm = parseInt(document.getElementById('ac-cwpm')?.value, 10);
+    const acc = parseFloat(String(document.getElementById('ac-cacc')?.value || '').replace(',', '.'));
+    if (!f && !link) return toast('Sertifikat faylini tanlang yoki havolasini kiriting', '📄');
+    if (link && !/^https?:\/\/\S+$/i.test(link)) return toast('Havola https:// bilan boshlanishi kerak', '🔗');
+    if (f && f.size > 10 * 1024 * 1024) return toast('Fayl 10 MB dan katta', '⚠️');
+    if (f && !/^(application\/pdf|image\/(png|jpeg|webp))$/.test(f.type)) return toast('Faqat PDF, PNG, JPG yoki WEBP fayl', '⚠️');
+    if (!(wpm >= 1 && wpm <= 300)) return toast('Tezlikni (WPM) kiriting: 1–300', '⚡');
+    if (!(acc >= 1 && acc <= 100)) return toast('Aniqlikni kiriting: 1–100 %', '🎯');
+    const t = T(); if (t.certBusy) return; t.certBusy = true;
+    try {
+      let path = null;
+      if (f) {
+        const uid = (await sb().auth.getSession())?.data?.session?.user?.id;
+        if (!uid) return toast('Sessiya topilmadi — qayta kiring', '🔐');
+        path = `${uid}/typing-${Date.now()}.${f.type === 'application/pdf' ? 'pdf' : f.type.split('/')[1].replace('jpeg', 'jpg')}`;
+        const up = await sb().storage.from(CERT_BUCKET).upload(path, f, { contentType: f.type, upsert: false });
+        if (up.error) return toast('Fayl yuklanmadi: ' + up.error.message, '⚠️');
+      }
+      const { error } = await sb().rpc('crm_academy_cert_submit', { p_name: A.opts.me || null, p_track: track(), p_path: path, p_link: link || null, p_wpm: wpm, p_acc: acc });
+      if (error) return toast(error.message, '⚠️');
+      t.certForm = false; toast('📤 Sertifikat yuborildi — admin tekshiradi', '✅');
+      await reloadDev(); draw();
+    } finally { t.certBusy = false; }
+  },
+  async certOpen(id) {
+    const d = T().dev || {}, c = [d.cert, ...(d.certs || [])].find(x => x && x.id === id); if (!c) return;
+    if (c.path) {
+      const { data, error } = await sb().storage.from(CERT_BUCKET).createSignedUrl(c.path, 600);
+      if (error) return toast('Fayl ochilmadi: ' + error.message, '⚠️');
+      window.open(data.signedUrl, '_blank', 'noopener');
+    } else if (/^https?:\/\//i.test(c.link || '')) window.open(c.link, '_blank', 'noopener');
+  },
+  async certReview(id, st) {
+    let note = null;
+    if (st === 'rejected') { note = prompt('Rad etish sababi (xodimga ko‘rinadi):', ''); if (note === null) return; }
+    const by = askBy('Kim tekshiryapti? Ismingizni yozing:'); if (by === null) return;
+    const { error } = await sb().rpc('crm_academy_cert_review', { p_id: id, p_status: st, p_note: note, p_by: by || null });
+    if (error) return toast(error.message, '⚠️');
+    toast(st === 'approved' ? 'Sertifikat tasdiqlandi' : 'Sertifikat rad etildi', st === 'approved' ? '✅' : '✖️');
+    await reloadDev(); draw();
+  },
+  // 🌱 Admin: me'yor + bo'lim soati (allDay — soatni olib tashlash); xodimga alohida soat
+  async devCfg(allDay) {
+    const dv = parseInt(document.getElementById('ac-cfg-dev')?.value, 10), ty = parseInt(document.getElementById('ac-cfg-typ')?.value, 10);
+    const f = allDay ? '' : document.getElementById('ac-cfg-from')?.value || '', e = allDay ? '' : document.getElementById('ac-cfg-to')?.value || '';
+    if (!(dv >= 0 && dv <= 240) || !(ty >= 0 && ty <= 120)) return toast('Daqiqalar: rivojlanish 0–240, typing 0–120', '⚠️');
+    if (!f !== !e) return toast('Soatni to‘liq yozing: «dan» va «gacha» — yoki ikkalasini bo‘sh qoldiring', '⏰');
+    const by = askBy(); if (by === null) return;
+    const { error } = await sb().rpc('crm_academy_dev_cfg', { p_track: track(), p_dev: dv, p_typing: ty, p_from: f || null, p_to: e || null, p_by: by || null });
+    if (error) return toast(error.message, '⚠️');
+    toast(f ? `Saqlandi · ⏰ ${f}–${e}` : 'Saqlandi · vaqt kun bo‘yi hisoblanadi', '✅'); await reloadDev(); draw();
+  },
+  winEdit(i) { T().winEdit = i >= 0 ? (A.devOps || [])[i] || null : null; draw(); },
+  async winSave(i, mode) {
+    const op = (A.devOps || [])[i]; if (!op) return;
+    let f = '', e = '';
+    if (mode === '*') f = '*';
+    else if (mode !== '') {
+      f = document.getElementById('ac-w-f')?.value || ''; e = document.getElementById('ac-w-t')?.value || '';
+      if (!f || !e) return toast('Ikkala soatni kiriting yoki «Umumiy» ni bosing', '⏰');
+    }
+    const by = askBy(); if (by === null) return;
+    const { error } = await sb().rpc('crm_academy_dev_win', { p_track: track(), p_op: op, p_from: f || null, p_to: e || null, p_by: by || null });
+    if (error) return toast(error.message, '⚠️');
+    T().winEdit = null;
+    toast(`${op}: ${f === '*' ? 'kun bo‘yi' : f ? `⏰ ${f}–${e}` : 'umumiy soat'}`, '✅'); await reloadDev(); draw();
+  },
+  devRetry(silent) {
+    const tr = track(), st = S(tr); if (st.devBusy) return;
+    st.devBusy = true;
+    devFetch(tr, A.opts.me).then(d => { st.devBusy = false; if (d) { st.dev = d; devSync(tr); paintBadges(); } draw(); });
+    if (!silent) draw();
+  },
   adm(k) { T().adm = k; draw(); },
   qLesson(id) { T().qLesson = id; draw(); },
   async qActive(id, on) {
@@ -534,7 +1044,20 @@ const api = window.crmAcademy = {
       o['Oxirgi faollik'] = r.last ? new Date(r.last).toLocaleString('ru-RU') : '';
       return o;
     });
+    const d = T().dev || {}, c = d.cfg || {};
+    if (TRACK[track()].cert) {
+      const cm = new Map();
+      (d.certs || []).forEach(x => { const cur = cm.get(x.op); if (!cur || (x.status === 'approved' && cur.status !== 'approved')) cm.set(x.op, x); });
+      data.forEach(o => { const x = cm.get(o['Xodim']); o['⌨️ Typing sertifikati'] = x ? `${CST[x.status] || x.status} · ${x.wpm} WPM · ${+x.acc}%` : ''; });
+    }
+    const dev = (d.rows || []).slice().sort((a, b) => String(b.d).localeCompare(String(a.d)) || a.op.localeCompare(b.op)).map(r => ({
+      'Sana': dmyD(r.d), 'Xodim': r.op,
+      '📖 O‘qish (daq)': Math.floor((r.read || 0) / 60), '🎬 Video (daq)': Math.floor((r.video || 0) / 60), '🌱 Jami (daq)': Math.floor(devSec(r) / 60),
+      ...(c.typing ? { '⌨️ Typing (daq)': Math.floor((r.typing || 0) / 60), 'WPM': r.wpm ?? '', 'Aniqlik %': r.acc != null ? +r.acc : '' } : {}),
+      'Me’yor bajarildi': devDone(r, c) ? 'ha' : 'yo‘q'
+    }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), 'Natijalar');
+    if (dev.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dev), 'Rivojlanish');
     XLSX.writeFile(wb, `akademiya-${track()}-${new Date().toISOString().slice(0, 10)}.xlsx`);
   }
 };
@@ -551,6 +1074,20 @@ if (!window.__acadKeys) {
     else if (e.key === 'ArrowRight') { e.preventDefault(); api.go(x.cur + 1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); api.go(x.cur - 1); }
   });
+}
+
+// 🌱 Faollik va oyna holatini kuzatish (o'qish/video vaqti, typing mashg'uloti)
+if (!window.__acadDev) {
+  window.__acadDev = true;
+  const bump = () => { DEV.act = Date.now(); };
+  ['scroll', 'wheel', 'keydown', 'pointerdown', 'pointermove', 'touchstart'].forEach(ev => window.addEventListener(ev, bump, { passive: true, capture: true }));
+  setInterval(() => { const k = devKind(); if (k) devAdd(k, 5); winTick(); }, 5000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') devFlush(); typVis(); });
+  // typing.com oynasiga (iframe) o'tganda activeElement keyinroq yangilanadi — shuning uchun setTimeout
+  window.addEventListener('blur', () => setTimeout(typVis, 0));
+  window.addEventListener('focus', () => setTimeout(typVis, 0));
+  window.addEventListener('pagehide', () => { devFlush(); typVis(); });
+  if (TYP.k) typLoop();
 }
 
 // ---------------------------------------------------------
@@ -676,11 +1213,64 @@ function styles() {
   .ac-ropts .c{background:#d1fae5;color:#065f46}.ac-ropts .w{background:#fee2e2;color:#991b1b;text-decoration:line-through}
   .ac-exp{margin-top:8px;padding:9px 12px;border-radius:12px;background:#f8fafc;font-size:13px;font-weight:600;color:#334155}
   .ac-recent{display:grid;gap:6px;margin-top:8px;font-size:13px}
+  .ac-dev{border-color:#bbf7d0;background:linear-gradient(135deg,#f0fdf4 0%,#fff 60%)}
+  .ac-dev.done{border-color:#86efac;background:linear-gradient(135deg,#dcfce7 0%,#fff 60%)}
+  .ac-devtop{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px}
+  .ac-devtop>div:first-child{flex:1;min-width:min(260px,100%)}
+  .ac-devg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:10px;margin-top:14px}
+  .ac-devb{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;border-radius:18px;background:#fff;border:1px solid var(--line);min-width:0}
+  .ac-devh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;width:100%;font-weight:900;font-size:13.5px}
+  .ac-devh b{font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .ac-bar{width:100%;height:10px;border-radius:99px;background:#e2e8f0;overflow:hidden}
+  .ac-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#34d399,#059669);transition:width .4s}
+  .ac-bar.typ i{background:linear-gradient(90deg,#60a5fa,#2563eb)}
+  .ac-week{display:flex;gap:4px;flex-wrap:wrap}
+  .ac-wd{width:38px;padding:5px 0;border-radius:12px;text-align:center;background:#f1f5f9;color:#64748b;display:flex;flex-direction:column;gap:1px;font-size:11px;font-weight:900;line-height:1.15;border:1px solid transparent}
+  .ac-wd b{font-size:10px;opacity:.7}
+  .ac-wd.ok{background:#d1fae5;color:#065f46}.ac-wd.part{background:#fef3c7;color:#92400e}.ac-wd.miss{background:#fee2e2;color:#991b1b}
+  .ac-wd.off{background:#f8fafc;color:#cbd5e1}.ac-wd.today{background:#fff;border:1px dashed #94a3b8}
+  .ac-wd.now{box-shadow:0 0 0 2px var(--or)}
+  .ac-wpill{display:inline-flex;align-items:center;gap:7px;margin-top:8px;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:900}
+  .ac-wpill.now{background:#dcfce7;color:#166534}.ac-wpill.wait{background:#e0f2fe;color:#075985}.ac-wpill.end,.ac-wpill.all{background:#f1f5f9;color:#475569}
+  .ac-devchip{display:inline-flex;align-items:center;padding:7px 11px;border-radius:12px;font-size:12px;font-weight:900;background:#fef3c7;color:#92400e;white-space:nowrap}
+  .ac-devchip.ok{background:#d1fae5;color:#065f46}.ac-devchip.off{background:#f1f5f9;color:#64748b}
+  .ac-trun{display:flex;align-items:center;gap:8px;font-weight:900;font-size:13px;color:#1d4ed8}
+  .ac-trun b,.ac-tov-t b{font-variant-numeric:tabular-nums}
+  .ac-live{flex:none;width:9px;height:9px;border-radius:50%;background:#ef4444;animation:aclive 1.4s infinite}
+  @keyframes aclive{0%{box-shadow:0 0 0 0 rgba(239,68,68,.55)}70%{box-shadow:0 0 0 8px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}
+  .ac-wpill.now .ac-live{background:#16a34a;animation-name:aclivg}
+  @keyframes aclivg{0%{box-shadow:0 0 0 0 rgba(22,163,74,.5)}70%{box-shadow:0 0 0 8px rgba(22,163,74,0)}100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}
+  .ac-in.sm{width:84px;padding:7px 9px}.ac-in.sm[type=time]{width:128px}
+  .ac-tform,.ac-cform{display:flex;flex-direction:column;gap:8px;width:100%}
+  .ac-cform{margin-top:10px;padding:12px;border-radius:16px;background:#f8fafc;border:1px dashed #cbd5e1}
+  .ac-tform label,.ac-cform label,.ac-cfg label,.ac-tov-form label{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:900;color:#334155}
+  .ac-file{flex-wrap:wrap}.ac-file input{font-size:12px;max-width:100%}
+  .ac-lnk{background:none;border:0;padding:0;color:#0369a1;font-weight:900;cursor:pointer;font-family:inherit;font-size:inherit;text-decoration:underline;text-underline-offset:2px}
+  .ac-cfg{display:flex;flex-direction:column;gap:10px}
+  .ac-tbl.mx td.h{background:#fef3c7!important;color:#92400e;font-weight:900}
+  .ac-tbl.mx td.ac-wedit{white-space:nowrap;text-align:left}.ac-wedit .ac-btn{margin-left:3px}
+  .ac-tov{--navy:#0F1F45;--or:#F2642A;--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--ok:#059669;--bad:#dc2626;position:fixed;inset:0;z-index:49;display:flex;flex-direction:column;background:#0b132b;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink)}
+  .ac-tov *{box-sizing:border-box}
+  .ac-tov-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:linear-gradient(135deg,#047857,#064e3b);color:#fff}
+  .ac-tov-t{display:flex;align-items:center;gap:8px;font-weight:900;font-size:14px;white-space:nowrap}
+  .ac-tov-t b{font-size:17px}.ac-tov-t small{font-size:11px;font-weight:700;opacity:.75}
+  .ac-tov-a{display:flex;flex-wrap:wrap;gap:6px}
+  .ac-tov-form{display:none;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 14px;background:#ecfdf5;border-bottom:1px solid #a7f3d0;font-size:12.5px;font-weight:800;color:#065f46}
+  .ac-tov.form .ac-tov-form{display:flex}
+  .ac-tov-hint{padding:7px 14px;background:#fffbeb;border-bottom:1px solid #fde68a;color:#92400e;font-size:12px;font-weight:700;line-height:1.45}
+  .ac-tov iframe{flex:1;width:100%;min-height:0;border:0;background:#fff}
+  .ac-tov-pill{display:none;align-items:center;gap:8px;padding:11px 16px;border-radius:999px;border:0;cursor:pointer;background:linear-gradient(135deg,#047857,#064e3b);color:#fff;font:900 13px/1 Inter,system-ui,sans-serif;box-shadow:0 14px 30px -12px rgba(4,120,87,.85)}
+  .ac-tov.min{inset:auto 16px 16px auto;background:none}
+  .ac-tov.min>*:not(.ac-tov-pill){display:none}
+  .ac-tov.min .ac-tov-pill{display:inline-flex}
   @media (max-width:640px){
     .ac-hero{padding:18px;border-radius:24px}.ac-h1{font-size:21px}.ac-ring{width:78px;height:78px}.ac-ring>div{width:62px;height:62px}.ac-ring b{font-size:18px}
     .ac-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ac-me{margin-left:0}
     .ac-doc{font-size:14.5px;padding:16px}.ac-h1d{font-size:20px}.ac-qt{font-size:17px}.ac-msg{max-width:96%}
     .ac-kbd{display:none}.ac-qnav{flex-wrap:nowrap}.ac-q{padding:16px}
+    .ac-week{width:100%;justify-content:space-between;gap:3px}.ac-wd{flex:1;width:auto;min-width:0}
+    .ac-tov-bar{padding:8px 10px}.ac-tov-t small{display:none}.ac-tov-a{width:100%}.ac-tov-a .ac-btn{flex:1;justify-content:center;padding:8px 6px}
+    .ac-tov.min{inset:auto 10px 10px auto}
   }
   @media (prefers-reduced-motion:reduce){.ac *{animation:none!important;transition:none!important}}
   `;

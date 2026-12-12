@@ -527,6 +527,31 @@ async function periodicReports(force?: 'week' | 'month') {
   return out;
 }
 
+// 🌱 Akademiya: bugungi «Rivojlanish vaqti» — faqat ism va daqiqa. Yakshanba (dam olish) va xato bo'lsa — bo'sh.
+async function devReportLines(day: string, sunday: boolean): Promise<string> {
+  if (sunday) return '';
+  try {
+    const { data, error } = await admin.rpc('crm_academy_dev_report', { p_day: day });
+    if (error || !data) return '';
+    const label: Record<string, string> = { call: '🎧 Call', moliya: '💰 Moliya' };
+    const min = (s: unknown) => Math.floor((Number(s) || 0) / 60);
+    const parts: string[] = [];
+    for (const t of (data as any).tracks || []) {
+      const need = Number(t.dev) || 0, needT = Number(t.typing) || 0;
+      const people: any[] = t.people || [];
+      if ((!need && !needT) || !people.length) continue;
+      const ok = (p: any) => min(p.dev) >= need && min(p.typing) >= needT;
+      const done = people.filter(ok).length;
+      const miss = people.filter(p => !ok(p)).map(p => `❌ ${esc(p.op)} — 🌱 ${min(p.dev)}/${need}` +
+        (needT ? ` · ⌨️ ${min(p.typing)}/${needT}` : '') +
+        (p.win?.own ? (p.win.from ? ` (⏰ ${esc(p.win.from)}–${esc(p.win.to)})` : ' (kun bo‘yi)') : ''));
+      const head = `${label[t.track] || esc(t.track)} (${t.from && t.to ? `⏰ ${esc(t.from)}–${esc(t.to)} · ` : ''}${need} daq${needT ? ` + ⌨️ ${needT} daq` : ''})`;
+      parts.push(`${head}: ${done === people.length ? '✅' : '⚠️'} ${done}/${people.length}${miss.length ? '\n' + miss.join('\n') : ''}`);
+    }
+    return parts.length ? `\n🌱 <b>Rivojlanish vaqti</b>\n${parts.join('\n')}\n` : '';
+  } catch { return ''; }
+}
+
 async function dailyReport(force = false) {
   const token = await getSecret('edu_bot_token');
   if (!token) return { skipped: 'no token' };
@@ -541,10 +566,11 @@ async function dailyReport(force = false) {
   }
   await admin.from('crm_settings').upsert({ key: 'eduDailyReportSent', value: today });
   const d0 = Math.floor((now + tz) / 86400_000) * 86400_000 - tz;
-  const [abs, risk, tasksRes] = await Promise.all([
+  const [abs, risk, tasksRes, devText] = await Promise.all([
     eduCall('absences', { fromDate: `${today}T00:00:00.000Z`, toDate: `${today}T23:59:59.999Z` }),
     eduCall('absenceRisk', { days: 21 }),
-    admin.from('crm_edu_tasks').select('teacher_name,items,status,deadline').in('status', ['open', 'overdue'])
+    admin.from('crm_edu_tasks').select('teacher_name,items,status,deadline').in('status', ['open', 'overdue']),
+    devReportLines(today, local.getUTCDay() === 0)
   ]);
   if (!abs.ok) return { error: abs.error };
   const seen = new Set<string>();
@@ -573,8 +599,8 @@ async function dailyReport(force = false) {
     `📅 <b>Davomat</b>\n❌ Kelmaganlar: <b>${rows.length}</b> (🔴 sababsiz ${unr} · 🟡 sababli ${rows.length - unr})\n📞 Izoh yozilgan: <b>${done}/${rows.length}</b> (${pct}%) ${pct === 100 ? '✅' : '⚠️'}\n` +
     (mgrLines ? `\n<b>Menejerlar:</b>\n${mgrLines}\n` : '') +
     `\n⚠️ <b>Notcoming xavfi:</b> ${riskRows.length} ta (🔴 3+ dars: ${red} · 🟠 2 dars: ${riskRows.length - red})\n` +
-    (tasks.length ? `\n📋 <b>Ustozlar vazifalari (ochiq):</b>\n${taskLines}\n` : '') +
-    `\nBatafsil: 📅 Davomat · ⚠️ Xavf ostida`;
+    (tasks.length ? `\n📋 <b>Ustozlar vazifalari (ochiq):</b>\n${taskLines}\n` : '') + devText +
+    `\nBatafsil: 📅 Davomat · ⚠️ Xavf ostida${devText ? ' · 🎓 Akademiya' : ''}`;
   const [ids, chat, { data: users }] = await Promise.all([
     getSetting<any[]>('botAdmins', []), getSecret('telegram_admin_chat_id'),
     admin.from('crm_edu_bot_users').select('tg_id,role,full_name').in('role', ['top', 'senior', 'service', 'director'])
@@ -599,7 +625,7 @@ async function dailyReport(force = false) {
     serviceSent++;
   }
   const sms = await eduBotInternal({ action: 'smsReport', kind: 'day' }).catch(e => ({ error: String(e) }));
-  return { sent: tops.size, serviceSent, absent: rows.length, done, risk: riskRows.length, sms };
+  return { sent: tops.size, serviceSent, absent: rows.length, done, risk: riskRows.length, dev: !!devText, sms };
 }
 
 // ---------------------------------------------------------
