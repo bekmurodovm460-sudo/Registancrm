@@ -176,7 +176,7 @@ function viewHtml() {
       const [ic, label, fg, bg] = ST[p.status] || ST.pending, b = bal(p.student_id);
       const late = p.status === 'pending' && p.due_date < t;
       return `<tr class="border-b border-slate-100">
-        <td class="py-1.5 font-black">${esc(nm(p.full_name))}${b != null ? `<div class="text-[10px] font-bold ${b < 0 ? 'text-rose-500' : 'text-emerald-600'}">balans ${som(b)}</div>` : ''}</td>
+        <td class="py-1.5 font-black"><button onclick="crmEduPay.card('${esc(p.student_id)}')" class="text-left font-black hover:text-emerald-700 hover:underline" title="O‘quvchi kartasi">${esc(nm(p.full_name))}</button>${b != null ? `<div class="text-[10px] font-bold ${b < 0 ? 'text-rose-500' : 'text-emerald-600'}">balans ${som(b)}</div>` : ''}</td>
         <td class="whitespace-nowrap font-bold">${dlabel(p.due_date)}${p.due_date === t ? ' <span class="text-orange-600">· bugun</span>' : late ? ' <span class="text-rose-600">· o‘tdi</span>' : ''}${p.edu_date_ok === false ? ' <span title="' + esc(p.edu_error || '') + '" class="text-rose-500">⚠️</span>' : p.edu_date_ok ? ' <span title="Edutizimga yozilgan" class="text-emerald-600">🔗</span>' : ''}</td>
         <td class="text-right font-black whitespace-nowrap">${som(p.amount)}${p.paid_amount ? `<div class="text-[10px] text-emerald-600">+${som(p.paid_amount)}</div>` : ''}</td>
         <td><span class="px-2 py-1 rounded-lg text-[10px] font-black" style="color:${fg};background:${bg}">${ic} ${label}</span></td>
