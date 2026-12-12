@@ -113,7 +113,8 @@ function chip(id) {
   if (p.status !== 'pending' && p.kept_at && (Date.now() - new Date(p.kept_at)) > 14 * 864e5) return '';
   let [ic, , fg, bg] = ST[p.status] || ST.pending, label = `${dlabel(p.due_date)} · ${som(p.amount)}`;
   if (p.status === 'pending' && p.due_date === t) { ic = '⏰'; label = `Bugun · ${som(p.amount)}`; fg = '#c2410c'; bg = '#ffedd5'; }
-  return `<span title="${esc((ST[p.status] || ST.pending)[1] + (p.by_name ? ' · ' + p.by_name : ''))}" class="inline-block px-2 py-1 rounded-lg text-[10px] font-black mr-1 align-middle" style="color:${fg};background:${bg}">${ic} ${esc(label)}</span>`;
+  if (p.kind === 'rest') label = '🧩 ' + label;
+  return `<span title="${esc((ST[p.status] || ST.pending)[1] + (p.kind === 'rest' ? ' · qolgan qism' + (p.part_paid ? ` (${som(p.part_paid)} to‘langan)` : '') : '') + (p.by_name ? ' · ' + p.by_name : ''))}" class="inline-block px-2 py-1 rounded-lg text-[10px] font-black mr-1 align-middle" style="color:${fg};background:${bg}">${ic} ${esc(label)}</span>`;
 }
 function badge() {
   const t = today(), n = (Q.list || []).filter(p => p.status === 'pending' && p.due_date <= t).length;
@@ -178,7 +179,7 @@ function viewHtml() {
       return `<tr class="border-b border-slate-100">
         <td class="py-1.5 font-black"><button onclick="crmEduPay.card('${esc(p.student_id)}')" class="text-left font-black hover:text-emerald-700 hover:underline" title="O‘quvchi kartasi">${esc(nm(p.full_name))}</button>${b != null ? `<div class="text-[10px] font-bold ${b < 0 ? 'text-rose-500' : 'text-emerald-600'}">balans ${som(b)}</div>` : ''}</td>
         <td class="whitespace-nowrap font-bold">${dlabel(p.due_date)}${p.due_date === t ? ' <span class="text-orange-600">· bugun</span>' : late ? ' <span class="text-rose-600">· o‘tdi</span>' : ''}${p.edu_date_ok === false ? ' <span title="' + esc(p.edu_error || '') + '" class="text-rose-500">⚠️</span>' : p.edu_date_ok ? ' <span title="Edutizimga yozilgan" class="text-emerald-600">🔗</span>' : ''}</td>
-        <td class="text-right font-black whitespace-nowrap">${som(p.amount)}${p.paid_amount ? `<div class="text-[10px] text-emerald-600">+${som(p.paid_amount)}</div>` : ''}</td>
+        <td class="text-right font-black whitespace-nowrap">${som(p.amount)}${p.kind === 'rest' ? `<div class="text-[10px] font-black text-amber-700" title="Qisman to‘lovdan qolgan qism">🧩 qolgan qism${p.part_paid ? ` · ${som(p.part_paid)} to‘langan` : ''}</div>` : ''}${p.paid_amount ? `<div class="text-[10px] text-emerald-600">+${som(p.paid_amount)}</div>` : ''}</td>
         <td><span class="px-2 py-1 rounded-lg text-[10px] font-black" style="color:${fg};background:${bg}">${ic} ${label}</span></td>
         <td class="text-slate-500 font-bold">${esc(p.by_name || '—')}${p.note ? `<div class="text-[10px] text-slate-400 max-w-[160px] truncate" title="${esc(p.note)}">${esc(p.note)}</div>` : ''}</td>
         <td class="text-right whitespace-nowrap">${p.status === 'pending' || p.status === 'broken' ? `<button onclick="crmEduPromise.open('${esc(p.student_id)}')" class="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 font-black mr-1">🔁</button>${rows.some(r => r.id === p.student_id) ? `<button onclick="crmEduPay.open('${esc(p.student_id)}')" class="px-2 py-1 rounded-lg bg-emerald-600 text-white font-black">💰</button>` : ''}` : ''}</td>
@@ -261,7 +262,7 @@ function drawModal() {
 }
 
 window.crmEduPromise = {
-  load, chip, badge, viewHtml, afterDraw, confetti,
+  load, chip, badge, viewHtml, afterDraw, confetti, quickDates, dlabel,
   filter(k) { Q.filter = k; Q.day = null; window.crmEduPay?.redraw(); },
   day(d) { Q.day = Q.day === d ? null : d; window.crmEduPay?.redraw(); },
   open(id) {

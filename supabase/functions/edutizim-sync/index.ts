@@ -372,7 +372,9 @@ async function promisePay(base: string, headers: Record<string, string>, b: any)
   await admin.from('crm_edu_promises').update({ status: 'replaced' }).eq('student_id', String(b.studentId)).eq('status', 'pending');
   const { data: row, error } = await admin.from('crm_edu_promises').insert({
     student_id: String(b.studentId), branch_id: b.branchId || null, full_name: b.fullName || null,
-    amount: Math.max(0, Math.round(Number(b.amount) || 0)), due_date: due, note: b.note || null, by_name: by, by_phone: b.asPhone || null
+    amount: Math.max(0, Math.round(Number(b.amount) || 0)), due_date: due, note: b.note || null, by_name: by, by_phone: b.asPhone || null,
+    // 🧩 Qisman to'lovdan keyingi "qolgan qism" va'dasi (107_promise_rest.sql)
+    kind: b.kind === 'rest' ? 'rest' : 'promise', part_paid: b.kind === 'rest' ? (Math.round(Number(b.partPaid) || 0) || null) : null
   }).select('*').single();
   if (error) return { ok: false, error: error.message };
   let eduOk = false, eduErr: string | null = null;
