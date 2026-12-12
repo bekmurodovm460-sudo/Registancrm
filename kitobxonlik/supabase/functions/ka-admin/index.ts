@@ -11,7 +11,7 @@ import { gradeReview, publishContest, sendCertificate } from '../_shared/academy
 import { simAnnounce, simCloseRound, simCreate, simFinalize, simGrade, simGradeQA, simOpenRound, simStart } from '../_shared/sim.ts';
 
 const ROLES: Record<string, string[]> = {
-  setup: ['admin'], status: ['admin'], broadcast: ['admin'], resend_cert: ['admin', 'moderator'],
+  setup: ['admin'], status: ['admin'], admins: ['admin'], admin_code_rotate: ['admin'], admin_remove: ['admin'], broadcast: ['admin'], resend_cert: ['admin', 'moderator'],
   media: ['admin', 'moderator', 'kassir'], grade_review: ['admin', 'moderator'], contest_publish: ['admin', 'moderator'],
   payment_decide: ['admin', 'kassir'],
   video_announce: ['admin', 'moderator'], sim_create: ['admin', 'moderator'], sim_announce: ['admin', 'moderator'], sim_start: ['admin', 'moderator'], sim_open: ['admin', 'moderator'],
@@ -214,12 +214,34 @@ Deno.serve(async req => {
         if (me.ok) await admin.from('ka_settings').upsert({ key: 'botUsername', value: me.result.username });
         const miniApp = String(body.miniAppUrl || await getSetting<string>('miniAppUrl', '') || '');
         let menu: any = null;
+        const appUrl = String(body.appUrl || '').trim();
+        if (/^https:\/\/[^\s#?]+\/$/.test(appUrl)) await admin.from('ka_settings').upsert({ key: 'appUrl', value: appUrl });
         if (miniApp) {
           await admin.from('ka_settings').upsert({ key: 'miniAppUrl', value: miniApp });
           menu = await tg('setChatMenuButton', { menu_button: { type: 'web_app', text: '📱 Ilova', web_app: { url: miniApp } } });
         }
         if (!wh.ok) return json({ ok: false, error: wh.description });
         return json({ ok: true, url, commands: cmd.ok, miniApp: menu?.ok ? miniApp : null, miniAppError: menu && !menu.ok ? menu.description : undefined });
+      }
+      case 'admins':
+      case 'admin_code_rotate':
+      case 'admin_remove': {
+        if (action === 'admin_code_rotate') {
+          const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', rnd = crypto.getRandomValues(new Uint8Array(8));
+          await admin.from('ka_secrets').upsert({ key: 'bot_admin_code', value: [...rnd].map(b => abc[b % abc.length]).join('') });
+        }
+        if (action === 'admin_remove') {
+          const tgId = Number(body.tg_user_id);
+          if (!tgId) return json({ ok: false, error: 'tg_user_id' }, 400);
+          await admin.from('ka_bot_admins').delete().eq('tg_user_id', tgId);
+          // Ilova hisobi ham bo'lsa — kirishni yopamiz (o'zini emas)
+          await admin.from('ka_staff').update({ role: 'pending' }).eq('tg_user_id', tgId).neq('id', staff.id);
+        }
+        const [code, bot, { data: list }] = await Promise.all([
+          getSecret('bot_admin_code'), getSetting<string>('botUsername', ''),
+          admin.from('ka_bot_admins').select('tg_user_id,full_name,username,added_at').order('added_at')
+        ]);
+        return json({ ok: true, code, link: bot && code ? `https://t.me/${bot}?start=adm_${code}` : null, admins: list || [] });
       }
       case 'media': {
         // Faqat bazada mavjud fayllar (taqriz ovozi yoki to'lov cheki) — bot tokeni brauzerga chiqmaydi

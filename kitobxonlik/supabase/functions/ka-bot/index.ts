@@ -1158,7 +1158,7 @@ async function loginCode(chatId: number, tgId: number) {
   // Shu odamning eski ishlatilmagan kodlari bekor
   await admin.from('ka_login_codes').delete().eq('tg_user_id', tgId).is('used_at', null);
   await admin.from('ka_login_codes').insert({ code_hash: await sha256Hex(code), tg_user_id: tgId, expires_at: new Date(Date.now() + 5 * 60000).toISOString() });
-  const appUrl = await getSetting<string>('appUrl', '');
+  const appUrl = await getSetting<string>('appUrl', '') || (await getSetting<string>('miniAppUrl', '')).replace(/miniapp\.html.*$/, '');
   const pretty = `${code.slice(0, 4)}-${code.slice(4)}`;
   await send(chatId, `📱 <b>Ilovaga kirish kodi</b>\n\n<code>${pretty}</code>\n\n⏳ 5 daqiqa amal qiladi, bir marta ishlatiladi.\nIlovada “📲 Telegram kodi bilan kirish” → kodni kiriting.\n\n⚠️ Kodni hech kimga bermang.`,
     appUrl ? { reply_markup: { inline_keyboard: [[{ text: '🌐 Brauzerda ochish', url: `${appUrl}#kod=${code}` }]] } } : {});
@@ -1327,6 +1327,7 @@ async function onMessage(m: any) {
   const staff = await getStaff(m.from.id);
   if (cmd === '/yukla') return startUpload(chatId, staff);
   if (cmd === '/admin') return adminLogin(chatId, m, arg);
+  if (cmd === '/start' && arg.startsWith('adm_')) return adminLogin(chatId, m, arg.slice(4));
   if (cmd === '/kirish') return loginCode(chatId, m.from.id);
   if (cmd === '/ilova' || cmd === '/apk') return sendAppApk(chatId);
   const isAdm = await isAdmin(m.from.id, staff);

@@ -1661,6 +1661,11 @@ VIEWS.settings = async () => {
         <button class="btn btn-gold" onclick="saveJaas()">💾 Saqlash va tekshirish</button>
       </div>
       <div class="card">
+        <h3 class="font-black mb-1">➕ Admin qo‘shish</h3>
+        <p class="text-xs text-slate-500 mb-2">Havolani yangi adminga yuboring: u bosib botga kiradi va admin bo‘ladi. So‘ng botdagi «📱 Ilovaga kirish» tugmasi orqali shu ilovaga parolsiz kiradi.</p>
+        <div id="adm-box" class="text-sm text-slate-400">Yuklanmoqda…</div>
+      </div>
+      <div class="card">
         <h3 class="font-black mb-2">👥 Xodimlar</h3>
         <p class="text-xs text-slate-500 mb-2">Yangi xodim saytda ro‘yxatdan o‘tadi, siz unga rol berasiz.</p>
         <table class="tbl"><thead><tr><th>Xodim</th><th>Rol</th><th>Bot</th><th></th></tr></thead><tbody>
@@ -1671,8 +1676,25 @@ VIEWS.settings = async () => {
         </tbody></table>
       </div>
     </div>`;
-  loadJaasStatus();
+  loadJaasStatus(); loadAdmins();
 };
+async function loadAdmins(action = 'admins', body = {}) {
+  const r = await fn(action, body), el = $('adm-box'); if (!el) return;
+  if (!r.ok) { el.innerHTML = `<span class="text-rose-600">${esc(r.error || 'Xato')}</span>`; return; }
+  S.admLink = r.link || '';
+  el.innerHTML = `${r.link ? `<div class="flex gap-2 flex-wrap items-center"><code class="break-all bg-slate-100 px-2 py-1 rounded text-xs flex-1 min-w-0">${esc(r.link)}</code>
+      <button class="btn btn-gold" onclick="copyAdmLink()">📋 Nusxa</button></div>`
+    : '<div class="text-xs text-amber-600">Avval yuqorida «Botni sozlash» ni bosing — havola shundan keyin chiqadi.</div>'}
+    <div class="text-xs text-slate-500 mt-2">Yoki botga yozadi: <code class="bg-slate-100 px-1 rounded">/admin ${esc(r.code || '')}</code>
+      · <button class="text-gold-600 font-bold" onclick="rotateAdmCode()">🔄 Kodni yangilash</button></div>
+    <table class="tbl mt-3"><thead><tr><th>Bot adminlari</th><th></th></tr></thead><tbody>
+    ${(r.admins || []).map(a => `<tr><td><b>${esc(a.full_name || '—')}</b> ${a.username ? `<span class="text-xs text-slate-500">@${esc(a.username)}</span>` : ''}</td>
+      <td class="text-right"><button class="text-rose-500 text-xs" onclick="removeAdm(${Number(a.tg_user_id)})">o‘chirish</button></td></tr>`).join('') || '<tr><td colspan="2" class="text-slate-400 text-center py-3">Hali yo‘q</td></tr>'}
+    </tbody></table>`;
+}
+window.copyAdmLink = async () => { try { await navigator.clipboard.writeText(S.admLink); toast('Nusxa olindi'); } catch { prompt('Havola:', S.admLink); } };
+window.rotateAdmCode = () => { if (confirm('Eski havola va kod ishlamay qoladi. Yangilansinmi?')) loadAdmins('admin_code_rotate'); };
+window.removeAdm = id => { if (confirm('Admin huquqi olib tashlansinmi? (ilovaga kirishi ham yopiladi)')) loadAdmins('admin_remove', { tg_user_id: id }); };
 async function loadJaasStatus() {
   const [st, hook] = await Promise.all([meetFn('status'), sb.rpc('ka_jaas_webhook_url')]);
   const el = $('jaas-status'); if (!el) return;
@@ -1697,7 +1719,7 @@ window.saveBot = async () => {
     if (t) { const { error } = await sb.rpc('ka_set_secret', { p_key: 'telegram_bot_token', p_value: t }); if (error) throw error; }
     if (c) { const { error } = await sb.rpc('ka_set_secret', { p_key: 'telegram_admin_chat_id', p_value: c }); if (error) throw error; }
   } catch (e) { return toast(e.message, false); }
-  const r = await fn('setup', { miniAppUrl: $('s-mini').value.trim() });
+  const r = await fn('setup', { miniAppUrl: $('s-mini').value.trim(), appUrl: location.origin + location.pathname.replace(/[^/]*$/, '') });
   r.ok ? toast(`Bot ulandi${r.miniApp ? ', Mini App tugmasi o‘rnatildi' : ''}`) : toast(r.error, false);
   render();
 };
