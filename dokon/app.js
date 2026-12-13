@@ -33,7 +33,7 @@ const byId = (arr, id) => arr.find(x => x.id === +id);
 function form(title, fields, onOk, okText = 'Saqlash') {
   const d = $('#dlg');
   d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${fields.map(f => `<label>${esc(f.label)}${f.list ? `<datalist id="dl_${f.k}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}${
-    f.options ? `<select name="${f.k}">${f.options.map(o => `<option value="${esc(o[0])}"${String(o[0]) === String(f.value ?? '') ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`
+    f.area ? `<textarea name="${f.k}" rows="8" placeholder="${esc(f.ph || '')}"></textarea>` : f.options ? `<select name="${f.k}">${f.options.map(o => `<option value="${esc(o[0])}"${String(o[0]) === String(f.value ?? '') ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`
     : `<input name="${f.k}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.req ? 'required' : ''} step="any" ${f.list ? `list="dl_${f.k}"` : ''} ${f.min != null ? `min="${f.min}"` : ''}>`}</label>`).join('')}
     <div class="acts"><button type="button" onclick="$('#dlg').close()">Bekor</button><button class="p">${okText}</button></div></form>`;
   d.querySelector('form').onsubmit = e => {
@@ -141,7 +141,7 @@ window.printReceipt = id => {
   window.print();
 };
 
-views.products = () => `<h1>Tovarlar</h1><div class="row"><input id="fq" placeholder="Qidirish…" oninput="filterRows(this.value)"><button class="p" onclick="editProduct()">+ Yangi tovar</button></div>
+views.products = () => `<h1>Tovarlar</h1><div class="row"><input id="fq" placeholder="Qidirish…" oninput="filterRows(this.value)"><button onclick="tplCSV()">⬇ Shablon</button><button onclick="$('#impP').click()">⬆ Import (CSV/Excel)</button><button onclick="pasteImport()">📋 Excel'dan joylash</button><input id="impP" type="file" accept=".csv,.tsv,.txt" hidden onchange="importFile(this.files[0])"><button class="p" onclick="editProduct()">+ Yangi tovar</button></div>
   <div class="card tw"><table id="ft"><tr><th>Nomi</th><th>Shtrix-kod</th><th>Toifa</th><th class="r">Tannarx</th><th class="r">Narx</th><th class="r">Qoldiq</th><th></th></tr>
   ${db.products.map(p => `<tr><td>${esc(p.name)}</td><td>${esc(p.barcode)}</td><td>${esc(p.cat)}</td><td class="r">${fmt(p.buy)}</td><td class="r">${fmt(p.sell)}</td>
   <td class="r ${p.stock <= p.min ? 'bad' : ''}">${p.stock} ${esc(p.unit)}</td><td class="r"><button class="s" onclick="editProduct(${p.id})">✎</button> <button class="s d" onclick="delItem('products',${p.id})">🗑</button></td></tr>`).join('')}</table></div>`;
@@ -159,6 +159,47 @@ window.editProduct = id => {
   });
 };
 window.delItem = (coll, id) => confirmDo("O'chirilsinmi?", () => { db[coll] = db[coll].filter(x => x.id !== id); });
+
+
+/* ---------- tovarlarni import (CSV / Excel'dan nusxa) ---------- */
+const COLS = {name: ['nomi', 'nom', 'tovar', 'name', 'наименование', 'название'], barcode: ['shtrix-kod', 'shtrix', 'shtrixkod', 'barcode', 'kod', 'штрихкод'], cat: ['toifa', 'kategoriya', 'category', 'категория'],
+  unit: ['birlik', "o'lchov", 'unit', 'ед', 'ед.изм'], buy: ['tannarx', 'kirim narxi', 'buy', 'cost', 'закупка'], sell: ['narx', 'sotuv narxi', 'sell', 'price', 'цена'], stock: ['qoldiq', 'soni', 'miqdor', 'stock', 'qty', 'остаток'], min: ['minimal', 'min', 'minimal qoldiq']};
+function parseTable(text) {
+  text = text.replace(/^﻿/, '').trim(); if (!text) return [];
+  const first = text.split('\n')[0], delim = ['\t', ';', ','].map(d => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === delim) { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += c;
+  }
+  row.push(cur); rows.push(row);
+  return rows.filter(r => r.some(x => x.trim()));
+}
+function importProducts(text) {
+  const t = parseTable(text); if (t.length < 2) return toast("Jadval bo'sh yoki sarlavha qatori yo'q");
+  const head = t[0].map(h => h.trim().toLowerCase()), idx = {};
+  for (const k in COLS) idx[k] = head.findIndex(h => COLS[k].includes(h));
+  if (idx.name < 0) return toast("«Nomi» ustuni topilmadi. Shablonni yuklab oling.");
+  const num = v => parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')) || 0;
+  let add = 0, upd = 0;
+  t.slice(1).forEach(r => {
+    const g = k => idx[k] >= 0 ? (r[idx[k]] || '').trim() : undefined;
+    const name = g('name'); if (!name) return;
+    const bc = g('barcode');
+    let p = (bc && db.products.find(x => x.barcode === bc)) || db.products.find(x => x.name.toLowerCase() === name.toLowerCase());
+    const data = {name, barcode: bc, cat: g('cat'), unit: g('unit'), buy: g('buy') === undefined ? undefined : num(g('buy')), sell: g('sell') === undefined ? undefined : num(g('sell')), stock: g('stock') === undefined ? undefined : num(g('stock')), min: g('min') === undefined ? undefined : num(g('min'))};
+    if (p) { for (const k in data) if (data[k] !== undefined && data[k] !== '') p[k] = data[k]; upd++; }
+    else { db.products.push({id: uid(), barcode: '', cat: '', unit: 'dona', buy: 0, sell: 0, stock: 0, min: 0, ...Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined && v !== ''))}); add++; }
+  });
+  save(); render(); toast(`Import tugadi: ${add} ta yangi, ${upd} ta yangilandi`);
+}
+window.importFile = f => { if (!f) return; const r = new FileReader(); r.onload = () => importProducts(r.result); r.readAsText(f); };
+window.pasteImport = () => form("Excel'dan joylash", [{k: 'text', label: "Excel'da sarlavha bilan birga ustunlarni belgilab nusxalang (Ctrl+C) va shu yerga joylang (Ctrl+V)", area: 1, ph: 'Nomi\tShtrix-kod\tNarx\nNon\t123\t3500'}], o => { importProducts(o.text); }, 'Import');
+window.tplCSV = () => download('tovarlar-shablon.csv', "﻿Nomi;Shtrix-kod;Toifa;Birlik;Tannarx;Narx;Qoldiq;Minimal\nNon;4780000000001;Non;dona;2500;3500;50;10\nShakar;4780000000002;Oziq-ovqat;kg;11000;13500;40;10\n", 'text/csv');
 
 views.stock = () => `<h1>Ombor va kirim</h1><div class="row"><button class="p" onclick="newPurchase()">+ Tovar kirimi</button><button onclick="adjust()">Qoldiqni to'g'rilash (inventarizatsiya)</button></div>
   <div class="card tw"><h2>Kirimlar tarixi</h2><table><tr><th>Sana</th><th>Yetkazuvchi</th><th>Tovarlar</th><th class="r">Jami</th><th class="r">To'langan</th></tr>
