@@ -1,16 +1,29 @@
 'use strict';
-/* Savdo — do'kon savdosini tizimlashtirish va avtomatlashtirish (offline, localStorage) */
-const KEY = 'savdo_db_v1';
+/* Do'kon.uz — turli do'konlar savdosini tizimlashtirish va avtomatlashtirish (offline, localStorage) */
+const KEY = 'dokonuz_db_v1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => Math.round(+n || 0).toLocaleString('ru-RU');
 const today = () => new Date().toISOString().slice(0, 10);
 const dt = d => new Date(d).toLocaleString('ru-RU', {dateStyle:'short', timeStyle:'short'});
 
+
+const TYPES = {
+  general: {name: 'Umumiy / aralash', units: ['dona', 'kg', 'litr', 'metr', 'quti'], cats: ['Boshqa'], demo: [['Mahsulot A', 'Boshqa', 'dona', 5000, 7500], ['Mahsulot B', 'Boshqa', 'dona', 12000, 16000], ['Mahsulot C', 'Boshqa', 'dona', 20000, 27000]]},
+  grocery: {name: "Oziq-ovqat / minimarket", units: ['dona', 'kg', 'litr', 'quti'], cats: ['Non', 'Sut mahsulotlari', 'Ichimlik', 'Go\'sht', 'Meva-sabzavot', 'Maishiy kimyo'], demo: [['Non', 'Non', 'dona', 2500, 3500], ['Sut 1L', 'Sut mahsulotlari', 'dona', 9000, 11500], ['Shakar', 'Oziq-ovqat', 'kg', 11000, 13500], ['Suv 1.5L', 'Ichimlik', 'dona', 2000, 3000], ['Sovun', 'Maishiy kimyo', 'dona', 3000, 4500]]},
+  clothes: {name: "Kiyim-kechak / poyabzal", units: ['dona', 'juft'], cats: ['Erkaklar', 'Ayollar', 'Bolalar', 'Poyabzal', 'Aksessuar'], demo: [['Ko\'ylak (M)', 'Erkaklar', 'dona', 90000, 150000], ['Jinsi shim (32)', 'Erkaklar', 'dona', 120000, 210000], ['Ayollar ko\'ylagi (S)', 'Ayollar', 'dona', 110000, 190000], ['Krossovka 42', 'Poyabzal', 'juft', 180000, 320000]]},
+  building: {name: "Qurilish mollari", units: ['dona', 'kg', 'metr', 'm²', 'qop', 'quti'], cats: ['Sement va qorishma', 'Bo\'yoq', 'Elektr', 'Santexnika', 'Asbob-uskuna'], demo: [['Sement M400 (50kg)', 'Sement va qorishma', 'qop', 48000, 56000], ['Emulsiya bo\'yoq 10kg', 'Bo\'yoq', 'dona', 140000, 185000], ['Kabel 2x1.5', 'Elektr', 'metr', 3500, 5000], ['Parma (drel)', 'Asbob-uskuna', 'dona', 350000, 480000]]},
+  pharmacy: {name: "Dorixona", units: ['dona', 'quti', 'blister', 'flakon'], cats: ['Og\'riq qoldiruvchi', 'Vitaminlar', 'Antibiotik', 'Gigiyena', 'Bolalar uchun'], demo: [['Paratsetamol 500mg', 'Og\'riq qoldiruvchi', 'quti', 4000, 6000], ['Vitamin C', 'Vitaminlar', 'quti', 12000, 18000], ['Niqob (50 dona)', 'Gigiyena', 'quti', 15000, 25000]]},
+  electronics: {name: "Elektronika / telefon", units: ['dona', 'komplekt'], cats: ['Telefon', 'Aksessuar', 'Maishiy texnika', 'Kompyuter'], demo: [['Zaryadka Type-C', 'Aksessuar', 'dona', 25000, 45000], ['Quloqchin simsiz', 'Aksessuar', 'dona', 90000, 150000], ['Powerbank 10000', 'Aksessuar', 'dona', 110000, 180000]]},
+  cosmetics: {name: "Kosmetika / atir-upa", units: ['dona', 'quti', 'ml'], cats: ['Yuz parvarishi', 'Soch', 'Parfyumeriya', 'Makiyaj'], demo: [['Namlovchi krem', 'Yuz parvarishi', 'dona', 45000, 80000], ['Shampun 400ml', 'Soch', 'dona', 30000, 52000], ['Lab bo\'yog\'i', 'Makiyaj', 'dona', 25000, 48000]]},
+  cafe: {name: "Kafe / fast-food", units: ['dona', 'porsiya', 'kg', 'litr'], cats: ['Taomlar', 'Ichimliklar', 'Shirinliklar', 'Fast-food'], demo: [['Lavash', 'Fast-food', 'dona', 16000, 28000], ['Osh (porsiya)', 'Taomlar', 'porsiya', 18000, 35000], ['Choy', 'Ichimliklar', 'dona', 1000, 5000], ['Kola 0.5L', 'Ichimliklar', 'dona', 4500, 8000]]},
+  auto: {name: "Avto ehtiyot qismlar", units: ['dona', 'komplekt', 'litr'], cats: ['Dvigatel', 'Tormoz', 'Moy va suyuqliklar', 'Filtrlar', 'Aksessuar'], demo: [['Moy 5W-30 (4L)', 'Moy va suyuqliklar', 'dona', 220000, 290000], ['Moy filtri', 'Filtrlar', 'dona', 25000, 40000], ['Tormoz kolodkasi', 'Tormoz', 'komplekt', 120000, 185000]]},
+};
+
 let db = load();
 function load() {
   try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) return d; } catch (e) {}
-  return {seq:0, products:[], customers:[], suppliers:[], sales:[], purchases:[], payments:[], expenses:[], settings:{shop:"Mening do'konim", cur:"so'm"}};
+  return {seq:0, products:[], customers:[], suppliers:[], sales:[], purchases:[], payments:[], expenses:[], settings:{shop:"Mening do'konim", cur:"so'm", type:'general'}};
 }
 const save = () => localStorage.setItem(KEY, JSON.stringify(db));
 const uid = () => ++db.seq;
@@ -19,9 +32,9 @@ const byId = (arr, id) => arr.find(x => x.id === +id);
 /* ---------- modal forms ---------- */
 function form(title, fields, onOk, okText = 'Saqlash') {
   const d = $('#dlg');
-  d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${fields.map(f => `<label>${esc(f.label)}${
+  d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${fields.map(f => `<label>${esc(f.label)}${f.list ? `<datalist id="dl_${f.k}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}${
     f.options ? `<select name="${f.k}">${f.options.map(o => `<option value="${esc(o[0])}"${String(o[0]) === String(f.value ?? '') ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`
-    : `<input name="${f.k}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.req ? 'required' : ''} step="any" ${f.min != null ? `min="${f.min}"` : ''}>`}</label>`).join('')}
+    : `<input name="${f.k}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.req ? 'required' : ''} step="any" ${f.list ? `list="dl_${f.k}"` : ''} ${f.min != null ? `min="${f.min}"` : ''}>`}</label>`).join('')}
     <div class="acts"><button type="button" onclick="$('#dlg').close()">Bekor</button><button class="p">${okText}</button></div></form>`;
   d.querySelector('form').onsubmit = e => {
     const o = {}; new FormData(e.target).forEach((v, k) => o[k] = v);
@@ -83,7 +96,7 @@ views.dashboard = () => {
     <div class="stat"><span>Mijozlar qarzi</span><b class="warn">${fmt(cd)}</b></div>
     <div class="stat"><span>Bizning qarzimiz</span><b class="bad">${fmt(sd)}</b></div></div>
     <div class="card" style="margin-top:16px"><h2>⚠️ Kam qolgan tovarlar (${low.length})</h2>${low.length ? `<div class="tw"><table><tr><th>Tovar</th><th class="r">Qoldiq</th><th class="r">Minimal</th></tr>${low.map(p => `<tr><td>${esc(p.name)}</td><td class="r bad">${p.stock} ${esc(p.unit)}</td><td class="r">${p.min}</td></tr>`).join('')}</table></div>` : '<p class="mut">Hammasi yetarli ✅</p>'}</div>
-    ${db.products.length ? '' : `<div class="card"><h2>Boshlash</h2><p>Hozircha ma'lumot yo'q. «Tovarlar» bo'limida tovar qo'shing yoki <button onclick="demo()">demo ma'lumot yuklang</button>.</p></div>`}`;
+    ${db.products.length ? '' : `<div class="card"><h2>Boshlash</h2><p>Hozircha ma'lumot yo'q. Avval <a href="#settings">Sozlamalar</a>da do'kon turini tanlang, so'ng tovar qo'shing yoki <button onclick="demo()">demo ma'lumot yuklang</button>.</p></div>`}`;
 };
 
 views.pos = () => {
@@ -136,8 +149,8 @@ window.filterRows = v => { v = v.toLowerCase(); document.querySelectorAll('#ft t
 window.editProduct = id => {
   const p = id ? byId(db.products, id) : {name: '', barcode: '', cat: '', unit: 'dona', buy: 0, sell: 0, min: 0, stock: 0};
   form(id ? 'Tovarni tahrirlash' : 'Yangi tovar', [
-    {k: 'name', label: 'Nomi', value: p.name, req: 1}, {k: 'barcode', label: 'Shtrix-kod', value: p.barcode}, {k: 'cat', label: 'Toifa', value: p.cat},
-    {k: 'unit', label: "O'lchov birligi", options: ['dona', 'kg', 'litr', 'metr', 'quti'].map(x => [x, x]), value: p.unit},
+    {k: 'name', label: 'Nomi', value: p.name, req: 1}, {k: 'barcode', label: 'Shtrix-kod', value: p.barcode}, {k: 'cat', label: 'Toifa', value: p.cat, list: (TYPES[db.settings.type] || TYPES.general).cats},
+    {k: 'unit', label: "O'lchov birligi", options: [...new Set([...(TYPES[db.settings.type] || TYPES.general).units, p.unit])].map(x => [x, x]), value: p.unit},
     {k: 'buy', label: 'Tannarx', type: 'number', value: p.buy, min: 0}, {k: 'sell', label: 'Sotuv narxi', type: 'number', value: p.sell, min: 0},
     {k: 'min', label: 'Minimal qoldiq', type: 'number', value: p.min, min: 0}, ...(id ? [] : [{k: 'stock', label: 'Boshlang\'ich qoldiq', type: 'number', value: 0}])], o => {
     if (o.barcode && db.products.some(x => x.barcode === o.barcode && x.id !== id)) { toast('Bu shtrix-kod boshqa tovarda bor'); return false; }
@@ -215,15 +228,16 @@ window.exportCSV = () => {
 };
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; a.click(); }
 
-views.settings = () => `<h1>Sozlamalar</h1><div class="card"><h2>Do'kon</h2><label>Do'kon nomi<input id="sShop" value="${esc(db.settings.shop)}"></label><label>Valyuta<input id="sCur" value="${esc(db.settings.cur)}"></label><button class="p" onclick="db.settings.shop=$('#sShop').value;db.settings.cur=$('#sCur').value;save();render()">Saqlash</button></div>
-  <div class="card"><h2>Zaxira nusxa</h2><p class="mut">Ma'lumotlar shu brauzerda saqlanadi. Muntazam zaxira nusxa oling!</p><div class="row"><button onclick="download('savdo-zaxira-'+today()+'.json',JSON.stringify(db),'application/json')">⬇ Yuklab olish</button>
-  <button onclick="$('#imp').click()">⬆ Tiklash</button><input id="imp" type="file" accept=".json" hidden onchange="restore(this.files[0])"><button onclick="demo()">Demo ma'lumot</button><button class="d" onclick="confirmDo('BARCHA ma\\'lumot o\\'chadi. Davom etilsinmi?',()=>{localStorage.removeItem(KEY);db=load()})">Hammasini o'chirish</button></div></div>`;
+views.settings = () => `<h1>Sozlamalar</h1><div class="card"><h2>Do'kon</h2><label>Do'kon nomi<input id="sShop" value="${esc(db.settings.shop)}"></label><label>Do'kon turi<select id="sType">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}"${db.settings.type === k ? ' selected' : ''}>${t.name}</option>`).join('')}</select></label><label>Valyuta<input id="sCur" value="${esc(db.settings.cur)}"></label><button class="p" onclick="db.settings.shop=$('#sShop').value;db.settings.cur=$('#sCur').value;db.settings.type=$('#sType').value;save();render()">Saqlash</button></div>
+  <div class="card"><h2>Zaxira nusxa</h2><p class="mut">Ma'lumotlar shu brauzerda saqlanadi. Muntazam zaxira nusxa oling!</p><div class="row"><button onclick="download('dokonuz-zaxira-'+today()+'.json',JSON.stringify(db),'application/json')">⬇ Yuklab olish</button>
+  <button onclick="$('#imp').click()">⬆ Tiklash</button><input id="imp" type="file" accept=".json" hidden onchange="restore(this.files[0])"><button onclick="demo()">Demo ma'lumot (tanlangan tur)</button><button class="d" onclick="confirmDo('BARCHA ma\\'lumot o\\'chadi. Davom etilsinmi?',()=>{localStorage.removeItem(KEY);db=load()})">Hammasini o'chirish</button></div></div>`;
 window.restore = f => { const r = new FileReader(); r.onload = () => { try { const d = JSON.parse(r.result); if (!d.products || !d.sales) throw 0; db = d; save(); render(); } catch (e) { toast("Fayl noto'g'ri"); } }; f && r.readAsText(f); };
 window.demo = () => {
   if (db.products.length && !confirm("Demo tovarlar mavjudlariga qo'shiladi. Davom etilsinmi?")) return;
-  [['Non', 'Oziq-ovqat', 'dona', 2500, 3500, 50], ['Sut 1L', 'Oziq-ovqat', 'dona', 9000, 11500, 30], ['Shakar', 'Oziq-ovqat', 'kg', 11000, 13500, 40], ['Choy Ahmad', 'Oziq-ovqat', 'dona', 14000, 18000, 20], ['Sovun', 'Maishiy', 'dona', 3000, 4500, 25], ['Suv 1.5L', 'Ichimlik', 'dona', 2000, 3000, 60]]
-    .forEach(([name, cat, unit, buy, sell, stock], i) => db.products.push({id: uid(), name, cat, unit, buy, sell, stock, min: 10, barcode: String(4780000000000 + i)}));
-  db.customers.push({id: uid(), name: 'Ali aka (doimiy)', phone: '+998901234567', debt: 0}); db.suppliers.push({id: uid(), name: 'Toshkent Ulgurji', phone: '+998712000000', debt: 0});
+  const t = TYPES[db.settings.type] || TYPES.general;
+  t.demo.forEach(([name, cat, unit, buy, sell], i) => db.products.push({id: uid(), name, cat, unit, buy, sell, stock: 20, min: 5, barcode: String(4780000000000 + db.seq + i)}));
+  if (!db.customers.length) db.customers.push({id: uid(), name: 'Ali aka (doimiy)', phone: '+998901234567', debt: 0});
+  if (!db.suppliers.length) db.suppliers.push({id: uid(), name: 'Ulgurji yetkazuvchi', phone: '+998712000000', debt: 0});
   save(); render();
 };
 window.render = render; window.db = db;
