@@ -147,6 +147,15 @@
     .qline span { padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.08); }
     .qline span.me { background: var(--gold); color: #1c1003; }
     #tchip.has-f2f { top: auto; bottom: 74px; }
+    /* ⚡ Kutish viktorinasi (ustoz yuzma-yuz suhbatda bo'lganda) */
+    #drill { position: absolute; left: 8px; right: 70px; bottom: 74px; z-index: 3; display: none; max-height: 64%; overflow-y: auto; border-radius: 20px; padding: 12px; background: rgba(15,12,41,.94); border: 1px solid rgba(251,191,36,.45); box-shadow: 0 14px 40px rgba(0,0,0,.55); backdrop-filter: blur(10px); }
+    #drill.min { left: auto; right: 70px; max-height: none; padding: 8px 14px; border-radius: 999px; cursor: pointer; font-weight: 900; }
+    #drill .dh { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; } #drill .dh b { flex: 1; font-size: 14px; }
+    #drill .dq { font-weight: 800; font-size: 16px; margin: 4px 0 10px; line-height: 1.35; }
+    #drill .opt.gm { min-height: 48px; font-size: 14.5px; margin-bottom: 6px; } #drill .opt.gm.ok { outline: 3px solid #fff; background: #16a34a; } #drill .opt.gm.bad { opacity: .45; }
+    #drill .dtop { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; font-weight: 800; } #drill .dtop span { padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.08); } #drill .dtop span.me { background: var(--gold); color: #1c1003; }
+    #drill .gain { font-size: 13px; font-weight: 900; text-align: center; margin-top: 4px; min-height: 18px; }
+    @media (min-width: 900px) { #drill { left: auto; width: 420px; bottom: 14px; } }
     .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
     .slot { border: 1px solid var(--line); background: rgba(255,255,255,.05); border-radius: 12px; padding: 8px 6px; text-align: center; cursor: pointer; font-weight: 800; font-size: 12px; min-height: 54px; }
     .slot b { display: block; font-size: 14px; } .slot small { display: block; color: var(--muted); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -204,6 +213,7 @@
       <div id="announce"><span style="font-size:18px">📢</span><div class="grow" id="ann-t"></div><button class="x" onclick="hideAnn()">✕</button></div>
       <div id="tchip"></div>
       <div id="f2fBar"></div>
+      <div id="drill"></div>
       <div id="gamePin"><span style="font-size:24px">🎮</span><div><small>KAHOOT · PIN</small><span id="gpN" style="font-size:20px;letter-spacing:.08em"></span></div><button class="btn sm" style="background:#fff;color:#46178f" onclick="openKahoot()">Kirish ▶</button><button class="x" onclick="hidePin()">✕</button></div>
       <div id="fly"></div>
       <div id="rbar" style="display:none">
@@ -469,7 +479,7 @@
     const pin = r.meeting.gamePin;
     if (pin && pin !== pinHidden) { $('gpN').textContent = pin; $('gamePin').style.display = 'flex'; if (prev && prev.meeting.gamePin !== pin && !r.host) { vib([40, 60, 40]); toast('🎮 Kahoot o‘yini boshlandi — «Kirish»ni bosing'); } } else $('gamePin').style.display = 'none';
     // 🎙 Yuzma-yuz
-    f2fApply(r);
+    f2fApply(r); drillApply();
     // 🏆 O'yin tugadi — shohsupa
     const gm = r.meeting.game;
     if (gm?.done && !(prev?.meeting.game?.done)) setTimeout(podium, 600);
@@ -788,7 +798,7 @@
     if (!f) curF2f = null;
     if ((!f || !inIt) && inPrivate) leavePrivate();
   }
-  let f2fWarn = {}, autoBusy = 0, f2fStopping = '';
+  let f2fWarn = {}, autoBusy = 0, f2fStopping = '', myAtPrev;
   function f2fTick() {
     if (!S) return;
     const f = S.meeting.f2f, bar = $('f2fBar'), now = Date.now(), up = upcoming();
@@ -811,6 +821,13 @@
     } else {
       // O'quvchi: navbati yaqinlashsa eslatma (3 va 1 daqiqa oldin)
       const mine = up.find(x => x.mine);
+      // 🏆 Viktorina natijasiga qarab navbat siljidi
+      const myAt = mine ? mine.at : null;
+      if (myAtPrev !== undefined && myAt !== null && myAtPrev !== null && myAt !== myAtPrev) {
+        toast(myAt < myAtPrev ? `⬆️ Viktorinadagi balingiz uchun navbatingiz oldinga surildi: ${hm(slotT(myAt))}` : `⬇️ Navbatingiz ${hm(slotT(myAt))} ga surildi — viktorinada ko‘proq ball to‘plang, oldinga o‘tasiz!`, 5000);
+        vib(myAt < myAtPrev ? [30, 30, 30] : 60);
+      }
+      myAtPrev = myAt;
       if (mine) {
         const t = slotT(mine.at) - now;
         for (const [k, ms, txt] of [['3', 180000, '3 daqiqadan keyin'], ['1', 60000, '1 daqiqadan keyin']]) {
@@ -835,6 +852,8 @@
         <div class="row" style="margin-bottom:6px"><select id="f2fWho" class="inp grow"><option value="">👤 O‘quvchini tanlang</option>${ppl.map(x => `<option value="${h(x.voter)}">${x.online ? '🟢' : '⚪'} ${h(x.name)}</option>`).join('')}</select>
         <select id="f2fMin" class="inp" style="width:auto">${[3, 5, 10].map(x => `<option value="${x}" ${x === 5 ? 'selected' : ''}>${x} daq</option>`).join('')}</select></div>
         <button class="btn g w" onclick="f2fNow()">▶ Hozir boshlash</button>`}
+        <div class="muted" style="margin-top:8px">⚡ Siz alohida suhbatda bo‘lganingizda qolganlarga avtomatik <b>kutish viktorinasi</b> chiqadi (dars kitobi bo‘yicha) — hech kim zerikmaydi.</div>
+        ${S.drill?.top?.length ? `<div class="sec"><b>⚡ Viktorina TOP:</b> ${S.drill.top.map(x => `${['🥇', '🥈', '🥉'][x.rank - 1] || x.rank + '.'} ${h(x.name)} ${x.score}`).join(' · ')}</div>` : ''}
         <button class="btn w" style="margin-top:6px" onclick="slotsDlg()">🗓 Navbatlar jadvali${busy ? ` · ${busy} band` : ''}</button></div>`;
   }
   // 🗓 Navbat jadvali: dars 5 daqiqalik bo'laklarga bo'linadi
@@ -875,10 +894,57 @@
   function mySlotCard() {
     const m = S.meeting, mine = (m.slots || []).find(x => x.mine && !x.done);
     return `<div class="sec card" style="background:rgba(190,24,93,.14)"><b>🎙 Ustoz bilan yuzma-yuz</b>
-      <div class="muted" style="margin:4px 0 8px">${mine ? `⏰ Navbatingiz: <b>${hm(slotT(mine.at))}–${hm(slotT(mine.at + 5))}</b>. Vaqti kelganda ustoz bilan alohida xonaga o‘tasiz — boshqalar ko‘rmaydi va eshitmaydi.` : '5 daqiqa ustoz bilan alohida savol-javob. Bo‘sh vaqtni tanlang.'}</div>
+      <div class="muted" style="margin:4px 0 8px">${mine ? `⏰ Navbatingiz: <b>${hm(slotT(mine.at))}–${hm(slotT(mine.at + 5))}</b>. Vaqti kelganda ustoz bilan alohida xonaga o‘tasiz — boshqalar ko‘rmaydi va eshitmaydi.` : '5 daqiqa ustoz bilan alohida savol-javob. Bo‘sh vaqtni tanlang.'}<br>🏆 Kutish viktorinasida ko‘p ball to‘plaganlar navbatda oldinga o‘tadi!</div>
       <button class="btn w" onclick="slotsDlg()">🗓 ${mine ? 'Navbatni ko‘rish' : m.slotsOpen ? 'Navbat olish' : 'Navbatlar'}</button></div>`;
   }
 
+
+  // =========================================================
+  // ⚡ Kutish viktorinasi: ustoz kimdir bilan alohida bo'lsa — qolganlar zerikmaydi
+  // =========================================================
+  const DR = { on: false, min: false, q: null, busy: false, score: 0, correct: 0, done: 0, n: 0, msg: '', fid: null };
+  function drillApply() {
+    const f = S?.meeting.f2f, want = !!(f && !f.mine && !J.moderator && !inPrivate && S.drill);
+    const el = $('drill');
+    if (want && !DR.on) {
+      DR.on = true; DR.min = false; DR.fid = f.id; DR.msg = '';
+      toast(`⚡ Ustoz ${h(f.name)} bilan suhbatda — bu orada viktorina! Eng ko‘p ball to‘plang 🏆`, 4500); vib(40);
+      if (!DR.q) drillLoad();
+    }
+    if (!want && DR.on) {
+      DR.on = false; el.style.display = 'none';
+      if (DR.score > 0 && S?.drill) toast(`🏁 Viktorina: ${DR.score} ball${S.drill.myRank ? ` · ${S.drill.myRank}-o‘rin` : ''}. Davomi keyingi navbatda!`, 4500);
+      return;
+    }
+    if (DR.on && !DR.busy) drillRender();
+  }
+  async function drillLoad() { const r = await cls('drill_q'); if (r.ok) { Object.assign(DR, { q: r.next, score: r.score, correct: r.correct, done: r.done, n: r.n }); drillRender(); } }
+  function drillRender() {
+    const el = $('drill'), d = S.drill || { top: [] };
+    el.style.display = 'block'; el.classList.toggle('min', DR.min);
+    if (DR.min) { el.innerHTML = `⚡ ${DR.score} ball${d.myRank ? ` · #${d.myRank}` : ''} — davom etish`; el.onclick = () => { DR.min = false; drillRender(); }; return; }
+    el.onclick = null;
+    const top = (d.top || []).map(x => `<span class="${x.me ? 'me' : ''}">${['🥇', '🥈', '🥉'][x.rank - 1] || x.rank + '.'} ${h(x.me ? 'Siz' : x.name)} ${x.score}</span>`).join('');
+    el.innerHTML = `<div class="dh"><b>⚡ Kutish viktorinasi · ${h(d.title || '')}</b><span class="pill">${DR.score} ball</span><button class="btn sm" onclick="drillMin()">▾</button></div>
+      ${DR.q ? `<div class="muted" style="font-size:12px">${DR.done + 1}/${DR.n} · ✅ ${DR.correct}</div><div class="dq">${h(DR.q.q)}</div>
+        ${DR.q.o.map((o, i) => `<button class="opt gm c${i % 6}" id="do${i}" onclick="drillAns(${i})"><b>${'ABCDEF'[i]}</b><span>${h(o)}</span></button>`).join('')}`
+        : `<div class="dq">🎉 Barcha ${DR.n} savolni ishladingiz! ${DR.correct} ta to‘g‘ri.</div>`}
+      <div class="gain">${DR.msg}</div>
+      ${(() => { const my = upcoming().find(x => x.mine); return my ? `<div class="muted" style="font-size:12px;text-align:center">🎙 Navbatingiz: <b>${hm(slotT(my.at))}</b> · 🏆 Ko‘p ball = oldingi navbat!</div>` : ''; })()}
+      ${top ? `<div class="dtop">🏆 ${top}</div>` : ''}`;
+  }
+  window.drillMin = () => { DR.min = true; drillRender(); };
+  window.drillAns = async o => {
+    if (DR.busy || !DR.q) return; DR.busy = true;
+    document.querySelectorAll('#drill .opt').forEach(b => { b.disabled = true; });
+    const r = await cls('drill_answer', { i: DR.q.i, o });
+    if (!r.ok) { DR.busy = false; toast('⚠️ ' + h(r.error)); drillLoad(); return; }
+    $('do' + r.a)?.classList.add('ok'); if (!r.right) $('do' + o)?.classList.add('bad');
+    vib(r.right ? 25 : [40, 30, 40]);
+    DR.msg = r.right ? `✅ +${r.gain}${r.streak >= 2 ? ` · 🔥 ${r.streak} ketma-ket` : ''}` : '❌ Noto‘g‘ri';
+    const g = document.querySelector('#drill .gain'); if (g) g.textContent = DR.msg;
+    setTimeout(() => { Object.assign(DR, { q: r.next, score: r.score, correct: r.correct, done: r.done, busy: false }); if (DR.on) drillRender(); }, r.right ? 700 : 1500);
+  };
   // =========================================================
   // 🎮 O'yinlar: kitob savollaridan viktorina o'yini + Kahoot PIN
   // =========================================================

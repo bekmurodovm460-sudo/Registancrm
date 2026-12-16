@@ -192,10 +192,59 @@ async function notifyLive(mt: any) {
 const voterOf = (a: Att) => a.st ? `s${a.st}` : a.g ? `g${a.g}` : `m${a.mb}`;
 const clip = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
 
+// ⚡ Kutish vaqtidagi viktorina: dars kitobi bo'yicha (bo'lmasa — aralash) savollar to'plami
+async function ensureDrill(m: number) {
+  const { data: mt } = await admin.from('ka_meetings').select('drill,book_id').eq('id', m).single();
+  if (mt?.drill?.qs?.length) return;
+  // deno-lint-ignore no-explicit-any
+  const short = (x: any) => x?.q && x?.ans && !x.w && x.ans.length <= 110 && x.q.length <= 280;
+  // deno-lint-ignore no-explicit-any
+  let bank: any[] = [], title = 'Aralash viktorina';
+  if (mt?.book_id) {
+    const { data: t } = await admin.from('ka_tests').select('questions,draw_mcq,book:ka_books(title)').eq('kind', 'book').eq('book_id', mt.book_id).eq('active', true).not('draw_mcq', 'is', null).limit(1).maybeSingle();
+    // deno-lint-ignore no-explicit-any
+    if (t) { bank = (t.questions || []).filter(short); title = (t.book as any)?.title || title; }
+  }
+  if (bank.length < 8) { bank = (await mixBank()).bank.filter(short); title = 'Aralash viktorina'; }
+  // deno-lint-ignore no-explicit-any
+  const qs = drawAttempt({ draw_mcq: 40, draw_text: 0 }, new Set(), bank).filter((x: any) => Array.isArray(x.o) && x.a >= 0)
+    // deno-lint-ignore no-explicit-any
+    .map((x: any) => ({ q: clip(x.q, 300), o: x.o.map((o: string) => clip(o, 120)), a: x.a }));
+  if (qs.length) await admin.from('ka_meetings').update({ drill: { title, qs } }).eq('id', m);
+}
+// deno-lint-ignore no-explicit-any
+function drillNext(qs: any[], answered: number[], voter: string) {
+  if (answered.length >= qs.length) return null;
+  // Har bir o'quvchi boshqa joydan boshlaydi — yonidagidan ko'chirib bo'lmaydi
+  let h = 0; for (const c of voter) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  for (let k = 0; k < qs.length; k++) { const i = (h + k * 7) % qs.length; if (!answered.includes(i)) return i; }
+  for (let i = 0; i < qs.length; i++) if (!answered.includes(i)) return i;
+  return null;
+}
+
+// 🏆 Navbat viktorina natijasiga qarab: kim ko'p ball olsa — eng oldingi bo'sh navbat o'shaniki
+// deno-lint-ignore no-explicit-any
+function rankSlots(slots: any[], score: Map<string, number>, start: number, now: number) {
+  const open = slots.filter(x => !x.done && x.voter && start + (x.at + 5) * 60000 > now);
+  if (open.length < 2) return slots;
+  const times = open.map(x => x.at).sort((p, q) => p - q);
+  const people = [...open].sort((p, q) => (score.get(q.voter) || 0) - (score.get(p.voter) || 0) || p.at - q.at);
+  const moved = new Map(people.map((x, i) => [times[i], { ...x, at: times[i] }]));
+  return slots.map(x => (open.includes(x) ? moved.get(x.at) : x)).sort((p, q) => p.at - q.at);
+}
+async function rankedSlots(m: number) {
+  const [{ data: mt }, { data: dr }] = await Promise.all([
+    admin.from('ka_meetings').select('slots,started_at,starts_at').eq('id', m).single(),
+    admin.from('ka_meet_drill').select('voter,score').eq('meeting_id', m)
+  ]);
+  const start = new Date(mt?.started_at || mt?.starts_at || Date.now()).getTime();
+  return rankSlots(mt?.slots || [], new Map((dr || []).map(x => [x.voter, x.score])), start, Date.now());
+}
+
 async function lessonState(a: Att, host: boolean) {
   const me = voterOf(a);
   const [{ data: mt }, { data: polls }, { data: qa }, { data: hands }] = await Promise.all([
-    admin.from('ka_meetings').select('id,title,notes,status,starts_at,started_at,duration_min,group_id,agenda,agenda_step,materials,announce,timer_end,timer_label,rev,game_pin,game,f2f,slots,slots_open,book:ka_books(id,title,author,cover_url)').eq('id', a.m).maybeSingle(),
+    admin.from('ka_meetings').select('id,title,notes,status,starts_at,started_at,duration_min,group_id,agenda,agenda_step,materials,announce,timer_end,timer_label,rev,game_pin,game,f2f,slots,slots_open,drill,book:ka_books(id,title,author,cover_url)').eq('id', a.m).maybeSingle(),
     admin.from('ka_lesson_polls').select('*').eq('meeting_id', a.m).order('id', { ascending: false }).limit(30),
     admin.from('ka_lesson_qa').select('*').eq('meeting_id', a.m).order('id').limit(200),
     admin.from('ka_lesson_hands').select('voter,name,raised_at').eq('meeting_id', a.m).order('raised_at')
@@ -235,13 +284,22 @@ async function lessonState(a: Att, host: boolean) {
       fastest: closed && cur.kind === 'quiz' ? pa.filter(x => x.option === cur.correct).sort((x, y) => x.ms - y.ms).slice(0, 3).map(x => ({ name: x.name, sec: Math.round(x.ms / 100) / 10 })) : null
     };
   }
+  // ⚡ Kutish viktorinasi reytingi
+  let drill = null;
+  const drillScore = new Map<string, number>();
+  if (mt.drill?.qs?.length) {
+    const { data: dr } = await admin.from('ka_meet_drill').select('voter,name,score,correct').eq('meeting_id', a.m).gt('score', 0).order('score', { ascending: false }).limit(500);
+    const D = dr || [], myI = D.findIndex(x => x.voter === me);
+    D.forEach(x => drillScore.set(x.voter, x.score));
+    drill = { title: mt.drill.title, n: mt.drill.qs.length, top: D.slice(0, 5).map((x, i) => ({ rank: i + 1, name: x.name, score: x.score, correct: x.correct, me: x.voter === me })), myRank: myI + 1, myScore: myI >= 0 ? D[myI].score : 0, players: D.length };
+  }
   const out: Record<string, unknown> = {
-    ok: true, host, me, rev: mt.rev,
+    ok: true, host, me, rev: mt.rev, drill,
     meeting: { id: mt.id, title: mt.title, notes: mt.notes, status: mt.status, starts_at: mt.starts_at, started_at: mt.started_at, duration_min: mt.duration_min,
       agenda: mt.agenda || [], step: mt.agenda_step || 0, materials: mt.materials || [], announce: mt.announce, timerEnd: mt.timer_end, timerLabel: mt.timer_label, book: mt.book,
       // 🎙 Yuzma-yuz: suhbat alohida xonada (boshqalar ko'rmaydi/eshitmaydi), ism esa hammaga ko'rinadi
       f2f: mt.f2f && new Date(mt.f2f.until).getTime() > now ? { id: mt.f2f.id, until: mt.f2f.until, mine: mt.f2f.voter === me, name: mt.f2f.name } : null,
-      slots: (mt.slots || []).map((x: any) => ({ at: x.at, done: !!x.done, mine: x.voter === me, name: x.name, voter: host ? x.voter : null })),
+      slots: rankSlots(mt.slots || [], drillScore, new Date(mt.started_at || mt.starts_at || now).getTime(), now).map((x: any) => ({ at: x.at, done: !!x.done, mine: x.voter === me, name: x.name, voter: host ? x.voter : null })),
       slotsOpen: mt.slots_open !== false,
       gamePin: mt.game_pin || null, game: mt.game ? { title: mt.game.title, i: mt.game.i, n: (mt.game.qs || []).length, done: !!mt.game.done } : null },
     poll,
@@ -400,13 +458,44 @@ async function classroom(action: string, a: Att, body: any) {
     // 🎙 Yuzma-yuz savol-javob — alohida xonada (boshqalar ko'rmaydi/eshitmaydi)
     case 'f2f_start': {
       if (!host) return deny();
+      const ranked = await rankedSlots(m);
+      // Navbat vaqti kelgan bo'lsa — o'sha vaqtdagi (viktorina reytingi bo'yicha) o'quvchi
+      // deno-lint-ignore no-explicit-any
+      const at = body.slotAt !== undefined ? ranked.find((x: any) => x.at === Number(body.slotAt)) : null;
+      if (at?.voter) { body.voter = at.voter; body.name = at.name; }
       const voter = clip(body.voter, 40), name = clip(body.name, 80);
       if (!voter) return json({ ok: false, error: 'O‘quvchini tanlang' });
       const min = Math.min(30, Math.max(1, Number(body.min) || 5));
-      const { data: mt } = await admin.from('ka_meetings').select('room,slots').eq('id', m).single();
-      const slots = (mt?.slots || []).map((x: any) => (body.slotAt !== undefined ? x.at === Number(body.slotAt) : x.voter === voter && !x.done) ? { ...x, done: true } : x);
+      const { data: mt } = await admin.from('ka_meetings').select('room').eq('id', m).single();
+      const slots = ranked.map((x: any) => (body.slotAt !== undefined ? x.at === Number(body.slotAt) : x.voter === voter && !x.done) ? { ...x, done: true } : x);
+      await ensureDrill(m).catch(e => console.error('drill', e));
       await bump(m, { f2f: { id: crypto.randomUUID().slice(0, 8), voter, name, until: new Date(Date.now() + min * 60000).toISOString(), room: `${mt?.room}-yy${crypto.randomUUID().slice(0, 6)}` }, slots });
       break;
+    }
+    // ⚡ Kutish viktorinasi: navbatdagi savol / javob
+    case 'drill_q':
+    case 'drill_answer': {
+      if (host) return json({ ok: false, error: 'O‘quvchilar uchun' });
+      const { data: mt } = await admin.from('ka_meetings').select('drill').eq('id', m).single();
+      const qs = mt?.drill?.qs || [];
+      if (!qs.length) return json({ ok: false, error: 'Viktorina tayyor emas' });
+      const { data: row0 } = await admin.from('ka_meet_drill').select('*').eq('meeting_id', m).eq('voter', me).maybeSingle();
+      const row = row0 || { meeting_id: m, voter: me, name: a.n, answered: [], score: 0, correct: 0, streak: 0 };
+      let res: Record<string, unknown> = {};
+      if (action === 'drill_answer') {
+        const i = Number(body.i), o = Number(body.o);
+        if (!(i >= 0 && i < qs.length) || row.answered.includes(i)) return json({ ok: false, error: 'Bu savolga javob berilgan' });
+        const right = qs[i].a === o;
+        row.answered = [...row.answered, i];
+        row.streak = right ? row.streak + 1 : 0;
+        const gain = right ? 10 + Math.min(row.streak - 1, 5) * 2 : 0;
+        row.score += gain; if (right) row.correct++;
+        await admin.from('ka_meet_drill').upsert({ ...row, name: a.n, updated_at: new Date().toISOString() });
+        res = { right, a: qs[i].a, gain, streak: row.streak };
+      }
+      const ni = drillNext(qs, row.answered, me);
+      return json({ ok: true, ...res, score: row.score, correct: row.correct, done: row.answered.length, n: qs.length,
+        next: ni === null ? null : { i: ni, q: qs[ni].q, o: qs[ni].o } });
     }
     case 'f2f_more': {
       if (!host) return deny();
@@ -434,7 +523,7 @@ async function classroom(action: string, a: Att, body: any) {
       const at = Number(body.at);
       const { data: mt } = await admin.from('ka_meetings').select('slots').eq('id', m).single();
       // deno-lint-ignore no-explicit-any
-      let slots = (mt?.slots || []).filter((x: any) => x.at !== at);
+      let slots = (await rankedSlots(m)).filter((x: any) => x.at !== at);
       if (body.voter) slots = [...slots.filter((x: any) => x.voter !== body.voter || x.done), { at, voter: clip(body.voter, 40), name: clip(body.name, 80) }];
       await bump(m, { slots: slots.sort((x: any, y: any) => x.at - y.at) });
       break;
@@ -443,7 +532,7 @@ async function classroom(action: string, a: Att, body: any) {
       const { data: mt } = await admin.from('ka_meetings').select('slots,slots_open,duration_min').eq('id', m).single();
       if (mt?.slots_open === false) return json({ ok: false, error: 'Navbatni ustoz belgilaydi' });
       // deno-lint-ignore no-explicit-any
-      let slots = (mt?.slots || []).filter((x: any) => !(x.voter === me && !x.done));
+      let slots = (await rankedSlots(m)).filter((x: any) => !(x.voter === me && !x.done));
       if (action === 'slot_book') {
         const at = Number(body.at);
         if (!(at >= 0 && at < (mt?.duration_min || 120) && at % 5 === 0)) return json({ ok: false, error: 'Vaqt noto‘g‘ri' });
@@ -664,7 +753,7 @@ Deno.serve(async req => {
     }
 
     // Interaktiv sinf (davomat tokeni bilan)
-    const CLASS = ['hw_submit', 'hw_give', 'hw_list', 'hw_grade', 'hw_nudge', 'f2f_start', 'f2f_more', 'f2f_stop', 'f2f_token', 'slot_set', 'slot_book', 'slot_free', 'slots_open', 'game_books', 'game_start', 'game_next', 'game_end', 'state', 'ask', 'qvote', 'qmod', 'hand', 'hand_lower', 'answer', 'poll_open', 'poll_close', 'set', 'feedback', 'remind', 'summary'];
+    const CLASS = ['drill_q', 'drill_answer', 'hw_submit', 'hw_give', 'hw_list', 'hw_grade', 'hw_nudge', 'f2f_start', 'f2f_more', 'f2f_stop', 'f2f_token', 'slot_set', 'slot_book', 'slot_free', 'slots_open', 'game_books', 'game_start', 'game_next', 'game_end', 'state', 'ask', 'qvote', 'qmod', 'hand', 'hand_lower', 'answer', 'poll_open', 'poll_close', 'set', 'feedback', 'remind', 'summary'];
     if (CLASS.includes(action)) {
       const a = await readAttend(body.t);
       if (!a) return json({ ok: false, error: 'Sessiya tugadi — darsga qayta kiring' }, 401);
