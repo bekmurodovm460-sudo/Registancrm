@@ -381,6 +381,7 @@ export async function simFinalize(seasonId: number, force = false) {
           ? `🏆 <b>Tabriklaymiz!</b>\n«${esc(s.title)}» finalida <b>${o.rank}-o‘rin</b>ni egalladingiz! Ball: <b>${o.total}</b>`
           : `🏁 «${esc(s.title)}» finali yakunlandi.\nSizning o‘rningiz: <b>${o.rank}</b> · ball: <b>${o.total}</b>. Finalga chiqqaningiz — katta yutuq! 👏`).catch(() => {});
         if (compId) await sendCertificate(compId).catch(() => {});
+        if (o.ok && o.rank <= 3) await import('./family.ts').then(f => f.pledgeDue(o.member_id, `«${s.title}» finalida ${o.rank}-o‘rinni egalladi`)).catch(() => {});
         sent++;
       }
     } else if (chat) {

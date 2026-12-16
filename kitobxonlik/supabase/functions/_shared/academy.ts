@@ -77,6 +77,8 @@ export async function gradeReview(reviewId: number, score: number, comment: stri
     }).select('id').single();
     if (ce) return { ok: false, error: ce.message };
     completionId = comp.id;
+    // 👨‍👩‍👧 «1+3»: ota-onaga tashakkurnoma (har 4 kitobda — tavsiya)
+    await import('./family.ts').then(f => f.parentsOnFinish(rv.member_id, rv.book_id)).catch(e => console.error('parents finish', e));
   }
   if (comment && chat) await send(chat, `💬 Ustoz izohi («${esc(title)}»): <i>${esc(comment)}</i>`);
   const sent = await sendCertificate(completionId!).catch(e => ({ ok: false, error: String(e) }));
