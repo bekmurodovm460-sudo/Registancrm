@@ -154,6 +154,30 @@
     .cols { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
     .col { flex: none; width: 150px; border-radius: 18px; padding: 12px; color: #fff; min-height: 96px; position: relative; overflow: hidden; box-shadow: var(--shadow); cursor: pointer; }
     .col b { display: block; font-size: 14px; line-height: 1.2; position: relative; } .col span { font-size: 11px; opacity: .85; position: relative; } .col .e { position: absolute; right: -6px; bottom: -10px; font-size: 52px; opacity: .35; }
+    /* 🎲 Aralash test */
+    .mixc { border-radius: 22px; padding: 16px; color: #fff; background: radial-gradient(240px 160px at 100% 0%, rgba(251,191,36,.45), transparent 70%), linear-gradient(135deg, #4c1d95, #7c3aed 55%, #c026d3); box-shadow: 0 14px 30px rgba(124,58,237,.35); margin-bottom: 10px; position: relative; overflow: hidden; }
+    .mixc .e { position: absolute; right: -8px; top: -14px; font-size: 84px; opacity: .18; transform: rotate(14deg); }
+    .mixc b { display: block; font: 900 19px/1.2 'Playfair Display', serif; position: relative; }
+    .mixc p { margin: 6px 0 12px; font-size: 12.5px; opacity: .9; line-height: 1.45; position: relative; }
+    .mixc .row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; position: relative; }
+    .mixc .tag { font-size: 11px; font-weight: 800; background: rgba(255,255,255,.18); border-radius: 99px; padding: 4px 9px; }
+    .mixc .go { margin-left: auto; background: #fff; color: #6d28d9; box-shadow: none; }
+    .qz-top { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--bg2); border-bottom: 1px solid var(--line); }
+    .qz-top .t { flex: 1; font-weight: 800; font-size: 14px; }
+    .qz-bar { height: 5px; background: var(--soft); } .qz-bar i { display: block; height: 100%; background: var(--grad); transition: width .3s; }
+    .qz-body { flex: 1; overflow: auto; padding: 18px 16px calc(24px + env(safe-area-inset-bottom)); }
+    .qz-book { display: inline-block; font-size: 11.5px; font-weight: 800; color: #7c3aed; background: var(--soft); border-radius: 99px; padding: 4px 10px; margin-bottom: 10px; }
+    .qz-q { font: 700 19px/1.4 'Playfair Display', serif; margin-bottom: 16px; }
+    .qz-o { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; border: 1.5px solid var(--line); background: var(--bg2); color: var(--text); border-radius: 16px; padding: 13px 14px; margin-bottom: 9px; font: 600 15px/1.4 Inter, sans-serif; cursor: pointer; transition: transform .1s, border-color .15s; }
+    .qz-o:active { transform: scale(.98); } .qz-o.sel { border-color: #7c3aed; background: var(--soft); }
+    .qz-o em { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--soft); color: #7c3aed; font: 800 12px Inter, sans-serif; font-style: normal; }
+    .qz-hint { font-size: 12.5px; color: var(--hint); margin: -6px 0 10px; }
+    .qz-in { width: 100%; min-height: 86px; resize: none; border: 1.5px solid var(--line); background: var(--bg2); color: var(--text); border-radius: 16px; padding: 12px 14px; font: 16px Inter, sans-serif; }
+    .qz-res { text-align: center; padding: 10px 0 6px; }
+    .qz-ring { width: 132px; height: 132px; border-radius: 50%; margin: 6px auto 12px; display: grid; place-items: center; background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--soft) 0); }
+    .qz-ring span { width: 106px; height: 106px; border-radius: 50%; background: var(--bg); display: grid; place-items: center; font: 900 30px 'Playfair Display', serif; }
+    .qz-m { background: var(--bg2); border-radius: 16px; padding: 12px 14px; margin-bottom: 9px; box-shadow: var(--shadow); font-size: 14px; line-height: 1.45; }
+    .qz-m .bk { font-size: 11px; font-weight: 800; color: #7c3aed; } .qz-m .no { color: #e11d48; margin-top: 6px; } .qz-m .ok { color: #059669; font-weight: 700; margin-top: 2px; }
     /* 📖 O'quvchi va 🎧 pleyer */
     .ovl { position: fixed; inset: 0; z-index: 60; display: none; flex-direction: column; background: var(--bg); }
     .ovl.on { display: flex; animation: up .25s ease; } @keyframes up { from { transform: translateY(30px); opacity: 0; } }
@@ -227,6 +251,11 @@
     <button class="ib" onclick="rdTheme()" title="Fon">🎨</button><button class="ib" onclick="rdZoom(-1)">A−</button><button class="ib" onclick="rdZoom(1)">A+</button></div>
   <div class="rd-body" id="rd-body"><div class="rd-msg">⏳</div></div>
   <div class="rd-bot"><button class="ib" onclick="rdGo(-1)">‹</button><input type="range" id="rd-range" min="1" max="1" value="1" oninput="document.getElementById('rd-pg').textContent=this.value+' / '+R.pages" onchange="rdGoto(+this.value)"><span class="rd-pg" id="rd-pg"></span><button class="ib" onclick="rdGo(1)">›</button></div>
+</div>
+<div class="ovl" id="quiz">
+  <div class="qz-top"><button class="ib" onclick="closeQuiz()">✕</button><div class="t" id="qz-title">🎲 Aralash test</div><b id="qz-n" style="font-size:13px"></b></div>
+  <div class="qz-bar"><i id="qz-bar" style="width:0"></i></div>
+  <div class="qz-body" id="qz-body"></div>
 </div>
 <div class="ovl" id="player">
   <div class="rd-top"><button class="ib" onclick="closePlayer()">⌄</button><div class="t" style="text-align:center;opacity:.8">🎧 Audio kitob</div><button class="ib" onclick="plShelf()">✅</button></div>
@@ -401,7 +430,7 @@
     if (tab === 'home') {
       const ms = state.membership;
       const mine = state.mySections?.[0] || '';
-      main.innerHTML = `${streakCard()}${contCard()}${state.org ? orgBanner() : ''}
+      main.innerHTML = `${streakCard()}${contCard()}<div id="mix-slot">${mixCard()}</div>${state.org ? orgBanner() : ''}
         <div class="h"><b>Bo‘limlar</b></div>
         <div class="tiles fade">
           <button class="tile" onclick="tab='books';render()"><i class="t2">🗂</i>Katalog</button>
@@ -480,6 +509,7 @@
         ${b.audio ? `<button class="btn" onclick="openPlayer(${b.id})">🎧 Tinglash</button>` : ''}
         ${(() => { const it = (state.reading?.shelf || []).find(x => x.id === b.id); return it?.status === 'finished' ? '' : it?.status === 'want' ? `<button class="btn soft" onclick="shelfSet(${b.id}, null).then(()=>openBook(${b.id}))">🔖 Javondan olish</button>` : !it ? `<button class="btn soft" onclick="shelfSet(${b.id}, 'want').then(()=>{toast('🔖 Javonga qo‘shildi');openBook(${b.id})})">🔖 O‘qimoqchiman</button>` : ''; })()}
         ${b.pdf || b.audio ? `<button class="btn soft" onclick="go('${b.pdf ? 'pdf' : 'audio'}:${b.id}','${b.pdf ? '📄 PDF' : '🎧 Audio'}')">📥 Botga yuklab olish</button>` : ''}
+        ${b.qa ? `<button class="btn soft" onclick="openReader(${b.id},'qa')">❓ Savol-javob qo‘llanma</button>` : b.qaBot ? `<button class="btn soft" onclick="go('qa:${b.id}','❓ Savol-javob')">❓ Savol-javob qo‘llanma</button>` : ''}
         ${b.test && !b.done ? `<button class="btn soft" onclick="go('test:${b.id}','📝 Test')">📝 Testni boshlash</button>` : ''}
         <button class="btn soft" onclick="go('book:${b.id}','📖 Kitob')">📖 Botda ochish</button>
         ${b.trailer ? `<button class="btn soft" onclick="tgApp?.openLink ? tgApp.openLink('${esc(b.trailer)}') : open('${esc(b.trailer)}')">🎬 Treyler</button>` : ''}</div>`}
@@ -543,14 +573,15 @@
   function openOvl(id) { document.getElementById(id).classList.add('on'); tgApp?.BackButton?.show(); document.body.style.overflow = 'hidden'; }
   function hideOvl(id) { document.getElementById(id).classList.remove('on'); document.body.style.overflow = ''; if (!chat && !document.querySelector('.ovl.on')) tgApp?.BackButton?.hide(); }
 
-  async function openReader(id) {
+  async function openReader(id, kind = 'pdf') {
     closeSheet(); haptic('medium');
     const body = document.getElementById('rd-body');
     body.innerHTML = '<div class="rd-msg">⏳ Kitob ochilmoqda…</div>';
     document.getElementById('rd-title').textContent = '';
     document.getElementById('reader').className = 'ovl ' + (prefs.theme || '');
     openOvl('reader');
-    const r = await api('file', { bookId: id, kind: 'pdf' });
+    const qa = kind === 'qa';
+    const r = await api('file', { bookId: id, kind: qa ? 'qa' : 'pdf' });
     if (!r.ok) { body.innerHTML = `<div class="rd-msg">⚠️ ${esc(r.error)}</div>`; return; }
     document.getElementById('rd-title').textContent = r.title;
     try {
@@ -560,11 +591,12 @@
       }
       const src = r.url ? { url: r.url } : { data: new Uint8Array(await (await fileBlob(id, 'pdf')).arrayBuffer()) };
       const doc = await pdfjsLib.getDocument(src).promise;
-      R = { id, doc, pages: doc.numPages, page: Math.min(doc.numPages, Math.max(1, r.progress?.pdf_page || 1)), zoom: prefs.zoom || 1, acc: 0, last: Date.now(), act: Date.now() };
+      const saved = qa ? (prefs.qa || {})[id] || 1 : r.progress?.pdf_page || 1;
+      R = { id, qa, doc, pages: doc.numPages, page: Math.min(doc.numPages, Math.max(1, saved)), zoom: prefs.zoom || 1, acc: 0, last: Date.now(), act: Date.now() };
       const rg = document.getElementById('rd-range'); rg.max = R.pages;
       await rdRender();
-      if (r.progress?.pdf_page > 1) toast(`📌 ${r.progress.pdf_page}-betdan davom etyapsiz`);
-      startBeat();
+      if (saved > 1) toast(`📌 ${saved}-betdan davom etyapsiz`);
+      if (!qa) startBeat();
     } catch (e) { body.innerHTML = `<div class="rd-msg">⚠️ ${esc(e.message || 'Kitobni ochib bo‘lmadi')}<br><br><button class="btn" onclick="closeReader();go('pdf:${id}','📄 PDF')">📄 Botda ochish</button></div>`; }
   }
   async function rdRender() {
@@ -581,13 +613,14 @@
     body.innerHTML = ''; body.appendChild(c); body.scrollTop = 0;
     document.getElementById('rd-range').value = R.page;
     document.getElementById('rd-pg').textContent = `${R.page} / ${R.pages}`;
-    if (R.page === R.pages) body.insertAdjacentHTML('beforeend', `<div class="fin">🎉 <b>Kitobni oxirigacha o‘qidingiz!</b><div class="muted" style="margin:6px 0 12px">Endi test topshiring — sertifikat olasiz.</div>
+    if (R.page === R.pages && !R.qa) body.insertAdjacentHTML('beforeend', `<div class="fin">🎉 <b>Kitobni oxirigacha o‘qidingiz!</b><div class="muted" style="margin:6px 0 12px">Endi test topshiring — sertifikat olasiz.</div>
       <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn" onclick="shelfSet(${R.id},'finished');closeReader();go('test:${R.id}','📝 Test')">📝 Test topshirish</button><button class="btn soft" onclick="shelfSet(${R.id},'finished');closeReader()">✅ O‘qidim</button></div></div>`);
   }
   let saveT = null;
   function rdGoto(n) {
     if (!R) return; n = Math.max(1, Math.min(R.pages, n)); if (n === R.page) return;
     R.page = n; R.act = Date.now(); haptic(); rdRender();
+    if (R.qa) { prefs.qa = { ...(prefs.qa || {}), [R.id]: R.page }; savePrefs(); return; }
     clearTimeout(saveT); saveT = setTimeout(() => R && api('progress', { bookId: R.id, page: R.page, pages: R.pages }), 1500);
   }
   function rdGo(d) { if (R) rdGoto(R.page + d); }
@@ -601,7 +634,7 @@
     document.addEventListener('keydown', e => { if (!R) return; if (e.key === 'ArrowRight') rdGo(1); if (e.key === 'ArrowLeft') rdGo(-1); });
     document.addEventListener('scroll', () => { if (R) R.act = Date.now(); }, true);
   })();
-  function closeReader() { if (R) { flushBeat(); api('progress', { bookId: R.id, page: R.page, pages: R.pages }); } R = null; stopBeat(); hideOvl('reader'); refreshMe(); }
+  function closeReader() { if (R && !R.qa) { flushBeat(); api('progress', { bookId: R.id, page: R.page, pages: R.pages }); } R = null; stopBeat(); hideOvl('reader'); refreshMe(); }
 
   // ================= 🎧 Audio pleyer =================
   let P = null, plSeeking = false, sleepT = null;
@@ -685,7 +718,71 @@
     document.getElementById('sheet').classList.add('on'); document.getElementById('sheet-bg').classList.add('on');
   }
   async function setGoal(m) { const r = await api('goal', { min: m }); if (r.ok) { state.reading.goal = r.goal; closeSheet(); render(); toast(`🎯 Maqsad: kuniga ${r.goal} daqiqa`); } }
-  function backAny() { if (document.getElementById('player').classList.contains('on')) return closePlayer(); if (document.getElementById('reader').classList.contains('on')) return closeReader(); if (document.getElementById('sheet').classList.contains('on')) return closeSheet(); if (tab === 'org' && !chat) { tab = 'home'; render(); return; } closeChat(); }
+  // ================= 🎲 Aralash test =================
+  let MIX = null, Q = null;
+  function mixCard() {
+    if (!MIX) { if (MIX === null) { MIX = false; api('mix_list').then(r => { MIX = r.ok ? r.tests : []; const el = document.getElementById('mix-slot'); if (el) el.innerHTML = mixCard(); }); } return ''; }
+    return MIX.map(t => `<div class="mixc fade"><div class="e">🎲</div><b>${esc(t.title)}</b>
+      <p>${t.n} ta savol: ${t.mcq} ta variantli + ${t.text} ta yozma. Har safar yangi savollar — ishlaganlaringiz qaytib tushmaydi.</p>
+      <div class="row2"><span class="tag">${t.used}/${t.max} urinish</span>${t.best ? `<span class="tag">🏅 eng yaxshi: ${t.best}%</span>` : ''}${t.passed ? '<span class="tag">✅ o‘tgan</span>' : `<span class="tag">+10 ball</span>`}
+      <button class="btn go" onclick="openMix(${t.id})">${t.open ? '▶ Davom etish' : t.used >= t.max ? '🔒 Tugagan' : '▶ Boshlash'}</button></div></div>`).join('');
+  }
+  async function openMix(id) {
+    haptic('medium'); openOvl('quiz');
+    const body = document.getElementById('qz-body');
+    body.innerHTML = '<div class="rd-msg">⏳ Savollar tayyorlanmoqda…</div>';
+    const r = await api('mix_start', { testId: id });
+    if (!r.ok) { body.innerHTML = `<div class="rd-msg">⚠️ ${esc(r.error)}</div>`; return; }
+    Q = { id, at: r.attemptId, qs: r.questions, cur: r.current, title: r.title, busy: false };
+    document.getElementById('qz-title').textContent = '🎲 ' + r.title;
+    if (Q.cur >= Q.qs.length) return qzFinish();
+    qzRender();
+  }
+  const LT = ['A', 'B', 'C', 'D', 'E', 'F'];
+  function qzRender() {
+    const q = Q.qs[Q.cur], n = Q.qs.length;
+    document.getElementById('qz-n').textContent = `${Q.cur + 1}/${n}`;
+    document.getElementById('qz-bar').style.width = (Q.cur / n * 100) + '%';
+    const body = document.getElementById('qz-body');
+    body.innerHTML = `<div class="fade">${q.b ? `<div class="qz-book">📖 ${esc(q.b)}</div>` : ''}<div class="qz-q">${esc(q.q)}</div>
+      ${q.t === 1 ? `<div class="qz-hint">✍️ Javobni o‘zingiz yozing — bir necha so‘z yetarli</div>
+        <textarea id="qz-in" class="qz-in" maxlength="200" placeholder="Javobingiz…"></textarea>
+        <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" style="flex:1" onclick="qzSend(document.getElementById('qz-in').value)">Javob berish ➤</button><button class="btn soft" onclick="qzSend('')">⏭ Bilmayman</button></div>`
+      : q.o.map((o, i) => `<button class="qz-o" onclick="qzPick(this,${i})"><em>${LT[i]}</em><span>${esc(o)}</span></button>`).join('')}</div>`;
+    body.scrollTop = 0;
+    if (q.t === 1) setTimeout(() => document.getElementById('qz-in')?.focus(), 250);
+  }
+  function qzPick(el, i) { if (Q.busy) return; el.classList.add('sel'); haptic(); setTimeout(() => qzSend(i), 180); }
+  async function qzSend(v) {
+    if (!Q || Q.busy) return; Q.busy = true;
+    if (typeof v === 'string' && v.trim() === '' && Q.qs[Q.cur].t === 1) v = '';
+    const r = await api('mix_answer', { attemptId: Q.at, idx: Q.cur, value: v });
+    Q.busy = false;
+    if (!r.ok) return toast('⚠️ ' + (r.error || 'Xatolik'));
+    Q.cur = r.current;
+    if (Q.cur >= Q.qs.length) return qzFinish();
+    qzRender();
+  }
+  async function qzFinish() {
+    const body = document.getElementById('qz-body');
+    document.getElementById('qz-bar').style.width = '100%';
+    body.innerHTML = '<div class="rd-msg">⏳ Natija hisoblanmoqda…</div>';
+    const r = await api('mix_finish', { attemptId: Q.at });
+    if (!r.ok) { body.innerHTML = `<div class="rd-msg">⚠️ ${esc(r.error)}</div>`; return; }
+    MIX = null; haptic(r.passed ? 'heavy' : 'light');
+    body.innerHTML = `<div class="qz-res fade"><div class="qz-ring" style="--p:${r.pct};--c:${r.passed ? '#10b981' : '#f43f5e'}"><span>${r.pct}%</span></div>
+      <div style="font:900 22px 'Playfair Display',serif">${r.passed ? '🎉 Testdan o‘tdingiz!' : '😔 Bu safar o‘tmadi'}</div>
+      <div class="muted" style="margin:6px 0 4px">${r.correct}/${r.total} to‘g‘ri · chegara ${r.pass}%</div>
+      ${r.bonus ? `<div style="font-weight:800;color:#b45309">🏅 Reytingga +${r.bonus} ball!</div>` : ''}
+      <div style="display:flex;gap:8px;justify-content:center;margin:14px 0 6px;flex-wrap:wrap">${r.left > 0 ? `<button class="btn" onclick="openMix(${Q.id})">🎲 Yana ishlash (${r.left})</button>` : ''}<button class="btn soft" onclick="closeQuiz()">Yopish</button></div>
+      <div class="muted" style="font-size:12px">♻️ Keyingi urinishda boshqa — yangi savollar tushadi</div></div>
+      ${r.mistakes.length ? `<div class="h" style="margin-top:16px"><b>📋 Xatolaringiz (${r.mistakes.length})</b></div>` + r.mistakes.map(m => `<div class="qz-m">${m.b ? `<div class="bk">📖 ${esc(m.b)}</div>` : ''}<b>${m.n}. ${esc(m.q)}</b>
+        <div class="no">❌ ${m.given ? esc(m.given) : '<i>javob berilmagan</i>'}</div><div class="ok">✅ ${esc(m.right)}</div></div>`).join('') : '<div class="card" style="text-align:center;margin-top:14px">🌟 Barcha javoblar to‘g‘ri!</div>'}`;
+    body.scrollTop = 0;
+  }
+  function closeQuiz() { hideOvl('quiz'); Q = null; if (tab === 'home') { const el = document.getElementById('mix-slot'); if (el) el.innerHTML = mixCard(); } }
+
+  function backAny() { if (document.getElementById('quiz').classList.contains('on')) return closeQuiz(); if (document.getElementById('player').classList.contains('on')) return closePlayer(); if (document.getElementById('reader').classList.contains('on')) return closeReader(); if (document.getElementById('sheet').classList.contains('on')) return closeSheet(); if (tab === 'org' && !chat) { tab = 'home'; render(); return; } closeChat(); }
 
   // Bosh sahifa bloklari
   function streakCard() {

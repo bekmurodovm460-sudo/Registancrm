@@ -6,6 +6,7 @@ import { admin, botToken, cors, DEFAULT_MEMBERSHIP, getSecret, getSetting, isPai
 import { CATALOG, memberSections, parentsOnStart } from '../_shared/family.ts';
 import { readingSummary, tashDay } from '../_shared/reading.ts';
 import { orgJoin, orgLeave, orgPremium, orgSummary } from '../_shared/corp.ts';
+import { mixAnswer, mixFinish, mixList, mixStart } from '../_shared/mixtest.ts';
 
 // Daraja tizimi (ball bo'yicha)
 const LEVELS: [number, string][] = [[0, '🌱 Yangi kitobxon'], [20, '📖 Havaskor kitobxon'], [60, '🔥 Faol kitobxon'], [120, '⭐ Kitob ishqibozi'], [250, '🏅 Kitobxon ustasi'], [500, '👑 Akademik']];
@@ -110,7 +111,22 @@ Deno.serve(async req => {
       });
     }
     // ---------- Ilova ichida o'qish / tinglash ----------
+    // 🎲 Aralash test (Mini App ichida)
+    case 'mix_list': return json({ ok: true, tests: await mixList(member) });
+    case 'mix_start': return json(await mixStart(member, Number(body.testId), paid));
+    case 'mix_answer': return json(await mixAnswer(member, Number(body.attemptId), Number(body.idx), body.value));
+    case 'mix_finish': return json(await mixFinish(member, Number(body.attemptId)));
     case 'file': {
+      // ❓ Savol-javob qo'llanmasi — o'qish statistikasiga yozilmaydi
+      if (body.kind === 'qa') {
+        const { data: b } = await admin.from('ka_books').select('id,title,author,cover_url,premium,qa_path').eq('id', Number(body.bookId)).eq('active', true).maybeSingle();
+        if (!b?.qa_path) return json({ ok: false, error: 'Qo‘llanma hali yuklanmagan' });
+        if (b.premium && !paid) return json({ ok: false, error: '🔒 Bu kitob pullik a’zolar uchun — botda /azolik' });
+        const { data: sig } = await admin.storage.from('ka-books').createSignedUrl(b.qa_path, 4 * 3600);
+        if (!sig?.signedUrl) return json({ ok: false, error: 'Faylni ochib bo‘lmadi' });
+        await admin.from('ka_book_opens').insert({ member_id: member.id, book_id: b.id, kind: 'guide' });
+        return json({ ok: true, url: sig.signedUrl, title: `${b.title} — savol-javoblar`, author: b.author, cover: b.cover_url, qa: true });
+      }
       const kind = body.kind === 'audio' ? 'audio' : 'pdf';
       const { data: b } = await admin.from('ka_books').select('*').eq('id', Number(body.bookId)).eq('active', true).maybeSingle();
       if (!b) return json({ ok: false, error: 'Kitob topilmadi' });
@@ -178,7 +194,7 @@ Deno.serve(async req => {
       if (Array.isArray(body.ids)) body.idsList = body.ids.map(Number).filter(Boolean).slice(0, 60);
       const sec = String(body.sec || '').slice(0, 40);
       const q = String(body.q || '').replace(/[%,()]/g, ' ').trim().slice(0, 60);
-      let qb = admin.from('ka_books').select('id,title,author,category,description,cover_url,pages,premium,sections,pdf_path,pdf_file_id,audio_path,audio_file_id,trailer_url').eq('active', true);
+      let qb = admin.from('ka_books').select('id,title,author,category,description,cover_url,pages,premium,sections,pdf_path,pdf_file_id,audio_path,audio_file_id,trailer_url,qa_path,qa_file_id').eq('active', true);
       if (sec) qb = sec.includes(':') ? qb.contains('sections', [sec]) : qb.overlaps('sections', [sec, ...(CATALOG.find(c => c.key === sec)?.subs || []).map(([k]) => `${sec}:${k}`)]);
       if (q) qb = qb.or(`title.ilike.%${q}%,author.ilike.%${q}%`);
       if (body.idsList) qb = qb.in('id', body.idsList.length ? body.idsList : [0]);
@@ -190,7 +206,7 @@ Deno.serve(async req => {
       const d = new Set((done || []).map(x => x.book_id)), t = new Set((tests || []).map(x => x.book_id));
       return json({ ok: true, books: (books || []).map(b => ({
         id: b.id, title: b.title, author: b.author, category: b.category, description: b.description, cover: b.cover_url, pages: b.pages, premium: b.premium && !paid,
-        sections: b.sections, pdf: !!(b.pdf_path || b.pdf_file_id), audio: !!(b.audio_path || b.audio_file_id), trailer: b.trailer_url || null, test: t.has(b.id), done: d.has(b.id)
+        sections: b.sections, pdf: !!(b.pdf_path || b.pdf_file_id), audio: !!(b.audio_path || b.audio_file_id), trailer: b.trailer_url || null, test: t.has(b.id), done: d.has(b.id), qa: !!b.qa_path, qaBot: !!(b.qa_path || b.qa_file_id)
       })) });
     }
     case 'top': {
@@ -206,9 +222,9 @@ Deno.serve(async req => {
       let update: any = null;
       if (GO_MENU[to]) update = { update_id: 0, message: { message_id: 0, date: Math.floor(Date.now() / 1000), chat: { id: chatId, type: 'private' }, from, text: GO_MENU[to] } };
       else {
-        const m = to.match(/^(book|test|pdf|audio):(\d+)$/);
+        const m = to.match(/^(book|test|pdf|audio|qa|mix):(\d+)$/);
         if (!m) return json({ ok: false, error: 'Noma’lum bo‘lim' }, 400);
-        const data = m[1] === 'book' ? `bk:${m[2]}` : m[1] === 'test' ? `tb:${m[2]}` : `f:${m[2]}:${m[1]}`;
+        const data = m[1] === 'book' ? `bk:${m[2]}` : m[1] === 'test' ? `tb:${m[2]}` : m[1] === 'mix' ? `tm:${m[2]}` : `f:${m[2]}:${m[1]}`;
         update = { update_id: 0, callback_query: { id: '0', from, data, message: { message_id: 0, date: Math.floor(Date.now() / 1000), chat: { id: chatId, type: 'private' } } } };
       }
       const token = await botToken();
