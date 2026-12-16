@@ -137,7 +137,20 @@
     #wb .bar .lbl { font-size: 11px; color: var(--muted); font-weight: 800; white-space: nowrap; flex: none; }
     #wb .pg { position: absolute; left: 50%; transform: translateX(-50%); bottom: 12px; display: none; gap: 6px; align-items: center; background: rgba(15,12,41,.85); padding: 5px 8px; border-radius: 999px; font-weight: 900; font-size: 13px; }
     #wb .pg button { border: 0; background: rgba(255,255,255,.12); border-radius: 50%; width: 32px; height: 32px; cursor: pointer; font-size: 15px; }
-    #wbChip { display: none; }
+    /* Video ⇄ Doska almashtirgich + kichik video oyna (PiP) */
+    #modeSw { position: absolute; left: 10px; top: 10px; z-index: 6; display: none; gap: 3px; padding: 3px; border-radius: 999px; background: rgba(15,12,41,.88); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.45); backdrop-filter: blur(8px); }
+    #modeSw button { border: 0; background: none; border-radius: 999px; padding: 7px 13px; font-weight: 900; font-size: 13px; cursor: pointer; color: var(--muted); position: relative; transition: background .2s, color .2s; }
+    #modeSw button.on { background: var(--grad); color: #fff; }
+    #modeSw button i { position: absolute; top: 3px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); animation: pulse 1.4s infinite; display: none; }
+    #modeSw button.new i { display: block; }
+    #jitsi.pip { inset: auto; top: 10px; right: 10px; width: min(40%, 260px); height: auto; aspect-ratio: 4 / 3; z-index: 5; border-radius: 14px; overflow: hidden; border: 2px solid rgba(255,255,255,.25); box-shadow: 0 12px 32px rgba(0,0,0,.55); background: #000; }
+    #jitsi.pip iframe { width: 100% !important; height: 100% !important; }
+    #pipCap { position: absolute; inset: 0; z-index: 2; display: none; cursor: grab; touch-action: none; }
+    #jitsi.pip #pipCap { display: block; }
+    #pipCap span { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.6); border-radius: 8px; padding: 2px 7px; font-size: 11px; font-weight: 800; pointer-events: none; }
+    #wb .area { padding-top: 54px; }
+    @media (max-width: 899px) { #wb .bar { flex-wrap: wrap; justify-content: center; overflow: visible; row-gap: 6px; } #wb .bar .sep { display: none; } }
+    @media (min-width: 900px) { #wb .area { padding-top: 8px; } #modeSw { top: 12px; } }
     .kbd { font-family: ui-monospace, monospace; font-size: 11px; background: rgba(255,255,255,.08); border-radius: 5px; padding: 1px 5px; }
   </style>
 </head>
@@ -161,9 +174,9 @@
         <div class="more"><button onclick="react('❤️')">❤️</button><button onclick="react('🔥')">🔥</button><button onclick="react('😂')">😂</button><button onclick="react('🤔')">🤔</button><button onclick="react('👍')">👍</button></div>
         <button onclick="react('👏')" title="Olqish">👏</button>
         <button onclick="document.getElementById('rbar').classList.toggle('open')" title="Reaksiyalar">😊</button>
-        <button id="wbChip" onclick="wbShow(true)" title="Doska">🖍</button>
         <button class="hand" id="handBtn" onclick="toggleHand()" title="Qo‘l ko‘tarish">✋</button>
       </div>
+      <div id="modeSw"><button id="swV" onclick="wbShow(false)">🎥 Video</button><button id="swB" onclick="wbShow(true)">🖍 Doska<i></i></button></div>
       <div id="wb"><div class="area" id="wbArea"><div class="board" id="wbBoard"><img id="wbBg" alt=""><canvas id="wbc"></canvas></div>
         <div class="pg" id="wbPg"><button onclick="wbPage(-1)">◀</button><span id="wbPgN"></span><button onclick="wbPage(1)">▶</button></div></div>
         <div class="bar" id="wbBar"></div></div>
@@ -228,6 +241,7 @@
   addEventListener('popstate', () => {
     if ($('pollModal').classList.contains('on')) { closePoll(); history.pushState({ lesson: 1 }, ''); return; }
     if ($('dlg').classList.contains('on')) { closeDlg(); history.pushState({ lesson: 1 }, ''); return; }
+    if (typeof WB !== 'undefined' && WB.open && !WB.hidden) { wbShow(false); history.pushState({ lesson: 1 }, ''); return; }
     if ($('side').classList.contains('open') && !wide()) { $('side').classList.remove('open'); tab = null; renderTabs(); history.pushState({ lesson: 1 }, ''); return; }
     if (ended || confirm('Darsdan chiqasizmi?')) { leave(true); return; }
     history.pushState({ lesson: 1 }, '');
@@ -611,14 +625,19 @@
       ${WB.bg ? `<button onclick="wbBgOff()" title="Fonni olib tashlash">🖼✕</button>` : ''}
       <button class="${WB.all ? 'on' : ''}" onclick="wbAll()" title="O‘quvchilar ham chizsin">✍️👥</button>
       <span class="sep"></span><button onclick="wbCloseAll()" style="background:var(--red)" title="Doskani hamma uchun yopish">✕ Yopish</button>`
-      : `<span class="sep"></span><button onclick="wbShow(false)" title="Videoga qaytish">🎥 Video</button>`;
+      : '';
     $('wbBar').innerHTML = pens + host;
     $('wbPg').style.display = J.moderator && WB.pdf ? 'flex' : 'none';
     $('wbPgN').textContent = `${WB.page} / ${WB.pages}`;
   }
   function wbRender() {
-    $('wb').classList.toggle('on', WB.open && !WB.hidden);
-    $('wbChip').style.display = WB.open && WB.hidden ? '' : 'none';
+    const show = WB.open && !WB.hidden;
+    $('wb').classList.toggle('on', show);
+    $('modeSw').style.display = WB.open ? 'flex' : 'none';
+    $('swV').classList.toggle('on', !show); $('swB').classList.toggle('on', show);
+    if (show) WB.unread = false;
+    $('swB').classList.toggle('new', !!WB.unread && !show);
+    pip(show && !!api);
     $('wbBg').style.display = WB.bg ? '' : 'none'; if (WB.bg && $('wbBg').src !== WB.bg) $('wbBg').src = WB.bg;
     if (WB.open && !WB.hidden) { wbBar(); requestAnimationFrame(wbFit); }
   }
@@ -667,7 +686,7 @@
     if (m.t === 'open') { if (!WB.open) { WB.open = true; WB.hidden = false; toast('🖍 Ustoz doskani ochdi'); } wbRender(); return; }
     if (m.t === 'close') { WB.open = false; wbRender(); return; }
     if (m.t === 'all') { WB.all = !!m.v; if (WB.open) wbBar(); if (!J.moderator) toast(WB.all ? '✍️ Endi siz ham doskada chiza olasiz' : '🔒 Doskada faqat ustoz chizadi'); return; }
-    if (m.t === 'bg') { WB.bg = m.bg || null; if (m.bg) { WB.open = true; } if (m.clear) WB.strokes = []; wbRender(); if (m.clear) wbDraw(); return; }
+    if (m.t === 'bg') { WB.bg = m.bg || null; if (m.bg) { WB.open = true; if (WB.hidden) { WB.unread = true; toast('📄 Ustoz doskada yangi sahifa ko‘rsatdi'); } } if (m.clear) WB.strokes = []; wbRender(); if (m.clear) wbDraw(); return; }
     if (m.t === 'clear') { WB.strokes = []; wbDraw(); return; }
     if (m.t === 'undo') { WB.strokes = WB.strokes.filter(s => s.id !== m.id); wbDraw(); return; }
     if (m.t === 'seg') {
@@ -676,9 +695,50 @@
       if (!s) { s = { id: m.id, a: m.a, c: m.c, w: m.w, p: [] }; WB.strokes.push(s); }
       const n = s.p.length; if (m.from > n) return; // tartib buzilsa — keyingi 'state'gacha kutamiz
       s.p.splice(m.from, s.p.length - m.from, ...m.p);
+      if (WB.hidden && !WB.unread) { WB.unread = true; $('swB').classList.add('new'); }
       if (!WB.hidden) { const c = $('wbc'); strokePath(c.getContext('2d'), s, m.from); c.getContext('2d').globalCompositeOperation = 'source-over'; }
     }
   }
+
+
+  // 🎥 Kichik video oyna: doska ochiqligida video burchakda, sudrab ko'chiriladi, bosilsa — katta video
+  let pipPos = null;
+  function pip(on) {
+    const j = $('jitsi');
+    if (!$('pipCap')) { const c = document.createElement('div'); c.id = 'pipCap'; c.innerHTML = '<span>⤢ Video</span>'; j.appendChild(c); pipDrag(c); }
+    j.classList.toggle('pip', on);
+    if (on && pipPos) { j.style.left = pipPos.x + 'px'; j.style.top = pipPos.y + 'px'; j.style.right = 'auto'; }
+    if (!on) { j.style.left = j.style.top = j.style.right = ''; }
+  }
+  function pipDrag(cap) {
+    let st = null;
+    cap.addEventListener('pointerdown', e => { const j = $('jitsi'), r = j.getBoundingClientRect(), p = $('stage').getBoundingClientRect(); st = { x: e.clientX, y: e.clientY, l: r.left - p.left, t: r.top - p.top, w: r.width, h: r.height, pw: p.width, ph: p.height, moved: false }; cap.setPointerCapture(e.pointerId); e.preventDefault(); });
+    cap.addEventListener('pointermove', e => {
+      if (!st) return; const dx = e.clientX - st.x, dy = e.clientY - st.y;
+      if (!st.moved && Math.hypot(dx, dy) < 6) return; st.moved = true;
+      const x = Math.max(4, Math.min(st.pw - st.w - 4, st.l + dx)), y = Math.max(4, Math.min(st.ph - st.h - 4, st.t + dy));
+      pipPos = { x, y }; const j = $('jitsi'); j.style.left = x + 'px'; j.style.top = y + 'px'; j.style.right = 'auto';
+    });
+    cap.addEventListener('pointerup', () => { if (st && !st.moved) wbShow(false); st = null; });
+    cap.addEventListener('pointercancel', () => { st = null; });
+  }
+  // Pastki panel (varaq) — pastga surib yopiladi
+  (() => {
+    const pane = $('pane'); let y0 = null;
+    pane.addEventListener('touchstart', e => { y0 = pane.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+    pane.addEventListener('touchmove', e => { if (y0 === null || wide()) return; const dy = e.touches[0].clientY - y0; if (dy > 0) pane.style.transform = `translateY(${Math.min(dy, 200)}px)`; }, { passive: true });
+    pane.addEventListener('touchend', e => {
+      if (y0 === null) return; const dy = (e.changedTouches[0]?.clientY || 0) - y0; y0 = null; pane.style.transform = '';
+      if (dy > 80 && !wide()) { tab = null; renderTabs(); }
+    });
+  })();
+  // Kompyuterda: D — doska, V — video, Esc — panelni yopish
+  addEventListener('keydown', e => {
+    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
+    if ((e.key === 'd' || e.key === 'D') && WB.open) wbShow(true);
+    if ((e.key === 'v' || e.key === 'V') && WB.open) wbShow(false);
+    if (e.key === 'Escape' && tab && !wide()) { tab = null; renderTabs(); }
+  });
 
   // PDF / rasm → doska foni (siqilgan JPEG, realtime orqali)
   const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
