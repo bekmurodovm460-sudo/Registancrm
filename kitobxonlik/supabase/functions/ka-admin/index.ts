@@ -13,6 +13,7 @@ import { orgMonthlyReports } from '../_shared/corp.ts';
 import { deliverDm } from '../_shared/chat.ts';
 import { streakReminders } from '../_shared/reading.ts';
 import { hwReminders } from '../_shared/homework.ts';
+import { freezeApply, leagueRollover } from '../_shared/hub.ts';
 import { battleDeadlines, battleFinish, fcFinish, fcStart, loanReminders, pledgeReminders, prizeFund, tourStart } from '../_shared/family.ts';
 
 const ROLES: Record<string, string[]> = {
@@ -129,6 +130,8 @@ async function runCron() {
   out.pledges = await pledgeReminders().catch(e => { console.error('pledges', e); return -1; });
   out.orgReports = await orgMonthlyReports().catch(e => { console.error('org', e); return -1; });
   out.streak = await streakReminders().catch(e => { console.error('streak', e); return -1; });
+  out.freeze = await freezeApply().catch(e => { console.error('freeze', e); return -1; });
+  out.league = await leagueRollover().catch(e => { console.error('league', e); return -1; });
   out.homework = await hwReminders().catch(e => { console.error('hw', e); return -1; });
   // 3) A'zolik muddati 3 kun ichida tugaydiganlar (bir marta eslatish)
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);

@@ -8,6 +8,7 @@ import { readingSummary, tashDay } from '../_shared/reading.ts';
 import { orgJoin, orgLeave, orgPremium, orgSummary } from '../_shared/corp.ts';
 import { mixAnswer, mixFinish, mixList, mixStart } from '../_shared/mixtest.ts';
 import { hwMy, hwSubmit } from '../_shared/homework.ts';
+import { freezeEarn, journalGet, journals, journalSave, leagueView, noteAdd, noteEdit, sessionEnd, sessionStart, sessionStats } from '../_shared/hub.ts';
 
 // Daraja tizimi (ball bo'yicha)
 const LEVELS: [number, string][] = [[0, '🌱 Yangi kitobxon'], [20, '📖 Havaskor kitobxon'], [60, '🔥 Faol kitobxon'], [120, '⭐ Kitob ishqibozi'], [250, '🏅 Kitobxon ustasi'], [500, '👑 Akademik']];
@@ -57,6 +58,8 @@ Deno.serve(async req => {
   const { data: member } = await admin.from('ka_members').select('*').eq('tg_user_id', user.id).maybeSingle();
   if (!member) return json({ ok: false, error: 'not_registered' });
   if (member.status === 'blocked') return json({ ok: false, error: 'Hisobingiz cheklangan' }, 403);
+  // Telegram profil rasmi (profil va reyting uchun)
+  if (user.photo_url && user.photo_url !== member.photo_url && /^https:\/\//.test(user.photo_url)) admin.from('ka_members').update({ photo_url: String(user.photo_url).slice(0, 500) }).eq('id', member.id).then(() => {}, () => {});
 
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
   // Shaxsiy obuna yoki tashkilot (korporativ) obunasi
@@ -90,6 +93,8 @@ Deno.serve(async req => {
       ]);
       const pts = (comps || []).reduce((s, c) => s + Number(c.points || 0), 0);
       const myRank = (lb || []).find((r: any) => r.member_id === member.id)?.rank || null;
+      const rsum = await readingSummary(member, { books: (comps || []).filter(c => c.kind === 'book').length, wins: (bt || []).filter(b => b.winner_id === member.id).length, family: rels || 0, contests: (comps || []).filter(c => c.kind === 'contest').length });
+      if (await freezeEarn(member, rsum.streak)) { rsum.freezes = (member.freezes ?? 0) + 1; (rsum as Record<string, unknown>).freezeNew = true; }
       const { data: openGroups } = await admin.from('ka_groups').select('id,name,description,premium,book:ka_books(title)').eq('active', true).eq('is_open', true).order('id');
       const joined = new Set(groups.map(g => g.id));
       return json({
@@ -103,7 +108,7 @@ Deno.serve(async req => {
         recent: (comps || []).slice(0, 6).map(c => ({ kind: c.kind, title: (c.book as any)?.title || c.title, cover: (c.book as any)?.cover_url || null, at: c.created_at, points: c.points })),
         catalog: CATALOG.map(c => ({ key: c.key, icon: c.icon, name: c.name, subs: c.subs || null })),
         mySections: memberSections(member),
-        reading: await readingSummary(member, { books: (comps || []).filter(c => c.kind === 'book').length, wins: (bt || []).filter(b => b.winner_id === member.id).length, family: rels || 0, contests: (comps || []).filter(c => c.kind === 'contest').length }),
+        reading: rsum, league: { tier: member.league_tier || 0 },
         collections: ((await admin.from('ka_collections').select('id,title,emoji,color,description,book_ids').eq('active', true).order('sort').order('id')).data || []).filter(c => c.book_ids?.length),
         stats: { points: pts, books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
@@ -114,6 +119,16 @@ Deno.serve(async req => {
     }
     // ---------- Ilova ichida o'qish / tinglash ----------
     // 🎲 Aralash test (Mini App ichida)
+    // 📚 Kitobxon markazi: ⏱ seans, 📓 kundalik, 🏅 liga
+    case 'session_start': return json(await sessionStart(member, body));
+    case 'session_end': return json(await sessionEnd(member, body));
+    case 'session_stats': return json({ ok: true, ...(await sessionStats(member)) });
+    case 'journal': return json(await journalGet(member, Number(body.bookId)));
+    case 'journal_save': return json(await journalSave(member, body));
+    case 'journals': return json(await journals(member));
+    case 'note_add': return json(await noteAdd(member, body));
+    case 'note_edit': return json(await noteEdit(member, body));
+    case 'league': return json(await leagueView(member));
     // 📚 Uyga vazifa (Mini App ichida topshirish)
     case 'hw_my': return json({ ok: true, ...(await hwMy(member.id)) });
     case 'hw_submit': {

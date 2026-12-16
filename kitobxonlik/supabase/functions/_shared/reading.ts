@@ -37,14 +37,17 @@ export const BADGES: { key: string; icon: string; name: string; test: (s: any) =
 /** Mini App 'me' uchun: seriya, hafta, javon va nishonlar */
 export async function readingSummary(member: any, extra: { books: number; wins: number; family: number; contests: number }) {
   const since = tashDay(new Date(Date.now() - 400 * 86400_000));
-  const [{ data: days }, { data: shelf }] = await Promise.all([
+  const [{ data: days }, { data: shelf }, { data: fz }] = await Promise.all([
     admin.from('ka_reading_days').select('day,seconds').eq('member_id', member.id).gte('day', since),
     admin.from('ka_reading').select('book_id,status,pdf_page,pdf_pages,audio_pos,audio_len,seconds,updated_at,book:ka_books(id,title,author,cover_url,pdf_path,pdf_file_id,audio_path,audio_file_id,active)')
-      .eq('member_id', member.id).order('updated_at', { ascending: false }).limit(40)
+      .eq('member_id', member.id).order('updated_at', { ascending: false }).limit(40),
+    admin.from('ka_freeze_days').select('day').eq('member_id', member.id).gte('day', since)
   ]);
   const D = (days || []) as { day: string; seconds: number }[];
   const goalSec = (member.daily_goal_min || 15) * 60;
-  const st = computeStreak(D, goalSec);
+  // ❄️ Muzlatilgan kunlar seriyani uzmaydi
+  const F = (fz || []).map(x => x.day as string);
+  const st = computeStreak([...D, ...F.map(day => ({ day, seconds: goalSec }))], goalSec);
   const today = tashDay();
   const week: { day: string; min: number }[] = [];
   for (let i = 6; i >= 0; i--) { const d = tashDay(new Date(Date.now() - i * 86400_000)); week.push({ day: d, min: Math.round((D.find(x => x.day === d)?.seconds || 0) / 60) }); }
@@ -58,7 +61,7 @@ export async function readingSummary(member: any, extra: { books: number; wins: 
   });
   return {
     goal: member.daily_goal_min || 15, todayMin: Math.round((D.find(x => x.day === today)?.seconds || 0) / 60),
-    streak: st.streak, best: st.best, doneToday: st.doneToday, week, totalMin: Math.round(totalSec / 60),
+    streak: st.streak, best: st.best, doneToday: st.doneToday, freezes: member.freezes ?? 0, frozen: F, week, totalMin: Math.round(totalSec / 60),
     shelf: items, badges: BADGES.map(b => ({ icon: b.icon, name: b.name, got: b.test(sv) }))
   };
 }
