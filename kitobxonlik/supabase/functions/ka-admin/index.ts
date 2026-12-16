@@ -48,6 +48,8 @@ async function announceMeeting(meetingId: number, reminder: boolean) {
 
 const BOT_COMMANDS = [
   { command: 'start', description: 'Bosh menyu' },
+  { command: 'dars', description: '🎥 Onlayn dars — darsga kirish' },
+  { command: 'ilova', description: '📱 Ilovani ochish' },
   { command: 'katalog', description: '🗂 Katalog (sinf, yosh, fanlar)' },
   { command: 'jang', description: '⚔️ Jang — 1v1 savollar jangi' },
   { command: 'oila', description: '👨‍👩‍👧 1+3 — yaqinlarim' },

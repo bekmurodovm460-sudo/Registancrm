@@ -9,7 +9,7 @@
 //  ?hook=<maxfiy> — JaaS webhook: yozuv tayyor (RECORDING_UPLOADED), xona yopildi (ROOM_DESTROYED)
 // Shaxsiy kalit faqat serverda (ka_secrets) — brauzerga hech qachon chiqmaydi.
 // =========================================================
-import { admin, botToken, callerStaff, cors, esc, fmtDate, getSecret, getSetting, json, jitsiUrl, notifyStaff } from '../_shared/common.ts';
+import { admin, botToken, callerStaff, cors, esc, fmtDate, getSecret, getSetting, json, jitsiUrl, meetButton, notifyStaff, send } from '../_shared/common.ts';
 
 const enc = new TextEncoder();
 const b64u = (b: Uint8Array | string) => {
@@ -138,8 +138,41 @@ async function tokenResponse(cfg: Jaas, mt: any, user: { id: string; name: strin
 async function startMeeting(mt: any, staffId: string) {
   if (mt.status === 'live') return mt;
   const { data } = await admin.from('ka_meetings').update({ status: 'live', started_at: new Date().toISOString(), host_id: staffId, reminded: true })
-    .eq('id', mt.id).select('*').single();
-  return data || mt;
+    .eq('id', mt.id).neq('status', 'live').select('*').maybeSingle();
+  if (!data) return mt;
+  // Dars boshlandi — o'quvchilarga botda «Darsga kirish» tugmasi (ilova ichida ochiladi)
+  const job = notifyLive(data).catch(e => console.error('notifyLive', e));
+  // deno-lint-ignore no-explicit-any
+  const rt = (globalThis as any).EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(job); else await job;
+  return data;
+}
+
+/** Dars jonli boshlanganda: guruh darsi — guruh a'zolariga, ochiq (tezkor) dars — barcha faol a'zolarga. */
+async function notifyLive(mt: any) {
+  let members: { chat_id: number; full_name: string }[] = [];
+  let groupName = '';
+  if (mt.group_id) {
+    const [{ data }, { data: g }] = await Promise.all([
+      admin.from('ka_group_members').select('member:ka_members(chat_id,full_name,status)').eq('group_id', mt.group_id),
+      admin.from('ka_groups').select('name').eq('id', mt.group_id).maybeSingle()
+    ]);
+    members = (data || []).map(x => x.member as any).filter(m => m?.chat_id && m.status === 'active');
+    groupName = g?.name || '';
+  } else {
+    const { data } = await admin.from('ka_members').select('chat_id,full_name').eq('status', 'active').not('chat_id', 'is', null).limit(3000);
+    members = (data || []) as any;
+  }
+  const btn = await meetButton('🎥 Darsga kirish', mt.id, mt.room);
+  let n = 0;
+  for (const m of members) {
+    const r = await send(m.chat_id,
+      `🔴 <b>Dars boshlandi!</b>\n\n🎥 <b>${esc(mt.title)}</b>${groupName ? `\n👥 ${esc(groupName)}` : ''}\n🕒 ${mt.duration_min} daqiqa\n\nPastdagi tugmani bosing — dars ilova ichida ochiladi.`,
+      { reply_markup: { inline_keyboard: [[btn]] } }).catch(() => null);
+    if (r?.ok) n++;
+    await new Promise(r => setTimeout(r, 40));
+  }
+  return n;
 }
 
 // ---------------- JaaS webhook ----------------
@@ -262,9 +295,12 @@ Deno.serve(async req => {
       const { data: member } = await admin.from('ka_members').select('id,full_name,status').eq('tg_user_id', user.id).maybeSingle();
       if (!member || member.status !== 'active') return json({ ok: false, error: 'Avval botda ro‘yxatdan o‘ting' }, 403);
       const { data: mt } = await admin.from('ka_meetings').select('*').eq('id', Number(body.meetingId)).maybeSingle();
-      if (!mt || !mt.group_id) return json({ ok: false, error: 'Dars topilmadi' }, 404);
-      const { data: gm } = await admin.from('ka_group_members').select('member_id').eq('group_id', mt.group_id).eq('member_id', member.id).maybeSingle();
-      if (!gm) return json({ ok: false, error: 'Siz bu dars guruhida emassiz' }, 403);
+      if (!mt) return json({ ok: false, error: 'Dars topilmadi' }, 404);
+      // Guruh darsi — faqat guruh a'zolari; ochiq (tezkor) dars — barcha faol a'zolar
+      if (mt.group_id) {
+        const { data: gm } = await admin.from('ka_group_members').select('member_id').eq('group_id', mt.group_id).eq('member_id', member.id).maybeSingle();
+        if (!gm) return json({ ok: false, error: 'Siz bu dars guruhida emassiz' }, 403);
+      }
       if (!joinWindowOk(mt)) {
         return json({ ok: false, error: mt.status === 'ended' ? 'Dars yakunlangan' : `Dars ${fmtDate(mt.starts_at)} da boshlanadi — 15 daqiqa oldin kirish ochiladi` });
       }

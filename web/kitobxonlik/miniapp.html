@@ -59,6 +59,7 @@
     /* Banner */
     .banner { position: relative; border-radius: 22px; padding: 16px; color: #fff; overflow: hidden; margin-bottom: 10px; box-shadow: var(--shadow); cursor: pointer; }
     .banner.b1 { background: linear-gradient(135deg, #be123c, #f97316); } .banner.b2 { background: linear-gradient(135deg, #0f766e, #22c55e); } .banner.b3 { background: linear-gradient(135deg, #1d4ed8, #7c3aed); }
+    .live-pulse { animation: lp 1.6s ease-in-out infinite; } @keyframes lp { 0%,100% { box-shadow: 0 0 0 0 rgba(124,58,237,.5); } 50% { box-shadow: 0 0 0 10px rgba(124,58,237,0); } }
     .banner .big { position: absolute; right: 10px; bottom: -8px; font-size: 64px; opacity: .9; transform: rotate(-8deg); }
     .banner b { font-size: 17px; font-weight: 900; display: block; } .banner span { font-size: 13px; opacity: .92; display: block; max-width: 72%; margin-top: 3px; }
     /* Kitoblar */
@@ -306,13 +307,14 @@
           <button class="tile" onclick="go('library','🏛 Kutubxona')"><i class="t8">🏛</i>Kutubxona</button>
         </div>
         <div class="h"><b>Siz uchun</b></div>
+        ${state.meetings.filter(m => m.status === 'live').map(m => `<div class="banner b3 fade live-pulse" onclick="location.href='${esc(m.url)}'"><b>🔴 Dars jonli efirda!</b><span>${esc(m.title)} — bosing va darsga ilova ichida qo‘shiling.</span><div class="big">🎥</div></div>`).join('')}
         <div class="banner b1 fade" onclick="go('battle','⚔️ Jang')"><b>⚔️ Do‘stingizni jangga chaqiring!</b><span>1v1 savollar jangi — tablo jonli. ${state.battles.played ? `Siz ${state.battles.played} ta jangda ${state.battles.wins} marta yutgansiz.` : 'Birinchi g‘alabangizni qo‘lga kiriting!'}</span><div class="big">⚔️</div></div>
         ${state.family < 3 ? `<div class="banner b2 fade" onclick="go('family','👨‍👩‍👧 1+3')"><b>👨‍👩‍👧 «1+3»: oilangizni ulang</b><span>Ota-onangiz har bir o‘qigan kitobingiz uchun faxrlanib xabar oladi. G‘alaba qozonsangiz — va’da qilingan sovg‘a! 🎁</span><div class="big">💞</div></div>` : ''}
         <div class="h"><b>${mine ? 'Yoshingizga mos' : 'Yangi kitoblar'}</b><a href="#" onclick="tab='books';sec='${mine}';render();return false">Barchasi ›</a></div>
         <div class="shelf" id="shelf"><div class="shimmer" style="width:108px;height:162px;flex:none"></div><div class="shimmer" style="width:108px;height:162px;flex:none"></div><div class="shimmer" style="width:108px;height:162px;flex:none"></div></div>
         ${state.recent.length ? `<div class="h"><b>So‘nggi yutuqlarim</b><a href="#" onclick="go('results','🏅 Natijalarim');return false">Sertifikatlar ›</a></div>
           ${state.recent.slice(0, 3).map(c => `<div class="card row fade"><div style="font-size:26px">${c.kind === 'book' ? '🎓' : '🏆'}</div><div class="grow"><div class="title">${esc(c.title)}</div><div class="muted">${fmt(c.at)}</div></div><span class="pill">+${c.points}</span></div>`).join('')}` : ''}
-        <div class="h"><b>Yaqin uchrashuvlar</b></div>
+        <div class="h"><b>Onlayn darslar</b></div>
         ${state.meetings.slice(0, 2).map(meetingCard).join('') || '<div class="card muted fade">📅 Rejalashtirilgan uchrashuv yo‘q.</div>'}
         ${ms.enabled ? `<div class="card fade">💳 A’zolik: ${ms.paid ? `<b>faol</b> · ${fmt(state.member.paid_until)} gacha` : '<b>faol emas</b> — botda /azolik'}</div>` : ''}
         <div class="card fade" style="text-align:center;background:var(--soft)"><div class="quote">«${esc(QUOTES[new Date().getDate() % QUOTES.length])}»</div></div>`;
@@ -378,7 +380,7 @@
     return `<div class="card fade">
       <div class="row"><div style="font-size:26px">${m.status === 'live' ? '🔴' : '🎥'}</div><div class="grow">
         <div class="title">${esc(m.title)}</div>
-        <div class="muted">${esc(g?.name || '')} · ${fmt(m.starts_at)} · ${m.duration_min} daq.</div>
+        <div class="muted">${esc(g?.name || 'Ochiq dars')} · ${fmt(m.starts_at)} · ${m.duration_min} daq.</div>
         ${m.notes ? `<div class="muted" style="margin-top:4px">${esc(m.notes)}</div>` : ''}
       </div></div>
       <div style="margin-top:10px">${m.inApp

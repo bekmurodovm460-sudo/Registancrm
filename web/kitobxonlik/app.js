@@ -886,10 +886,10 @@ window.newLesson = () => {
   const groups = S.cache.groups || [];
   modal(`
     <h2 class="font-serif text-2xl font-black mb-1">🎥 Yangi dars</h2>
-    <p class="text-sm text-slate-500 mb-4">Darhol boshlanadi. Guruh tanlansa, a’zolarga Telegram’da “Darsga kirish” tugmasi boradi.</p>
+    <p class="text-sm text-slate-500 mb-4">Darhol boshlanadi. O‘quvchilarga botda <b>«🎥 Darsga kirish»</b> tugmasi boradi — dars ilova ichida ochiladi.</p>
     <div class="space-y-3">
       <label class="f">Mavzu<input id="nl-title" class="inp" value="Tezkor dars — ${new Date().toLocaleDateString('uz-UZ')}"></label>
-      <label class="f">Guruh<select id="nl-group" class="inp"><option value="">— faqat havola bilan (guruhsiz) —</option>${groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></label>
+      <label class="f">Guruh<select id="nl-group" class="inp"><option value="">🌍 Ochiq dars — barcha a’zolarga</option>${groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></label>
       <div class="flex gap-4 text-sm"><label class="flex items-center gap-2"><input type="checkbox" id="nl-lobby" checked> 🚪 Kutish xonasi</label><label class="flex items-center gap-2"><input type="checkbox" id="nl-record"> ⏺ Yozib olish</label></div>
       <button class="btn btn-gold w-full justify-center py-3 text-base" onclick="instantLesson()">🎥 Darsni boshlash</button>
     </div>`);

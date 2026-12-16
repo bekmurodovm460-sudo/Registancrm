@@ -38,6 +38,8 @@ const B_CATALOG = '🗂 Katalog';
 const B_BATTLE = '⚔️ Jang';
 const B_FAMILY = '👨‍👩‍👧 1+3 Oila';
 const B_LIB = '🏛 Kutubxona';
+const B_LESSON = '🎥 Onlayn dars';
+const B_APP = '📱 Ilova';
 const B_CANCEL = '❌ Bekor qilish';
 const B_PHONE = '📱 Raqamni yuborish';
 
@@ -46,7 +48,7 @@ const CANCEL_KB = kb([[B_CANCEL]]);
 
 async function menu(adminKb = false) {
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  return kb([[B_CATALOG, B_AUDIO, B_PDF], [B_BATTLE, B_FAMILY, B_VIDEO], [B_SIM, B_CONTESTS, B_TESTS], [B_NIZOM, B_TLIST, B_RESULTS], [B_GROUPS, B_COURSE, B_LIB], ms.enabled ? [B_MEMBER, B_HELP] : [B_HELP], ...(adminKb ? [[B_ADMIN]] : [])]);
+  return kb([[B_LESSON, B_APP], [B_CATALOG, B_AUDIO, B_PDF], [B_BATTLE, B_FAMILY, B_VIDEO], [B_SIM, B_CONTESTS, B_TESTS], [B_NIZOM, B_TLIST, B_RESULTS], [B_GROUPS, B_COURSE, B_LIB], ms.enabled ? [B_MEMBER, B_HELP] : [B_HELP], ...(adminKb ? [[B_ADMIN]] : [])]);
 }
 
 // ---------------- Yosh toifasi ----------------
@@ -767,6 +769,38 @@ async function showGroups(chatId: number, member: any) {
   }
   await send(chatId, 'Boshqa guruhga qo‘shilish:', {
     reply_markup: { inline_keyboard: [[{ text: '📋 Ochiq guruhlar', callback_data: 'gl' }, { text: '🔑 Kod bilan', callback_data: 'gc' }], ...(app ? [[{ text: '📱 Ilovani ochish', web_app: { url: app } }]] : [])] }
+  });
+}
+
+/** 🎥 Onlayn dars: jonli va yaqin darslar — tugma darsni Mini App ichida ochadi */
+async function showLessons(chatId: number, member: any) {
+  const { data: gm } = await admin.from('ka_group_members').select('group_id').eq('member_id', member.id);
+  const gids = (gm || []).map(x => x.group_id);
+  const orf = gids.length ? `group_id.is.null,group_id.in.(${gids.join(',')})` : 'group_id.is.null';
+  const { data: meets } = await admin.from('ka_meetings').select('id,title,starts_at,duration_min,room,status,group:ka_groups(name)')
+    .or(orf).neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString())
+    .lte('starts_at', new Date(Date.now() + 14 * 86400_000).toISOString()).order('starts_at').limit(10);
+  const list = (meets || []).filter(x => x.status === 'live' || new Date(x.starts_at).getTime() + x.duration_min * 60000 > Date.now());
+  const app = await miniAppUrl();
+  if (!list.length) {
+    return void send(chatId, '🎥 <b>Onlayn dars</b>\n\nHozircha jonli yoki rejalashtirilgan dars yo‘q.\nDars boshlanishi bilan sizga shu yerga <b>«🎥 Darsga kirish»</b> tugmasi keladi.', {
+      reply_markup: { inline_keyboard: [...(app ? [[{ text: '📱 Ilovani ochish', web_app: { url: app } }]] : []), [{ text: '📋 Ochiq guruhlar', callback_data: 'gl' }]] }
+    });
+  }
+  const rows: any[] = [];
+  for (const x of list) rows.push([await meetButton(`${x.status === 'live' ? '🔴 JONLI · ' : '🕒 ' + fmtDate(x.starts_at) + ' · '}${x.title}`.slice(0, 60), x.id, x.room, member.full_name)]);
+  if (app) rows.push([{ text: '📱 Ilovani ochish', web_app: { url: app } }]);
+  const live = list.filter(x => x.status === 'live').length;
+  await send(chatId, `🎥 <b>Onlayn darslar</b>\n\n${list.map(x => `${x.status === 'live' ? '🔴 <b>Jonli</b>' : '🕒 ' + fmtDate(x.starts_at)} — ${esc(x.title)}${(x.group as any)?.name ? ` <i>(${esc((x.group as any).name)})</i>` : ''}`).join('\n')}\n\n` +
+    (live ? '👇 Tugmani bosing — dars <b>ilova ichida</b> ochiladi (kamera va mikrofonga ruxsat bering).' : '<i>Kirish dars boshlanishidan 15 daqiqa oldin ochiladi.</i>'),
+    { reply_markup: { inline_keyboard: rows } });
+}
+
+async function openApp(chatId: number) {
+  const app = await miniAppUrl();
+  if (!app) return void send(chatId, 'Ilova hali sozlanmagan. Administratorga murojaat qiling.');
+  await send(chatId, '📱 <b>Kitobxonlik Akademiyasi ilovasi</b>\nKitoblar, reyting, guruhlar va onlayn darslar — bir joyda.', {
+    reply_markup: { inline_keyboard: [[{ text: '📱 Ilovani ochish', web_app: { url: app } }]] }
   });
 }
 
@@ -1795,6 +1829,8 @@ async function onMessage(m: any) {
   if (raw === B_SIM || cmd === '/sinov') { await setSession(chatId, null); return showSim(chatId, member); }
   if (raw === B_TESTS || cmd === '/testlar') { await setSession(chatId, null); return showTests(chatId, member); }
   if (raw === B_GROUPS || cmd === '/guruhlar') { await setSession(chatId, null); return showGroups(chatId, member); }
+  if (raw === B_LESSON || cmd === '/dars') { await setSession(chatId, null); return showLessons(chatId, member); }
+  if (raw === B_APP || cmd === '/ilova') { await setSession(chatId, null); return openApp(chatId); }
   if (raw === B_CONTESTS || cmd === '/tanlovlar') { await setSession(chatId, null); return showContests(chatId, member); }
   if (raw === B_RESULTS || raw === OLD_RESULTS || cmd === '/natijalar') { await setSession(chatId, null); return showResults(chatId, member); }
   if (cmd === '/reyting') return showLeaderboard(chatId, member, 'all');

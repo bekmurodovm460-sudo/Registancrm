@@ -71,10 +71,10 @@ Deno.serve(async req => {
       const groups = (gm || []).map(x => x.group as any).filter(g => g?.active);
       const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
       const jaas = await getSecret('jaas_app_id');
-      const { data: meets } = groups.length
-        ? await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status').in('group_id', groups.map(g => g.id))
-          .gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30)
-        : { data: [] };
+      // Guruh darslari + ochiq (tezkor) darslar — hamma a'zolar uchun
+      const { data: meets } = await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status')
+        .or(groups.length ? `group_id.is.null,group_id.in.(${groups.map(g => g.id).join(',')})` : 'group_id.is.null')
+        .neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30);
       const { data: comps } = await admin.from('ka_completions').select('kind,points,title,created_at,book:ka_books(title,cover_url)').eq('member_id', member.id).order('id', { ascending: false });
       const [{ data: lb }, { data: bt }, { count: rels }, { count: loans }] = await Promise.all([
         admin.rpc('ka_leaderboard', { p_period: 'all', p_limit: 200 }),
@@ -99,7 +99,7 @@ Deno.serve(async req => {
         stats: { points: pts, books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
         openGroups: (openGroups || []).filter(g => !joined.has(g.id)),
-        meetings: (meets || []).filter(x => new Date(x.starts_at).getTime() + x.duration_min * 60000 > Date.now())
+        meetings: (meets || []).filter(x => x.status === 'live' || new Date(x.starts_at).getTime() + x.duration_min * 60000 > Date.now())
           .map(x => ({ ...x, url: `meet.html?m=${x.id}`, inApp: true, jaas: !!jaas, room: undefined }))
       });
     }
