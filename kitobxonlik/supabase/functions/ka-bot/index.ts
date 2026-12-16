@@ -7,10 +7,13 @@
 //  Xodimlar: /ulash KOD — botni CRM hisobiga bog'lash, /yukla — kitob faylini biriktirish
 // =========================================================
 import {
-  admin, ACADEMY, botToken, DEFAULT_MEMBERSHIP, DEFAULT_RULES, esc, fmtDate, getSecret, getSetting, isPaid, meetButton,
-  Membership, money, notifyStaff, Rules, send, sha256Hex, tg, webhookSecret
+  admin, ACADEMY, botToken, DEFAULT_MEMBERSHIP, DEFAULT_RULES, esc, fmtDate, getSecret, getSetting, guestCode, isPaid, meetButton,
+  Membership, money, notifyStaff, Rules, send, sha256Hex, siteBase, tg, webhookSecret
 } from '../_shared/common.ts';
 import { orgJoin, orgPremium } from '../_shared/corp.ts';
+import { hwMy, hwSubmit } from '../_shared/homework.ts';
+import { dmIncoming, isDmReply } from '../_shared/chat.ts';
+import { attemptQs, drawAttempt, isBankTest, mistakes, scoreAttempt, seenKeys, testSize } from '../_shared/quiz.ts';
 import { BOOK_FILE_LABEL, BookFileKind, sendBookFile, sendCertificate, sendStored } from '../_shared/academy.ts';
 import { isJuryKind, kindLabel, passText, Q, roundMax, simFinishResult, Stage, VQ } from '../_shared/sim.ts';
 import {
@@ -146,7 +149,7 @@ async function showBook(chatId: number, member: any, bookId: number) {
   const { data: b } = await admin.from('ka_books').select('*').eq('id', bookId).eq('active', true).maybeSingle();
   if (!b) return void send(chatId, 'Kitob topilmadi.');
   const [{ data: test }, { data: comp }] = await Promise.all([
-    admin.from('ka_tests').select('id,questions').eq('book_id', bookId).eq('kind', 'book').eq('active', true).order('id', { ascending: false }).limit(1).maybeSingle(),
+    admin.from('ka_tests').select('id,questions,draw_mcq,draw_text').eq('book_id', bookId).eq('kind', 'book').eq('active', true).order('id', { ascending: false }).limit(1).maybeSingle(),
     admin.from('ka_completions').select('id').eq('member_id', member.id).eq('book_id', bookId).eq('kind', 'book').maybeSingle()
   ]);
   const rows: any[] = [];
@@ -160,7 +163,7 @@ async function showBook(chatId: number, member: any, bookId: number) {
   const extra = extraFileButtons(b);
   if (extra.length) rows.push(extra);
   if (comp) rows.push([{ text: '🎓 Sertifikatni olish', callback_data: `ct:${comp.id}` }]);
-  else if (test && (test.questions as any[])?.length) rows.push([{ text: `📝 Testni boshlash (${(test.questions as any[]).length} savol)`, callback_data: `tb:${b.id}` }]);
+  else if (test && (test.questions as any[])?.length) rows.push([{ text: `📝 Testni boshlash (${testSize(test)} savol)`, callback_data: `tb:${b.id}` }]);
   rows.push([{ text: '⬅️ Kitoblar', callback_data: 'bp:0' }]);
   const text = `📖 <b>${esc(b.title)}</b>${b.author ? `\n✍️ ${esc(b.author)}` : ''}${b.category ? `\n🏷 ${esc(b.category)}` : ''}${b.pages ? ` · ${b.pages} bet` : ''}` +
     `${b.premium ? '\n🔒 Pullik a’zolar uchun' : ''}${b.description ? `\n\n${esc(b.description).slice(0, 700)}` : ''}` +
@@ -231,6 +234,8 @@ async function showTests(chatId: number, member: any) {
     seen.add(t.book_id);
     rows.push([{ text: `${done.has(t.book_id) ? '✅' : '📝'} ${t.title}`.slice(0, 60), callback_data: done.has(t.book_id) ? `bk:${t.book_id}` : `tb:${t.book_id}` }]);
   });
+  const { data: mixes } = await admin.from('ka_tests').select('id,title,draw_mcq,draw_text').eq('kind', 'mix').eq('active', true).order('id', { ascending: false });
+  (mixes || []).reverse().forEach(t => rows.unshift([{ text: `🎲 ${t.title} (${(t.draw_mcq || 0) + (t.draw_text || 0)} savol)`.slice(0, 60), callback_data: `tm:${t.id}` }]));
   if (!rows.length) return void send(chatId, '📝 Hozircha faol testlar yo‘q.');
   await send(chatId, '📝 <b>Kitob testlari</b>\nKitobni o‘qib bo‘lgach testni boshlang. O‘tsangiz — 🎙 audio taqriz yuborasiz.', { reply_markup: { inline_keyboard: rows } });
 }
@@ -258,9 +263,47 @@ async function startBookTest(chatId: number, member: any, bookId: number) {
   const doneCount = (atts || []).filter(a => a.status === 'done').length;
   const maxA = test.max_attempts || rules.maxAttempts;
   if (doneCount >= maxA) return void send(chatId, `⛔ Urinishlar tugadi (${maxA} ta). Ustozingizga murojaat qiling.`);
-  const { data: at, error } = await admin.from('ka_attempts').insert({ test_id: test.id, member_id: member.id, total: (test.questions as any[]).length }).select('id').single();
+  let qset = null;
+  if (isBankTest(test)) {
+    // Kitobxonga avval berilgan savollar qayta berilmaydi (shu kitobning barcha testlari bo'yicha)
+    const { data: bt } = await admin.from('ka_tests').select('id').eq('book_id', bookId).eq('kind', 'book');
+    const { data: prev } = await admin.from('ka_attempts').select('qset').eq('member_id', member.id).in('test_id', (bt || []).map(x => x.id)).not('qset', 'is', null);
+    qset = drawAttempt(test, seenKeys(prev || []));
+  }
+  const total = qset ? qset.length : (test.questions as any[]).length;
+  const { data: at, error } = await admin.from('ka_attempts').insert({ test_id: test.id, member_id: member.id, total, qset }).select('id').single();
   if (error) return void send(chatId, '⚠️ Testni boshlab bo‘lmadi.');
-  await send(chatId, `📝 <b>${esc(test.title)}</b>\n${(test.questions as any[]).length} ta savol · o‘tish chegarasi <b>${test.pass_pct}%</b> · urinish ${doneCount + 1}/${maxA}\n\nJavobni tugma bilan tanlang 👇`);
+  const nText = (qset || []).filter((q: any) => q.t === 1).length;
+  const how = nText ? `🔘 <b>${total - nText}</b> ta savolda javobni tugma bilan tanlaysiz\n✍️ <b>${nText}</b> ta savolga javobni o‘zingiz yozib yuborasiz (qisqa: ism, joy, raqam…)` : 'Javobni tugma bilan tanlang 👇';
+  await send(chatId, `📝 <b>${esc(test.title)}</b>\n${total} ta savol${test.time_limit_min ? ` · ⏱ <b>${test.time_limit_min} daqiqa</b>` : ''} · o‘tish chegarasi <b>${test.pass_pct}%</b> · urinish ${doneCount + 1}/${maxA}${qset ? '\n🎲 Savollar har safar bazadan tasodifiy tanlanadi' : ''}\n\n${how}${test.time_limit_min ? `\n\n⏱ Vaqt hozirdan boshlandi. ${test.time_limit_min} daqiqa tugagach test avtomatik yakunlanadi.` : ''}`);
+  await sendQuestion(chatId, at.id);
+}
+
+// 🎲 Aralash test: barcha kitoblar bazasidan tasodifiy savollar, ko'rilganlari qaytmaydi
+async function startMix(chatId: number, member: any, testId: number) {
+  const { data: t } = await admin.from('ka_tests').select('*').eq('id', testId).eq('kind', 'mix').eq('active', true).maybeSingle();
+  if (!t) return void send(chatId, 'Test topilmadi.');
+  const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
+  if (t.premium && !(isPaid(member, ms) || await orgPremium(member))) return membershipBlock(chatId);
+  if (t.guard !== false) {
+    const app = await getSetting<string>('miniAppUrl', '');
+    if (app) return void send(chatId, `🛡 <b>${esc(t.title)}</b> himoyalangan test — u ilova ichida ishlanadi.\n\n⏱ Har bir savolga vaqt beriladi, ilovadan chiqib ketish hisobga olinadi. Halol ishlang — bilim o‘zingizniki! 💪`, { reply_markup: { inline_keyboard: [[{ text: '🎲 Ilovada boshlash', web_app: { url: app } }]] } });
+  }
+  const { data: atts } = await admin.from('ka_attempts').select('id,status,qset').eq('test_id', t.id).eq('member_id', member.id).order('id', { ascending: false });
+  const open = (atts || []).find(a => a.status === 'in_progress');
+  if (open) return sendQuestion(chatId, open.id);
+  const doneCount = (atts || []).filter(a => a.status === 'done').length;
+  if (doneCount >= (t.max_attempts || 20)) return void send(chatId, `⛔ Bu testda urinishlar tugadi (${t.max_attempts} ta).`);
+  const { data: src } = await admin.from('ka_tests').select('book_id,questions,book:ka_books(title)').eq('kind', 'book').eq('active', true).not('draw_mcq', 'is', null);
+  const seenBooks = new Set<number>();
+  const bank = (src || []).filter(x => !seenBooks.has(x.book_id) && seenBooks.add(x.book_id))
+    .flatMap((x: any) => ((x.questions as any[]) || []).map(q => ({ ...q, b: x.book?.title || '' })));
+  if (bank.length < 10) return void send(chatId, 'Savollar bazasi hali tayyor emas.');
+  const qset = drawAttempt(t, seenKeys(atts || []), bank);
+  const { data: at, error } = await admin.from('ka_attempts').insert({ test_id: t.id, member_id: member.id, total: qset.length, qset }).select('id').single();
+  if (error) return void send(chatId, '⚠️ Testni boshlab bo‘lmadi.');
+  const nText = qset.filter((q: any) => q.t === 1).length;
+  await send(chatId, `🎲 <b>${esc(t.title)}</b>\n${qset.length} ta savol · ${seenBooks.size} ta kitobdan${t.time_limit_min ? ` · ⏱ <b>${t.time_limit_min} daqiqa</b>` : ''} · o‘tish chegarasi <b>${t.pass_pct}%</b> · urinish ${doneCount + 1}/${t.max_attempts}\n\n🔘 <b>${qset.length - nText}</b> ta savolda javobni tugma bilan tanlaysiz\n✍️ <b>${nText}</b> ta savolga javobni o‘zingiz yozasiz\n\n♻️ Ishlagan savollaringiz keyingi urinishlarda qaytib tushmaydi.${t.time_limit_min ? `\n⏱ Vaqt tugagach test avtomatik yakunlanadi.` : ''}`);
   await sendQuestion(chatId, at.id);
 }
 
@@ -281,31 +324,56 @@ async function startContest(chatId: number, member: any, testId: number) {
   await sendQuestion(chatId, at!.id);
 }
 
-function questionText(t: any, at: any, q: any, idx: number) {
+// ⏱ Test vaqti: time_limit_min bo'lsa urinish boshlangandan shuncha daqiqa (+5 s tarmoq zaxirasi)
+const attemptDeadline = (t: any, at: any) => (t.time_limit_min ? new Date(at.started_at).getTime() + t.time_limit_min * 60000 + 5000 : Infinity);
+const timeLeft = (t: any, at: any) => {
+  const ms = attemptDeadline(t, at) - 5000 - Date.now();
+  if (!isFinite(ms)) return '';
+  const m = Math.max(0, Math.floor(ms / 60000)), sec = Math.max(0, Math.floor(ms / 1000) % 60);
+  return ` · ⏱ ${m}:${String(sec).padStart(2, '0')} qoldi`;
+};
+
+// 🛡 Har bir savolga vaqt (q_sec_mcq / q_sec_text); q_at — savol berilgan vaqt
+const qLimitSec = (t: any, q: any) => (q?.t === 1 ? t?.q_sec_text : t?.q_sec_mcq) || 0;
+const qLate = (t: any, at: any, q: any) => { const l = qLimitSec(t, q); return !!(l && at.q_at && Date.now() > new Date(at.q_at).getTime() + l * 1000 + 4000); };
+
+function questionText(t: any, at: any, q: any, idx: number, n = (t.questions as any[]).length) {
   let timer = '';
-  if (t.kind === 'contest' && t.time_limit_min) {
-    const left = Math.max(0, Math.round((new Date(at.started_at).getTime() + t.time_limit_min * 60000 - Date.now()) / 60000));
-    timer = ` · ⏱ ~${left} daq. qoldi`;
-  }
-  return `${t.kind === 'contest' ? '🏆' : '📝'} <b>${esc(t.title)}</b>\nSavol <b>${idx + 1}/${(t.questions as any[]).length}</b>${timer}\n\n<b>${esc(q.q)}</b>\n\n` +
-    (q.o as string[]).map((o, i) => `${LETTERS[i]}) ${esc(o)}`).join('\n');
+  timer = timeLeft(t, at);
+  const ql = qLimitSec(t, q);
+  if (ql) timer += ` · ⏳ bu savolga <b>${ql} soniya</b>`;
+  return `${t.kind === 'contest' ? '🏆' : t.kind === 'mix' ? '🎲' : '📝'} <b>${esc(t.title)}</b>\nSavol <b>${idx + 1}/${n}</b>${timer}${q.b ? `\n📖 <i>${esc(q.b)}</i>` : ''}\n\n<b>${esc(q.q)}</b>\n\n` +
+    (q.t === 1 ? '✍️ <i>Javobni yozib yuboring</i> (bir necha so‘z yetarli)' : (q.o as string[]).map((o, i) => `${LETTERS[i]}) ${esc(o)}`).join('\n'));
 }
 
 async function sendQuestion(chatId: number, attemptId: number, messageId?: number) {
   const { data: at } = await admin.from('ka_attempts').select('*, test:ka_tests(*)').eq('id', attemptId).maybeSingle();
   if (!at || at.status !== 'in_progress') return;
   const t = at.test;
-  const qs = t.questions as any[];
+  const qs = attemptQs(at);
   if (at.current >= qs.length) return finishAttempt(chatId, at, messageId);
+  if (Date.now() > attemptDeadline(t, at)) return finishAttempt(chatId, at, messageId, true);
   const q = qs[at.current];
+  if (!at.q_at || Number((at.flags as any)?.qi ?? -1) !== at.current) {
+    const nowIso = new Date().toISOString();
+    await admin.from('ka_attempts').update({ q_at: nowIso, flags: { ...((at.flags as any) || {}), qi: at.current } }).eq('id', at.id);
+    at.q_at = nowIso;
+  }
+  const PROTECT = { protect_content: true }; // nusxalash va forward qilish yopiq
+  if (q.t === 1) {
+    // ✍️ Yozma savol: keyingi matnli xabar shu savolga javob hisoblanadi
+    if (messageId) await tg('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+    await setSession(chatId, 'test_text', { attemptId: at.id, idx: at.current });
+    return void send(chatId, questionText(t, at, q, at.current, qs.length), { ...PROTECT, reply_markup: { inline_keyboard: [[{ text: '⏭ Bilmayman — keyingisi', callback_data: `ts:${at.id}:${at.current}` }]] } });
+  }
   const buttons = (q.o as string[]).map((_, i) => ({ text: LETTERS[i], callback_data: `an:${at.id}:${at.current}:${i}` }));
   const markup = { inline_keyboard: [buttons] };
-  const text = questionText(t, at, q, at.current);
+  const text = questionText(t, at, q, at.current, qs.length);
   if (messageId) {
     const r = await tg('editMessageText', { chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML', reply_markup: markup });
     if (r.ok) return;
   }
-  await send(chatId, text, { reply_markup: markup });
+  await send(chatId, text, { ...PROTECT, reply_markup: markup });
 }
 
 async function onAnswer(chatId: number, member: any, attemptId: number, qIdx: number, opt: number, messageId: number) {
@@ -313,25 +381,46 @@ async function onAnswer(chatId: number, member: any, attemptId: number, qIdx: nu
   if (!at || at.status !== 'in_progress' || at.current !== qIdx) return; // eski tugma / qayta bosish
   const t = at.test;
   // Tanlov vaqti tugaganmi
-  const deadline = t.kind === 'contest' && t.time_limit_min ? new Date(at.started_at).getTime() + t.time_limit_min * 60000 : Infinity;
+  const deadline = attemptDeadline(t, at);
   const closes = t.closes_at ? new Date(t.closes_at).getTime() : Infinity;
   if (Date.now() > Math.min(deadline, closes + 60000)) return finishAttempt(chatId, at, messageId, true);
+  if (attemptQs(at)[qIdx]?.t === 1) return;
   const answers = [...(at.answers as number[])];
-  answers[qIdx] = opt;
-  const { data: upd } = await admin.from('ka_attempts').update({ answers, current: qIdx + 1 })
+  const late = qLate(t, at, attemptQs(at)[qIdx]);
+  answers[qIdx] = late ? (null as any) : opt;
+  const lateFlags = late ? { flags: { ...((at.flags as any) || {}), late: [...((at.flags as any)?.late || []), qIdx] } } : {};
+  if (late) await send(chatId, '⏳ Bu savolga vaqt tugagan edi — javob hisobga olinmadi.');
+  const { data: upd } = await admin.from('ka_attempts').update({ answers, current: qIdx + 1, ...lateFlags })
     .eq('id', at.id).eq('current', qIdx).select('id');
   if (!upd?.length) return;
   await sendQuestion(chatId, at.id, messageId);
 }
 
+// ✍️ Yozma javob (yoki «Bilmayman» — bo'sh javob)
+async function onTextAnswer(chatId: number, member: any, attemptId: number, qIdx: number, text: string, messageId?: number) {
+  const { data: at } = await admin.from('ka_attempts').select('*, test:ka_tests(*)').eq('id', attemptId).eq('member_id', member.id).maybeSingle();
+  if (!at || at.status !== 'in_progress' || at.current !== qIdx) return;
+  if (attemptQs(at)[qIdx]?.t !== 1) return;
+  if (Date.now() > attemptDeadline(at.test, at)) { await setSession(chatId, null); return finishAttempt(chatId, at, messageId, true); }
+  const answers = [...((at.answers as any[]) || [])];
+  const late = qLate(at.test, at, attemptQs(at)[qIdx]);
+  answers[qIdx] = late ? '' : String(text || '').slice(0, 200);
+  if (late) await send(chatId, '⏳ Bu savolga vaqt tugagan edi — javob hisobga olinmadi.');
+  const lateFlags = late ? { flags: { ...((at.flags as any) || {}), late: [...((at.flags as any)?.late || []), qIdx] } } : {};
+  const { data: upd } = await admin.from('ka_attempts').update({ answers, current: qIdx + 1, ...lateFlags }).eq('id', at.id).eq('current', qIdx).select('id');
+  if (!upd?.length) return;
+  await setSession(chatId, null);
+  if (messageId) await tg('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+  await sendQuestion(chatId, at.id);
+}
+
 async function finishAttempt(chatId: number, at: any, messageId?: number, timeout = false) {
   const t = at.test;
-  const qs = t.questions as any[];
-  const answers = at.answers as number[];
-  let correct = 0;
-  qs.forEach((q, i) => { if (answers[i] === q.a) correct++; });
+  const qs = attemptQs(at);
+  const answers = (at.answers as any[]) || [];
+  const correct = scoreAttempt(qs, answers);
   const pct = qs.length ? Math.round((correct / qs.length) * 100) : 0;
-  const passed = t.kind === 'book' && pct >= (t.pass_pct ?? 70);
+  const passed = (t.kind === 'book' || t.kind === 'mix') && pct >= (t.pass_pct ?? 70);
   const finished = new Date();
   const { data: upd } = await admin.from('ka_attempts').update({
     status: 'done', correct, total: qs.length, pct, passed, finished_at: finished.toISOString(),
@@ -342,6 +431,35 @@ async function finishAttempt(chatId: number, at: any, messageId?: number, timeou
 
   if (t.kind === 'contest') {
     return void send(chatId, `${timeout ? '⏱ Vaqt tugadi. ' : ''}✅ <b>Javoblaringiz qabul qilindi!</b>\n\n🏆 ${esc(t.title)}\nJavob berilgan savollar: ${answers.filter(a => a !== null && a !== undefined).length}/${qs.length}\n\n🔒 Natijalar va g‘oliblar tanlov yakunida e’lon qilinadi, sertifikatingiz shu yerga keladi.`, { reply_markup: await menu() });
+  }
+  if (timeout) await send(chatId, `⏱ <b>Vaqt tugadi!</b> Test avtomatik yakunlandi — javob berilmagan savollar xato hisoblandi.`);
+  // ❌ Xatolar tahlili: savol, kitobxon javobi va to'g'ri javob
+  const bad = mistakes(qs, answers);
+  if (bad.length) {
+    const lines = bad.map(x => `<b>${x.n}.</b> ${x.b ? `<i>[${esc(x.b)}]</i> ` : ''}${esc(x.q.slice(0, 160))}\n   ❌ ${x.given ? esc(x.given.slice(0, 120)) : '<i>javob berilmagan</i>'}\n   ✅ <b>${esc(x.right.slice(0, 200))}</b>`);
+    let chunk = `📋 <b>Xatolaringiz</b> — ${bad.length} ta (${correct}/${qs.length} to‘g‘ri)\n`;
+    for (const l of lines) {
+      if (chunk.length + l.length > 3800) { await send(chatId, chunk); chunk = ''; }
+      chunk += '\n' + l + '\n';
+    }
+    if (chunk.trim()) await send(chatId, chunk);
+  } else await send(chatId, `🌟 <b>Barcha javoblar to‘g‘ri!</b> (${correct}/${qs.length})`);
+  if (t.kind === 'mix') {
+    const rules0 = await getSetting<Rules>('rules', DEFAULT_RULES);
+    let bonus = '';
+    if (passed) {
+      // Reytingga ball: faqat birinchi muvaffaqiyatli urinish uchun
+      const { data: c0 } = await admin.from('ka_completions').select('id').eq('member_id', at.member_id).eq('test_id', t.id).eq('kind', 'mix').maybeSingle();
+      if (!c0) {
+        await admin.from('ka_completions').insert({ member_id: at.member_id, test_id: t.id, kind: 'mix', title: t.title, test_pct: pct, points: 10, passed: true });
+        bonus = '\n🏅 Reytingga <b>+10 ball</b> qo‘shildi!';
+      }
+    }
+    const { count } = await admin.from('ka_attempts').select('id', { count: 'exact', head: true }).eq('test_id', t.id).eq('member_id', at.member_id).eq('status', 'done');
+    const left = (t.max_attempts || rules0.maxAttempts) - (count || 0);
+    return void send(chatId, `${passed ? '🎉 <b>Testdan o‘tdingiz!</b>' : '😔 Bu safar o‘tmadi.'}\nNatija: <b>${correct}/${qs.length}</b> (${pct}%) · chegara ${t.pass_pct}%${bonus}\n\n♻️ Keyingi urinishda boshqa — yangi savollar tushadi.${left > 0 ? ` Qolgan urinishlar: <b>${left}</b>.` : ''}`, {
+      reply_markup: left > 0 ? { inline_keyboard: [[{ text: '🎲 Yana ishlash', callback_data: `tm:${t.id}` }]] } : undefined
+    });
   }
   if (passed) {
     await send(chatId, `🎉 <b>Testdan o‘tdingiz!</b>\nNatija: <b>${correct}/${qs.length}</b> (${pct}%)`);
@@ -789,10 +907,10 @@ async function showLessons(chatId: number, member: any) {
   const { data: gm } = await admin.from('ka_group_members').select('group_id').eq('member_id', member.id);
   const gids = (gm || []).map(x => x.group_id);
   const orf = gids.length ? `group_id.is.null,group_id.in.(${gids.join(',')})` : 'group_id.is.null';
-  const { data: meets } = await admin.from('ka_meetings').select('id,title,starts_at,duration_min,room,status,group:ka_groups(name)')
+  const { data: meets } = await admin.from('ka_meetings').select('id,title,starts_at,duration_min,room,status,invite_member_id,group:ka_groups(name)')
     .or(orf).neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString())
     .lte('starts_at', new Date(Date.now() + 14 * 86400_000).toISOString()).order('starts_at').limit(10);
-  const list = (meets || []).filter(x => new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now());
+  const list = (meets || []).filter(x => (!x.invite_member_id || x.invite_member_id === member.id) && new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now());
   const app = await miniAppUrl();
   if (!list.length) {
     return void send(chatId, '🎥 <b>Onlayn dars</b>\n\nHozircha jonli yoki rejalashtirilgan dars yo‘q.\nDars boshlanishi bilan sizga shu yerga <b>«🎥 Darsga kirish»</b> tugmasi keladi.', {
@@ -888,7 +1006,7 @@ async function showResults(chatId: number, member: any) {
   const books = (comps || []).filter(c => c.kind === 'book');
   const contests = (comps || []).filter(c => c.kind === 'contest');
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  let text = `🎓 <b>${esc(member.full_name)}</b>\n\n⭐ Ball: <b>${points}</b>${me ? ` · 🏅 Reytingda: <b>${me.rank}</b>-o‘rin` : ''}\n📚 Yakunlangan kitoblar: <b>${books.length}</b>\n🏆 Tanlovlar: <b>${contests.length}</b>`;
+  let text = `🎓 <b>${esc(member.full_name)}</b>\n\n⭐ Ball: <b>${points}</b>${me ? ` · 🏅 Reytingda: <b>${me.rank}</b>-o‘rin` : ''}\n📚 Yakunlangan kitoblar: <b>${books.length}</b>\n🏆 Tanlovlar: <b>${contests.length}</b>${(comps || []).some(c => c.kind === 'mix') ? `\n🎲 Aralash testlardan o‘tgan: <b>${(comps || []).filter(c => c.kind === 'mix').length}</b>` : ''}`;
   if (ms.enabled) text += `\n💳 A’zolik: ${member.paid_until && new Date(member.paid_until) > new Date() ? `✅ ${fmtDate(member.paid_until)} gacha` : '❌ faol emas'}`;
   if (reviews?.length) text += `\n\n🎙 Taqrizlar:\n${reviews.map(r => `• «${esc((r.book as any)?.title)}» — ${r.status === 'Yangi' ? '⏳ tekshirilmoqda' : '🔁 qayta yuborish so‘ralgan'}`).join('\n')}`;
   const rows: any[] = [];
@@ -1487,6 +1605,25 @@ async function reserveBook(chatId: number, member: any, bookId: number) {
 // =========================================================
 // 👨‍👩‍👧 «1+3» — farzand + 3 yaqin qarindosh
 // =========================================================
+// deno-lint-ignore no-explicit-any
+async function lessonInvite(chatId: number, member: any, id: number) {
+  const { data: mt } = await admin.from('ka_meetings').select('id,title,status,room,group_id,invite_member_id,starts_at').eq('id', id).maybeSingle();
+  if (!mt || mt.status === 'ended' || mt.invite_member_id) return void send(chatId, '📅 Bu dars yakunlangan yoki topilmadi. Keyingi darslar haqida bot xabar beradi.');
+  if (member?.status === 'blocked') return void send(chatId, '⛔ Hisobingiz vaqtincha cheklangan.');
+  let inGroup = !mt.group_id;
+  if (member && mt.group_id) {
+    const { data } = await admin.from('ka_group_members').select('member_id').eq('group_id', mt.group_id).eq('member_id', member.id).maybeSingle();
+    inGroup = !!data;
+  }
+  const btn = member?.status === 'active' && inGroup
+    ? await meetButton('🎥 Darsga kirish', mt.id, mt.room)
+    : { text: '🎥 Darsga kirish', web_app: { url: `${await siteBase()}meet.html?g=${await guestCode(mt.id)}` } };
+  const when = mt.status === 'live' ? '🔴 Dars hozir jonli efirda!' : `🕒 Boshlanishi: ${fmtDate(mt.starts_at)}`;
+  // deno-lint-ignore no-explicit-any
+  const rows: any[][] = [[btn]];
+  if (!member) rows.push([{ text: '✍️ Akademiyaga a’zo bo‘lish', callback_data: 'rg' }]);
+  return void send(chatId, `🎥 <b>${esc(mt.title)}</b>\n${when}\n\n👇 Bosing — dars shu yerda, Telegram ichida ochiladi.`, { reply_markup: { inline_keyboard: rows } });
+}
 const botLink = async (payload: string) => `https://t.me/${await getSetting<string>('botUsername', '')}?start=${payload}`;
 async function showFamily(chatId: number, member: any) {
   const { data: rels } = await admin.from('ka_relatives').select('*').eq('member_id', member.id).order('id');
@@ -1815,6 +1952,9 @@ async function onMessage(m: any) {
     return void send(chatId, '📚 O‘zingiz ham kitobxon bo‘lmoqchimisiz?', { reply_markup: { inline_keyboard: [[{ text: '✍️ Kitobxon sifatida ro‘yxatdan o‘tish', callback_data: 'rg' }]] } });
   }
 
+  // 🔗 Dars taklif havolasi (t.me/bot?start=ls_ID) — a'zo ham, mehmon ham bir bosishda kiradi
+  if (cmd === '/start' && arg.startsWith('ls_')) { await setSession(chatId, null); return lessonInvite(chatId, member, Number(arg.slice(3)) || 0); }
+
   // Ro'yxatdan o'tish
   if (!member) {
     // Admin a'zo bo'lmasa ham (yosh chegarasidan qat'i nazar) admin panel bilan ishlaydi
@@ -1903,8 +2043,31 @@ async function onMessage(m: any) {
   if (raw === B_HELP || cmd === '/yordam' || cmd === '/help') return void send(chatId, HELP, { reply_markup: await menu() });
   if (cmd === '/guruh' && arg) return joinByCode(chatId, member, arg);
 
+  // 💬 Ustoz bilan shaxsiy yozishma (ilovadagi messenger)
+  if (s.step === 'dm_reply') {
+    await dmIncoming(chatId, member, m, !!s.data?.sent);
+    if (!s.data?.sent) await setSession(chatId, 'dm_reply', { sent: 1 });
+    return;
+  }
+  if (m.reply_to_message?.message_id && !cmd && await isDmReply(member.id, m.reply_to_message.message_id)) {
+    await dmIncoming(chatId, member, m, false);
+    return void setSession(chatId, 'dm_reply', { sent: 1 });
+  }
+
   switch (s.step) {
     case 'review_voice': return onReviewVoice(chatId, member, s, m);
+    case 'hw_text': {
+      if (raw === B_CANCEL || cmd === '/cancel') { await setSession(chatId, null); return void send(chatId, 'Bekor qilindi.', { reply_markup: await menu(isAdm) }); }
+      const text = String(m.text || m.caption || '').trim();
+      if (text.length < 20) return void send(chatId, '✍️ Javob juda qisqa — kamida 1–2 gap yozing (matn ko‘rinishida).');
+      const my = await hwMy(member.id), hid = Number(s.data?.hw);
+      const r = [...my.pending, ...my.done].some(x => x.id === hid) ? await hwSubmit(member.id, hid, text) : { ok: false, error: 'Bu vazifa sizga berilmagan', msg: '' };
+      await setSession(chatId, null);
+      return void send(chatId, r.ok ? r.msg! : `⚠️ ${esc(r.error)}`, { reply_markup: await menu(isAdm) });
+    }
+    case 'test_text':
+      if (!raw) return void send(chatId, '✍️ Javobni matn ko‘rinishida yozing yoki «⏭ Bilmayman» tugmasini bosing.');
+      return onTextAnswer(chatId, member, Number(s.data?.attemptId), Number(s.data?.idx), raw);
     case 'sim_voice': return onSimVoice(chatId, member, s, m);
     case 'sim_vqa': return onSimVQ(chatId, member, s, m);
     case 'pay_receipt': return onReceipt(chatId, member, m);
@@ -1916,7 +2079,11 @@ async function onMessage(m: any) {
       if (!raw) return void send(chatId, 'Guruh kodini yozing.');
       return joinByCode(chatId, member, raw);
   }
-  if (m.voice) return void send(chatId, '🎙 Taqriz yuborish uchun avval kitob testidan o‘ting (📝 Testlar).', { reply_markup: await menu() });
+  // Erkin matn, rasm, ovoz yoki fayl — ustozga shaxsiy xabar sifatida (ilovadagi «Chatlar»ga tushadi)
+  if (!cmd && (raw || m.photo || m.voice || m.audio || m.document || m.video || m.video_note)) {
+    await dmIncoming(chatId, member, m, false);
+    return void setSession(chatId, 'dm_reply', { sent: 1 });
+  }
   await send(chatId, 'Bo‘limni tanlang 👇', { reply_markup: await menu() });
 }
 
@@ -1980,12 +2147,23 @@ async function onCallback(q: any) {
   if (!member) return startRegistration(chatId);
   if (member.status === 'blocked') return;
 
+  if (data === 'dmr') {
+    await setSession(chatId, 'dm_reply', {});
+    return void send(chatId, '✍️ Javobingizni yozing — matn, rasm, fayl yoki ovozli xabar. Ustozga darhol yetkaziladi.', { reply_markup: { keyboard: [[{ text: B_CANCEL }]], resize_keyboard: true } });
+  }
   if (data.startsWith('oj:')) {
     const [, oid, i] = data.split(':').map(Number);
     const { data: o } = await admin.from('ka_orgs').select('join_code,departments').eq('id', oid).maybeSingle();
     if (!o) return;
     await tg('editMessageReplyMarkup', { chat_id: chatId, message_id: msgId, reply_markup: { inline_keyboard: [] } }).catch(() => null);
     return orgStart(chatId, member, o.join_code, (o.departments || [])[i] || null);
+  }
+  if (data.startsWith('hw:')) {
+    const { data: hw } = await admin.from('ka_homework').select('id,title,description').eq('id', Number(data.slice(3))).maybeSingle();
+    if (!hw) return void send(chatId, 'Vazifa topilmadi.');
+    const { data: done } = await admin.from('ka_hw_submissions').select('id').eq('homework_id', hw.id).eq('member_id', member.id).maybeSingle();
+    await setSession(chatId, 'hw_text', { hw: hw.id });
+    return void send(chatId, `${done ? '♻️ Javobingiz bor edi — yangisi uning o‘rniga yoziladi.\n\n' : ''}📚 <b>Vazifa:</b> ${esc(hw.description || hw.title)}\n\n✍️ Javobingizni bitta xabarda yozing:`, { reply_markup: { keyboard: [[{ text: B_CANCEL }]], resize_keyboard: true } });
   }
   if (data.startsWith('lst:')) { const [, kind, page] = data.split(':'); return showFiles(chatId, member, kind as any, Number(page), msgId); }
   if (data.startsWith('crs:')) return onCourseCallback(chatId, member, data.slice(4), q);
@@ -1994,7 +2172,9 @@ async function onCallback(q: any) {
   if (data.startsWith('f:')) { const [, id, kind] = data.split(':'); return bookFile(chatId, member, Number(id), kind as any); }
   if (data.startsWith('gd:')) return showGuide(chatId, member, Number(data.slice(3)));
   if (data.startsWith('tb:')) return startBookTest(chatId, member, Number(data.slice(3)));
+  if (data.startsWith('tm:')) return startMix(chatId, member, Number(data.slice(3)));
   if (data.startsWith('ts:')) return startContest(chatId, member, Number(data.slice(3)));
+  if (data.startsWith('ts:')) { const [, a, qi] = data.split(':').map(Number); return onTextAnswer(chatId, member, a, qi, '', msgId); }
   if (data.startsWith('an:')) { const [, a, qi, o] = data.split(':').map(Number); return onAnswer(chatId, member, a, qi, o, msgId); }
   if (data === 'sv') return showSim(chatId, member);
   // 🗂 Katalog

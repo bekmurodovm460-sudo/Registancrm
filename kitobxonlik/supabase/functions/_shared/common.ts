@@ -127,6 +127,18 @@ export function sleep(ms: number) { return new Promise(r => setTimeout(r, ms)); 
 
 /** "Darsga kirish" tugmasi: JaaS ulangan va Mini App manzili bor bo'lsa — ilova ichida (web_app),
  *  aks holda oddiy Jitsi havolasi (zaxira). */
+/** Mehmon havolasi kodi: «<id>.<imzo>» — ro'yxatdan o'tmaganlar ham darsga kira oladi */
+export async function guestCode(id: number) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(await getSecret('meet_secret')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(`guest:${id}`)));
+  let b = ''; sig.forEach(x => { b += String.fromCharCode(x); });
+  return `${id}.${btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 16)}`;
+}
+export async function siteBase() {
+  const site = await getSetting<string>('miniAppUrl', '');
+  return (site || 'https://kitobxonlik-akademiya.netlify.app/miniapp.html').replace(/miniapp\.html.*$/, '');
+}
+
 export async function meetButton(text: string, meetingId: number, room: string, name?: string) {
   const [appId, miniApp] = await Promise.all([getSecret('jaas_app_id'), getSetting<string>('miniAppUrl', '')]);
   if (appId && miniApp) {

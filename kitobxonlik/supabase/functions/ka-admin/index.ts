@@ -10,14 +10,17 @@ import {
 import { gradeReview, publishContest, sendCertificate } from '../_shared/academy.ts';
 import { simAnnounce, simCloseRound, simCreate, simFinalize, simGrade, simGradeQA, simOpenRound, simStart } from '../_shared/sim.ts';
 import { orgMonthlyReports } from '../_shared/corp.ts';
+import { deliverDm } from '../_shared/chat.ts';
 import { streakReminders } from '../_shared/reading.ts';
+import { hwReminders } from '../_shared/homework.ts';
+import { freezeApply, leagueRollover } from '../_shared/hub.ts';
 import { battleDeadlines, battleFinish, fcFinish, fcStart, loanReminders, pledgeReminders, prizeFund, tourStart } from '../_shared/family.ts';
 
 const ROLES: Record<string, string[]> = {
   setup: ['admin'], status: ['admin'], tour_start: ['admin', 'moderator'], tour_announce: ['admin', 'moderator'], battle_close: ['admin', 'moderator'],
   fc_start: ['admin', 'moderator'], fc_finish: ['admin', 'moderator'], fc_announce: ['admin', 'moderator'], fc_pay: ['admin', 'kassir'], loan_remind: ['admin', 'moderator', 'kassir'], res_status: ['admin', 'moderator', 'kassir'], reader_create: ['admin', 'moderator', 'kassir'], fc_fund: ['admin', 'moderator', 'kassir'], admins: ['admin'], admin_code_rotate: ['admin'], admin_remove: ['admin'], broadcast: ['admin'], resend_cert: ['admin', 'moderator'],
   media: ['admin', 'moderator', 'kassir'], grade_review: ['admin', 'moderator'], contest_publish: ['admin', 'moderator'],
-  payment_decide: ['admin', 'kassir'],
+  payment_decide: ['admin', 'kassir'], chat_dm: ['admin', 'moderator'],
   video_announce: ['admin', 'moderator'], sim_create: ['admin', 'moderator'], sim_announce: ['admin', 'moderator'], sim_start: ['admin', 'moderator'], sim_open: ['admin', 'moderator'],
   sim_close: ['admin', 'moderator'], sim_grade: ['admin', 'moderator'], sim_grade_qa: ['admin', 'moderator'], sim_finalize: ['admin', 'moderator'], payment_add: ['admin', 'kassir'], meeting_notify: ['admin', 'moderator']
 };
@@ -127,6 +130,9 @@ async function runCron() {
   out.pledges = await pledgeReminders().catch(e => { console.error('pledges', e); return -1; });
   out.orgReports = await orgMonthlyReports().catch(e => { console.error('org', e); return -1; });
   out.streak = await streakReminders().catch(e => { console.error('streak', e); return -1; });
+  out.freeze = await freezeApply().catch(e => { console.error('freeze', e); return -1; });
+  out.league = await leagueRollover().catch(e => { console.error('league', e); return -1; });
+  out.homework = await hwReminders().catch(e => { console.error('hw', e); return -1; });
   // 3) A'zolik muddati 3 kun ichida tugaydiganlar (bir marta eslatish)
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
   if (ms.enabled) {
@@ -217,6 +223,37 @@ Deno.serve(async req => {
 
   try {
     switch (action) {
+      // 💬 Messenger: ilovadan kitobxonga shaxsiy xabar (bot orqali yetkaziladi)
+      case 'chat_dm': {
+        const memberId = Number(body.memberId);
+        const kind = ['text', 'image', 'file', 'voice', 'call'].includes(body.kind) ? String(body.kind) : 'text';
+        const text = String(body.text || '').slice(0, 4000);
+        if (kind === 'text' && !text.trim()) return json({ ok: false, error: 'Xabar bo‘sh' });
+        const fileUrl = body.fileUrl ? String(body.fileUrl) : null;
+        if (fileUrl && !fileUrl.startsWith(`${SUPABASE_URL}/storage/v1/object/public/ka-chat/`)) return json({ ok: false, error: 'Fayl manzili noto‘g‘ri' });
+        if (['image', 'file', 'voice'].includes(kind) && !fileUrl) return json({ ok: false, error: 'Fayl yuklanmadi' });
+        const { data: mem } = await admin.from('ka_members').select('id').eq('id', memberId).maybeSingle();
+        if (!mem) return json({ ok: false, error: 'Kitobxon topilmadi' }, 404);
+        let meetingId: number | null = null;
+        if (kind === 'call') {
+          const { data: mt } = await admin.from('ka_meetings').select('id,invite_member_id').eq('id', Number(body.meetingId)).maybeSingle();
+          if (!mt || mt.invite_member_id !== memberId) return json({ ok: false, error: 'Qo‘ng‘iroq topilmadi' });
+          meetingId = mt.id;
+        }
+        let replyTo: number | null = null;
+        if (body.replyTo) {
+          const { data: rp } = await admin.from('ka_messages').select('id').eq('id', Number(body.replyTo)).eq('dm_member_id', memberId).maybeSingle();
+          replyTo = rp?.id ?? null;
+        }
+        const { data: msg, error } = await admin.from('ka_messages').insert({
+          dm_member_id: memberId, staff_id: staff.id, author_name: staff.full_name || 'Ustoz', text: kind === 'call' ? (text || '📹 Video qo‘ng‘iroq') : text, kind,
+          file_url: fileUrl, file_name: body.fileName ? String(body.fileName).slice(0, 200) : null,
+          file_size: Number(body.fileSize) || null, duration_sec: Number(body.duration) || null, reply_to: replyTo, meeting_id: meetingId
+        }).select('*').single();
+        if (error) return json({ ok: false, error: error.message });
+        const d = await deliverDm(msg, staff.full_name || 'Ustoz');
+        return json({ ok: true, id: msg.id, delivered: d.ok, warn: d.ok ? undefined : d.error });
+      }
       case 'status': {
         const [me, wh] = await Promise.all([tg('getMe', {}), tg('getWebhookInfo', {})]);
         return json({ ok: true, bot: me.result || null, webhook: wh.result || null, expected: `${SUPABASE_URL}/functions/v1/ka-bot`, error: me.ok ? undefined : me.description });

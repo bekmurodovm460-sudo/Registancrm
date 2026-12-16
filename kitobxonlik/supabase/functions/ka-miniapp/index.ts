@@ -6,6 +6,9 @@ import { admin, botToken, cors, DEFAULT_MEMBERSHIP, getSecret, getSetting, isPai
 import { CATALOG, memberSections, parentsOnStart } from '../_shared/family.ts';
 import { readingSummary, tashDay } from '../_shared/reading.ts';
 import { orgJoin, orgLeave, orgPremium, orgSummary } from '../_shared/corp.ts';
+import { mixAnswer, mixEvent, mixFinish, mixList, mixStart } from '../_shared/mixtest.ts';
+import { hwMy, hwSubmit } from '../_shared/homework.ts';
+import { freezeEarn, journalGet, journals, journalSave, leagueView, noteAdd, noteEdit, sessionEnd, sessionStart, sessionStats } from '../_shared/hub.ts';
 
 // Daraja tizimi (ball bo'yicha)
 const LEVELS: [number, string][] = [[0, '🌱 Yangi kitobxon'], [20, '📖 Havaskor kitobxon'], [60, '🔥 Faol kitobxon'], [120, '⭐ Kitob ishqibozi'], [250, '🏅 Kitobxon ustasi'], [500, '👑 Akademik']];
@@ -55,6 +58,8 @@ Deno.serve(async req => {
   const { data: member } = await admin.from('ka_members').select('*').eq('tg_user_id', user.id).maybeSingle();
   if (!member) return json({ ok: false, error: 'not_registered' });
   if (member.status === 'blocked') return json({ ok: false, error: 'Hisobingiz cheklangan' }, 403);
+  // Telegram profil rasmi (profil va reyting uchun)
+  if (user.photo_url && user.photo_url !== member.photo_url && /^https:\/\//.test(user.photo_url)) admin.from('ka_members').update({ photo_url: String(user.photo_url).slice(0, 500) }).eq('id', member.id).then(() => {}, () => {});
 
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
   // Shaxsiy obuna yoki tashkilot (korporativ) obunasi
@@ -75,7 +80,8 @@ Deno.serve(async req => {
       const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
       const jaas = await getSecret('jaas_app_id');
       // Guruh darslari + ochiq (tezkor) darslar — hamma a'zolar uchun
-      const { data: meets } = await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status')
+      await admin.rpc('ka_close_stale_meetings').then(() => {}, () => {});
+      const { data: meets } = await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status,invite_member_id')
         .or(groups.length ? `group_id.is.null,group_id.in.(${groups.map(g => g.id).join(',')})` : 'group_id.is.null')
         .neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30);
       const { data: comps } = await admin.from('ka_completions').select('kind,points,title,created_at,book:ka_books(title,cover_url)').eq('member_id', member.id).order('id', { ascending: false });
@@ -87,6 +93,8 @@ Deno.serve(async req => {
       ]);
       const pts = (comps || []).reduce((s, c) => s + Number(c.points || 0), 0);
       const myRank = (lb || []).find((r: any) => r.member_id === member.id)?.rank || null;
+      const rsum = await readingSummary(member, { books: (comps || []).filter(c => c.kind === 'book').length, wins: (bt || []).filter(b => b.winner_id === member.id).length, family: rels || 0, contests: (comps || []).filter(c => c.kind === 'contest').length });
+      if (await freezeEarn(member, rsum.streak)) { rsum.freezes = (member.freezes ?? 0) + 1; (rsum as Record<string, unknown>).freezeNew = true; }
       const { data: openGroups } = await admin.from('ka_groups').select('id,name,description,premium,book:ka_books(title)').eq('active', true).eq('is_open', true).order('id');
       const joined = new Set(groups.map(g => g.id));
       return json({
@@ -100,17 +108,53 @@ Deno.serve(async req => {
         recent: (comps || []).slice(0, 6).map(c => ({ kind: c.kind, title: (c.book as any)?.title || c.title, cover: (c.book as any)?.cover_url || null, at: c.created_at, points: c.points })),
         catalog: CATALOG.map(c => ({ key: c.key, icon: c.icon, name: c.name, subs: c.subs || null })),
         mySections: memberSections(member),
-        reading: await readingSummary(member, { books: (comps || []).filter(c => c.kind === 'book').length, wins: (bt || []).filter(b => b.winner_id === member.id).length, family: rels || 0, contests: (comps || []).filter(c => c.kind === 'contest').length }),
+        reading: rsum, league: { tier: member.league_tier || 0 },
         collections: ((await admin.from('ka_collections').select('id,title,emoji,color,description,book_ids').eq('active', true).order('sort').order('id')).data || []).filter(c => c.book_ids?.length),
         stats: { points: pts, books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
         openGroups: (openGroups || []).filter(g => !joined.has(g.id)),
-        meetings: (meets || []).filter(x => new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now())
-          .map(x => ({ ...x, url: `meet.html?m=${x.id}`, inApp: true, jaas: !!jaas, room: undefined }))
+        meetings: (meets || []).filter(x => !x.invite_member_id || x.invite_member_id === member.id).filter(x => new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now())
+          .map(x => ({ ...x, url: `meet.html?m=${x.id}`, inApp: true, jaas: !!jaas, room: undefined, invite_member_id: undefined }))
       });
     }
     // ---------- Ilova ichida o'qish / tinglash ----------
+    // 🎲 Aralash test (Mini App ichida)
+    // 📚 Kitobxon markazi: ⏱ seans, 📓 kundalik, 🏅 liga
+    case 'session_start': return json(await sessionStart(member, body));
+    case 'session_end': return json(await sessionEnd(member, body));
+    case 'session_stats': return json({ ok: true, ...(await sessionStats(member)) });
+    case 'journal': return json(await journalGet(member, Number(body.bookId)));
+    case 'journal_save': return json(await journalSave(member, body));
+    case 'journals': return json(await journals(member));
+    case 'note_add': return json(await noteAdd(member, body));
+    case 'note_edit': return json(await noteEdit(member, body));
+    case 'league': return json(await leagueView(member));
+    // 📚 Uyga vazifa (Mini App ichida topshirish)
+    case 'hw_my': return json({ ok: true, ...(await hwMy(member.id)) });
+    case 'hw_submit': {
+      const text = String(body.text || '').trim();
+      if (text.length < 20) return json({ ok: false, error: 'Javob juda qisqa — kamida 1–2 gap yozing' });
+      const my = await hwMy(member.id);
+      const id = Number(body.homeworkId);
+      if (!my.pending.some(h => h.id === id) && !my.done.some(h => h.id === id)) return json({ ok: false, error: 'Vazifa topilmadi' });
+      return json(await hwSubmit(member.id, id, text));
+    }
+    case 'mix_list': return json({ ok: true, tests: await mixList(member) });
+    case 'mix_start': return json(await mixStart(member, Number(body.testId), paid, String(body.platform || ''), Array.isArray(body.caps) ? body.caps.map(String) : []));
+    case 'mix_answer': return json(await mixAnswer(member, Number(body.attemptId), Number(body.idx), body.value, body.meta || {}));
+    case 'mix_event': return json(await mixEvent(member, Number(body.attemptId), String(body.kind || ''), Number(body.idx), Number(body.ms) || 0));
+    case 'mix_finish': return json(await mixFinish(member, Number(body.attemptId)));
     case 'file': {
+      // ❓ Savol-javob qo'llanmasi — o'qish statistikasiga yozilmaydi
+      if (body.kind === 'qa') {
+        const { data: b } = await admin.from('ka_books').select('id,title,author,cover_url,premium,qa_path').eq('id', Number(body.bookId)).eq('active', true).maybeSingle();
+        if (!b?.qa_path) return json({ ok: false, error: 'Qo‘llanma hali yuklanmagan' });
+        if (b.premium && !paid) return json({ ok: false, error: '🔒 Bu kitob pullik a’zolar uchun — botda /azolik' });
+        const { data: sig } = await admin.storage.from('ka-books').createSignedUrl(b.qa_path, 4 * 3600);
+        if (!sig?.signedUrl) return json({ ok: false, error: 'Faylni ochib bo‘lmadi' });
+        await admin.from('ka_book_opens').insert({ member_id: member.id, book_id: b.id, kind: 'guide' });
+        return json({ ok: true, url: sig.signedUrl, title: `${b.title} — savol-javoblar`, author: b.author, cover: b.cover_url, qa: true });
+      }
       const kind = body.kind === 'audio' ? 'audio' : 'pdf';
       const { data: b } = await admin.from('ka_books').select('*').eq('id', Number(body.bookId)).eq('active', true).maybeSingle();
       if (!b) return json({ ok: false, error: 'Kitob topilmadi' });
@@ -178,7 +222,7 @@ Deno.serve(async req => {
       if (Array.isArray(body.ids)) body.idsList = body.ids.map(Number).filter(Boolean).slice(0, 60);
       const sec = String(body.sec || '').slice(0, 40);
       const q = String(body.q || '').replace(/[%,()]/g, ' ').trim().slice(0, 60);
-      let qb = admin.from('ka_books').select('id,title,author,category,description,cover_url,pages,premium,sections,pdf_path,pdf_file_id,audio_path,audio_file_id,trailer_url').eq('active', true);
+      let qb = admin.from('ka_books').select('id,title,author,category,description,cover_url,pages,premium,sections,pdf_path,pdf_file_id,audio_path,audio_file_id,trailer_url,qa_path,qa_file_id').eq('active', true);
       if (sec) qb = sec.includes(':') ? qb.contains('sections', [sec]) : qb.overlaps('sections', [sec, ...(CATALOG.find(c => c.key === sec)?.subs || []).map(([k]) => `${sec}:${k}`)]);
       if (q) qb = qb.or(`title.ilike.%${q}%,author.ilike.%${q}%`);
       if (body.idsList) qb = qb.in('id', body.idsList.length ? body.idsList : [0]);
@@ -190,7 +234,7 @@ Deno.serve(async req => {
       const d = new Set((done || []).map(x => x.book_id)), t = new Set((tests || []).map(x => x.book_id));
       return json({ ok: true, books: (books || []).map(b => ({
         id: b.id, title: b.title, author: b.author, category: b.category, description: b.description, cover: b.cover_url, pages: b.pages, premium: b.premium && !paid,
-        sections: b.sections, pdf: !!(b.pdf_path || b.pdf_file_id), audio: !!(b.audio_path || b.audio_file_id), trailer: b.trailer_url || null, test: t.has(b.id), done: d.has(b.id)
+        sections: b.sections, pdf: !!(b.pdf_path || b.pdf_file_id), audio: !!(b.audio_path || b.audio_file_id), trailer: b.trailer_url || null, test: t.has(b.id), done: d.has(b.id), qa: !!b.qa_path, qaBot: !!(b.qa_path || b.qa_file_id)
       })) });
     }
     case 'top': {
@@ -206,9 +250,9 @@ Deno.serve(async req => {
       let update: any = null;
       if (GO_MENU[to]) update = { update_id: 0, message: { message_id: 0, date: Math.floor(Date.now() / 1000), chat: { id: chatId, type: 'private' }, from, text: GO_MENU[to] } };
       else {
-        const m = to.match(/^(book|test|pdf|audio):(\d+)$/);
+        const m = to.match(/^(book|test|pdf|audio|qa|mix):(\d+)$/);
         if (!m) return json({ ok: false, error: 'Noma’lum bo‘lim' }, 400);
-        const data = m[1] === 'book' ? `bk:${m[2]}` : m[1] === 'test' ? `tb:${m[2]}` : `f:${m[2]}:${m[1]}`;
+        const data = m[1] === 'book' ? `bk:${m[2]}` : m[1] === 'test' ? `tb:${m[2]}` : m[1] === 'mix' ? `tm:${m[2]}` : `f:${m[2]}:${m[1]}`;
         update = { update_id: 0, callback_query: { id: '0', from, data, message: { message_id: 0, date: Math.floor(Date.now() / 1000), chat: { id: chatId, type: 'private' } } } };
       }
       const token = await botToken();
@@ -219,14 +263,15 @@ Deno.serve(async req => {
       const g = await myGroup(Number(body.groupId));
       if (!g) return json({ ok: false, error: 'Guruhga kirish huquqi yo‘q' }, 403);
       const after = Number(body.after || 0);
-      let q = admin.from('ka_messages').select('id,member_id,staff_id,author_name,text,deleted,created_at').eq('group_id', g.id);
+      let q = admin.from('ka_messages').select('id,member_id,staff_id,author_name,text,deleted,created_at,kind,file_url,file_name,duration_sec,reply_to,meeting_id').eq('group_id', g.id);
       q = after ? q.gt('id', after).order('id').limit(100) : q.order('id', { ascending: false }).limit(60);
       const { data } = await q;
       const rows = (after ? data : (data || []).reverse()) || [];
       return json({
         ok: true, me: member.id,
         group: { id: g.id, name: g.name },
-        messages: rows.map(r => ({ id: r.id, mine: r.member_id === member.id, staff: !!r.staff_id, author: r.author_name, text: r.deleted ? null : r.text, at: r.created_at }))
+        messages: rows.map(r => ({ id: r.id, mine: r.member_id === member.id, staff: !!r.staff_id, author: r.author_name, text: r.deleted ? null : r.text, at: r.created_at,
+          kind: r.deleted ? 'text' : (r.kind || 'text'), file: r.deleted ? null : r.file_url, fileName: r.file_name, dur: r.duration_sec, meeting: r.meeting_id }))
       });
     }
     case 'send': {

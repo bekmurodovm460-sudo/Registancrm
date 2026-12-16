@@ -156,9 +156,19 @@
       { id: 2, member_id: 3, kind: 'book', title: 'Kichkina shahzoda', points: 18, cert_no: 'LPKA-2026-00002', created_at: iso(now - 2 * D), member: { full_name: 'Tursunova Madina' } }
     ],
     ka_messages: [
-      { id: 1, group_id: 1, member_id: 1, author_name: 'Karimova Dilnoza', text: 'Assalomu alaykum! 5-bobni o‘qib chiqdim 📖', created_at: iso(now - 3 * H) },
-      { id: 2, group_id: 1, staff_id: 'demo-user', author_name: 'Demo Ustoz', text: 'Ajoyib! Bugungi darsda shu bobni muhokama qilamiz.', created_at: iso(now - 2 * H) }
+      { id: 1, group_id: 1, dm_member_id: null, member_id: 1, author_name: 'Karimova Dilnoza', kind: 'text', text: 'Assalomu alaykum! 5-bobni o‘qib chiqdim 📖', created_at: iso(now - D - 3 * H) },
+      { id: 2, group_id: 1, dm_member_id: null, staff_id: 'demo-user', author_name: 'Demo Ustoz', kind: 'text', text: 'Ajoyib! Bugungi darsda shu bobni muhokama qilamiz.', reply_to: 1, created_at: iso(now - D - 2 * H) },
+      { id: 3, group_id: 1, dm_member_id: null, member_id: 3, author_name: 'Tursunova Madina', kind: 'text', text: 'Otabekning Marg‘ilonga qaytishi juda ta’sirli yozilgan 😢', created_at: iso(now - 50 * 60000) },
+      { id: 4, group_id: 1, dm_member_id: null, staff_id: 'demo-user', author_name: 'Demo Ustoz', kind: 'call', text: 'Video dars boshlandi', created_at: iso(now - 40 * 60000) },
+      { id: 5, group_id: 1, dm_member_id: null, member_id: 2, author_name: 'Rahimov Jasur', kind: 'text', text: 'Ustoz, keyingi bob uchun savollar bormi?', created_at: iso(now - 12 * 60000) },
+      { id: 6, group_id: 2, dm_member_id: null, staff_id: 'demo-user', author_name: 'Demo Ustoz', kind: 'text', text: 'Ertaga soat 18:00 da tanlovga tayyorgarlik darsi bo‘ladi.', created_at: iso(now - 2 * D) },
+      { id: 7, group_id: null, dm_member_id: 1, member_id: 1, author_name: 'Karimova Dilnoza', kind: 'text', text: 'Ustoz, audio taqrizimni tekshirib bera olasizmi?', created_at: iso(now - 4 * H) },
+      { id: 8, group_id: null, dm_member_id: 1, staff_id: 'demo-user', author_name: 'Demo Ustoz', kind: 'text', text: 'Albatta! Bugun kechqurun eshitib, javob yozaman 👍', delivered: true, created_at: iso(now - 3 * H) },
+      { id: 9, group_id: null, dm_member_id: 1, member_id: 1, author_name: 'Karimova Dilnoza', kind: 'voice', text: '', file_url: 'https://example.invalid/demo.ogg', duration_sec: 23, created_at: iso(now - 30 * 60000) },
+      { id: 10, group_id: null, dm_member_id: 1, member_id: 1, author_name: 'Karimova Dilnoza', kind: 'text', text: 'Rahmat katta! 🌸', created_at: iso(now - 25 * 60000) },
+      { id: 11, group_id: null, dm_member_id: 2, staff_id: 'demo-user', author_name: 'Demo Ustoz', kind: 'file', text: 'Tanlov nizomi', file_url: 'https://example.invalid/nizom.pdf', file_name: 'Tanlov_nizomi.pdf', file_size: 248000, delivered: true, created_at: iso(now - 3 * D) }
     ],
+    ka_chat_reads: [],
     ka_orgs: [
       { id: 1, name: '«Navoiyazot» AJ', kind: 'korxona', inn: '200123456', contact_name: 'Rasulova Nigora (HR)', phone: '+998 79 222 33 44', seats: 120, valid_until: iso(now + 200 * D).slice(0, 10), join_code: 'NAZ7K2', departments: ['Buxgalteriya', 'Kadrlar bo‘limi', 'Ishlab chiqarish', 'IT bo‘limi'], goal_min: 15, manager_member_id: 1, premium: true, active: true, note: 'Shartnoma № 14/2026' },
       { id: 2, name: 'Navoiy viloyat hokimligi', kind: 'davlat', contact_name: 'Yo‘ldoshev Anvar', seats: 80, valid_until: iso(now + 90 * D).slice(0, 10), join_code: 'HOK3M9', departments: ['Ijtimoiy soha', 'Iqtisodiyot'], goal_min: 20, premium: true, active: true },
@@ -214,6 +224,12 @@
     ]
   };
   const rpc = {
+    ka_chat_list: [
+      { chat: 'g:1', ref_id: 1, title: 'Payshanba kitob klubi', members: 12, last_id: 5, last_text: 'Ustoz, keyingi bob uchun savollar bormi?', last_kind: 'text', last_author: 'Rahimov Jasur', last_mine: false, last_at: iso(now - 12 * 60000), unread: 2, live_meeting: 4, can_write: true },
+      { chat: 'd:1', ref_id: 1, title: 'Karimova Dilnoza', members: null, last_id: 10, last_text: 'Rahmat katta! 🌸', last_kind: 'text', last_author: 'Karimova Dilnoza', last_mine: false, last_at: iso(now - 25 * 60000), unread: 2, live_meeting: null, can_write: true },
+      { chat: 'g:2', ref_id: 2, title: 'Tanlovga tayyorlov', members: 8, last_id: 6, last_text: 'Ertaga soat 18:00 da tanlovga tayyorgarlik darsi bo‘ladi.', last_kind: 'text', last_author: 'Demo Ustoz', last_mine: true, last_at: iso(now - 2 * D), unread: 0, live_meeting: null, can_write: true },
+      { chat: 'd:2', ref_id: 2, title: 'Rahimov Jasur', members: null, last_id: 11, last_text: 'Tanlov nizomi', last_kind: 'file', last_author: 'Demo Ustoz', last_mine: true, last_at: iso(now - 3 * D), unread: 0, live_meeting: null, can_write: true }
+    ],
     ka_dashboard: { members: 5, members_week: 3, paid: 0, books: 4, opens: 4, attempts: 2, passed: 1, reviews_new: 1, completions: 2, groups: 2, payments_pending: 0, revenue_month: 0, meetings_next: 3 },
     ka_leaderboard: [
       { rank: 1, member_id: 3, full_name: 'Tursunova Madina', city: 'Qarshi', points: 18, books: 1, contests: 0 },
@@ -265,7 +281,11 @@
         const m = /^eq\.(.*)$/.exec(v);
         if (m) rows = rows.filter(r => r[k] === undefined || String(r[k]) === m[1]);
         if (v === 'is.null') rows = rows.filter(r => r[k] == null);
+        const c = /^(lt|gt)\.(-?\d+)$/.exec(v);
+        if (c) rows = rows.filter(r => r[k] == null || (c[1] === 'lt' ? r[k] < +c[2] : r[k] > +c[2]));
       }
+      const ord = /^(\w+)\.desc/.exec(url.searchParams.get('order') || '');
+      if (ord && ord[1] === 'id') rows.sort((a, b) => (b.id || 0) - (a.id || 0));
       const single = (headers.get('Accept') || '').includes('vnd.pgrst.object');
       return json(single ? rows[0] ?? null : rows, 200, { 'Content-Range': `0-${Math.max(0, rows.length - 1)}/${rows.length}` });
     }

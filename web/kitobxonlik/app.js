@@ -140,6 +140,7 @@ async function loadSettings() {
 const NAV = [
   { sep: 'VIDEO-DARSLAR', roles: ['admin', 'moderator'] },
   { id: 'home', icon: '🏠', label: 'Bosh sahifa', roles: ['admin', 'moderator', 'kassir'] },
+  { id: 'chats', icon: '💬', label: 'Chatlar', roles: ['admin', 'moderator'], badge: 'tab_chats' },
   { id: 'lessons', icon: '📅', label: 'Darslar jadvali', roles: ['admin', 'moderator'] },
   { id: 'videos', icon: '🎞', label: 'Video darslar', roles: ['admin', 'moderator'] },
   { id: 'recordings', icon: '🎬', label: 'Yozuvlar', roles: ['admin', 'moderator'] },
@@ -170,7 +171,7 @@ const NAV = [
 let badges = {};
 // Telefon uchun pastki menyu (rolga qarab)
 const TABS = {
-  host: [['home', '🏠', 'Bosh'], ['lessons', '📅', 'Darslar'], ['courses', '🎓', 'Arizalar'], ['groups', '👥', 'Guruhlar']],
+  host: [['home', '🏠', 'Bosh'], ['chats', '💬', 'Chatlar'], ['lessons', '📅', 'Darslar'], ['courses', '🎓', 'Arizalar']],
   kassir: [['home', '🏠', 'Bosh'], ['courses', '🎓', 'Arizalar'], ['kassa', '💳', 'Kassa'], ['members', '👤', 'A’zolar']]
 };
 function buildNav() {
@@ -181,7 +182,7 @@ function buildNav() {
     </button>`).join('');
   $(`nav-${S.view}`)?.classList.add('active');
   const tabs = is('kassir') ? TABS.kassir : TABS.host;
-  $('tabbar').innerHTML = tabs.map(([id, i, l]) => `<button class="${S.view === id ? 'on' : ''}" onclick="go('${id}')"><span>${i}</span><span>${l}</span></button>`).join('') +
+  $('tabbar').innerHTML = tabs.map(([id, i, l]) => `<button class="${S.view === id ? 'on' : ''}" onclick="go('${id}')"><span>${i}</span><span>${l}</span>${badges['tab_' + id] ? `<em class="tb-badge">${badges['tab_' + id] > 99 ? '99+' : badges['tab_' + id]}</em>` : ''}</button>`).join('') +
     `<button onclick="toggleNav()"><span>☰</span><span>Menyu</span></button>`;
 }
 window.toggleNav = () => {
@@ -191,7 +192,7 @@ window.toggleNav = () => {
 };
 async function refreshBadges() {
   const { data } = await sb.rpc('ka_dashboard');
-  if (data) { badges = data; buildNav(); }
+  if (data) { badges = { ...data, tab_chats: badges.tab_chats }; buildNav(); }
   return data;
 }
 window.go = v => {
@@ -203,6 +204,7 @@ window.go = v => {
   if (window.innerWidth < 1024) { $('nav').classList.add('hidden'); $('side-foot').classList.add('hidden'); scrollTo({ top: 0 }); }
   document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('on', (b.getAttribute('onclick') || '').includes(`'${v}'`)));
   if (chatSub && v !== 'groups') { sb.removeChannel(chatSub); chatSub = null; }
+  if (v !== 'chats') { document.body.classList.remove('mx-on', 'mx-open'); CH.open = null; CH.pushed = false; if (CH.rec) chatRecCancel(); }
   if (liveSub && v !== 'battle') { sb.removeChannel(liveSub); liveSub = null; }
   render();
 };
@@ -222,7 +224,9 @@ function subscribe() {
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ka_recordings' }, () => { if (is('admin', 'moderator')) toast('🎬 Dars yozuvi tayyor'); if (S.view === 'recordings') render(); })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ka_course_regs' }, p => { toast(`Yangi kurs arizasi: ${p.new.full_name}`); if (S.view === 'courses') render(); })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ka_members' }, p => { toast(`Yangi a’zo: ${p.new.full_name}`); if (S.view === 'members' || S.view === 'dashboard') render(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'ka_messages' }, p => chatRealtime(p))
     .subscribe();
+  chatUnread();
 }
 
 // =========================================================
@@ -316,7 +320,7 @@ window.memberCard = async id => {
   const m = S.cache.members.find(x => x.id === id);
   const [{ data: comps }, { data: atts }, { data: pays }, { data: gm }] = await Promise.all([
     sb.from('ka_completions').select('*').eq('member_id', id).order('id', { ascending: false }),
-    sb.from('ka_attempts').select('id,pct,passed,status,finished_at,test:ka_tests(title,kind)').eq('member_id', id).order('id', { ascending: false }).limit(20),
+    sb.from('ka_attempts').select('id,pct,passed,status,finished_at,suspicious,flags,test:ka_tests(title,kind)').eq('member_id', id).order('id', { ascending: false }).limit(20),
     is('admin', 'kassir') ? sb.from('ka_payments').select('*').eq('member_id', id).order('id', { ascending: false }) : { data: [] },
     sb.from('ka_group_members').select('group:ka_groups(name)').eq('member_id', id)
   ]);
@@ -329,7 +333,7 @@ window.memberCard = async id => {
         ${(comps || []).map(c => `<div class="flex items-center gap-2 py-1 border-b border-slate-100"><span class="flex-1">${c.kind === 'book' ? '📖' : '🏆'} ${esc(c.title)} <span class="text-xs text-slate-400">${esc(c.cert_no)}</span></span><b>+${c.points}</b>${is('admin', 'moderator') ? `<button class="btn btn-soft btn-sm" onclick="resendCert(${c.id})">↻</button>` : ''}</div>`).join('') || '<div class="text-slate-400">—</div>'}
       </div>
       <div><h4 class="font-black mb-1">📝 Testlar</h4>
-        ${(atts || []).map(a => `<div class="py-1 border-b border-slate-100">${esc(a.test?.title)} — ${a.status === 'done' ? `<b>${a.pct}%</b> ${a.test?.kind === 'book' ? (a.passed ? '✅' : '❌') : ''}` : '⏳ jarayonda'}</div>`).join('') || '<div class="text-slate-400">—</div>'}
+        ${(atts || []).map(a => `<div class="py-1 border-b border-slate-100">${esc(a.test?.title)} — ${a.status === 'done' ? `<b>${a.pct}%</b> ${a.test?.kind === 'book' ? (a.passed ? '✅' : '❌') : ''}` : '⏳ jarayonda'} ${guardBadge(a)}</div>`).join('') || '<div class="text-slate-400">—</div>'}
       </div>
     </div>
     ${is('admin', 'kassir') ? `<h4 class="font-black mt-4 mb-1 text-sm">💳 To‘lovlar</h4>${(pays || []).map(p => `<div class="text-sm py-1 border-b border-slate-100">${fmtDay(p.created_at)} · ${money(p.amount)} · ${p.days} kun · ${esc(p.status)}</div>`).join('') || '<div class="text-sm text-slate-400">—</div>'}
@@ -559,11 +563,56 @@ function parseQuestions(text) {
   const bad = qs.findIndex(q => q.o.length < 2 || q.a < 0);
   return { qs, bad };
 }
+const isBank = t => t?.kind === 'mix' || !!(t?.draw_mcq || t?.draw_text);
+const bankToText = qs => (qs || []).map((q, i) => `${i + 1}. ${q.q}\n= ${q.ans}`).join('\n\n');
+function parseBank(txt) {
+  const qs = []; let cur = null;
+  String(txt || '').split('\n').forEach(l => {
+    l = l.trim(); if (!l) return;
+    const a = /^=\s*(.+)$/.exec(l);
+    if (a && cur) { cur.ans = a[1].trim(); return; }
+    const q = /^\d+[.)]\s*(.+)$/.exec(l);
+    cur = { q: q ? q[1] : l, ans: '' }; qs.push(cur);
+  });
+  qs.forEach(x => { const t = x.ans.trim(); x.w = t.length <= 40 && t.split(/\s+/).length <= 4; });
+  return { qs, bad: qs.findIndex(x => !x.ans) };
+}
 const questionsToText = qs => (qs || []).map((q, i) => `${i + 1}. ${q.q}\n${q.o.map((o, j) => `${j === q.a ? '*' : ''}${LETTERS[j]}) ${o}`).join('\n')}`).join('\n\n');
+
+// 🛡 Test himoyasi: shubhali belgilar (avtomatik jazo emas — ustoz og'zaki tekshiradi)
+const GUARD_L = { leaves: ['📵', 'ilovadan chiqdi'], blurs: ['🪟', 'oynadan chalg‘idi'], pastes: ['📋', 'qo‘yishga urindi'], copies: ['✂️', 'nusxa olishga urindi'], dom: ['🧩', 'begona kengaytma sezildi'] };
+const guardList = f => {
+  f = f || {}; const out = [];
+  Object.entries(GUARD_L).forEach(([k, [i, l]]) => { if (f[k]) out.push(`${i} ${l}: <b>${f[k]}</b>${f[k + '_ms'] ? ` <span class="text-slate-400">(${Math.round(f[k + '_ms'] / 1000)} s)</span>` : ''}`); });
+  if (f.insert?.length) out.push(`⌨️ matn yozilmasdan paydo bo‘ldi: <b>${f.insert.map(x => x + 1).join(', ')}</b>-savol`);
+  if (f.fast?.length) out.push(`⚡ odamdan tez yozilgan: <b>${f.fast.map(x => x + 1).join(', ')}</b>-savol`);
+  if (f.penal?.length) out.push(`❌ chiqib ketgani uchun xato: <b>${f.penal.map(x => x + 1).join(', ')}</b>-savol`);
+  if (f.late?.length) out.push(`⏳ vaqtida javob bermadi: <b>${f.late.length}</b> ta savol`);
+  if (f.resumes) out.push(`🔁 testni qayta ochdi: <b>${f.resumes}</b>`);
+  return out;
+};
+const guardBadge = a => {
+  const n = a?.suspicious || 0;
+  if (!n && !guardList(a?.flags).length) return '';
+  const c = n >= 50 ? 'bg-rose-100 text-rose-700' : n >= 20 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600';
+  return `<button class="badge ${c}" title="Test himoyasi belgilari" onclick="event.stopPropagation();attemptGuard(${a.id})">🛡 ${n >= 50 ? 'shubhali' : n >= 20 ? 'diqqat' : 'belgi'} ${n}%</button>`;
+};
+window.attemptGuard = async id => {
+  const { data: a } = await sb.from('ka_attempts').select('id,pct,correct,total,qset,answers,suspicious,flags,duration_sec,member:ka_members(full_name),test:ka_tests(title,q_sec_mcq,q_sec_text)').eq('id', id).maybeSingle();
+  if (!a) return toast('Topilmadi', false);
+  const f = a.flags || {}, qs = a.qset || [], times = f.times || [];
+  const sus = new Set([...(f.insert || []), ...(f.fast || [])]);
+  modal(`<h2 class="font-serif text-2xl font-black">🛡 ${esc(a.member?.full_name || '')}</h2>
+    <div class="text-sm text-slate-500 mb-3">${esc(a.test?.title || '')} · ${a.correct ?? '—'}/${a.total} · ${a.pct ?? '—'}% · shubha darajasi <b>${a.suspicious || 0}%</b>${f.platform ? ` · 📱 ${esc(f.platform)}` : ''}</div>
+    <div class="card text-sm space-y-1">${guardList(f).map(x => `<div>${x}</div>`).join('') || '<div class="text-slate-400">Belgi yo‘q</div>'}</div>
+    <div class="text-xs rounded-xl bg-amber-50 text-amber-900 p-3 my-3">💡 Bu belgilar jazo emas — sabab bo‘lishi mumkin (qo‘ng‘iroq keldi, internet uzildi). Darsda shu o‘quvchidan 1–2 ta savolni <b>og‘zaki</b> so‘rang: haqiqatan bilsa — hammasi joyida.</div>
+    ${qs.length ? `<h4 class="font-black text-sm mb-1">Savollar bo‘yicha vaqt</h4><div class="max-h-80 overflow-auto"><table class="tbl text-xs"><thead><tr><th>#</th><th>Savol</th><th>Javob</th><th>Vaqt</th></tr></thead><tbody>
+      ${qs.map((q, i) => { const v = (a.answers || [])[i]; return `<tr class="${sus.has(i) || (f.penal || []).includes(i) ? 'bg-rose-50' : ''}"><td>${i + 1}</td><td>${esc(String(q.q).slice(0, 90))}</td><td>${v === null || v === undefined || v === '' ? '<span class="text-slate-400">—</span>' : q.t === 1 ? esc(String(v)) : esc(q.o?.[v] ?? '')}</td><td>${times[i] != null ? times[i] + ' s' : ''}</td></tr>`; }).join('')}</tbody></table></div>` : ''}`);
+};
 
 VIEWS.tests = async () => {
   const [{ data: tests }, { data: books }, { data: atts }] = await Promise.all([
-    sb.from('ka_tests').select('*').eq('kind', 'book').order('id', { ascending: false }),
+    sb.from('ka_tests').select('*').in('kind', ['book', 'mix']).order('id', { ascending: false }),
     sb.from('ka_books').select('id,title').order('title'),
     sb.from('ka_attempts').select('test_id,passed,status')
   ]);
@@ -576,7 +625,7 @@ VIEWS.tests = async () => {
   $('view').innerHTML = page('Kitob testlari', 'Kitobni o‘qigan a’zo botda test topshiradi; o‘tsa — audio taqriz yuboradi.', '<button class="btn btn-gold" onclick="editTest()">＋ Test qo‘shish</button>') + `
     <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>Test</th><th>Kitob</th><th>Savollar</th><th>O‘tish</th><th>Urinish</th><th>Topshirgan / o‘tgan</th><th>Holat</th><th></th></tr></thead><tbody>
     ${S.cache.tests.map(t => `<tr>
-      <td class="font-bold">${esc(t.title)}</td><td>${esc(bname(t.book_id))}</td><td>${(t.questions || []).length}</td><td>${t.pass_pct}%</td><td>${t.max_attempts}</td>
+      <td class="font-bold">${esc(t.title)}</td><td>${t.kind === 'mix' ? '🎲 barcha kitoblar bazasi' : esc(bname(t.book_id))}</td><td>${t.kind === 'mix' ? `<b>${t.draw_mcq || 0}🔘 + ${t.draw_text || 0}✍️</b>` : isBank(t) ? `<b>${t.draw_mcq || 0}🔘 + ${t.draw_text || 0}✍️</b><div class="text-xs text-slate-500">bazada ${(t.questions || []).length}</div>` : (t.questions || []).length}</td><td>${t.pass_pct}%${t.time_limit_min ? `<div class="text-xs text-slate-500">⏱ ${t.time_limit_min} daq.</div>` : ''}</td><td>${t.max_attempts}</td>
       <td>${st[t.id] ? `${st[t.id].n} / <b class="text-emerald-700">${st[t.id].p}</b>` : '0'}</td>
       <td>${t.active ? '<span class="badge bg-emerald-100 text-emerald-700">faol</span>' : '<span class="badge bg-slate-100">o‘chiq</span>'}</td>
       <td><button class="btn btn-soft btn-sm" onclick="editTest(${t.id})">✏️</button></td>
@@ -588,7 +637,7 @@ window.editTest = async (id, bookId, kind = 'book') => {
   if (!S.cache.bookList) { const { data } = await sb.from('ka_books').select('id,title').order('title'); S.cache.bookList = data || []; }
   const all = [...(S.cache.tests || []), ...(S.cache.contests || [])];
   const t = all.find(x => x.id === id) || { kind, title: '', book_id: bookId || null, questions: [], pass_pct: S.settings.rules?.passPct || 70, max_attempts: S.settings.rules?.maxAttempts || 3, time_limit_min: kind === 'contest' ? 30 : null, active: true, premium: false };
-  const contest = t.kind === 'contest';
+  const contest = t.kind === 'contest', mix = t.kind === 'mix';
   const local = v => (v ? new Date(new Date(v).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '');
   if (!id && bookId) { const b = S.cache.bookList.find(x => x.id === bookId); if (b) t.title = `«${b.title}» testi`; }
   modal(`
@@ -601,11 +650,28 @@ window.editTest = async (id, bookId, kind = 'book') => {
         <label class="f">Vaqt (daqiqa)<input id="t-time" type="number" class="inp" value="${t.time_limit_min || ''}"></label>
         <label class="f">Kitob (ixtiyoriy)<select id="t-book" class="inp"><option value="">— umumiy —</option>${S.cache.bookList.map(b => `<option value="${b.id}" ${b.id === t.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
         <label class="f sm:col-span-2">Tavsif<input id="t-desc" class="inp" value="${esc(t.description || '')}"></label>` : `
-        <label class="f sm:col-span-2">Kitob *<select id="t-book" class="inp">${S.cache.bookList.map(b => `<option value="${b.id}" ${b.id === t.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
+        ${mix ? '<div class="sm:col-span-2 text-sm rounded-xl bg-amber-50 text-amber-900 p-3">🎲 <b>Aralash test</b>: savollar barcha faol «Savollar bazasi» testlaridan olinadi. Ishlangan savollar kitobxonga qayta tushmaydi. Testdan birinchi marta o‘tganda reytingga +10 ball.</div>' : ''}
+        <label class="f sm:col-span-2 ${mix ? 'hidden' : ''}">Kitob *<select id="t-book" class="inp">${S.cache.bookList.map(b => `<option value="${b.id}" ${b.id === t.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
         <label class="f">O‘tish chegarasi (%)<input id="t-pass" type="number" class="inp" value="${t.pass_pct}"></label>
-        <label class="f">Urinishlar soni<input id="t-max" type="number" class="inp" value="${t.max_attempts}"></label>`}
-      <label class="f sm:col-span-2">Savollar <span class="font-normal text-slate-400">— har savoldan keyin variantlar; to‘g‘ri javob oldiga <b>*</b> qo‘ying</span>
-        <textarea id="t-qs" rows="14" class="inp font-mono text-xs" placeholder="1. Asar muallifi kim?&#10;A) Oybek&#10;*B) Abdulla Qodiriy&#10;C) Cho‘lpon&#10;D) Hamza">${esc(questionsToText(t.questions))}</textarea></label>
+        <label class="f">Urinishlar soni<input id="t-max" type="number" class="inp" value="${t.max_attempts}"></label>
+        <label class="f sm:col-span-2">⏱ Test vaqti (daqiqa) <span class="font-normal text-slate-400">— bo‘sh qoldirsangiz vaqt cheklanmaydi; tugasa test avtomatik yakunlanadi</span><input id="t-tlim" type="number" min="1" max="300" class="inp" value="${t.time_limit_min || ''}"></label>`}
+      ${contest ? '' : `<label class="f sm:col-span-2 ${mix ? 'hidden' : ''}">Turi<select id="t-mode" class="inp" onchange="testMode(this.value)">
+        <option value="fixed" ${isBank(t) ? '' : 'selected'}>Oddiy test — savollar va variantlarni o‘zingiz yozasiz</option>
+        <option value="bank" ${isBank(t) ? 'selected' : ''}>🎲 Savollar bazasi — har safar tasodifiy savollar, variantlar avtomatik</option></select></label>
+      <div id="t-bankf" class="sm:col-span-2 grid grid-cols-2 gap-3 ${isBank(t) ? '' : 'hidden'}">
+        <label class="f">🔘 Variantli savollar<input id="t-dm" type="number" class="inp" value="${t.draw_mcq ?? 20}"></label>
+        <label class="f">✍️ Yozma savollar<input id="t-dt" type="number" class="inp" value="${t.draw_text ?? 10}"></label>
+        <div class="col-span-2 text-xs rounded-xl bg-violet-50 text-violet-800 p-3">Har urinishda bazadan shuncha savol tasodifiy tanlanadi. 4 variantli savollarda noto‘g‘ri variantlar shu kitobning boshqa javoblaridan olinadi. Yozma savollar faqat qisqa javobli (≤ 4 so‘z) savollardan tanlanadi; tekshirishda katta-kichik harf, tutuq belgisi va kichik imlo xatolari kechiriladi.<br>🖼 <b>Rasmli savollar avtomatik:</b> javobi rasm bilan ko‘rsatsa bo‘ladigan narsa bo‘lsa (ot, fil, qilich, saroy, oltin, daryo, askar, tabib, olma… — 150 ga yaqin so‘z), ilovadagi aralash testda bunday savol 4 ta rasm-variant bilan beriladi.</div>
+      </div>`}
+      <label class="f sm:col-span-2 ${mix ? 'hidden' : ''}"><span id="t-qlab">${isBank(t) ? 'Savollar bazasi <span class="font-normal text-slate-400">— savol, keyingi qatorda <b>=</b> bilan javob</span>' : 'Savollar <span class="font-normal text-slate-400">— har savoldan keyin variantlar; to‘g‘ri javob oldiga <b>*</b> qo‘ying</span>'}</span>
+        <textarea id="t-qs" rows="14" class="inp font-mono text-xs" placeholder="${isBank(t) ? '1. Sizif qayerini jarohatlab oldi?&#10;= Oyog‘ini' : '1. Asar muallifi kim?&#10;A) Oybek&#10;*B) Abdulla Qodiriy&#10;C) Cho‘lpon&#10;D) Hamza'}">${esc(isBank(t) ? bankToText(t.questions) : questionsToText(t.questions))}</textarea></label>
+    </div>
+    <div class="mt-3 rounded-xl bg-sky-50 p-3 grid grid-cols-2 sm:grid-cols-3 gap-3 items-end text-sm">
+      <div class="col-span-2 sm:col-span-3 font-black text-sky-900">🛡 Halol test himoyasi <span class="font-normal text-xs text-sky-800">— AI va boshqalardan ko‘chirishni qiyinlashtiradi</span></div>
+      <label class="f">⏳ Variantli savolga (soniya)<input id="t-qm" type="number" min="0" max="600" class="inp" value="${t.q_sec_mcq ?? 30}"></label>
+      <label class="f">⏳ Yozma savolga (soniya)<input id="t-qt" type="number" min="0" max="900" class="inp" value="${t.q_sec_text ?? 90}"></label>
+      <label class="flex items-center gap-2 col-span-2 sm:col-span-1"><input type="checkbox" id="t-guard" ${t.guard !== false ? 'checked' : ''}> Ilovadan chiqish, nusxa, kengaytmani nazorat qilish</label>
+      <div class="col-span-2 sm:col-span-3 text-xs text-sky-800">0 — savolga vaqt cheklanmaydi. Botda savol xabarlarini nusxalash va forward qilish doim yopiq. Ilovada: savol matni rasm bo‘lib chiqadi, 1-chiqish ogohlantirish, keyingisida joriy savol xato bo‘ladi. Shubhali urinishlar natijalarda 🛡 belgisi bilan ko‘rinadi — darsda og‘zaki so‘rab tekshiring.</div>
     </div>
     <div class="flex gap-4 mt-3 text-sm">
       <label class="flex items-center gap-2"><input type="checkbox" id="t-active" ${t.active ? 'checked' : ''}> Faol</label>
@@ -618,18 +684,39 @@ window.editTest = async (id, bookId, kind = 'book') => {
       ${id && is('admin') ? `<button class="btn btn-red" onclick="deleteTest(${id})">🗑</button>` : ''}
     </div>`);
 };
+window.testMode = v => {
+  const b = v === 'bank';
+  $('t-bankf').classList.toggle('hidden', !b);
+  $('t-qlab').innerHTML = b ? 'Savollar bazasi <span class="font-normal text-slate-400">— savol, keyingi qatorda <b>=</b> bilan javob</span>' : 'Savollar <span class="font-normal text-slate-400">— har savoldan keyin variantlar; to‘g‘ri javob oldiga <b>*</b> qo‘ying</span>';
+};
+const bankMode = () => $('t-mode')?.value === 'bank';
 window.checkQs = () => {
+  if (bankMode()) {
+    const { qs, bad } = parseBank($('t-qs').value);
+    const w = qs.filter(x => x.w).length;
+    $('t-check').innerHTML = bad >= 0 ? `<span class="text-rose-600 font-bold">⚠️ ${bad + 1}-savolda javob (= bilan boshlanadigan qator) yo‘q.</span>` : `<span class="text-emerald-700 font-bold">✅ Bazada ${qs.length} ta savol, shundan ${w} tasi yozma javobga mos.</span>`;
+    return bad < 0 && qs.length >= 4 ? qs : null;
+  }
   const { qs, bad } = parseQuestions($('t-qs').value);
   $('t-check').innerHTML = bad >= 0 ? `<span class="text-rose-600 font-bold">⚠️ ${bad + 1}-savolda kamida 2 variant va bitta * belgili to‘g‘ri javob bo‘lishi kerak.</span>` : `<span class="text-emerald-700 font-bold">✅ ${qs.length} ta savol to‘g‘ri.</span>`;
   return bad < 0 && qs.length ? qs : null;
 };
+const guardRow = () => ({ q_sec_mcq: Math.max(0, Number($('t-qm').value) || 0) || null, q_sec_text: Math.max(0, Number($('t-qt').value) || 0) || null, guard: $('t-guard').checked });
 window.saveTest = async (id, kind) => {
+  if (kind === 'mix') {
+    const row = { ...guardRow(), title: $('t-title').value.trim(), active: $('t-active').checked, premium: $('t-premium').checked, pass_pct: Number($('t-pass').value) || 70,
+      max_attempts: Math.min(20, Number($('t-max').value) || 20), time_limit_min: Number($('t-tlim').value) || null, draw_mcq: Math.max(0, Number($('t-dm').value) || 0), draw_text: Math.max(0, Number($('t-dt').value) || 0) };
+    if (!row.title) return toast('Nomini kiriting', false);
+    const { error } = await sb.from('ka_tests').update(row).eq('id', id);
+    if (chk(error, 'Saqlandi')) { closeModal(); render(); }
+    return;
+  }
   const qs = checkQs();
   if (!qs) return toast('Savollarni tekshiring', false);
-  if (qs.some(q => q.o.length > 6)) return toast('Ko‘pi bilan 6 ta variant', false);
+  if (!bankMode() && qs.some(q => q.o.length > 6)) return toast('Ko‘pi bilan 6 ta variant', false);
   const title = $('t-title').value.trim();
   if (!title) return toast('Nomini kiriting', false);
-  const row = { kind, title, questions: qs, active: $('t-active').checked, premium: $('t-premium').checked, book_id: Number($('t-book').value) || null };
+  const row = { ...guardRow(), kind, title, questions: qs, active: $('t-active').checked, premium: $('t-premium').checked, book_id: Number($('t-book').value) || null };
   if (kind === 'contest') {
     Object.assign(row, {
       description: $('t-desc').value.trim() || null, time_limit_min: Number($('t-time').value) || null, max_attempts: 1, pass_pct: 0,
@@ -640,7 +727,11 @@ window.saveTest = async (id, kind) => {
     if (!id) row.announced = new Date(row.opens_at) < new Date(Date.now() - 3600_000);
   } else {
     if (!row.book_id) return toast('Kitobni tanlang', false);
-    Object.assign(row, { pass_pct: Number($('t-pass').value) || 70, max_attempts: Number($('t-max').value) || 3 });
+    Object.assign(row, { pass_pct: Number($('t-pass').value) || 70, max_attempts: Number($('t-max').value) || 3, time_limit_min: Number($('t-tlim').value) || null });
+    if (bankMode()) {
+      Object.assign(row, { draw_mcq: Math.max(0, Number($('t-dm').value) || 0), draw_text: Math.max(0, Number($('t-dt').value) || 0) });
+      if (!row.draw_mcq && !row.draw_text) return toast('Savollar sonini kiriting', false);
+    } else Object.assign(row, { draw_mcq: null, draw_text: null });
   }
   const { error } = id ? await sb.from('ka_tests').update(row).eq('id', id) : await sb.from('ka_tests').insert(row);
   if (chk(error, 'Saqlandi')) { closeModal(); render(); }
@@ -879,7 +970,10 @@ function openRoom(join, w) {
   try { localStorage.setItem('ka-meet-join', JSON.stringify(join)); } catch (e) { /* */ }
   if (w) w.location.href = 'meet.html'; else location.href = 'meet.html';
 }
+let lessonBusy = false; // dars tugmalari ikki marta bosilmasin
 window.startLesson = async id => {
+  if (lessonBusy) return;
+  lessonBusy = true; setTimeout(() => { lessonBusy = false; }, 5000);
   const w = preOpen();
   toast('Dars xonasi ochilmoqda…');
   const r = await meetFn('token', { meetingId: id });
@@ -895,16 +989,19 @@ window.newLesson = () => {
     <div class="space-y-3">
       <label class="f">Mavzu<input id="nl-title" class="inp" value="Tezkor dars — ${new Date().toLocaleDateString('uz-UZ')}"></label>
       <label class="f">Guruh<select id="nl-group" class="inp"><option value="">🌍 Ochiq dars — barcha a’zolarga</option>${groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></label>
-      <div class="flex gap-4 text-sm"><label class="flex items-center gap-2"><input type="checkbox" id="nl-lobby" checked> 🚪 Kutish xonasi</label><label class="flex items-center gap-2"><input type="checkbox" id="nl-record"> ⏺ Yozib olish</label></div>
+      <div class="flex gap-4 text-sm"><label class="flex items-center gap-2"><input type="checkbox" id="nl-lobby"> 🚪 Kutish xonasi</label><label class="flex items-center gap-2"><input type="checkbox" id="nl-record"> ⏺ Yozib olish</label></div>
       <button class="btn btn-gold w-full justify-center py-3 text-base" onclick="instantLesson()">🎥 Darsni boshlash</button>
     </div>`);
   if (!groups.length) sb.from('ka_groups').select('id,name').eq('active', true).order('id').then(({ data }) => { S.cache.groups = data || []; const sel = $('nl-group'); if (sel) sel.innerHTML += (data || []).map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join(''); });
 };
 window.instantLesson = async () => {
+  if (lessonBusy) return; // ikki marta bosilsa ikkita xona ochilmasin
+  lessonBusy = true; setTimeout(() => { lessonBusy = false; }, 8000);
+  document.querySelectorAll('[onclick="instantLesson()"]').forEach(b => { b.disabled = true; b.textContent = '⏳ Dars ochilmoqda…'; });
   const groupId = Number($('nl-group').value) || null;
   const w = preOpen();
   const r = await meetFn('instant', { title: $('nl-title').value.trim(), groupId, lobby: $('nl-lobby').checked, record: $('nl-record').checked });
-  if (!r.ok) { w?.close(); return toast(r.error, false); }
+  if (!r.ok) { lessonBusy = false; document.querySelectorAll('[onclick="instantLesson()"]').forEach(b => { b.disabled = false; b.textContent = '🎥 Darsni boshlash'; }); w?.close(); return toast(r.error, false); }
   closeModal();
   if (groupId) fn('meeting_notify', { id: r.meeting.id });
   openRoom(r, w);
@@ -1555,9 +1652,9 @@ VIEWS.contests = async () => {
 window.contestResults = async id => {
   const box = $(`cr-${id}`);
   if (box.innerHTML) { box.innerHTML = ''; return; }
-  const { data } = await sb.from('ka_attempts').select('correct,total,pct,duration_sec,status,member:ka_members(full_name,city)').eq('test_id', id).order('correct', { ascending: false }).order('duration_sec');
+  const { data } = await sb.from('ka_attempts').select('id,correct,total,pct,duration_sec,status,suspicious,flags,member:ka_members(full_name,city)').eq('test_id', id).order('correct', { ascending: false }).order('duration_sec');
   box.innerHTML = `<table class="tbl mt-3"><thead><tr><th>#</th><th>A’zo</th><th>To‘g‘ri</th><th>%</th><th>Vaqt</th></tr></thead><tbody>
-    ${(data || []).filter(a => a.status === 'done').map((a, i) => `<tr><td class="font-black">${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${esc(a.member?.full_name)} <span class="text-xs text-slate-400">${esc(a.member?.city || '')}</span></td><td>${a.correct}/${a.total}</td><td>${a.pct}%</td><td>${a.duration_sec ? `${Math.floor(a.duration_sec / 60)}:${String(a.duration_sec % 60).padStart(2, '0')}` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="text-slate-400">Hali qatnashchi yo‘q</td></tr>'}
+    ${(data || []).filter(a => a.status === 'done').map((a, i) => `<tr><td class="font-black">${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${esc(a.member?.full_name)} <span class="text-xs text-slate-400">${esc(a.member?.city || '')}</span> ${guardBadge(a)}</td><td>${a.correct}/${a.total}</td><td>${a.pct}%</td><td>${a.duration_sec ? `${Math.floor(a.duration_sec / 60)}:${String(a.duration_sec % 60).padStart(2, '0')}` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="text-slate-400">Hali qatnashchi yo‘q</td></tr>'}
   </tbody></table>`;
 };
 window.publishContest = async (id, again) => {
@@ -3226,6 +3323,505 @@ window.exportFin = async () => {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(S.cache.fin.map(r => ({ Tanlov: r.c.title, Holat: r.c.status, Oilalar: r.e.length, "Yig‘ildi": r.f.collected, Tashkiliy: r.f.org, "Jamg‘arma": r.f.fund, '1-o‘rin': r.f.prizes[0], '2-o‘rin': r.f.prizes[1], '3-o‘rin': r.f.prizes[2], "To‘langan": r.paid }))), 'Moliya');
   XLSX.writeFile(wb, 'Moliya_hisoboti.xlsx');
 };
+
+// =========================================================
+// 💬 CHATLAR — Telegram uslubidagi messenger: guruh chatlari va kitobxon bilan shaxsiy yozishma
+// (kitobxonga xabar bot orqali boradi, javobi botdan shu yerga qaytadi), rasm, fayl, ovozli xabar,
+// javob berish, video qo'ng'iroq. Telefonda ro'yxat → to'liq ekran suhbat; kompyuterda ikki panel.
+// =========================================================
+const CH = { list: [], open: null, filter: 'all', q: '', msgs: [], byId: {}, reply: null, rec: null, pushed: false, oldest: 0, more: true, loading: false, unreadBelow: 0 };
+const WIDE = () => matchMedia('(min-width: 1024px)').matches;
+const AVC = ['#7c3aed', '#db2777', '#f97316', '#0ea5e9', '#10b981', '#6366f1', '#e11d48', '#0d9488'];
+const avColor = k => AVC[Math.abs(String(k).split('').reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7)) % AVC.length];
+const initials = s => String(s || '?').replace(/[«»"']/g, '').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || '?';
+const avatar = (key, name, cls = '') => `<div class="mx-av ${cls}" style="background:linear-gradient(135deg,${avColor(key)},${avColor(key + 'x')})">${esc(initials(name))}</div>`;
+const KIND_TXT = { image: '🖼 Rasm', voice: '🎙 Ovozli xabar', file: '📎 Fayl', call: '📹 Video qo‘ng‘iroq' };
+const snippet = m => m.deleted ? 'Xabar o‘chirildi' : (m.kind && m.kind !== 'text' ? (m.kind === 'file' && m.file_name ? '📎 ' + m.file_name : KIND_TXT[m.kind]) + (m.text && m.kind !== 'call' ? ' · ' + m.text : '') : m.text || '');
+const fsize = n => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+const mmss = s => `${Math.floor((s || 0) / 60)}:${String(Math.floor((s || 0) % 60)).padStart(2, '0')}`;
+function listTime(iso) {
+  if (!iso || iso.startsWith('1970')) return '';
+  const d = new Date(iso), now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (d.getTime() >= t0) return hm(d);
+  if (d.getTime() >= t0 - 86400000) return 'Kecha';
+  if (d.getTime() >= t0 - 6 * 86400000) return ['Ya', 'Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh'][d.getDay()];
+  return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+function dayLabel(iso) {
+  const d = new Date(iso), now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (d.getTime() >= t0) return 'Bugun';
+  if (d.getTime() >= t0 - 86400000) return 'Kecha';
+  return dayMon(d) + (d.getFullYear() !== now.getFullYear() ? ' ' + d.getFullYear() : '');
+}
+
+VIEWS.chats = async () => {
+  const canDm = is('admin', 'moderator');
+  $('view').innerHTML = `<div class="mx ${CH.open ? 'open' : ''}" id="mx">
+    <section class="mx-list">
+      <div class="mx-lh"><h1 class="font-serif text-3xl font-black">Chatlar</h1>
+        ${canDm ? '<button class="mx-new" onclick="chatNew()" title="Kitobxonga yozish">✏️ Yangi</button>' : ''}</div>
+      <input id="mx-q" class="mx-search" placeholder="🔎 Qidirish" value="${esc(CH.q)}" oninput="CH.q=this.value;chatListRender()">
+      <div class="mx-chips">${[['all', 'Hammasi'], ['g', '👥 Guruhlar'], ...(canDm ? [['d', '👤 Shaxsiy']] : []), ['u', '🔵 O‘qilmagan']].map(([k, l]) =>
+        `<button class="${CH.filter === k ? 'on' : ''}" onclick="CH.filter='${k}';chatListRender();this.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===this))">${l}</button>`).join('')}</div>
+      <div id="mx-items" class="mx-items"><div class="mx-empty">⏳ Yuklanmoqda…</div></div>
+    </section>
+    <section class="mx-conv" id="mx-conv"><div class="mx-ph"><div class="text-5xl mb-2">💬</div>Suhbatni tanlang<div class="text-xs mt-1 opacity-70">Kitobxonlar Telegram bot orqali yozadi — javoblaringiz ularga botda boradi</div></div></section>
+  </div>`;
+  document.body.classList.add('mx-on');
+  await chatLoad();
+  const want = S.chatWant; S.chatWant = null;
+  if (want) chatOpen(want);
+  else if (CH.open) { const k = CH.open.key; CH.open = null; chatOpen(k, true); }
+};
+
+async function chatLoad() {
+  const { data, error } = await sb.rpc('ka_chat_list');
+  if (error) { const el = $('mx-items'); if (el) el.innerHTML = `<div class="mx-empty">⚠️ ${esc(error.message)}</div>`; return; }
+  CH.list = (data || []).map(x => ({ ...x, unread: Number(x.unread) || 0 }));
+  chatListRender();
+  chatBadge();
+}
+function chatListRender() {
+  const box = $('mx-items'); if (!box) return;
+  const q = CH.q.trim().toLowerCase();
+  const rows = CH.list.filter(c => (CH.filter === 'all' || (CH.filter === 'u' ? c.unread > 0 : c.chat.startsWith(CH.filter + ':'))) && (!q || (c.title || '').toLowerCase().includes(q)))
+    .sort((a, b) => (b.live_meeting ? 1 : 0) - (a.live_meeting ? 1 : 0) || String(b.last_at || '').localeCompare(String(a.last_at || '')));
+  box.innerHTML = rows.map(c => {
+    const prev = c.last_id ? `${c.last_mine ? '<b>Siz:</b> ' : c.chat.startsWith('g:') && c.last_author ? `<b>${esc(String(c.last_author).split(' ')[0])}:</b> ` : ''}${esc(snippet({ kind: c.last_kind, text: c.last_text }))}` : '<i>Hali xabar yo‘q</i>';
+    return `<button class="mx-item ${CH.open?.key === c.chat ? 'on' : ''}" onclick="chatOpen('${c.chat}')">
+      <div class="relative">${avatar(c.chat, c.title)}${c.live_meeting ? '<span class="mx-live" title="Jonli dars">📹</span>' : ''}${c.chat.startsWith('d:') ? '<span class="mx-tg" title="Telegram orqali">✈</span>' : ''}</div>
+      <div class="mx-it"><div class="mx-r1"><b>${esc(c.title)}</b><span class="${c.unread ? 'hot' : ''}">${listTime(c.last_at)}</span></div>
+        <div class="mx-r2"><span>${c.live_meeting ? '<em class="mx-livetxt">● Jonli video dars</em>' : prev}</span>${c.unread ? `<em class="mx-badge">${c.unread > 99 ? '99+' : c.unread}</em>` : ''}</div></div>
+    </button>`;
+  }).join('') || `<div class="mx-empty">${q ? 'Hech narsa topilmadi' : CH.filter === 'u' ? '🎉 Hammasi o‘qilgan' : CH.filter === 'd' ? 'Shaxsiy yozishmalar hali yo‘q.<br>«✏️ Yangi» tugmasi bilan kitobxonga yozing — xabar unga Telegram botda boradi.' : 'Chatlar yo‘q'}</div>`;
+}
+function chatBadge() {
+  const n = CH.list.reduce((s, c) => s + (c.unread || 0), 0);
+  if ((badges.tab_chats || 0) !== n) { badges.tab_chats = n; buildNav(); }
+}
+async function chatUnread() { if (!is('admin', 'moderator')) return; const { data } = await sb.rpc('ka_chat_list'); if (data) { CH.list = data.map(x => ({ ...x, unread: Number(x.unread) || 0 })); chatBadge(); } }
+
+window.chatOpen = async (key, keepHistory) => {
+  if (S.view !== 'chats') { S.chatWant = key; return go('chats'); }
+  chatRecCancel();
+  const [kind, idS] = key.split(':'); const id = Number(idS);
+  let it = CH.list.find(c => c.chat === key);
+  if (!it && kind === 'd') {
+    const { data: mb } = await sb.from('ka_members').select('id,full_name').eq('id', id).maybeSingle();
+    it = { chat: key, ref_id: id, title: mb?.full_name || 'Kitobxon', unread: 0, can_write: is('admin', 'moderator'), last_at: null };
+    CH.list.unshift(it);
+  }
+  if (!it) return toast('Chat topilmadi', false);
+  CH.open = { key, kind, id, title: it.title, can: !!it.can_write, live: it.live_meeting || null, member: null };
+  CH.msgs = []; CH.byId = {}; CH.reply = null; CH.oldest = 0; CH.more = true; CH.unreadBelow = 0;
+  $('mx').classList.add('open'); document.body.classList.add('mx-open');
+  document.querySelectorAll('.mx-item').forEach(b => b.classList.toggle('on', (b.getAttribute('onclick') || '').includes(`'${key}'`)));
+  if (!WIDE() && !keepHistory && !CH.pushed) { history.pushState({ mx: 1 }, ''); CH.pushed = true; }
+  $('mx-conv').innerHTML = `
+    <header class="mx-ch">
+      <button class="mx-back" onclick="chatClose()" aria-label="Orqaga">‹</button>
+      ${avatar(key, it.title, 'sm')}
+      <div class="mx-ct" onclick="chatInfo()"><b>${esc(it.title)}</b><span id="mx-sub">${kind === 'g' ? `${it.members ?? 0} a’zo` : 'Telegram orqali'}</span></div>
+      ${it.can_write ? `<button class="mx-ib ${CH.open.live ? 'live' : ''}" id="mx-callbtn" onclick="chatCall()" title="Video qo‘ng‘iroq">📹</button>` : ''}
+      <button class="mx-ib" onclick="chatInfo()" title="Ma’lumot">ⓘ</button>
+    </header>
+    <div class="mx-msgs" id="mx-msgs" onscroll="chatScroll()"><div class="mx-empty">⏳</div></div>
+    <button class="mx-down hidden" id="mx-down" onclick="chatToBottom(true)">⌄<em id="mx-down-n" class="hidden"></em></button>
+    <div id="mx-replybar" class="mx-replybar hidden"></div>
+    ${it.can_write ? `
+    <div id="mx-recbar" class="mx-recbar hidden"><span class="mx-dot"></span><b id="mx-rectime">0:00</b><span class="flex-1 text-sm opacity-70">Yozilmoqda…</span>
+      <button type="button" class="mx-ib" onclick="chatRecCancel()" title="Bekor qilish">🗑</button><button type="button" class="mx-send" onclick="chatRecStop(true)" title="Yuborish">➤</button></div>
+    <form class="mx-comp" id="mx-comp" onsubmit="chatSend(event)">
+      <button type="button" class="mx-ib" onclick="$('mx-file').click()" title="Rasm yoki fayl">📎</button>
+      <input type="file" id="mx-file" class="hidden" onchange="chatFile(this)">
+      <textarea id="mx-inp" rows="1" maxlength="4000" placeholder="Xabar yozing…" oninput="chatGrow(this)" onkeydown="chatKey(event)"></textarea>
+      <button type="button" class="mx-send" id="mx-act" onclick="chatAct()" title="Ovozli xabar">🎤</button>
+    </form>` : `<div class="mx-ro">👀 Faqat guruh ustozi va admin yoza oladi</div>`}`;
+  if (kind === 'd') {
+    sb.from('ka_members').select('id,full_name,tg_username,phone,city,chat_id').eq('id', id).maybeSingle().then(({ data }) => {
+      if (!data || CH.open?.key !== key) return;
+      CH.open.member = data;
+      $('mx-sub').textContent = data.chat_id ? `Telegram${data.tg_username ? ' · @' + data.tg_username : ''}${data.city ? ' · ' + data.city : ''}` : '⚠️ Botni ishga tushirmagan — xabar yetib bormaydi';
+    });
+  } else if (CH.open.live) $('mx-sub').textContent = `${it.members ?? 0} a’zo · 🔴 jonli dars`;
+  await chatFetch();
+  chatRead();
+  if (WIDE()) $('mx-inp')?.focus();
+};
+window.chatClose = fromPop => {
+  if (!fromPop && CH.pushed) { history.back(); return; }
+  CH.pushed = false;
+  chatRecCancel();
+  CH.open = null;
+  $('mx')?.classList.remove('open'); document.body.classList.remove('mx-open');
+  document.querySelectorAll('.mx-item.on').forEach(b => b.classList.remove('on'));
+  if (WIDE() && $('mx-conv')) $('mx-conv').innerHTML = '<div class="mx-ph"><div class="text-5xl mb-2">💬</div>Suhbatni tanlang</div>';
+  chatListRender();
+};
+addEventListener('popstate', () => {
+  if ($('mx-viewer')) { $('mx-viewer').remove(); return; }
+  if (CH.pushed) return chatClose(true);
+  // Android "orqaga": oldingi bo'limga qaytish
+  const v = location.hash.slice(1);
+  if (v && VIEWS[v] && v !== S.view) go(v);
+});
+
+function chatQuery() {
+  const q = sb.from('ka_messages').select('*');
+  return CH.open.kind === 'g' ? q.eq('group_id', CH.open.id) : q.eq('dm_member_id', CH.open.id);
+}
+async function chatFetch(older = false) {
+  if (!CH.open || CH.loading || (older && !CH.more)) return;
+  CH.loading = true;
+  const key = CH.open.key;
+  let q = chatQuery().order('id', { ascending: false }).limit(60);
+  if (older && CH.oldest) q = q.lt('id', CH.oldest);
+  const { data, error } = await q;
+  CH.loading = false;
+  if (CH.open?.key !== key) return;
+  const box = $('mx-msgs');
+  if (error) { box.innerHTML = `<div class="mx-empty">⚠️ ${esc(error.message)}</div>`; return; }
+  const rows = (data || []).filter(r => (CH.open.kind === 'g' ? r.group_id === CH.open.id : r.dm_member_id === CH.open.id)).reverse();
+  if (rows.length < 60) CH.more = false;
+  rows.forEach(r => { CH.byId[r.id] = r; });
+  if (rows.length) CH.oldest = rows[0].id;
+  if (older) {
+    const h = box.scrollHeight;
+    CH.msgs = [...rows, ...CH.msgs];
+    chatRenderAll(); box.scrollTop = box.scrollHeight - h;
+  } else {
+    CH.msgs = rows;
+    chatRenderAll(); chatToBottom();
+  }
+}
+function chatRenderAll() {
+  const box = $('mx-msgs'); if (!box) return;
+  let day = '';
+  box.innerHTML = (CH.more ? '' : `<div class="mx-sys">${CH.open.kind === 'g' ? '👥 Guruh chati. Kitobxonlar Mini App orqali yozadi.' : '🔒 Shaxsiy yozishma. Xabarlaringiz kitobxonga Telegram botda boradi, u javob yozsa shu yerda ko‘rasiz.'}</div>`) +
+    CH.msgs.map(m => { const d = dayLabel(m.created_at); const chip = d !== day ? `<div class="mx-day"><span>${d}</span></div>` : ''; day = d; return chip + chatBubble(m); }).join('') ||
+    '<div class="mx-empty">Hali xabar yo‘q — birinchi bo‘lib yozing ✍️</div>';
+  CH.lastDay = day;
+}
+function chatBubble(m) {
+  const mine = !!m.staff_id && m.staff_id === S.me.id;
+  const rp = m.reply_to ? CH.byId[m.reply_to] : null;
+  const showAuthor = !mine && (CH.open.kind === 'g' || m.staff_id);
+  const t = m.text ? esc(m.text).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>') : '';
+  const u = /^https:\/\//.test(m.file_url || '') ? esc(m.file_url) : '';
+  let body;
+  if (m.deleted) body = '<i class="opacity-60">🚫 Xabar o‘chirildi</i>';
+  else if (m.kind === 'image' && u) body = `<img class="mx-img" src="${u}" loading="lazy" alt="" onclick="chatView('${u}')">${t ? `<div class="mx-tx">${t}</div>` : ''}`;
+  else if (m.kind === 'voice' && u) body = `<div class="mx-voice"><button type="button" onclick="chatPlay(this,'${u}')">▶</button><div class="mx-wave"><i></i></div><span>${mmss(m.duration_sec)}</span></div>${t ? `<div class="mx-tx">${t}</div>` : ''}`;
+  else if (m.kind === 'file' && u) body = `<a class="mx-file" href="${u}" target="_blank" rel="noopener"><span>📄</span><div><b>${esc(m.file_name || 'Fayl')}</b><small>${fsize(m.file_size)}</small></div></a>${t ? `<div class="mx-tx">${t}</div>` : ''}`;
+  else if (m.kind === 'call') {
+    const live = m.meeting_id && CH.open.live === m.meeting_id;
+    body = `<div class="mx-call"><span>📹</span><div><b>${esc(m.text || 'Video qo‘ng‘iroq')}</b><small>${live ? '🔴 Hozir davom etmoqda' : 'Video dars'}</small></div></div>${live ? `<button class="mx-join" onclick="startLesson(${m.meeting_id})">Qo‘shilish</button>` : ''}`;
+  } else body = `<div class="mx-tx">${t}</div>`;
+  const tick = mine ? (m.dm_member_id ? (m.delivered === false ? '<b class="mx-warn" title="Yetkazilmadi">!</b>' : m.delivered ? '✓✓' : '✓') : '✓✓') : '';
+  return `<div class="mx-row ${mine ? 'me' : ''}" id="mx${m.id}" data-id="${m.id}">
+    <div class="mx-b ${m.kind || 'text'} ${m.deleted ? 'del' : ''}">
+      ${showAuthor ? `<div class="mx-au" style="color:${avColor(m.member_id ? 'm' + m.member_id : 's' + m.staff_id)}">${m.staff_id ? '🎓 ' : ''}${esc(m.author_name)}</div>` : ''}
+      ${rp ? `<div class="mx-q" onclick="chatJump(${rp.id})"><b>${esc(rp.author_name)}</b><span>${esc(snippet(rp)).slice(0, 90)}</span></div>` : ''}
+      ${body}<span class="mx-meta">${m.edited_at ? 'tahr. ' : ''}${hm(new Date(m.created_at))} ${tick}</span>
+    </div></div>`;
+}
+function chatAddRow(m) {
+  if (!CH.open || CH.byId[m.id] && $(`mx${m.id}`)) return;
+  const box = $('mx-msgs'); if (!box) return;
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+  CH.byId[m.id] = m; CH.msgs.push(m);
+  box.querySelector(':scope > .mx-empty')?.remove();
+  const d = dayLabel(m.created_at);
+  if (d !== CH.lastDay) { box.insertAdjacentHTML('beforeend', `<div class="mx-day"><span>${d}</span></div>`); CH.lastDay = d; }
+  box.insertAdjacentHTML('beforeend', chatBubble(m));
+  const mine = m.staff_id === S.me.id;
+  if (mine || nearBottom) chatToBottom(true);
+  else { CH.unreadBelow++; const n = $('mx-down-n'); if (n) { n.textContent = CH.unreadBelow; n.classList.remove('hidden'); } }
+}
+window.chatToBottom = smooth => { const box = $('mx-msgs'); if (!box) return; box.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); CH.unreadBelow = 0; $('mx-down-n')?.classList.add('hidden'); };
+window.chatScroll = () => {
+  const box = $('mx-msgs'); if (!box) return;
+  const far = box.scrollHeight - box.scrollTop - box.clientHeight > 300;
+  $('mx-down')?.classList.toggle('hidden', !far);
+  if (!far) { CH.unreadBelow = 0; $('mx-down-n')?.classList.add('hidden'); }
+  if (box.scrollTop < 80 && CH.more && !CH.loading) chatFetch(true);
+};
+window.chatJump = id => { const el = $(`mx${id}`); if (!el) return toast('Bu xabar yuqoriroqda — tepaga suring', false); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1400); };
+
+let readT = null;
+function chatRead() {
+  if (!CH.open || document.hidden) return;
+  const it = CH.list.find(c => c.chat === CH.open.key);
+  if (it && it.unread) { it.unread = 0; chatListRender(); chatBadge(); }
+  const last = CH.msgs.length ? CH.msgs[CH.msgs.length - 1].id : 0;
+  if (!last || window.KA_DEMO) return;
+  clearTimeout(readT);
+  const chat = CH.open.key;
+  readT = setTimeout(() => sb.from('ka_chat_reads').upsert({ staff_id: S.me.id, chat, last_id: last, updated_at: new Date().toISOString() }).then(() => {}), 600);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.view === 'chats') chatRead(); });
+
+// Realtime: barcha chatlar (ro'yxat, o'qilmaganlar, ochiq suhbat)
+function chatRealtime(p) {
+  const m = p.new; if (!m || !m.id) return;
+  const key = m.group_id ? 'g:' + m.group_id : 'd:' + m.dm_member_id;
+  const isOpen = CH.open?.key === key && S.view === 'chats';
+  if (p.eventType === 'UPDATE') {
+    if (CH.byId[m.id]) { CH.byId[m.id] = m; const i = CH.msgs.findIndex(x => x.id === m.id); if (i >= 0) CH.msgs[i] = m; const el = $(`mx${m.id}`); if (el && isOpen) el.outerHTML = chatBubble(m); }
+    return;
+  }
+  if (p.eventType !== 'INSERT') return;
+  const mine = m.staff_id === S.me?.id;
+  const it = CH.list.find(c => c.chat === key);
+  if (it) {
+    Object.assign(it, { last_id: m.id, last_text: m.text, last_kind: m.kind, last_author: m.author_name, last_mine: mine, last_at: m.created_at });
+    if (!mine && !(isOpen && !document.hidden)) it.unread = (it.unread || 0) + 1;
+    if (m.kind === 'call' && m.meeting_id) it.live_meeting = m.meeting_id;
+  } else { clearTimeout(window._chl); window._chl = setTimeout(() => S.view === 'chats' ? chatLoad() : chatUnread(), 500); }
+  if (isOpen) {
+    if (m.kind === 'call' && m.meeting_id) { CH.open.live = m.meeting_id; $('mx-callbtn')?.classList.add('live'); }
+    chatAddRow(m); chatRead();
+  }
+  if (S.view === 'chats') chatListRender();
+  chatBadge();
+  if (!mine && !isOpen) {
+    toast(`💬 ${m.author_name}: ${snippet(m).slice(0, 60)}`);
+    try { navigator.vibrate?.(40); } catch (e) { /* */ }
+  }
+}
+
+// ---- Yozish
+window.chatGrow = el => { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 140) + 'px'; const a = $('mx-act'); if (a) { const has = !!el.value.trim(); a.textContent = has ? '➤' : '🎤'; a.title = has ? 'Yuborish' : 'Ovozli xabar'; } };
+window.chatKey = e => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); chatSend(e); } };
+window.chatAct = () => { const v = $('mx-inp')?.value.trim(); if (v) chatSend(); else chatRecStart(); };
+window.chatSend = async e => {
+  e?.preventDefault?.();
+  const inp = $('mx-inp'); if (!inp || !CH.open) return;
+  const text = inp.value.trim(); if (!text) return;
+  inp.value = ''; chatGrow(inp);
+  const ok = await chatPost({ kind: 'text', text });
+  if (!ok) { inp.value = text; chatGrow(inp); }
+  inp.focus();
+};
+async function chatPost(msg) {
+  const o = CH.open; if (!o) return false;
+  const replyTo = CH.reply?.id || null;
+  chatReplyClear();
+  if (window.KA_DEMO) {
+    chatAddRow({ id: Date.now(), group_id: o.kind === 'g' ? o.id : null, dm_member_id: o.kind === 'd' ? o.id : null, staff_id: S.me.id, author_name: S.me.full_name || 'Ustoz', created_at: new Date().toISOString(), reply_to: replyTo, delivered: true, ...msg, text: msg.text || '' });
+    window.dispatchEvent(new CustomEvent('ka-demo-write'));
+    return true;
+  }
+  if (o.kind === 'g') {
+    const { data, error } = await sb.from('ka_messages').insert({ group_id: o.id, staff_id: S.me.id, author_name: S.me.full_name || 'Ustoz', reply_to: replyTo, ...msg, text: msg.text || '' }).select('*').single();
+    if (error) { toast(error.message, false); return false; }
+    chatRealtime({ eventType: 'INSERT', new: data });
+    return true;
+  }
+  const r = await fn('chat_dm', { memberId: o.id, replyTo, text: msg.text || '', kind: msg.kind, fileUrl: msg.file_url, fileName: msg.file_name, fileSize: msg.file_size, duration: msg.duration_sec, meetingId: msg.meeting_id });
+  if (!r.ok) { toast(r.error, false); return false; }
+  if (r.warn) toast(r.warn, false);
+  const { data } = await sb.from('ka_messages').select('*').eq('id', r.id).maybeSingle();
+  if (data) chatRealtime({ eventType: 'INSERT', new: data });
+  return true;
+}
+async function chatUpload(blob, ext, mime) {
+  if (blob.size > 20 * 1048576) { toast('Fayl 20 MB dan oshmasin', false); return null; }
+  if (window.KA_DEMO) return URL.createObjectURL(blob);
+  const path = `${CH.open.kind}/${CH.open.id}/${crypto.randomUUID()}.${ext}`;
+  const { error } = await sb.storage.from('ka-chat').upload(path, blob, { contentType: mime || 'application/octet-stream', upsert: false });
+  if (error) { toast('Yuklanmadi: ' + error.message, false); return null; }
+  return sb.storage.from('ka-chat').getPublicUrl(path).data.publicUrl;
+}
+async function shrinkImage(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 1.2 * 1048576) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise(res => c.toBlob(b => res(b || file), 'image/jpeg', 0.85));
+  } catch (e) { return file; }
+}
+window.chatFile = async inp => {
+  const f = inp.files?.[0]; inp.value = ''; if (!f || !CH.open) return;
+  const isImg = /^image\//.test(f.type);
+  const blob = isImg ? await shrinkImage(f) : f;
+  const ext = isImg ? (blob.type === 'image/jpeg' ? 'jpg' : (f.name.split('.').pop() || 'png')) : ((f.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'bin');
+  toast(isImg ? 'Rasm yuborilmoqda…' : 'Fayl yuborilmoqda…');
+  const url = await chatUpload(blob, ext, blob.type || f.type);
+  if (!url) return;
+  const caption = $('mx-inp')?.value.trim() || '';
+  if (caption) { $('mx-inp').value = ''; chatGrow($('mx-inp')); }
+  await chatPost({ kind: isImg ? 'image' : 'file', text: caption, file_url: url, file_name: f.name.slice(0, 200), file_size: blob.size });
+};
+
+// ---- Ovozli xabar
+window.chatRecStart = async () => {
+  if (CH.rec) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('Bu qurilmada ovoz yozib bo‘lmaydi', false);
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return toast('Mikrofonga ruxsat bering', false); }
+  const mime = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(t => MediaRecorder.isTypeSupported?.(t)) || '';
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  const chunks = [];
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  CH.rec = { rec, stream, chunks, t0: Date.now(), send: false, timer: setInterval(() => { const s = (Date.now() - CH.rec.t0) / 1000; $('mx-rectime').textContent = mmss(s); if (s >= 300) chatRecStop(true); }, 250) };
+  rec.onstop = async () => {
+    const r = CH.rec; CH.rec = null;
+    clearInterval(r.timer); r.stream.getTracks().forEach(t => t.stop());
+    $('mx-recbar')?.classList.add('hidden'); $('mx-comp')?.classList.remove('hidden');
+    const dur = Math.round((Date.now() - r.t0) / 1000);
+    if (!r.send || dur < 1) return;
+    const type = rec.mimeType || mime || 'audio/webm';
+    const blob = new Blob(r.chunks, { type });
+    const ext = type.includes('ogg') ? 'ogg' : type.includes('mp4') ? 'm4a' : 'webm';
+    const url = await chatUpload(blob, ext, type.split(';')[0]);
+    if (url) await chatPost({ kind: 'voice', text: '', file_url: url, file_name: 'ovozli-xabar.' + ext, file_size: blob.size, duration_sec: dur });
+  };
+  rec.start(250);
+  $('mx-rectime').textContent = '0:00';
+  $('mx-recbar').classList.remove('hidden'); $('mx-comp').classList.add('hidden');
+  try { navigator.vibrate?.(30); } catch (e) { /* */ }
+};
+window.chatRecStop = send => { if (!CH.rec) return; CH.rec.send = !!send; CH.rec.rec.stop(); };
+window.chatRecCancel = () => chatRecStop(false);
+let player = null;
+window.chatPlay = (btn, url) => {
+  if (player && player._url === url) { if (player.paused) { player.play(); btn.textContent = '❚❚'; } else { player.pause(); btn.textContent = '▶'; } return; }
+  if (player) { player.pause(); player._btn.textContent = '▶'; }
+  player = new Audio(url); player._url = url; player._btn = btn;
+  const bar = btn.parentNode.querySelector('.mx-wave i'), lab = btn.parentNode.querySelector('span');
+  player.ontimeupdate = () => { if (player.duration) bar.style.width = (100 * player.currentTime / player.duration) + '%'; lab.textContent = mmss(player.currentTime); };
+  player.onended = () => { btn.textContent = '▶'; bar.style.width = '0%'; };
+  player.play().then(() => { btn.textContent = '❚❚'; }).catch(() => toast('Audio ochilmadi', false));
+};
+window.chatView = url => {
+  const v = document.createElement('div'); v.id = 'mx-viewer'; v.className = 'mx-viewer';
+  v.innerHTML = `<img src="${esc(url)}" alt=""><a href="${esc(url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">⬇ Yuklab olish</a>`;
+  v.onclick = () => history.back();
+  document.body.appendChild(v); history.pushState({ mxv: 1 }, '');
+};
+
+// ---- Javob berish, nusxa, o'chirish (uzoq bosish / sichqoncha o'ng tugmasi / o'ngga surish)
+function chatReplyClear() { CH.reply = null; $('mx-replybar')?.classList.add('hidden'); }
+window.chatReplyClear = chatReplyClear;
+window.chatReply = id => {
+  const m = CH.byId[id]; if (!m || !CH.open?.can) return;
+  CH.reply = m;
+  const bar = $('mx-replybar');
+  bar.innerHTML = `<span class="text-xl">↩️</span><div class="flex-1 min-w-0"><b>${esc(m.author_name)}</b><div class="truncate">${esc(snippet(m))}</div></div><button class="mx-ib" onclick="chatReplyClear()">✕</button>`;
+  bar.classList.remove('hidden'); $('mx-inp')?.focus();
+};
+function chatMenu(id, x, y) {
+  const m = CH.byId[id]; if (!m) return;
+  const canDel = !m.deleted && (m.staff_id === S.me.id || (CH.open.kind === 'g' && CH.open.can));
+  document.getElementById('mx-menu')?.remove();
+  const el = document.createElement('div'); el.id = 'mx-menu'; el.className = 'mx-menu';
+  el.innerHTML = `${CH.open.can && !m.deleted ? `<button onclick="chatReply(${id})">↩️ Javob berish</button>` : ''}
+    ${m.text && !m.deleted ? `<button onclick="navigator.clipboard?.writeText(${esc(JSON.stringify(m.text))});toast('Nusxa olindi')">📋 Nusxa olish</button>` : ''}
+    ${m.file_url && !m.deleted ? `<button onclick="window.open('${esc(m.file_url)}','_blank')">⬇ Faylni ochish</button>` : ''}
+    ${canDel ? `<button class="red" onclick="chatDelete(${id})">🗑 O‘chirish</button>` : ''}`;
+  document.body.appendChild(el);
+  const r = el.getBoundingClientRect();
+  el.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
+  el.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
+  const close = ev => { if (!el.contains(ev.target)) { el.remove(); document.removeEventListener('pointerdown', close, true); } };
+  setTimeout(() => document.addEventListener('pointerdown', close, true), 0);
+  el.addEventListener('click', () => { el.remove(); document.removeEventListener('pointerdown', close, true); });
+}
+window.chatDelete = async id => {
+  if (!confirm('Xabar o‘chirilsinmi?')) return;
+  if (window.KA_DEMO) { const m = CH.byId[id]; if (m) { m.deleted = true; $(`mx${id}`).outerHTML = chatBubble(m); } return; }
+  const { error } = await sb.from('ka_messages').update({ deleted: true }).eq('id', id);
+  if (error) toast(error.message, false);
+};
+document.addEventListener('contextmenu', e => { const row = e.target.closest?.('.mx-row'); if (!row || e.target.closest('a,audio')) return; e.preventDefault(); chatMenu(Number(row.dataset.id), e.clientX, e.clientY); });
+document.addEventListener('dblclick', e => { const row = e.target.closest?.('.mx-row'); if (row && !e.target.closest('a,button,img')) chatReply(Number(row.dataset.id)); });
+(() => {
+  let sx = 0, sy = 0, row = null, lp = null, dx = 0;
+  document.addEventListener('touchstart', e => {
+    row = e.target.closest?.('.mx-row'); if (!row) return;
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY; dx = 0;
+    lp = setTimeout(() => { lp = null; try { navigator.vibrate?.(20); } catch (er) { /* */ } chatMenu(Number(row.dataset.id), sx, sy); row = null; }, 480);
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (!row) return;
+    const t = e.touches[0]; dx = t.clientX - sx; const dy = t.clientY - sy;
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) { clearTimeout(lp); lp = null; }
+    if (Math.abs(dy) > Math.abs(dx) || dx < 0) { row.style.transform = ''; return; }
+    row.style.transform = `translateX(${Math.min(dx, 80)}px)`;
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    clearTimeout(lp); lp = null;
+    if (!row) return;
+    const id = Number(row.dataset.id);
+    row.style.transition = 'transform .2s'; row.style.transform = '';
+    setTimeout(() => { if (row) row.style.transition = ''; }, 220);
+    if (dx > 60) chatReply(id);
+    row = null; dx = 0;
+  });
+})();
+
+// ---- Video qo'ng'iroq: guruhga — jonli dars (a'zolarga botda xabar), shaxsiy — faqat shu kitobxonga
+window.chatCall = async () => {
+  const o = CH.open; if (!o) return;
+  if (o.live) return startLesson(o.live);
+  if (!confirm(o.kind === 'g' ? `«${o.title}» guruhida video dars boshlansinmi? A’zolarga botda «Qo‘shilish» tugmasi boradi.` : `${o.title} bilan video qo‘ng‘iroq boshlansinmi? Unga botda «Qo‘shilish» tugmasi boradi.`)) return;
+  if (window.KA_DEMO) return toast('Demo rejimda video qo‘ng‘iroq ishlamaydi', false);
+  const w = preOpen();
+  const r = await meetFn('instant', o.kind === 'g' ? { groupId: o.id, title: `📹 ${o.title}` } : { memberId: o.id, title: `📹 ${o.title} bilan suhbat` });
+  if (!r.ok) { w?.close(); return toast(r.error, false); }
+  const mid = r.meeting?.id;
+  if (mid) {
+    o.live = mid; $('mx-callbtn')?.classList.add('live');
+    if (o.kind === 'g') { fn('meeting_notify', { id: mid }); await chatPost({ kind: 'call', text: '📹 Video dars boshlandi', meeting_id: mid }); }
+    else await chatPost({ kind: 'call', text: '📹 Video qo‘ng‘iroq', meeting_id: mid });
+  }
+  openRoom(r, w);
+};
+
+window.chatInfo = async () => {
+  const o = CH.open; if (!o) return;
+  if (o.kind === 'g') {
+    const [{ data: g }, { data: mem }] = await Promise.all([
+      sb.from('ka_groups').select('name,description,invite_code').eq('id', o.id).maybeSingle(),
+      sb.from('ka_group_members').select('member:ka_members(id,full_name,city)').eq('group_id', o.id)
+    ]);
+    modal(`<div class="flex items-center gap-3 mb-3">${avatar(o.key, o.title)}<div><h2 class="font-serif text-2xl font-black">${esc(g?.name || o.title)}</h2><div class="text-sm text-slate-500">${esc(g?.description || '')}</div></div></div>
+      ${g?.invite_code ? `<div class="text-sm mb-3">🔑 Taklif kodi: <b class="font-mono">${esc(g.invite_code)}</b></div>` : ''}
+      <h3 class="font-black mb-2">👤 A’zolar (${(mem || []).length})</h3>
+      <div class="max-h-80 overflow-y-auto space-y-1">${(mem || []).map(x => `<div class="flex items-center gap-2 p-1.5 rounded-xl hover:bg-violet-50">${avatar('d:' + x.member?.id, x.member?.full_name, 'sm')}<span class="flex-1 text-sm font-semibold">${esc(x.member?.full_name)} <span class="text-xs text-slate-400">${esc(x.member?.city || '')}</span></span>
+        ${is('admin', 'moderator') ? `<button class="btn btn-soft btn-sm" onclick="closeModal();chatOpen('d:${x.member?.id}')">✉️ Yozish</button>` : ''}</div>`).join('') || '<div class="text-sm text-slate-400">A’zolar yo‘q</div>'}</div>
+      <button class="btn btn-soft mt-4" onclick="closeModal();go('groups')">👥 Guruhlarni boshqarish</button>`);
+  } else {
+    const m = o.member || (await sb.from('ka_members').select('id,full_name,tg_username,phone,city,chat_id').eq('id', o.id).maybeSingle()).data || {};
+    modal(`<div class="flex items-center gap-3 mb-3">${avatar(o.key, o.title)}<div><h2 class="font-serif text-2xl font-black">${esc(m.full_name || o.title)}</h2><div class="text-sm text-slate-500">${esc(m.city || '')}</div></div></div>
+      <div class="space-y-1 text-sm">${m.phone ? `<div>📱 <a class="text-violet-600 font-bold" href="tel:${esc(m.phone)}">${esc(m.phone)}</a></div>` : ''}
+      ${m.tg_username ? `<div>✈️ <a class="text-violet-600 font-bold" href="https://t.me/${esc(m.tg_username)}" target="_blank" rel="noopener">@${esc(m.tg_username)}</a></div>` : ''}
+      <div>${m.chat_id ? '✅ Botga ulangan — xabarlar Telegram orqali yetkaziladi' : '⚠️ Botni ishga tushirmagan — xabar yetib bormaydi'}</div></div>`);
+  }
+};
+window.chatNew = () => {
+  modal(`<h2 class="font-serif text-2xl font-black mb-1">✏️ Yangi xabar</h2><p class="text-sm text-slate-500 mb-3">Kitobxonni tanlang — xabaringiz unga Telegram botda boradi.</p>
+    <input id="mx-find" class="inp" placeholder="🔎 Ism yoki telefon" oninput="chatFind(this.value)" autofocus>
+    <div id="mx-found" class="mt-3 max-h-96 overflow-y-auto space-y-1"></div>`);
+  chatFind('');
+  setTimeout(() => $('mx-find')?.focus(), 50);
+};
+window.chatFind = async q => {
+  clearTimeout(window._mxf);
+  window._mxf = setTimeout(async () => {
+    let qq = sb.from('ka_members').select('id,full_name,city,phone,chat_id').eq('status', 'active').order('full_name').limit(30);
+    const s = q.trim().replace(/[%,()]/g, '');
+    if (s) qq = qq.or(`full_name.ilike.%${s}%,phone.ilike.%${s}%`);
+    const { data } = await qq;
+    const box = $('mx-found'); if (!box) return;
+    box.innerHTML = (data || []).map(m => `<button class="w-full flex items-center gap-3 p-2 rounded-2xl hover:bg-violet-50 text-left" onclick="closeModal();chatOpen('d:${m.id}')">
+      ${avatar('d:' + m.id, m.full_name, 'sm')}<div class="flex-1 min-w-0"><div class="font-bold truncate">${esc(m.full_name)}</div><div class="text-xs text-slate-500">${esc(m.city || '')} ${m.chat_id ? '' : '· ⚠️ botga ulanmagan'}</div></div></button>`).join('') || '<div class="text-sm text-slate-400 p-2">Topilmadi</div>';
+  }, 250);
+};
+
 
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') location.reload(); });
 boot();
