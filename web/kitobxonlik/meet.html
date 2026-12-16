@@ -121,6 +121,23 @@
     .sumg div { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; } .sumg b { display: block; font-size: 24px; font-weight: 900; }
     .cf { position: fixed; top: -10px; width: 9px; height: 14px; z-index: 40; animation: fall linear forwards; pointer-events: none; }
     @keyframes fall { to { transform: translateY(105vh) rotate(720deg); } }
+    /* 🖍 Doska */
+    #wb { position: absolute; inset: 0; z-index: 4; display: none; flex-direction: column; background: #0b0920; }
+    #wb.on { display: flex; }
+    #wb .area { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; padding: 6px; }
+    #wb .board { position: relative; background: #fff; border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.5); overflow: hidden; touch-action: none; }
+    #wb .board img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none; }
+    #wb canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #wb .bar { flex: none; display: flex; gap: 6px; align-items: center; padding: 6px 8px; overflow-x: auto; background: rgba(24,20,63,.97); border-top: 1px solid var(--line); scrollbar-width: none; }
+    #wb .bar::-webkit-scrollbar { display: none; }
+    #wb .bar button { flex: none; height: 38px; min-width: 38px; border: 0; border-radius: 11px; background: rgba(255,255,255,.08); font-size: 17px; cursor: pointer; padding: 0 9px; font-weight: 800; }
+    #wb .bar button.on { outline: 2px solid var(--gold); background: rgba(251,191,36,.18); }
+    #wb .bar .dot { width: 26px; height: 26px; min-width: 26px; border-radius: 50%; padding: 0; border: 2px solid rgba(255,255,255,.35); }
+    #wb .bar .sep { width: 1px; height: 26px; background: var(--line); flex: none; }
+    #wb .bar .lbl { font-size: 11px; color: var(--muted); font-weight: 800; white-space: nowrap; flex: none; }
+    #wb .pg { position: absolute; left: 50%; transform: translateX(-50%); bottom: 12px; display: none; gap: 6px; align-items: center; background: rgba(15,12,41,.85); padding: 5px 8px; border-radius: 999px; font-weight: 900; font-size: 13px; }
+    #wb .pg button { border: 0; background: rgba(255,255,255,.12); border-radius: 50%; width: 32px; height: 32px; cursor: pointer; font-size: 15px; }
+    #wbChip { display: none; }
     .kbd { font-family: ui-monospace, monospace; font-size: 11px; background: rgba(255,255,255,.08); border-radius: 5px; padding: 1px 5px; }
   </style>
 </head>
@@ -144,8 +161,13 @@
         <div class="more"><button onclick="react('❤️')">❤️</button><button onclick="react('🔥')">🔥</button><button onclick="react('😂')">😂</button><button onclick="react('🤔')">🤔</button><button onclick="react('👍')">👍</button></div>
         <button onclick="react('👏')" title="Olqish">👏</button>
         <button onclick="document.getElementById('rbar').classList.toggle('open')" title="Reaksiyalar">😊</button>
+        <button id="wbChip" onclick="wbShow(true)" title="Doska">🖍</button>
         <button class="hand" id="handBtn" onclick="toggleHand()" title="Qo‘l ko‘tarish">✋</button>
       </div>
+      <div id="wb"><div class="area" id="wbArea"><div class="board" id="wbBoard"><img id="wbBg" alt=""><canvas id="wbc"></canvas></div>
+        <div class="pg" id="wbPg"><button onclick="wbPage(-1)">◀</button><span id="wbPgN"></span><button onclick="wbPage(1)">▶</button></div></div>
+        <div class="bar" id="wbBar"></div></div>
+      <input type="file" id="wbFile" accept="image/*,application/pdf" style="display:none" onchange="wbPick(this)">
       <div class="over" id="overlay"><div class="spinner"></div><div class="muted">Dars xonasi tayyorlanmoqda…</div></div>
     </section>
     <aside id="side" style="display:none"><div id="pane"></div><nav id="tabs"></nav></aside>
@@ -232,7 +254,8 @@
       <div class="muted">${J.moderator ? 'Siz — ustoz. Kamera va mikrofonga ruxsat bering.' : 'Mikrofoningiz o‘chiq holda kirasiz — gapirish uchun ✋ ko‘taring.'}</div><div class="spinner"></div>`);
     await loadScript(`https://8x8.vc/${J.appId}/external_api.js`);
     $('overlay').style.display = 'none';
-    const tb = ['microphone', 'camera', 'desktop', 'chat', 'participants-pane', 'tileview', 'select-background', 'settings', 'fullscreen', 'hangup'];
+    const canShare = !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const tb = ['microphone', 'camera', ...(canShare ? ['desktop'] : []), 'chat', 'participants-pane', 'tileview', 'select-background', 'settings', 'fullscreen', 'hangup'];
     api = new JitsiMeetExternalAPI(J.domain, {
       roomName: J.roomName, jwt: J.jwt, parentNode: $('jitsi'), lang: 'uz',
       userInfo: { displayName: J.attendName || undefined },
@@ -243,8 +266,8 @@
         p2p: { enabled: false }, enableLayerSuspension: true,
         startWithAudioMuted: !J.moderator, startWithVideoMuted: false,
         subject: m.title, hideConferenceSubject: true, disableReactions: true, disableRaiseHand: false,
-        whiteboard: { enabled: true }, enableNoisyMicDetection: true, enableNoAudioDetection: true,
-        toolbarButtons: J.moderator ? [...tb, 'recording', 'security', 'mute-everyone', 'mute-video-everyone', 'whiteboard', 'sharedvideo', 'noisesuppression', 'stats'] : [...tb, 'noisesuppression']
+        whiteboard: { enabled: false }, enableNoisyMicDetection: true, enableNoAudioDetection: true,
+        toolbarButtons: J.moderator ? [...tb, 'recording', 'security', 'mute-everyone', 'mute-video-everyone', 'sharedvideo', 'noisesuppression', 'stats'] : [...tb, 'noisesuppression']
       },
       interfaceConfigOverwrite: { MOBILE_APP_PROMO: false, SHOW_JITSI_WATERMARK: false, SHOW_CHROME_EXTENSION_BANNER: false }
     });
@@ -296,7 +319,8 @@
       chan = sb.channel(`ka-lesson-${J.meeting.id}-${key}`, { config: { broadcast: { self: false } } })
         .on('broadcast', { event: 'poke' }, () => refresh())
         .on('broadcast', { event: 'react' }, ({ payload }) => flyEmoji(payload.e, payload.n))
-        .subscribe();
+        .on('broadcast', { event: 'wb' }, ({ payload }) => wbRecv(payload))
+        .subscribe(st => { if (st === 'SUBSCRIBED' && !J.moderator) wbSend({ t: 'req' }); });
     } catch (e) { /* realtime bo'lmasa — oddiy so'rov bilan ishlaydi */ }
   }
   const poke = () => { try { chan?.send({ type: 'broadcast', event: 'poke', payload: {} }); } catch (e) { /* */ } };
@@ -493,9 +517,10 @@
         ${vid ? `<button class="qa" onclick="jx('muteEveryone','audio','🔇 Hammaning mikrofoni o‘chirildi')"><span>🔇</span>Hammani jim</button>
         <button class="qa" onclick="jx('muteEveryone','video','📷 Kameralar o‘chirildi')"><span>📷</span>Kameralarni o‘chirish</button>
         <button class="qa" onclick="jx('toggleTileView',null)"><span>🔲</span>Plitka ko‘rinish</button>
-        <button class="qa" onclick="jx('toggleShareScreen',null)"><span>🖥</span>Ekran ulashish</button>
-        <button class="qa" onclick="jx('toggleWhiteboard',null)"><span>🧑‍🏫</span>Doska</button>
+        <button class="qa" onclick="shareScreen()"><span>🖥</span>Ekran ulashish</button>
         <button class="qa" onclick="lobbyT()"><span>🚪</span>Kutish xonasi</button>` : ''}
+        <button class="qa" onclick="wbOpenAll()"><span>🖍</span>Doska</button>
+        <button class="qa" onclick="wbOpenAll();$('wbFile').click()"><span>📄</span>PDF / rasm ko‘rsatish</button>
         <button class="qa" onclick="setTab('test');setPk('quiz')"><span>✅</span>Viktorina</button>
         <button class="qa" onclick="pulseNow()"><span>👍</span>Tushundimi?</button>
         <button class="qa" onclick="confettiAll()"><span>🎉</span>Tabrik</button>
@@ -545,6 +570,155 @@
   // ✋ va reaksiyalar
   window.toggleHand = async () => { vib(); const up = !S?.myHand; $('handBtn').classList.toggle('on', up); await act('hand', { up }, up ? '✋ Qo‘lingiz ko‘tarildi — ustoz ko‘radi' : 'Qo‘l tushirildi'); };
   let lastR = 0;
+
+  // =========================================================
+  // 🖍 Doska: ustoz chizadi / PDF va rasm ko'rsatadi — hamma real vaqtda ko'radi
+  // (telefonda ekran ulashib bo'lmaydi — o'rniga shu)
+  // =========================================================
+  const WB = { open: false, all: false, strokes: [], bg: null, color: '#111827', size: 4, eraser: false, cur: null, pdf: null, page: 1, pages: 0, hidden: false };
+  const ME = () => String(J?.attendName || 'me');
+  const RATIO = 4 / 3;
+  const canDraw = () => J?.moderator || WB.all;
+  function wbSend(p) { try { chan?.send({ type: 'broadcast', event: 'wb', payload: p }); } catch (e) { /* */ } }
+  function wbFit() {
+    const a = $('wbArea'), b = $('wbBoard'); if (!a || !WB.open) return;
+    const W = a.clientWidth - 12, H = a.clientHeight - 12;
+    let w = W, hh = W / RATIO; if (hh > H) { hh = H; w = H * RATIO; }
+    b.style.width = Math.floor(w) + 'px'; b.style.height = Math.floor(hh) + 'px';
+    const c = $('wbc'), d = devicePixelRatio || 1;
+    c.width = Math.floor(w * d); c.height = Math.floor(hh * d);
+    wbDraw();
+  }
+  function strokePath(ctx, s, from) {
+    const c = ctx.canvas, p = s.p; if (p.length < 2) return;
+    ctx.globalCompositeOperation = s.c === 'E' ? 'destination-out' : 'source-over';
+    ctx.strokeStyle = s.c === 'E' ? '#000' : s.c; ctx.lineWidth = s.w * (s.c === 'E' ? 4 : 1) * c.width / 900;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    const st = Math.max(0, (from || 0) - 2);
+    ctx.moveTo(p[st] * c.width, p[st + 1] * c.height);
+    if (p.length === 2) ctx.lineTo(p[0] * c.width + .1, p[1] * c.height);
+    for (let i = st + 2; i < p.length; i += 2) ctx.lineTo(p[i] * c.width, p[i + 1] * c.height);
+    ctx.stroke();
+  }
+  function wbDraw() { const c = $('wbc'), ctx = c.getContext('2d'); ctx.clearRect(0, 0, c.width, c.height); WB.strokes.forEach(s => strokePath(ctx, s)); ctx.globalCompositeOperation = 'source-over'; }
+  function wbBar() {
+    const COLORS = ['#111827', '#dc2626', '#2563eb', '#16a34a', '#f59e0b', '#9333ea'];
+    const pens = canDraw() ? `${COLORS.map(c => `<button class="dot ${!WB.eraser && WB.color === c ? 'on' : ''}" style="background:${c}" onclick="wbColor('${c}')"></button>`).join('')}
+      <span class="sep"></span>${[2, 4, 8].map(z => `<button class="${WB.size === z ? 'on' : ''}" onclick="wbSize(${z})" title="Qalinlik"><span style="display:inline-block;width:${z + 4}px;height:${z + 4}px;border-radius:50%;background:#fff"></span></button>`).join('')}
+      <button class="${WB.eraser ? 'on' : ''}" onclick="wbErase()" title="O‘chirg‘ich">🧽</button><button onclick="wbUndo()" title="Orqaga">↩️</button>` : `<span class="lbl">👀 Ustoz doskasi</span>`;
+    const host = J.moderator ? `<span class="sep"></span><button onclick="wbClear()" title="Tozalash">🗑</button><button onclick="$('wbFile').click()" title="PDF yoki rasm">📄</button>
+      ${WB.bg ? `<button onclick="wbBgOff()" title="Fonni olib tashlash">🖼✕</button>` : ''}
+      <button class="${WB.all ? 'on' : ''}" onclick="wbAll()" title="O‘quvchilar ham chizsin">✍️👥</button>
+      <span class="sep"></span><button onclick="wbCloseAll()" style="background:var(--red)" title="Doskani hamma uchun yopish">✕ Yopish</button>`
+      : `<span class="sep"></span><button onclick="wbShow(false)" title="Videoga qaytish">🎥 Video</button>`;
+    $('wbBar').innerHTML = pens + host;
+    $('wbPg').style.display = J.moderator && WB.pdf ? 'flex' : 'none';
+    $('wbPgN').textContent = `${WB.page} / ${WB.pages}`;
+  }
+  function wbRender() {
+    $('wb').classList.toggle('on', WB.open && !WB.hidden);
+    $('wbChip').style.display = WB.open && WB.hidden ? '' : 'none';
+    $('wbBg').style.display = WB.bg ? '' : 'none'; if (WB.bg && $('wbBg').src !== WB.bg) $('wbBg').src = WB.bg;
+    if (WB.open && !WB.hidden) { wbBar(); requestAnimationFrame(wbFit); }
+  }
+  window.wbShow = v => { WB.hidden = !v; wbRender(); };
+  window.wbColor = c => { WB.color = c; WB.eraser = false; wbBar(); };
+  window.wbSize = z => { WB.size = z; wbBar(); };
+  window.wbErase = () => { WB.eraser = !WB.eraser; wbBar(); };
+  window.wbUndo = () => { for (let i = WB.strokes.length - 1; i >= 0; i--) if (WB.strokes[i].a === ME()) { const id = WB.strokes[i].id; WB.strokes.splice(i, 1); wbSend({ t: 'undo', id }); wbDraw(); return; } };
+  window.wbClear = () => { WB.strokes = []; wbDraw(); wbSend({ t: 'clear' }); };
+  window.wbAll = () => { WB.all = !WB.all; wbSend({ t: 'all', v: WB.all }); wbBar(); toast(WB.all ? '✍️ O‘quvchilar ham chiza oladi' : '🔒 Faqat ustoz chizadi'); };
+  window.wbOpenAll = () => { WB.open = true; WB.hidden = false; wbRender(); wbSend({ t: 'open' }); if (!wide()) { $('side').classList.remove('open'); tab = null; renderTabs(); } };
+  window.wbCloseAll = () => { WB.open = false; WB.pdf = null; wbRender(); wbSend({ t: 'close' }); };
+  window.wbBgOff = () => { WB.bg = null; WB.pdf = null; wbRender(); wbSend({ t: 'bg', bg: null }); };
+  window.shareScreen = () => {
+    if (!navigator.mediaDevices?.getDisplayMedia || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+      toast('📱 Telefonda ekran ulashib bo‘lmaydi — 📄 PDF yoki rasmni doskada ko‘rsating', 5000); wbOpenAll(); return;
+    }
+    jx('toggleShareScreen', null);
+  };
+
+  // Chizish
+  (() => {
+    const c = $('wbc');
+    const pt = e => { const r = c.getBoundingClientRect(); return [Math.round(((e.clientX - r.left) / r.width) * 1000) / 1000, Math.round(((e.clientY - r.top) / r.height) * 1000) / 1000]; };
+    let sent = 0, flushT = null;
+    const flush = () => { const s = WB.cur; if (!s || s.p.length <= sent) return; wbSend({ t: 'seg', id: s.id, a: s.a, c: s.c, w: s.w, from: sent, p: s.p.slice(sent) }); sent = s.p.length; };
+    c.addEventListener('pointerdown', e => {
+      if (!canDraw()) return; e.preventDefault(); c.setPointerCapture(e.pointerId);
+      WB.cur = { id: Math.random().toString(36).slice(2, 10), a: ME(), c: WB.eraser ? 'E' : WB.color, w: WB.size, p: pt(e) };
+      WB.strokes.push(WB.cur); sent = 0; strokePath(c.getContext('2d'), WB.cur);
+      clearInterval(flushT); flushT = setInterval(flush, 80);
+    });
+    c.addEventListener('pointermove', e => {
+      const s = WB.cur; if (!s) return; e.preventDefault();
+      const n = s.p.length; s.p.push(...pt(e)); strokePath(c.getContext('2d'), s, n);
+    });
+    const up = () => { if (!WB.cur) return; clearInterval(flushT); flush(); wbSend({ t: 'end', id: WB.cur.id }); WB.cur = null; c.getContext('2d').globalCompositeOperation = 'source-over'; };
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('pointerleave', up);
+    addEventListener('resize', () => { if (WB.open) wbFit(); });
+  })();
+
+  function wbRecv(m) {
+    if (!m || !m.t) return;
+    if (m.t === 'req') { if (J.moderator && WB.open) { wbSend({ t: 'state', all: WB.all, strokes: WB.strokes.slice(-400) }); if (WB.bg) wbSend({ t: 'bg', bg: WB.bg }); } return; }
+    if (m.t === 'state') { WB.open = true; WB.all = !!m.all; WB.strokes = Array.isArray(m.strokes) ? m.strokes : []; wbRender(); return; }
+    if (m.t === 'open') { if (!WB.open) { WB.open = true; WB.hidden = false; toast('🖍 Ustoz doskani ochdi'); } wbRender(); return; }
+    if (m.t === 'close') { WB.open = false; wbRender(); return; }
+    if (m.t === 'all') { WB.all = !!m.v; if (WB.open) wbBar(); if (!J.moderator) toast(WB.all ? '✍️ Endi siz ham doskada chiza olasiz' : '🔒 Doskada faqat ustoz chizadi'); return; }
+    if (m.t === 'bg') { WB.bg = m.bg || null; if (m.bg) { WB.open = true; } if (m.clear) WB.strokes = []; wbRender(); if (m.clear) wbDraw(); return; }
+    if (m.t === 'clear') { WB.strokes = []; wbDraw(); return; }
+    if (m.t === 'undo') { WB.strokes = WB.strokes.filter(s => s.id !== m.id); wbDraw(); return; }
+    if (m.t === 'seg') {
+      if (!WB.open) { WB.open = true; wbRender(); }
+      let s = WB.strokes.find(x => x.id === m.id);
+      if (!s) { s = { id: m.id, a: m.a, c: m.c, w: m.w, p: [] }; WB.strokes.push(s); }
+      const n = s.p.length; if (m.from > n) return; // tartib buzilsa — keyingi 'state'gacha kutamiz
+      s.p.splice(m.from, s.p.length - m.from, ...m.p);
+      if (!WB.hidden) { const c = $('wbc'); strokePath(c.getContext('2d'), s, m.from); c.getContext('2d').globalCompositeOperation = 'source-over'; }
+    }
+  }
+
+  // PDF / rasm → doska foni (siqilgan JPEG, realtime orqali)
+  const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+  function toJpeg(src, w, h) {
+    const k = Math.min(1, 1400 / Math.max(w, h)), c = document.createElement('canvas');
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height);
+    let q = .8, d = c.toDataURL('image/jpeg', q);
+    while (d.length > 180000 && q > .35) { q -= .12; d = c.toDataURL('image/jpeg', q); }
+    if (d.length > 180000) { const s = document.createElement('canvas'); s.width = c.width * .7; s.height = c.height * .7; s.getContext('2d').drawImage(c, 0, 0, s.width, s.height); d = s.toDataURL('image/jpeg', .6); }
+    return d;
+  }
+  function setBg(d) { WB.bg = d; WB.strokes = []; WB.open = true; WB.hidden = false; wbRender(); wbDraw(); wbSend({ t: 'open' }); wbSend({ t: 'bg', bg: d, clear: true }); }
+  async function pdfPage(n) {
+    const pg = await WB.pdf.getPage(n), v = pg.getViewport({ scale: 1 }), sc = 1400 / Math.max(v.width, v.height), vp = pg.getViewport({ scale: sc });
+    const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    await pg.render({ canvasContext: x, viewport: vp }).promise;
+    WB.page = n; setBg(toJpeg(c, c.width, c.height));
+  }
+  window.wbPage = d => { if (!WB.pdf) return; const n = WB.page + d; if (n < 1 || n > WB.pages) return; pdfPage(n).catch(() => toast('⚠️ Sahifa ochilmadi')); };
+  window.wbPick = async inp => {
+    const f = inp.files?.[0]; inp.value = ''; if (!f) return;
+    toast('⏳ Tayyorlanmoqda…');
+    try {
+      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+        if (!window.pdfjsLib) {
+          await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+        WB.pdf = await window.pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise; WB.pages = WB.pdf.numPages;
+        await pdfPage(1);
+        toast(`📄 ${WB.pages} sahifa — pastdagi ◀ ▶ bilan varaqlang`, 4000);
+      } else {
+        const url = URL.createObjectURL(f), im = await loadImg(url);
+        WB.pdf = null; setBg(toJpeg(im, im.naturalWidth, im.naturalHeight)); URL.revokeObjectURL(url);
+      }
+    } catch (e) { toast('⚠️ Fayl ochilmadi: ' + h(e.message || e), 4000); }
+  };
+
   window.react = e => {
     if (Date.now() - lastR < 700) return; lastR = Date.now();
     vib(10); flyEmoji(e, 'Siz');
