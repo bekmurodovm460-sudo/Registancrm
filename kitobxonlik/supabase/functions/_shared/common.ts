@@ -136,7 +136,7 @@ export async function guestCode(id: number) {
 }
 export async function siteBase() {
   const site = await getSetting<string>('miniAppUrl', '');
-  return (site || 'https://kitobxonlik-akademiya.netlify.app/miniapp.html').replace(/miniapp\.html.*$/, '');
+  return (site || 'https://bekmurodovm460-sudo.github.io/Registancrm/miniapp.html').replace(/miniapp\.html.*$/, '');
 }
 
 export async function meetButton(text: string, meetingId: number, room: string, name?: string) {
