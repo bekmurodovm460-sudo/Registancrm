@@ -780,7 +780,7 @@ async function showLessons(chatId: number, member: any) {
   const { data: meets } = await admin.from('ka_meetings').select('id,title,starts_at,duration_min,room,status,group:ka_groups(name)')
     .or(orf).neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString())
     .lte('starts_at', new Date(Date.now() + 14 * 86400_000).toISOString()).order('starts_at').limit(10);
-  const list = (meets || []).filter(x => x.status === 'live' || new Date(x.starts_at).getTime() + x.duration_min * 60000 > Date.now());
+  const list = (meets || []).filter(x => new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now());
   const app = await miniAppUrl();
   if (!list.length) {
     return void send(chatId, '🎥 <b>Onlayn dars</b>\n\nHozircha jonli yoki rejalashtirilgan dars yo‘q.\nDars boshlanishi bilan sizga shu yerga <b>«🎥 Darsga kirish»</b> tugmasi keladi.', {

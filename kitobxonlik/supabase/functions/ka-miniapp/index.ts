@@ -99,7 +99,7 @@ Deno.serve(async req => {
         stats: { points: pts, books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
         openGroups: (openGroups || []).filter(g => !joined.has(g.id)),
-        meetings: (meets || []).filter(x => x.status === 'live' || new Date(x.starts_at).getTime() + x.duration_min * 60000 > Date.now())
+        meetings: (meets || []).filter(x => new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now())
           .map(x => ({ ...x, url: `meet.html?m=${x.id}`, inApp: true, jaas: !!jaas, room: undefined }))
       });
     }
