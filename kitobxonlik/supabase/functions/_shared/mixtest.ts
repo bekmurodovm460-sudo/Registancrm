@@ -5,10 +5,11 @@ import { admin } from './common.ts';
 import { drawAttempt, mistakes, scoreAttempt, seenKeys } from './quiz.ts';
 
 export const MIX_POINTS = 10;
+const deadlineOf = (t: any, at: any) => (t?.time_limit_min ? new Date(at.started_at).getTime() + t.time_limit_min * 60000 : null);
 
 /** Faol aralash testlar va kitobxonning holati. */
 export async function mixList(member: any) {
-  const { data: tests } = await admin.from('ka_tests').select('id,title,description,draw_mcq,draw_text,pass_pct,max_attempts,premium').eq('kind', 'mix').eq('active', true).order('id');
+  const { data: tests } = await admin.from('ka_tests').select('id,title,description,draw_mcq,draw_text,pass_pct,max_attempts,premium,time_limit_min').eq('kind', 'mix').eq('active', true).order('id');
   if (!tests?.length) return [];
   const { data: atts } = await admin.from('ka_attempts').select('test_id,status,pct,passed').eq('member_id', member.id).in('test_id', tests.map(t => t.id));
   return tests.map(t => {
@@ -16,7 +17,7 @@ export async function mixList(member: any) {
     const done = a.filter(x => x.status === 'done');
     return {
       id: t.id, title: t.title, description: t.description, n: (t.draw_mcq || 0) + (t.draw_text || 0), mcq: t.draw_mcq || 0, text: t.draw_text || 0,
-      pass: t.pass_pct, max: t.max_attempts, premium: t.premium, used: done.length, open: a.some(x => x.status === 'in_progress'),
+      pass: t.pass_pct, max: t.max_attempts, premium: t.premium, minutes: t.time_limit_min || null, used: done.length, open: a.some(x => x.status === 'in_progress'),
       best: done.reduce((m, x) => Math.max(m, x.pct || 0), 0), passed: done.some(x => x.passed)
     };
   });
@@ -38,7 +39,7 @@ export async function mixStart(member: any, testId: number, paid: boolean) {
   const { data: t } = await admin.from('ka_tests').select('*').eq('id', testId).eq('kind', 'mix').eq('active', true).maybeSingle();
   if (!t) return { ok: false, error: 'Test topilmadi' };
   if (t.premium && !paid) return { ok: false, error: '🔒 Bu test pullik a’zolar uchun — botda /azolik' };
-  const { data: atts } = await admin.from('ka_attempts').select('id,status,qset,answers,current').eq('test_id', t.id).eq('member_id', member.id).order('id', { ascending: false });
+  const { data: atts } = await admin.from('ka_attempts').select('id,status,qset,answers,current,started_at').eq('test_id', t.id).eq('member_id', member.id).order('id', { ascending: false });
   let at = (atts || []).find(a => a.status === 'in_progress' && (a.qset as any[])?.length);
   if (!at) {
     const done = (atts || []).filter(a => a.status === 'done').length;
@@ -46,12 +47,13 @@ export async function mixStart(member: any, testId: number, paid: boolean) {
     const { bank } = await mixBank();
     if (bank.length < 10) return { ok: false, error: 'Savollar bazasi hali tayyor emas' };
     const qset = drawAttempt(t, seenKeys(atts || []), bank);
-    const { data: ins, error } = await admin.from('ka_attempts').insert({ test_id: t.id, member_id: member.id, total: qset.length, qset }).select('id,status,qset,answers,current').single();
+    const { data: ins, error } = await admin.from('ka_attempts').insert({ test_id: t.id, member_id: member.id, total: qset.length, qset }).select('id,status,qset,answers,current,started_at').single();
     if (error || !ins) return { ok: false, error: 'Testni boshlab bo‘lmadi' };
     at = ins;
   }
   return {
     ok: true, attemptId: at.id, title: t.title, pass: t.pass_pct, current: at.current || 0,
+    deadline: deadlineOf(t, at), now: Date.now(), minutes: t.time_limit_min || null,
     answers: ((at.answers as any[]) || []).map(a => (a === null || a === undefined ? null : a)),
     questions: publicQs(at.qset as any[])
   };
@@ -59,8 +61,10 @@ export async function mixStart(member: any, testId: number, paid: boolean) {
 
 /** Bitta savolga javob (variant indeksi yoki yozma matn). Ketma-ket bo'lishi shart. */
 export async function mixAnswer(member: any, attemptId: number, idx: number, value: any) {
-  const { data: at } = await admin.from('ka_attempts').select('id,status,qset,answers,current,test:ka_tests(kind)').eq('id', attemptId).eq('member_id', member.id).maybeSingle();
+  const { data: at } = await admin.from('ka_attempts').select('id,status,qset,answers,current,started_at,test:ka_tests(kind,time_limit_min)').eq('id', attemptId).eq('member_id', member.id).maybeSingle();
   if (!at || at.status !== 'in_progress' || (at.test as any)?.kind !== 'mix') return { ok: false, error: 'Urinish topilmadi' };
+  const dl = deadlineOf(at.test, at);
+  if (dl && Date.now() > dl + 5000) return { ok: true, current: at.current, expired: true };
   if (at.current !== idx) return { ok: true, current: at.current, stale: true };
   const q = (at.qset as any[])[idx];
   if (!q) return { ok: false, error: 'Savol topilmadi' };
@@ -98,5 +102,7 @@ export async function mixFinish(member: any, attemptId: number) {
     }
   }
   const { count } = await admin.from('ka_attempts').select('id', { count: 'exact', head: true }).eq('test_id', t.id).eq('member_id', member.id).eq('status', 'done');
-  return { ok: true, correct, total: qs.length, pct, passed, pass: t.pass_pct, bonus, left: Math.max(0, (t.max_attempts || 20) - (count || 0)), mistakes: mistakes(qs, answers) };
+  const dl = deadlineOf(t, at);
+  const timeout = !!dl && new Date(at.finished_at || Date.now()).getTime() > dl && answers.filter(a => a !== null && a !== undefined).length < qs.length;
+  return { ok: true, timeout, correct, total: qs.length, pct, passed, pass: t.pass_pct, bonus, left: Math.max(0, (t.max_attempts || 20) - (count || 0)), mistakes: mistakes(qs, answers) };
 }

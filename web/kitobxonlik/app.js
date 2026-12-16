@@ -594,7 +594,7 @@ VIEWS.tests = async () => {
   $('view').innerHTML = page('Kitob testlari', 'Kitobni o‘qigan a’zo botda test topshiradi; o‘tsa — audio taqriz yuboradi.', '<button class="btn btn-gold" onclick="editTest()">＋ Test qo‘shish</button>') + `
     <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>Test</th><th>Kitob</th><th>Savollar</th><th>O‘tish</th><th>Urinish</th><th>Topshirgan / o‘tgan</th><th>Holat</th><th></th></tr></thead><tbody>
     ${S.cache.tests.map(t => `<tr>
-      <td class="font-bold">${esc(t.title)}</td><td>${t.kind === 'mix' ? '🎲 barcha kitoblar bazasi' : esc(bname(t.book_id))}</td><td>${t.kind === 'mix' ? `<b>${t.draw_mcq || 0}🔘 + ${t.draw_text || 0}✍️</b>` : isBank(t) ? `<b>${t.draw_mcq || 0}🔘 + ${t.draw_text || 0}✍️</b><div class="text-xs text-slate-500">bazada ${(t.questions || []).length}</div>` : (t.questions || []).length}</td><td>${t.pass_pct}%</td><td>${t.max_attempts}</td>
+      <td class="font-bold">${esc(t.title)}</td><td>${t.kind === 'mix' ? '🎲 barcha kitoblar bazasi' : esc(bname(t.book_id))}</td><td>${t.kind === 'mix' ? `<b>${t.draw_mcq || 0}🔘 + ${t.draw_text || 0}✍️</b>` : isBank(t) ? `<b>${t.draw_mcq || 0}🔘 + ${t.draw_text || 0}✍️</b><div class="text-xs text-slate-500">bazada ${(t.questions || []).length}</div>` : (t.questions || []).length}</td><td>${t.pass_pct}%${t.time_limit_min ? `<div class="text-xs text-slate-500">⏱ ${t.time_limit_min} daq.</div>` : ''}</td><td>${t.max_attempts}</td>
       <td>${st[t.id] ? `${st[t.id].n} / <b class="text-emerald-700">${st[t.id].p}</b>` : '0'}</td>
       <td>${t.active ? '<span class="badge bg-emerald-100 text-emerald-700">faol</span>' : '<span class="badge bg-slate-100">o‘chiq</span>'}</td>
       <td><button class="btn btn-soft btn-sm" onclick="editTest(${t.id})">✏️</button></td>
@@ -622,7 +622,8 @@ window.editTest = async (id, bookId, kind = 'book') => {
         ${mix ? '<div class="sm:col-span-2 text-sm rounded-xl bg-amber-50 text-amber-900 p-3">🎲 <b>Aralash test</b>: savollar barcha faol «Savollar bazasi» testlaridan olinadi. Ishlangan savollar kitobxonga qayta tushmaydi. Testdan birinchi marta o‘tganda reytingga +10 ball.</div>' : ''}
         <label class="f sm:col-span-2 ${mix ? 'hidden' : ''}">Kitob *<select id="t-book" class="inp">${S.cache.bookList.map(b => `<option value="${b.id}" ${b.id === t.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
         <label class="f">O‘tish chegarasi (%)<input id="t-pass" type="number" class="inp" value="${t.pass_pct}"></label>
-        <label class="f">Urinishlar soni<input id="t-max" type="number" class="inp" value="${t.max_attempts}"></label>`}
+        <label class="f">Urinishlar soni<input id="t-max" type="number" class="inp" value="${t.max_attempts}"></label>
+        <label class="f sm:col-span-2">⏱ Test vaqti (daqiqa) <span class="font-normal text-slate-400">— bo‘sh qoldirsangiz vaqt cheklanmaydi; tugasa test avtomatik yakunlanadi</span><input id="t-tlim" type="number" min="1" max="300" class="inp" value="${t.time_limit_min || ''}"></label>`}
       ${contest ? '' : `<label class="f sm:col-span-2 ${mix ? 'hidden' : ''}">Turi<select id="t-mode" class="inp" onchange="testMode(this.value)">
         <option value="fixed" ${isBank(t) ? '' : 'selected'}>Oddiy test — savollar va variantlarni o‘zingiz yozasiz</option>
         <option value="bank" ${isBank(t) ? 'selected' : ''}>🎲 Savollar bazasi — har safar tasodifiy savollar, variantlar avtomatik</option></select></label>
@@ -665,7 +666,7 @@ window.checkQs = () => {
 window.saveTest = async (id, kind) => {
   if (kind === 'mix') {
     const row = { title: $('t-title').value.trim(), active: $('t-active').checked, premium: $('t-premium').checked, pass_pct: Number($('t-pass').value) || 70,
-      max_attempts: Math.min(20, Number($('t-max').value) || 20), draw_mcq: Math.max(0, Number($('t-dm').value) || 0), draw_text: Math.max(0, Number($('t-dt').value) || 0) };
+      max_attempts: Math.min(20, Number($('t-max').value) || 20), time_limit_min: Number($('t-tlim').value) || null, draw_mcq: Math.max(0, Number($('t-dm').value) || 0), draw_text: Math.max(0, Number($('t-dt').value) || 0) };
     if (!row.title) return toast('Nomini kiriting', false);
     const { error } = await sb.from('ka_tests').update(row).eq('id', id);
     if (chk(error, 'Saqlandi')) { closeModal(); render(); }
@@ -687,7 +688,7 @@ window.saveTest = async (id, kind) => {
     if (!id) row.announced = new Date(row.opens_at) < new Date(Date.now() - 3600_000);
   } else {
     if (!row.book_id) return toast('Kitobni tanlang', false);
-    Object.assign(row, { pass_pct: Number($('t-pass').value) || 70, max_attempts: Number($('t-max').value) || 3 });
+    Object.assign(row, { pass_pct: Number($('t-pass').value) || 70, max_attempts: Number($('t-max').value) || 3, time_limit_min: Number($('t-tlim').value) || null });
     if (bankMode()) {
       Object.assign(row, { draw_mcq: Math.max(0, Number($('t-dm').value) || 0), draw_text: Math.max(0, Number($('t-dt').value) || 0) });
       if (!row.draw_mcq && !row.draw_text) return toast('Savollar sonini kiriting', false);

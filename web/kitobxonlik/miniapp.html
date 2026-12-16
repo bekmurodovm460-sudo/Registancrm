@@ -723,7 +723,7 @@
   function mixCard() {
     if (!MIX) { if (MIX === null) { MIX = false; api('mix_list').then(r => { MIX = r.ok ? r.tests : []; const el = document.getElementById('mix-slot'); if (el) el.innerHTML = mixCard(); }); } return ''; }
     return MIX.map(t => `<div class="mixc fade"><div class="e">🎲</div><b>${esc(t.title)}</b>
-      <p>${t.n} ta savol: ${t.mcq} ta variantli + ${t.text} ta yozma. Har safar yangi savollar — ishlaganlaringiz qaytib tushmaydi.</p>
+      <p>${t.n} ta savol: ${t.mcq} ta variantli + ${t.text} ta yozma${t.minutes ? `, ⏱ ${t.minutes} daqiqa` : ''}. Har safar yangi savollar — ishlaganlaringiz qaytib tushmaydi.</p>
       <div class="row2"><span class="tag">${t.used}/${t.max} urinish</span>${t.best ? `<span class="tag">🏅 eng yaxshi: ${t.best}%</span>` : ''}${t.passed ? '<span class="tag">✅ o‘tgan</span>' : `<span class="tag">+10 ball</span>`}
       <button class="btn go" onclick="openMix(${t.id})">${t.open ? '▶ Davom etish' : t.used >= t.max ? '🔒 Tugagan' : '▶ Boshlash'}</button></div></div>`).join('');
   }
@@ -733,15 +733,25 @@
     body.innerHTML = '<div class="rd-msg">⏳ Savollar tayyorlanmoqda…</div>';
     const r = await api('mix_start', { testId: id });
     if (!r.ok) { body.innerHTML = `<div class="rd-msg">⚠️ ${esc(r.error)}</div>`; return; }
-    Q = { id, at: r.attemptId, qs: r.questions, cur: r.current, title: r.title, busy: false };
+    Q = { id, at: r.attemptId, qs: r.questions, cur: r.current, title: r.title, busy: false, end: r.deadline ? Date.now() + (r.deadline - r.now) : null };
     document.getElementById('qz-title').textContent = '🎲 ' + r.title;
-    if (Q.cur >= Q.qs.length) return qzFinish();
-    qzRender();
+    if (Q.cur >= Q.qs.length || (Q.end && Date.now() >= Q.end)) return qzFinish();
+    qzRender(); qzTick();
+    if (Q.end) Q.timer = setInterval(qzTick, 1000);
   }
   const LT = ['A', 'B', 'C', 'D', 'E', 'F'];
+  // ⏱ Qolgan vaqt (tepada); tugasa test avtomatik yakunlanadi
+  function qzTick() {
+    if (!Q) return;
+    const n = Q.qs.length, el = document.getElementById('qz-n');
+    if (!Q.end) { el.textContent = `${Math.min(Q.cur + 1, n)}/${n}`; return; }
+    const ms = Math.max(0, Q.end - Date.now()), m = Math.floor(ms / 60000), sec = Math.floor(ms / 1000) % 60;
+    el.innerHTML = `${Math.min(Q.cur + 1, n)}/${n} · <span style="color:${ms < 60000 ? '#e11d48' : 'inherit'}">⏱ ${m}:${String(sec).padStart(2, '0')}</span>`;
+    if (ms <= 0 && !Q.done) { toast('⏱ Vaqt tugadi!'); qzFinish(); }
+  }
   function qzRender() {
     const q = Q.qs[Q.cur], n = Q.qs.length;
-    document.getElementById('qz-n').textContent = `${Q.cur + 1}/${n}`;
+    qzTick();
     document.getElementById('qz-bar').style.width = (Q.cur / n * 100) + '%';
     const body = document.getElementById('qz-body');
     body.innerHTML = `<div class="fade">${q.b ? `<div class="qz-book">📖 ${esc(q.b)}</div>` : ''}<div class="qz-q">${esc(q.q)}</div>
@@ -759,11 +769,13 @@
     const r = await api('mix_answer', { attemptId: Q.at, idx: Q.cur, value: v });
     Q.busy = false;
     if (!r.ok) return toast('⚠️ ' + (r.error || 'Xatolik'));
+    if (r.expired) return qzFinish();
     Q.cur = r.current;
     if (Q.cur >= Q.qs.length) return qzFinish();
     qzRender();
   }
   async function qzFinish() {
+    if (!Q || Q.done) return; Q.done = true; clearInterval(Q.timer);
     const body = document.getElementById('qz-body');
     document.getElementById('qz-bar').style.width = '100%';
     body.innerHTML = '<div class="rd-msg">⏳ Natija hisoblanmoqda…</div>';
@@ -772,6 +784,7 @@
     MIX = null; haptic(r.passed ? 'heavy' : 'light');
     body.innerHTML = `<div class="qz-res fade"><div class="qz-ring" style="--p:${r.pct};--c:${r.passed ? '#10b981' : '#f43f5e'}"><span>${r.pct}%</span></div>
       <div style="font:900 22px 'Playfair Display',serif">${r.passed ? '🎉 Testdan o‘tdingiz!' : '😔 Bu safar o‘tmadi'}</div>
+      ${r.timeout ? '<div style="font-weight:800;color:#e11d48;margin-top:4px">⏱ Vaqt tugadi — test avtomatik yakunlandi</div>' : ''}
       <div class="muted" style="margin:6px 0 4px">${r.correct}/${r.total} to‘g‘ri · chegara ${r.pass}%</div>
       ${r.bonus ? `<div style="font-weight:800;color:#b45309">🏅 Reytingga +${r.bonus} ball!</div>` : ''}
       <div style="display:flex;gap:8px;justify-content:center;margin:14px 0 6px;flex-wrap:wrap">${r.left > 0 ? `<button class="btn" onclick="openMix(${Q.id})">🎲 Yana ishlash (${r.left})</button>` : ''}<button class="btn soft" onclick="closeQuiz()">Yopish</button></div>
@@ -780,7 +793,7 @@
         <div class="no">❌ ${m.given ? esc(m.given) : '<i>javob berilmagan</i>'}</div><div class="ok">✅ ${esc(m.right)}</div></div>`).join('') : '<div class="card" style="text-align:center;margin-top:14px">🌟 Barcha javoblar to‘g‘ri!</div>'}`;
     body.scrollTop = 0;
   }
-  function closeQuiz() { hideOvl('quiz'); Q = null; if (tab === 'home') { const el = document.getElementById('mix-slot'); if (el) el.innerHTML = mixCard(); } }
+  function closeQuiz() { if (Q) clearInterval(Q.timer); hideOvl('quiz'); Q = null; if (tab === 'home') { const el = document.getElementById('mix-slot'); if (el) el.innerHTML = mixCard(); } }
 
   function backAny() { if (document.getElementById('quiz').classList.contains('on')) return closeQuiz(); if (document.getElementById('player').classList.contains('on')) return closePlayer(); if (document.getElementById('reader').classList.contains('on')) return closeReader(); if (document.getElementById('sheet').classList.contains('on')) return closeSheet(); if (tab === 'org' && !chat) { tab = 'home'; render(); return; } closeChat(); }
 
