@@ -1893,6 +1893,9 @@ async function onMessage(m: any) {
 
   if (cmd === '/id') return void send(chatId, `Chat ID: <code>${chatId}</code>`);
   if (cmd === '/ulash') return linkStaff(chatId, m, arg);
+  // ⚡ Sessiya va admin tekshiruvi parallel
+  const sessP = getSession(chatId);
+  sessP.catch(() => {});
   await promotePendingAdmin(chatId, m.from);
   const staff = await getStaff(m.from.id);
   if (cmd === '/yukla') return startUpload(chatId, staff);
@@ -1900,7 +1903,7 @@ async function onMessage(m: any) {
   if (cmd === '/start' && arg.startsWith('adm_')) return adminLogin(chatId, m, arg.slice(4));
   if (cmd === '/kirish') return loginCode(chatId, m.from.id);
   if (cmd === '/ilova' || cmd === '/apk') return sendAppApk(chatId);
-  const isAdm = await isAdmin(m.from.id, staff);
+  const [isAdm, s0] = await Promise.all([isAdmin(m.from.id, staff), sessP]);
   if (isAdm) {
     if (raw === B_ADMIN || cmd === '/panel') return adminPanel(chatId);
     if (cmd === '/nizom_yukla') return adminPanelAction(chatId, 'nizom');
@@ -1911,7 +1914,7 @@ async function onMessage(m: any) {
     if (cmd === '/video') return adminVideoStart(chatId);
   }
 
-  const s = await getSession(chatId);
+  const s = s0;
   if (isAdm) {
     if (s.step === 'adm_vq') {
       if (raw === B_CANCEL || cmd === '/cancel') { await setSession(chatId, null); return void send(chatId, 'To‘xtatildi.', { reply_markup: await menu(true) }); }
@@ -2088,10 +2091,15 @@ async function onMessage(m: any) {
 }
 
 async function onCallback(q: any) {
+  // ⚡ Tugma "soat"ini darhol o'chirish va ishni kutmasdan boshlash
+  const ack = tg('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
+  try { return await handleCallback(q); } finally { await ack; }
+}
+
+async function handleCallback(q: any) {
   const chatId = q.message?.chat?.id as number;
   const msgId = q.message?.message_id as number;
   const data = String(q.data || '');
-  await tg('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
   if (!chatId) return;
 
   // Xodim: fayl biriktirish

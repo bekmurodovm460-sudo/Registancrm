@@ -383,10 +383,23 @@
   }
   function alertMsg(t) { if (tgApp?.showAlert) tgApp.showAlert(t); else alert(t); }
 
+  // ⚡ Tez ochilish: oxirgi ma'lumot darhol ko'rsatiladi, yangisi fonda keladi
+  const ME_KEY = 'ka_me_' + (tgApp?.initDataUnsafe?.user?.id || '0');
+  function meSave(r) { try { localStorage.setItem(ME_KEY, JSON.stringify({ at: Date.now(), r })); } catch (e) { /* */ } }
+  function meCached() {
+    try { const c = JSON.parse(localStorage.getItem(ME_KEY) || 'null'); return c && Date.now() - c.at < 7 * 86400_000 && c.r?.ok ? c.r : null; } catch (e) { return null; }
+  }
   async function load() {
+    const cached = meCached();
+    let shown = false, tab0 = '';
+    if (new URLSearchParams(location.search).get('tab') === 'org' || tgApp?.initDataUnsafe?.start_param === 'org') tab = 'org';
+    if (cached) { state = cached; hero(); render(); shown = true; tab0 = tab; }
     const r = await api('me');
     const main = document.getElementById('main');
     if (!r.ok) {
+      if (shown && r.error === 'Tarmoq xatosi') return;
+      try { localStorage.removeItem(ME_KEY); } catch (e) { /* */ }
+      state = null;
       document.getElementById('hero-sub').innerHTML = '';
       main.innerHTML = r.error === 'not_registered'
         ? '<div class="card fade" style="margin-top:20px">👋 Avval botda ro‘yxatdan o‘ting: botga qaytib <b>/start</b> bosing.</div>'
@@ -394,9 +407,10 @@
       return;
     }
     state = r;
-    if (new URLSearchParams(location.search).get('tab') === 'org' || tgApp?.initDataUnsafe?.start_param === 'org') tab = 'org';
+    meSave(r);
     hero();
-    render();
+    // Foydalanuvchi boshqa bo'limga o'tmagan bo'lsa — yangilangan holda qayta chizish
+    if (!shown || (tab === tab0 && !chat)) render();
     const g = new URLSearchParams(location.search).get('g') || tgApp?.initDataUnsafe?.start_param?.replace(/^g/, '');
     if (g && state.groups.some(x => String(x.id) === String(g))) openChat(Number(g));
   }
@@ -793,7 +807,7 @@
     else { const b = Object.values(books).flat().find(x => x.id === id); if (b) sh.unshift({ id, title: b.title, author: b.author, cover: b.cover, status, pct: status === 'finished' ? 100 : 0, pdf: b.pdf, audio: b.audio }); }
   }
   function toast(t) { const el = document.createElement('div'); el.className = 'ktoast'; el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 2600); }
-  async function refreshMe() { const r = await api('me'); if (r.ok) { state = r; hero(); if (tab === 'home' || (tab === 'books' && sec === 'shelf')) render(); } }
+  async function refreshMe() { const r = await api('me'); if (r.ok) { state = r; meSave(r); hero(); if (tab === 'home' || (tab === 'books' && sec === 'shelf')) render(); } }
   function goalPick() {
     const opts = [10, 15, 20, 30, 45, 60];
     document.getElementById('sheet').innerHTML = `<div class="grab"></div><div style="font-family:'Playfair Display',serif;font-size:22px;font-weight:900">🎯 Kunlik maqsad</div>

@@ -61,9 +61,9 @@ Deno.serve(async req => {
   // Telegram profil rasmi (profil va reyting uchun)
   if (user.photo_url && user.photo_url !== member.photo_url && /^https:\/\//.test(user.photo_url)) admin.from('ka_members').update({ photo_url: String(user.photo_url).slice(0, 500) }).eq('id', member.id).then(() => {}, () => {});
 
-  const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  // Shaxsiy obuna yoki tashkilot (korporativ) obunasi
-  const paid = isPaid(member, ms) || await orgPremium(member);
+  // Shaxsiy obuna yoki tashkilot (korporativ) obunasi — parallel
+  const [ms, orgP] = await Promise.all([getSetting<Membership>('membership', DEFAULT_MEMBERSHIP), orgPremium(member)]);
+  const paid = isPaid(member, ms) || orgP;
 
   async function myGroup(groupId: number) {
     const { data } = await admin.from('ka_group_members').select('group:ka_groups(*)').eq('member_id', member.id).eq('group_id', groupId).maybeSingle();
@@ -75,32 +75,38 @@ Deno.serve(async req => {
 
   switch (String(body.action || '')) {
     case 'me': {
-      const { data: gm } = await admin.from('ka_group_members').select('group:ka_groups(id,name,description,active,premium,book:ka_books(title,author))').eq('member_id', member.id);
-      const groups = (gm || []).map(x => x.group as any).filter(g => g?.active);
-      const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
-      const jaas = await getSecret('jaas_app_id');
-      // Guruh darslari + ochiq (tezkor) darslar — hamma a'zolar uchun
-      await admin.rpc('ka_close_stale_meetings').then(() => {}, () => {});
-      const { data: meets } = await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status,invite_member_id')
-        .or(groups.length ? `group_id.is.null,group_id.in.(${groups.map(g => g.id).join(',')})` : 'group_id.is.null')
-        .neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30);
-      const { data: comps } = await admin.from('ka_completions').select('kind,points,title,created_at,book:ka_books(title,cover_url)').eq('member_id', member.id).order('id', { ascending: false });
-      const [{ data: lb }, { data: bt }, { count: rels }, { count: loans }] = await Promise.all([
+      // ⚡ Bir-biriga bog'liq bo'lmagan so'rovlar bir vaqtda
+      const stale = admin.rpc('ka_close_stale_meetings').then(() => {}, () => {});
+      const [{ data: gm }, jitsi, jaas, { data: comps }, { data: lb }, { data: bt }, { count: rels }, { count: loans }, { data: openGroups }, { data: cols }, orgRow] = await Promise.all([
+        admin.from('ka_group_members').select('group:ka_groups(id,name,description,active,premium,book:ka_books(title,author))').eq('member_id', member.id),
+        getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' }),
+        getSecret('jaas_app_id'),
+        admin.from('ka_completions').select('kind,points,title,created_at,book:ka_books(title,cover_url)').eq('member_id', member.id).order('id', { ascending: false }),
         admin.rpc('ka_leaderboard', { p_period: 'all', p_limit: 200 }),
         admin.from('ka_battles').select('winner_id,b_id').eq('status', 'done').or(`a_id.eq.${member.id},b_id.eq.${member.id}`).not('b_id', 'is', null),
         admin.from('ka_relatives').select('id', { count: 'exact', head: true }).eq('member_id', member.id),
-        admin.from('ka_loans').select('id', { count: 'exact', head: true }).eq('member_id', member.id).is('returned_at', null)
+        admin.from('ka_loans').select('id', { count: 'exact', head: true }).eq('member_id', member.id).is('returned_at', null),
+        admin.from('ka_groups').select('id,name,description,premium,book:ka_books(title)').eq('active', true).eq('is_open', true).order('id'),
+        admin.from('ka_collections').select('id,title,emoji,color,description,book_ids').eq('active', true).order('sort').order('id'),
+        member.org_id ? admin.from('ka_orgs').select('name').eq('id', member.org_id).maybeSingle() : Promise.resolve({ data: null })
       ]);
+      const groups = (gm || []).map(x => x.group as any).filter(g => g?.active);
       const pts = (comps || []).reduce((s, c) => s + Number(c.points || 0), 0);
       const myRank = (lb || []).find((r: any) => r.member_id === member.id)?.rank || null;
-      const rsum = await readingSummary(member, { books: (comps || []).filter(c => c.kind === 'book').length, wins: (bt || []).filter(b => b.winner_id === member.id).length, family: rels || 0, contests: (comps || []).filter(c => c.kind === 'contest').length });
+      // Guruh darslari + ochiq (tezkor) darslar — hamma a'zolar uchun (guruhlarga bog'liq) va o'qish xulosasi parallel
+      await stale;
+      const [{ data: meets }, rsum] = await Promise.all([
+        admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status,invite_member_id')
+          .or(groups.length ? `group_id.is.null,group_id.in.(${groups.map(g => g.id).join(',')})` : 'group_id.is.null')
+          .neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30),
+        readingSummary(member, { books: (comps || []).filter(c => c.kind === 'book').length, wins: (bt || []).filter(b => b.winner_id === member.id).length, family: rels || 0, contests: (comps || []).filter(c => c.kind === 'contest').length })
+      ]);
       if (await freezeEarn(member, rsum.streak)) { rsum.freezes = (member.freezes ?? 0) + 1; (rsum as Record<string, unknown>).freezeNew = true; }
-      const { data: openGroups } = await admin.from('ka_groups').select('id,name,description,premium,book:ka_books(title)').eq('active', true).eq('is_open', true).order('id');
       const joined = new Set(groups.map(g => g.id));
       return json({
         ok: true,
         member: { id: member.id, full_name: member.full_name, city: member.city, paid_until: member.paid_until },
-        org: member.org_id ? ((await admin.from('ka_orgs').select('name').eq('id', member.org_id).maybeSingle()).data?.name || null) : null,
+        org: (orgRow.data as any)?.name || null,
         membership: { enabled: ms.enabled, paid, price: ms.price, days: ms.days },
         level: level(pts), rank: myRank, total: (lb || []).length,
         battles: { played: (bt || []).length, wins: (bt || []).filter(b => b.winner_id === member.id).length },
@@ -109,7 +115,7 @@ Deno.serve(async req => {
         catalog: CATALOG.map(c => ({ key: c.key, icon: c.icon, name: c.name, subs: c.subs || null })),
         mySections: memberSections(member),
         reading: rsum, league: { tier: member.league_tier || 0 },
-        collections: ((await admin.from('ka_collections').select('id,title,emoji,color,description,book_ids').eq('active', true).order('sort').order('id')).data || []).filter(c => c.book_ids?.length),
+        collections: (cols || []).filter(c => c.book_ids?.length),
         stats: { points: pts, books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
         openGroups: (openGroups || []).filter(g => !joined.has(g.id)),
