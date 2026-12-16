@@ -172,6 +172,46 @@
     .hwc .go { margin-left: auto; background: #fff; color: #be123c; box-shadow: none; }
     .hwc.ok .go { color: #047857; }
     .hw-ta { width: 100%; min-height: 150px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg2); color: inherit; padding: 12px; font: inherit; font-size: 15px; resize: vertical; box-sizing: border-box; }
+    /* 📚 Kitobxon markazi */
+    .hub { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .hub button { border: 0; border-radius: 18px; padding: 12px 8px; font: 800 12.5px Inter, sans-serif; color: var(--text); background: var(--bg2); box-shadow: var(--shadow); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .hub button i { font-style: normal; font-size: 26px; } .hub button small { font-weight: 700; color: var(--hint); font-size: 11px; }
+    .hub button.go { background: var(--grad); color: #fff; } .hub button.go small { color: rgba(255,255,255,.85); }
+    .frz { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 800; color: #0369a1; background: #e0f2fe; border-radius: 99px; padding: 2px 8px; margin-left: 6px; }
+    [data-theme=dark] .frz { background: #0c4a6e; color: #bae6fd; }
+    #sess { background: radial-gradient(600px 400px at 50% 20%, #312e81, #0f0c29 70%); color: #fff; }
+    #sess .rd-top { background: transparent; border: 0; } #sess .ib { background: rgba(255,255,255,.12); color: #fff; }
+    .ss-body { flex: 1; overflow: auto; padding: 8px 18px 24px; display: flex; flex-direction: column; gap: 14px; }
+    .ss-ring { --p: 0; width: 230px; height: 230px; border-radius: 50%; margin: 10px auto 0; display: grid; place-items: center; background: conic-gradient(#fbbf24 calc(var(--p) * 1%), rgba(255,255,255,.1) 0); position: relative; }
+    .ss-ring::before { content: ''; position: absolute; inset: 12px; border-radius: 50%; background: #17143a; }
+    .ss-ring > div { position: relative; text-align: center; } .ss-ring b { display: block; font: 900 46px/1 Inter, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -1px; } .ss-ring span { font-size: 12px; opacity: .75; }
+    .ss-book { display: flex; gap: 10px; align-items: center; background: rgba(255,255,255,.07); border-radius: 16px; padding: 10px; cursor: pointer; border: 1.5px solid transparent; }
+    .ss-book.on { border-color: #fbbf24; background: rgba(251,191,36,.12); } .ss-book img, .ss-book .ph { width: 40px; height: 58px; border-radius: 6px; object-fit: cover; flex: none; background: var(--grad); display: grid; place-items: center; font-size: 18px; }
+    .snd { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; } .snd button { border: 0; border-radius: 99px; padding: 8px 12px; font: 700 13px Inter, sans-serif; background: rgba(255,255,255,.1); color: #fff; cursor: pointer; } .snd button.on { background: #fbbf24; color: #1c1003; }
+    .ss-ctl { display: flex; gap: 10px; justify-content: center; } .ss-ctl button { border: 0; border-radius: 18px; padding: 14px 18px; font: 800 15px Inter, sans-serif; cursor: pointer; background: rgba(255,255,255,.12); color: #fff; }
+    .ss-ctl .big { background: #fbbf24; color: #1c1003; padding: 14px 26px; }
+    .ss-in { width: 100%; box-sizing: border-box; border-radius: 14px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08); color: #fff; padding: 12px; font: 700 18px Inter, sans-serif; text-align: center; }
+    .ss-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .ss-stats div { background: rgba(255,255,255,.08); border-radius: 16px; padding: 12px; text-align: center; } .ss-stats b { display: block; font-size: 24px; } .ss-stats span { font-size: 12px; opacity: .8; }
+    #sess .lbl { font-size: 12px; font-weight: 800; opacity: .75; text-transform: uppercase; letter-spacing: .5px; }
+    #jr .jr-body, #jrl .jr-body { flex: 1; overflow: auto; padding: 0 16px 30px; }
+    .jr-cover { height: 110px; margin: 0 -16px; background: var(--grad); position: relative; overflow: hidden; } .jr-cover img { width: 100%; height: 100%; object-fit: cover; filter: blur(14px) brightness(.8); transform: scale(1.2); }
+    .jr-ic { width: 64px; height: 92px; border-radius: 10px; overflow: hidden; margin-top: -46px; position: relative; box-shadow: 0 10px 22px rgba(0,0,0,.25); background: var(--grad); display: grid; place-items: center; font-size: 26px; } .jr-ic img { width: 100%; height: 100%; object-fit: cover; }
+    .jr-t { font: 900 24px/1.15 'Playfair Display', serif; margin: 10px 0 2px; }
+    .props { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; font-size: 13px; margin: 12px 0; } .props span:nth-child(odd) { color: var(--hint); }
+    .stars i { font-style: normal; font-size: 20px; cursor: pointer; filter: grayscale(1) opacity(.35); } .stars i.on { filter: none; }
+    .blk { border-radius: 12px; padding: 4px 6px; margin: 2px -6px; } .blk:focus-within { background: var(--soft); }
+    .blk h4 { margin: 10px 0 2px; font-size: 15px; } .blk textarea { width: 100%; box-sizing: border-box; border: 0; background: transparent; color: var(--text); font: 15px/1.5 Inter, sans-serif; resize: none; min-height: 26px; padding: 2px 0; outline: none; }
+    .blk textarea::placeholder { color: var(--hint); opacity: .7; }
+    .note { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); } .note .k { font-size: 18px; } .note .tx { white-space: pre-wrap; line-height: 1.45; } .note.nt-quote .tx { font-family: 'Playfair Display', serif; font-style: italic; font-size: 16px; }
+    .note .meta { font-size: 11px; color: var(--hint); margin-top: 3px; display: flex; gap: 10px; } .note .meta a { color: var(--hint); text-decoration: none; cursor: pointer; }
+    .nc { display: flex; flex-direction: column; gap: 6px; background: var(--soft); border-radius: 16px; padding: 10px; margin: 10px 0; } .nc textarea { border: 0; border-radius: 12px; padding: 10px; font: 15px Inter, sans-serif; background: var(--bg2); color: var(--text); min-height: 60px; resize: vertical; }
+    .nc .row2 { display: flex; gap: 6px; align-items: center; } .nc input { width: 80px; border: 0; border-radius: 10px; padding: 9px; background: var(--bg2); color: var(--text); font: 14px Inter, sans-serif; }
+    .lg-head { border-radius: 22px; padding: 18px; color: #fff; text-align: center; margin-bottom: 12px; background: linear-gradient(135deg, #92400e, #d97706); box-shadow: var(--shadow); }
+    .lg-head.t1 { background: linear-gradient(135deg, #475569, #94a3b8); } .lg-head.t2 { background: linear-gradient(135deg, #a16207, #facc15); } .lg-head.t3 { background: linear-gradient(135deg, #047857, #34d399); } .lg-head.t4 { background: linear-gradient(135deg, #1e40af, #38bdf8 60%, #a78bfa); }
+    .lg-head b { display: block; font: 900 24px 'Playfair Display', serif; } .lg-tiers { display: flex; justify-content: center; gap: 8px; font-size: 24px; margin: 6px 0; } .lg-tiers span { opacity: .35; } .lg-tiers span.on { opacity: 1; transform: scale(1.3); }
+    .lg-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 14px; background: var(--bg2); margin-bottom: 6px; box-shadow: var(--shadow); }
+    .lg-row.me { outline: 2px solid #a21caf; } .lg-row .n { width: 24px; font-weight: 900; text-align: center; } .lg-row .av { width: 34px; height: 34px; border-radius: 50%; background: var(--grad); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 13px; overflow: hidden; flex: none; } .lg-row .av img { width: 100%; height: 100%; object-fit: cover; }
+    .lg-zone { font-size: 11px; font-weight: 900; text-align: center; margin: 8px 0; letter-spacing: .5px; } .lg-zone.up { color: #16a34a; } .lg-zone.down { color: #dc2626; }
     .qz-top { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--bg2); border-bottom: 1px solid var(--line); }
     .qz-top .t { flex: 1; font-weight: 800; font-size: 14px; }
     .qz-bar { height: 5px; background: var(--soft); } .qz-bar i { display: block; height: 100%; background: var(--grad); transition: width .3s; }
@@ -261,6 +301,18 @@
     <button class="ib" onclick="rdTheme()" title="Fon">🎨</button><button class="ib" onclick="rdZoom(-1)">A−</button><button class="ib" onclick="rdZoom(1)">A+</button></div>
   <div class="rd-body" id="rd-body"><div class="rd-msg">⏳</div></div>
   <div class="rd-bot"><button class="ib" onclick="rdGo(-1)">‹</button><input type="range" id="rd-range" min="1" max="1" value="1" oninput="document.getElementById('rd-pg').textContent=this.value+' / '+R.pages" onchange="rdGoto(+this.value)"><span class="rd-pg" id="rd-pg"></span><button class="ib" onclick="rdGo(1)">›</button></div>
+</div>
+<div class="ovl" id="sess">
+  <div class="rd-top"><button class="ib" onclick="closeSess()">⌄</button><div class="t" style="text-align:center;opacity:.85" id="ss-title">⏱ O‘qish seansi</div><button class="ib" onclick="ssStats()">📊</button></div>
+  <div class="ss-body" id="ss-body"></div>
+</div>
+<div class="ovl" id="jr">
+  <div class="rd-top"><button class="ib" onclick="closeJr()">←</button><div class="t" id="jr-top">📓 Kundalik</div><button class="ib" onclick="openJournals()">🗂</button></div>
+  <div class="jr-body" id="jr-body"></div>
+</div>
+<div class="ovl" id="jrl">
+  <div class="rd-top"><button class="ib" onclick="hideOvl('jrl')">←</button><div class="t">🗂 Kitob kundaliklarim</div></div>
+  <div class="jr-body" id="jrl-body"></div>
 </div>
 <div class="ovl" id="quiz">
   <div class="qz-top"><button class="ib" onclick="closeQuiz()">✕</button><div class="t" id="qz-title">🎲 Aralash test</div><b id="qz-n" style="font-size:13px"></b></div>
@@ -440,7 +492,7 @@
     if (tab === 'home') {
       const ms = state.membership;
       const mine = state.mySections?.[0] || '';
-      main.innerHTML = `<div id="hw-slot">${hwCard()}</div>${streakCard()}${contCard()}<div id="mix-slot">${mixCard()}</div>${state.org ? orgBanner() : ''}
+      main.innerHTML = `<div id="hw-slot">${hwCard()}</div>${streakCard()}${hubRow()}${contCard()}<div id="mix-slot">${mixCard()}</div>${state.org ? orgBanner() : ''}
         <div class="h"><b>Bo‘limlar</b></div>
         <div class="tiles fade">
           <button class="tile" onclick="tab='books';render()"><i class="t2">🗂</i>Katalog</button>
@@ -485,7 +537,8 @@
       const grid = document.getElementById('grid');
       if (grid) grid.innerHTML = list.map(bookCard).join('') || '<div class="empty" style="grid-column:1/-1">📭 Bu bo‘limga hali kitob qo‘shilmagan.<br>Tez orada!</div>';
     } else if (tab === 'top') {
-      main.innerHTML = `<div style="height:14px"></div><div class="seg">${[['week', 'Hafta'], ['month', 'Oy'], ['all', 'Umumiy']].map(([k, l]) => `<button class="${topPeriod === k ? 'on' : ''}" onclick="topPeriod='${k}';render()">${l}</button>`).join('')}</div><div id="lbx"><div class="shimmer" style="height:200px"></div></div>`;
+      if (topPeriod === 'league') return leagueTab(main);
+      main.innerHTML = `<div style="height:14px"></div><div class="seg">${[['league', '🏅 Liga'], ['week', 'Hafta'], ['month', 'Oy'], ['all', 'Umumiy']].map(([k, l]) => `<button class="${topPeriod === k ? 'on' : ''}" onclick="topPeriod='${k}';render()">${l}</button>`).join('')}</div><div id="lbx"><div class="shimmer" style="height:200px"></div></div>`;
       const r = await api('top', { period: topPeriod });
       const rows = r.rows || [];
       const ini = n => esc(String(n || '?').split(' ').map(x => x[0]).slice(0, 2).join(''));
@@ -517,6 +570,8 @@
       ${b.premium ? '<div class="card" style="margin-top:12px">🔒 Pullik a’zolar uchun — botda /azolik</div>' : `<div class="acts">
         ${b.pdf ? `<button class="btn" onclick="openReader(${b.id})">📖 O‘qish</button>` : ''}
         ${b.audio ? `<button class="btn" onclick="openPlayer(${b.id})">🎧 Tinglash</button>` : ''}
+        <button class="btn soft" onclick="closeSheet();openSess(${b.id})">⏱ Qog‘oz kitobni o‘qish (seans)</button>
+        <button class="btn soft" onclick="closeSheet();openJr(${b.id})">📓 Kitob kundaligi</button>
         ${(() => { const it = (state.reading?.shelf || []).find(x => x.id === b.id); return it?.status === 'finished' ? '' : it?.status === 'want' ? `<button class="btn soft" onclick="shelfSet(${b.id}, null).then(()=>openBook(${b.id}))">🔖 Javondan olish</button>` : !it ? `<button class="btn soft" onclick="shelfSet(${b.id}, 'want').then(()=>{toast('🔖 Javonga qo‘shildi');openBook(${b.id})})">🔖 O‘qimoqchiman</button>` : ''; })()}
         ${b.pdf || b.audio ? `<button class="btn soft" onclick="go('${b.pdf ? 'pdf' : 'audio'}:${b.id}','${b.pdf ? '📄 PDF' : '🎧 Audio'}')">📥 Botga yuklab olish</button>` : ''}
         ${b.qa ? `<button class="btn soft" onclick="openReader(${b.id},'qa')">❓ Savol-javob qo‘llanma</button>` : b.qaBot ? `<button class="btn soft" onclick="go('qa:${b.id}','❓ Savol-javob')">❓ Savol-javob qo‘llanma</button>` : ''}
@@ -728,6 +783,247 @@
     document.getElementById('sheet').classList.add('on'); document.getElementById('sheet-bg').classList.add('on');
   }
   async function setGoal(m) { const r = await api('goal', { min: m }); if (r.ok) { state.reading.goal = r.goal; closeSheet(); render(); toast(`🎯 Maqsad: kuniga ${r.goal} daqiqa`); } }
+
+  // =========================================================
+  // 📚 KITOBXON MARKAZI
+  // =========================================================
+  function hubRow() {
+    const L = state.league || { tier: 0 }, T = [['🥉', 'Bronza'], ['🥈', 'Kumush'], ['🥇', 'Oltin'], ['💚', 'Zumrad'], ['💎', 'Olmos']][L.tier] || ['🥉', 'Bronza'];
+    return `<div class="hub fade">
+      <button class="go" onclick="openSess()"><i>⏱</i>O‘qishni boshlash<small>taymer · fon ovozi</small></button>
+      <button onclick="openJournals()"><i>📓</i>Kundalik<small>fikr · iqtibos</small></button>
+      <button onclick="tab='top';topPeriod='league';render()"><i>${T[0]}</i>Liga<small>${T[1]}</small></button></div>`;
+  }
+
+  // ---------- 🎶 Fon ovozlari (Web Audio — fayl yuklanmaydi, internet sarflanmaydi) ----------
+  const SND = { ctx: null, nodes: [], timers: [], cur: 'off' };
+  const SOUNDS = [['off', '🔇 Jim'], ['rain', '🌧 Yomg‘ir'], ['fire', '🔥 Kamin'], ['forest', '🌲 O‘rmon'], ['sea', '🌊 Dengiz'], ['cafe', '☕ Kafe']];
+  function noiseBuf(ctx, type) {
+    const len = ctx.sampleRate * 4, b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
+    let last = 0, b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      if (type === 'brown') { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
+      else if (type === 'pink') { b0 = 0.99765 * b0 + w * 0.099; b1 = 0.963 * b1 + w * 0.2965; b2 = 0.57 * b2 + w * 1.0527; d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.18; }
+      else d[i] = w * 0.5;
+    }
+    return b;
+  }
+  function sndStop() {
+    SND.timers.forEach(clearInterval); SND.timers = [];
+    SND.nodes.forEach(n => { try { n.stop?.(); n.disconnect(); } catch (e) { /* */ } }); SND.nodes = [];
+  }
+  function sndPlay(kind) {
+    sndStop(); SND.cur = kind; if (kind === 'off') return;
+    try {
+      const ctx = SND.ctx || (SND.ctx = new (window.AudioContext || window.webkitAudioContext)());
+      ctx.resume?.();
+      const out = ctx.createGain(); out.gain.value = 0.0; out.connect(ctx.destination); SND.nodes.push(out);
+      out.gain.linearRampToValueAtTime(0.9, ctx.currentTime + 1.5);
+      const loop = (type, f) => { const s = ctx.createBufferSource(); s.buffer = noiseBuf(ctx, type); s.loop = true; let n = s; for (const x of f) { n.connect(x); n = x; SND.nodes.push(x); } n.connect(out); s.start(); SND.nodes.push(s); return s; };
+      const filt = (type, freq, q = 0.7) => { const x = ctx.createBiquadFilter(); x.type = type; x.frequency.value = freq; x.Q.value = q; return x; };
+      const gain = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
+      const lfo = (param, rate, depth) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = rate; g.gain.value = depth; o.connect(g); g.connect(param); o.start(); SND.nodes.push(o, g); };
+      const blip = (freq, dur, vol, type = 'sine', sweep = 0) => { const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime; o.type = type; o.frequency.setValueAtTime(freq, t); if (sweep) o.frequency.exponentialRampToValueAtTime(freq * sweep, t + dur); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.05); };
+      if (kind === 'rain') { loop('pink', [filt('highpass', 400), filt('lowpass', 7000), gain(0.55)]); loop('brown', [gain(0.25)]); SND.timers.push(setInterval(() => { if (Math.random() < 0.7) blip(2000 + Math.random() * 3000, 0.03, 0.04, 'triangle', 0.5); }, 90)); }
+      if (kind === 'fire') { loop('brown', [filt('lowpass', 500), gain(0.8)]); SND.timers.push(setInterval(() => { if (Math.random() < 0.35) blip(800 + Math.random() * 2500, 0.015 + Math.random() * 0.03, 0.08 + Math.random() * 0.1, 'square', 0.3); }, 70)); }
+      if (kind === 'forest') { const g = gain(0.25); loop('pink', [filt('lowpass', 1200), g]); lfo(g.gain, 0.08, 0.15); SND.timers.push(setInterval(() => { if (Math.random() < 0.25) { const f = 2500 + Math.random() * 1800; blip(f, 0.12, 0.05, 'sine', 1.4); setTimeout(() => blip(f * 1.1, 0.1, 0.04, 'sine', 0.8), 140); } }, 900)); }
+      if (kind === 'sea') { const g = gain(0.5); loop('brown', [filt('lowpass', 900), g]); lfo(g.gain, 0.09, 0.42); const g2 = gain(0.08); loop('pink', [filt('highpass', 2500), g2]); lfo(g2.gain, 0.09, 0.07); }
+      if (kind === 'cafe') { const g = gain(0.35); loop('pink', [filt('bandpass', 450, 0.8), g]); lfo(g.gain, 0.3, 0.1); loop('brown', [filt('lowpass', 200), gain(0.3)]); SND.timers.push(setInterval(() => { if (Math.random() < 0.12) blip(3200 + Math.random() * 1500, 0.25, 0.025, 'sine'); }, 700)); }
+    } catch (e) { toast('🔇 Ovoz yoqilmadi'); }
+  }
+
+  // ---------- ⏱ O'qish seansi (Bookly) ----------
+  const SS = { phase: 'setup', id: null, bookId: null, startPage: '', acc: 0, runFrom: 0, paused: false, tick: null, sound: 'off', res: null, wake: null };
+  try { const sv = JSON.parse(localStorage.getItem('ka-sess') || 'null'); if (sv?.id) Object.assign(SS, sv, { tick: null, wake: null }); } catch (e) { /* */ }
+  const ssSave = () => { try { if (SS.id && SS.phase !== 'done') localStorage.setItem('ka-sess', JSON.stringify({ phase: SS.phase, id: SS.id, bookId: SS.bookId, startPage: SS.startPage, acc: SS.acc, runFrom: SS.runFrom, paused: SS.paused, sound: SS.sound })); else localStorage.removeItem('ka-sess'); } catch (e) { /* */ } };
+  const ssSec = () => SS.acc + (SS.paused || !SS.runFrom ? 0 : (Date.now() - SS.runFrom) / 1000);
+  const ssBook = () => (state.reading?.shelf || []).find(x => x.id === SS.bookId) || Object.values(books).flat().find(x => x.id === SS.bookId) || null;
+  async function wakeOn() { try { SS.wake = await navigator.wakeLock?.request('screen'); } catch (e) { /* */ } }
+  function wakeOff() { try { SS.wake?.release(); } catch (e) { /* */ } SS.wake = null; }
+  function openSess(bookId) {
+    haptic('medium'); openOvl('sess');
+    if (SS.phase === 'run' || SS.phase === 'finish') return ssRender();
+    SS.phase = 'setup'; SS.res = null;
+    if (bookId) SS.bookId = bookId;
+    else if (!SS.bookId) SS.bookId = (state.reading?.shelf || []).find(x => x.status === 'reading')?.id || null;
+    const it = (state.reading?.shelf || []).find(x => x.id === SS.bookId);
+    SS.startPage = it?.page || '';
+    ssRender();
+  }
+  function closeSess() { hideOvl('sess'); if (SS.phase === 'run') toast('⏱ Seans davom etmoqda — bosh sahifadan qaytishingiz mumkin'); if (SS.phase !== 'run') { sndStop(); } }
+  function ssRender() {
+    const el = document.getElementById('ss-body'), B = ssBook();
+    clearInterval(SS.tick);
+    if (SS.phase === 'setup') {
+      const shelf = (state.reading?.shelf || []).filter(x => x.status !== 'finished').slice(0, 8);
+      el.innerHTML = `<div style="text-align:center"><div style="font:900 24px 'Playfair Display',serif">⏱ O‘qish seansi</div><div style="opacity:.75;font-size:13px;margin-top:4px">Qog‘oz yoki elektron kitob — taymerni yoqing, tinchgina o‘qing. Har daqiqa seriya va ligaga yoziladi.</div></div>
+        <div class="lbl">📖 Qaysi kitob?</div>
+        ${shelf.map(x => `<div class="ss-book ${SS.bookId === x.id ? 'on' : ''}" onclick="SS.bookId=${x.id};SS.startPage='${x.page || ''}';ssRender()">${x.cover ? `<img src="${esc(x.cover)}" alt="">` : '<div class="ph">📖</div>'}<div class="grow"><b>${esc(x.title)}</b><div style="font-size:12px;opacity:.7">${esc(x.author || '')}${x.pct ? ` · ${x.pct}%` : ''}</div></div></div>`).join('')}
+        <div class="ss-book ${!SS.bookId ? 'on' : ''}" onclick="SS.bookId=null;ssRender()"><div class="ph">✨</div><div class="grow"><b>Boshqa kitob / erkin o‘qish</b><div style="font-size:12px;opacity:.7">Kitobni katalogdan tanlasangiz — sahifa va tezlik hisoblanadi</div></div></div>
+        <button class="btn soft" onclick="closeSess();tab='books';sec='';render()">📚 Katalogdan kitob tanlash</button>
+        ${SS.bookId ? `<div class="lbl">📄 Qaysi sahifadan boshlaysiz?</div><input class="ss-in" id="ss-from" type="number" inputmode="numeric" min="0" placeholder="masalan 45" value="${esc(SS.startPage)}">` : ''}
+        <div class="lbl">🎶 Fon ovozi</div><div class="snd">${SOUNDS.map(([k, l]) => `<button class="${SS.sound === k ? 'on' : ''}" onclick="SS.sound='${k}';sndPlay('${k}');ssRender()">${l}</button>`).join('')}</div>
+        <div class="ss-ctl" style="margin-top:6px"><button class="big" onclick="ssStart()">▶ Boshlash</button></div>`;
+      return;
+    }
+    if (SS.phase === 'run') {
+      const goal = state.reading?.goal || 15;
+      el.innerHTML = `<div style="text-align:center;opacity:.85;font-weight:800">${B ? esc(B.title) : '✨ Erkin o‘qish'}</div>
+        <div class="ss-ring" id="ss-ring"><div><b id="ss-t">0:00</b><span id="ss-sub"></span></div></div>
+        <div class="snd">${SOUNDS.map(([k, l]) => `<button class="${SS.sound === k ? 'on' : ''}" onclick="SS.sound='${k}';sndPlay('${k}');ssSave();ssRender()">${l}</button>`).join('')}</div>
+        <div class="ss-ctl"><button onclick="ssPause()">${SS.paused ? '▶ Davom' : '⏸ Pauza'}</button><button class="big" onclick="ssFinish()">⏹ Tugatish</button></div>
+        <div class="ss-ctl"><button onclick="quickNote('thought')">💭 Fikr</button><button onclick="quickNote('quote')">❝ Iqtibos</button><button onclick="quickNote('word')">🔤 So‘z</button></div>
+        <div id="ss-note" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div style="text-align:center;font-size:12px;opacity:.6">📵 Ekran o‘chmaydi · telefonni chetga qo‘ying va o‘qing</div>`;
+      const up = () => { const t = ssSec(); const T = document.getElementById('ss-t'); if (!T) return; T.textContent = tfmt(t); document.getElementById('ss-ring').style.setProperty('--p', Math.min(100, t / (goal * 60) * 100)); document.getElementById('ss-sub').textContent = SS.paused ? '⏸ pauza' : t >= goal * 60 ? '✅ kunlik maqsad!' : `maqsad: ${goal} daq`; };
+      up(); SS.tick = setInterval(up, 1000);
+      return;
+    }
+    if (SS.phase === 'finish') {
+      el.innerHTML = `<div style="text-align:center"><div style="font-size:54px">📖</div><div style="font:900 22px 'Playfair Display',serif">${tfmt(ssSec())} o‘qidingiz!</div></div>
+        ${SS.bookId ? `<div class="lbl">📄 Qaysi sahifada to‘xtadingiz?</div><input class="ss-in" id="ss-to" type="number" inputmode="numeric" min="0" placeholder="masalan 72"><div style="font-size:12px;opacity:.7;text-align:center">Boshlagan sahifa: ${esc(SS.startPage || '—')}</div>` : ''}
+        <div class="ss-ctl"><button onclick="SS.phase='run';SS.paused=false;SS.runFrom=Date.now();ssSave();ssRender()">↩ Davom etish</button><button class="big" id="ss-save" onclick="ssSubmit()">✅ Saqlash</button></div>`;
+      return;
+    }
+    if (SS.phase === 'done' && SS.res) {
+      const r = SS.res, hh = r.leftMin != null ? (r.leftMin >= 60 ? `${Math.floor(r.leftMin / 60)} soat ${r.leftMin % 60} daq` : `${r.leftMin} daq`) : null;
+      el.innerHTML = `<div style="text-align:center"><div style="font-size:60px">🎉</div><div style="font:900 24px 'Playfair Display',serif">Ajoyib seans!</div><div style="opacity:.8">+${r.xp} XP · bugun ${r.todayMin}/${r.goal} daqiqa ${r.todayMin >= r.goal ? '✅' : ''}</div></div>
+        <div class="ss-stats"><div><b>${r.minutes}</b><span>daqiqa</span></div><div><b>${r.pages || '—'}</b><span>sahifa</span></div>
+          <div><b>${r.speed || '—'}</b><span>sahifa/soat</span></div><div><b>${r.total && r.pageTo != null ? Math.min(100, Math.round(r.pageTo / r.total * 100)) + '%' : '—'}</b><span>kitob</span></div></div>
+        ${hh ? `<div class="card" style="background:rgba(251,191,36,.15);color:#fff;border:0;text-align:center">🔮 Shu tezlikda kitobni yana <b>${hh}</b> da tugatasiz${r.goal ? ` — kuniga ${r.goal} daqiqadan <b>${Math.max(1, Math.ceil(r.leftMin / r.goal))} kun</b>` : ''}</div>` : ''}
+        <div class="ss-ctl">${SS.bookId ? `<button onclick="hideOvl('sess');openJr(${SS.bookId})">📓 Kundalikka yozish</button>` : ''}<button class="big" onclick="SS.phase='setup';SS.res=null;closeSess();refreshMe()">👍 Tayyor</button></div>`;
+    }
+  }
+  async function ssStart() {
+    const from = document.getElementById('ss-from')?.value ?? '';
+    SS.startPage = from;
+    const r = await api('session_start', { bookId: SS.bookId, sound: SS.sound });
+    if (!r.ok) return toast('⚠️ ' + (r.error || 'Xato'));
+    if (SS.bookId && from !== '') await api('progress', { bookId: SS.bookId, page: Number(from), pages: ssBook()?.pages || 0 }).catch(() => null);
+    Object.assign(SS, { id: r.id, phase: 'run', acc: 0, runFrom: Date.now(), paused: false });
+    if (SS.sound !== 'off') sndPlay(SS.sound);
+    wakeOn(); haptic('heavy'); ssSave(); ssRender();
+  }
+  function ssPause() { if (SS.paused) { SS.paused = false; SS.runFrom = Date.now(); wakeOn(); if (SS.sound !== 'off') sndPlay(SS.sound); } else { SS.acc = ssSec(); SS.paused = true; sndStop(); wakeOff(); } ssSave(); ssRender(); }
+  function ssFinish() { SS.acc = ssSec(); SS.paused = true; SS.phase = 'finish'; sndStop(); wakeOff(); ssSave(); ssRender(); }
+  async function ssSubmit() {
+    const b = document.getElementById('ss-save'); b.disabled = true; b.textContent = '⏳';
+    const to = document.getElementById('ss-to')?.value ?? '';
+    const r = await api('session_end', { id: SS.id, seconds: Math.round(SS.acc), pageTo: to === '' ? null : Number(to) });
+    if (!r.ok) { b.disabled = false; b.textContent = '✅ Saqlash'; return toast('⚠️ ' + (r.error || 'Xato')); }
+    SS.res = r; SS.phase = 'done'; SS.id = null; ssSave(); haptic('heavy'); ssRender();
+  }
+  async function ssStats() {
+    const el = document.getElementById('ss-body');
+    if (SS.phase === 'run') return toast('Seans tugagach statistika yangilanadi');
+    el.innerHTML = '<div style="text-align:center;opacity:.7">⏳</div>';
+    const r = await api('session_stats');
+    if (!r.ok) { el.innerHTML = '⚠️'; return; }
+    el.innerHTML = `<div style="font:900 22px 'Playfair Display',serif;text-align:center">📊 30 kunlik statistika</div>
+      <div class="ss-stats"><div><b>${r.count}</b><span>seans</span></div><div><b>${r.minutes}</b><span>daqiqa</span></div><div><b>${r.pages || '—'}</b><span>sahifa</span></div><div><b>${r.speed || '—'}</b><span>sahifa/soat</span></div>
+        <div><b>${r.longest}</b><span>eng uzun seans (daq)</span></div><div><b>${r.bestHour != null ? String(r.bestHour).padStart(2, '0') + ':00' : '—'}</b><span>sevimli vaqtingiz</span></div></div>
+      ${r.recent.map(x => `<div class="ss-book"><div class="ph">⏱</div><div class="grow"><b>${esc(x.title || 'Erkin o‘qish')}</b><div style="font-size:12px;opacity:.7">${fmt(x.at)} · ${x.min} daq${x.pages ? ` · ${x.pages} bet` : ''}</div></div></div>`).join('') || '<div style="text-align:center;opacity:.7">Hali seans yo‘q</div>'}
+      <div class="ss-ctl"><button class="big" onclick="SS.phase='setup';ssRender()">⏱ Yangi seans</button></div>`;
+  }
+  function quickNote(kind) {
+    const L = { thought: '💭 Fikringiz', quote: '❝ Kitobdan yoqqan jumla', word: '🔤 Yangi so‘z — ma’nosi' }[kind];
+    const box = document.getElementById('ss-note'); if (!box) return;
+    box.innerHTML = `<textarea class="ss-in" id="ss-nt" style="font-size:15px;text-align:left;min-height:80px" placeholder="${L}…"></textarea>
+      <div class="ss-ctl"><button onclick="document.getElementById('ss-note').innerHTML=''">Bekor</button><button class="big" onclick="quickSave('${kind}')">💾 Kundalikka</button></div>`;
+    document.getElementById('ss-nt').focus();
+  }
+  async function quickSave(kind) {
+    const t = document.getElementById('ss-nt')?.value.trim() || '';
+    if (t.length < 2) return toast('✍️ Matn yozing');
+    const r = await api('note_add', { kind, text: t, bookId: SS.bookId });
+    toast(r.ok ? '📓 Kundalikka yozildi · +2 XP' : '⚠️ ' + (r.error || 'Xato'));
+    if (r.ok) document.getElementById('ss-note').innerHTML = '';
+  }
+  // ---------- 📓 Kitob kundaligi (Notion) ----------
+  let JR = null, jrFilter = 'all';
+  const NK = { thought: ['💭', 'Fikr'], quote: ['❝', 'Iqtibos'], question: ['❓', 'Savol'], word: ['🔤', 'So‘z'] };
+  async function openJr(bookId) {
+    haptic(); openOvl('jr');
+    document.getElementById('jr-body').innerHTML = '<div class="shimmer" style="height:200px;margin-top:16px"></div>';
+    const r = await api('journal', { bookId });
+    if (!r.ok) { document.getElementById('jr-body').innerHTML = `<div class="empty">⚠️ ${esc(r.error || 'Xato')}</div>`; return; }
+    JR = r; jrRender();
+  }
+  function closeJr() { jrFlush(); hideOvl('jr'); }
+  function jrRender() {
+    const r = JR, b = r.book, rd = r.reading || {};
+    const st = { want: '🔖 O‘qimoqchiman', reading: '📖 O‘qiyapman', finished: '✅ O‘qildi' }[rd.status] || '—';
+    const notes = r.notes.filter(n => jrFilter === 'all' || n.kind === jrFilter);
+    document.getElementById('jr-top').textContent = '📓 ' + b.title;
+    document.getElementById('jr-body').innerHTML = `<div class="jr-cover">${b.cover ? `<img src="${esc(b.cover)}" alt="">` : ''}</div>
+      <div class="jr-ic">${b.cover ? `<img src="${esc(b.cover)}" alt="">` : '📖'}</div>
+      <div class="jr-t">${esc(b.title)}</div><div class="muted">${esc(b.author || '')}</div>
+      <div class="props"><span>Holat</span><span>${st}</span>
+        <span>Bahom</span><span class="stars">${[1, 2, 3, 4, 5].map(n => `<i class="${r.rating >= n ? 'on' : ''}" onclick="jrRate(${n})">⭐</i>`).join('')}</span>
+        <span>Sahifa</span><span>${rd.pdf_page ? `${rd.pdf_page}${b.pages || rd.pdf_pages ? ' / ' + (b.pages || rd.pdf_pages) : ''}` : '—'}</span>
+        <span>Vaqt</span><span>${rd.seconds ? Math.round(rd.seconds / 60) + ' daqiqa' : '—'} · ${r.sessions} seans</span></div>
+      <button class="btn w" style="width:100%" onclick="hideOvl('jr');openSess(${b.id})">⏱ O‘qish seansini boshlash</button>
+      <div class="h"><b>📝 Kitob tahlili</b><span class="muted" style="font-size:12px">avtomatik saqlanadi</span></div>
+      ${r.template.map(f => `<div class="blk"><h4>${f.icon} ${esc(f.title)}</h4><textarea data-k="${f.key}" rows="1" placeholder="${esc(f.hint)}" oninput="jrAuto(this)">${esc(r.fields[f.key] || '')}</textarea></div>`).join('')}
+      <div class="h"><b>🗒 Yozuvlar</b><span class="muted" style="font-size:12px">${r.notes.length}</span></div>
+      <div class="nc"><div class="chips" style="margin:0">${Object.entries(NK).map(([k, [i, l]]) => `<button class="chip ${JR.nk === k || (!JR.nk && k === 'thought') ? 'on' : ''}" onclick="JR.nk='${k}';jrRender()">${i} ${l}</button>`).join('')}</div>
+        <textarea id="jr-nt" placeholder="${{ thought: 'Nimani o‘yladingiz?', quote: 'Kitobdan yoqqan jumla…', question: 'Nimani tushunmadingiz? Ustozdan so‘raysiz', word: 'So‘z — ma’nosi' }[JR.nk || 'thought']}"></textarea>
+        <div class="row2"><input id="jr-pg" type="number" inputmode="numeric" placeholder="bet"><div class="grow"></div><button class="btn" onclick="jrAdd()">＋ Qo‘shish</button></div></div>
+      <div class="chips"><button class="chip ${jrFilter === 'all' ? 'on' : ''}" onclick="jrFilter='all';jrRender()">Hammasi</button>${Object.entries(NK).map(([k, [i, l]]) => `<button class="chip ${jrFilter === k ? 'on' : ''}" onclick="jrFilter='${k}';jrRender()">${i} ${l} ${r.notes.filter(n => n.kind === k).length || ''}</button>`).join('')}</div>
+      ${notes.map(n => `<div class="note nt-${n.kind}"><div class="k">${n.pinned ? '📌' : NK[n.kind][0]}</div><div class="grow"><div class="tx">${n.kind === 'quote' ? '«' + esc(n.text) + '»' : esc(n.text)}</div>
+        <div class="meta"><span>${n.page ? n.page + '-bet · ' : ''}${fmt(n.created_at)}</span><a onclick="jrPin(${n.id},${!n.pinned})">${n.pinned ? 'Bo‘shatish' : '📌'}</a><a onclick="jrDel(${n.id})">🗑</a></div></div></div>`).join('') || '<div class="muted" style="text-align:center;padding:16px">Hali yozuv yo‘q. O‘qiyotib fikr va iqtiboslarni yozib boring — har biri +2 XP.</div>'}`;
+    document.querySelectorAll('#jr-body textarea[data-k]').forEach(t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; });
+  }
+  let jrT = null, jrDirty = {};
+  function jrAuto(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; jrDirty[t.dataset.k] = t.value; JR.fields[t.dataset.k] = t.value; clearTimeout(jrT); jrT = setTimeout(jrFlush, 1200); }
+  function jrFlush() { clearTimeout(jrT); if (!JR || !Object.keys(jrDirty).length) return; const f = jrDirty; jrDirty = {}; api('journal_save', { bookId: JR.book.id, fields: f }).then(r => { if (!r.ok) toast('⚠️ Saqlanmadi'); }); }
+  async function jrRate(n) { JR.rating = n; jrRender(); haptic(); await api('journal_save', { bookId: JR.book.id, rating: n }); }
+  async function jrAdd() {
+    const t = document.getElementById('jr-nt').value.trim(), pg = document.getElementById('jr-pg').value;
+    if (t.length < 2) return toast('✍️ Matn yozing');
+    jrFlush();
+    const r = await api('note_add', { kind: JR.nk || 'thought', text: t, page: pg === '' ? null : Number(pg), bookId: JR.book.id });
+    if (!r.ok) return toast('⚠️ ' + (r.error || 'Xato'));
+    JR.notes.unshift(r.note); haptic(); toast('📓 Yozildi · +2 XP'); jrRender();
+  }
+  async function jrPin(id, v) { await api('note_edit', { id, pinned: v }); const n = JR.notes.find(x => x.id === id); n.pinned = v; JR.notes.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.id - a.id); jrRender(); }
+  async function jrDel(id) { if (!confirm('Yozuv o‘chirilsinmi?')) return; await api('note_edit', { id, del: true }); JR.notes = JR.notes.filter(x => x.id !== id); jrRender(); }
+  async function openJournals() {
+    haptic(); openOvl('jrl');
+    const el = document.getElementById('jrl-body'); el.innerHTML = '<div class="shimmer" style="height:200px;margin-top:16px"></div>';
+    const r = await api('journals');
+    if (!r.ok) { el.innerHTML = '⚠️'; return; }
+    el.innerHTML = `<div style="height:12px"></div><div class="ss-stats" style="grid-template-columns:repeat(3,1fr)">${[['🗒', r.totals.notes, 'yozuv'], ['❝', r.totals.quotes, 'iqtibos'], ['🔤', r.totals.words, 'so‘z']].map(([i, n, l]) => `<div class="card" style="margin:0;text-align:center"><b style="font-size:22px">${i} ${n}</b><div class="muted" style="font-size:12px">${l}</div></div>`).join('')}</div>
+      <div class="h"><b>📚 Kitoblar sahifalari</b></div>
+      ${r.pages.map(p => `<div class="cont fade" onclick="hideOvl('jrl');openJr(${p.id})"><div class="cv">${p.cover ? `<img src="${esc(p.cover)}" alt="">` : esc(p.title)}</div>
+        <div class="grow"><div class="title">${esc(p.title)}</div><div class="muted" style="font-size:12px">${esc(p.author || '')}</div>
+        <div class="pbar"><i style="width:${Math.round(p.filled / p.of * 100)}%"></i></div><div class="muted" style="font-size:11px">📝 tahlil ${p.filled}/${p.of} · 🗒 ${p.notes} yozuv${p.rating ? ' · ' + '⭐'.repeat(p.rating) : ''}</div></div></div>`).join('') || '<div class="card muted">Hali kundalik yo‘q. Kitob oching yoki ⏱ seans boshlang.</div>'}
+      ${r.recent.length ? `<div class="h"><b>🕘 So‘nggi yozuvlar</b></div>${r.recent.map(n => `<div class="note nt-${n.kind}"><div class="k">${NK[n.kind][0]}</div><div class="grow"><div class="tx">${n.kind === 'quote' ? '«' + esc(n.text) + '»' : esc(n.text)}</div><div class="meta"><span>${esc(n.book || '')}${n.page ? ' · ' + n.page + '-bet' : ''} · ${fmt(n.created_at)}</span></div></div></div>`).join('')}` : ''}`;
+  }
+
+  // ---------- 🏅 Liga (Duolingo) ----------
+  async function leagueTab(main) {
+    main.innerHTML = `<div style="height:14px"></div><div class="seg">${[['league', '🏅 Liga'], ['week', 'Hafta'], ['month', 'Oy'], ['all', 'Umumiy']].map(([k, l]) => `<button class="${topPeriod === k ? 'on' : ''}" onclick="topPeriod='${k}';render()">${l}</button>`).join('')}</div><div id="lgx"><div class="shimmer" style="height:240px"></div></div>`;
+    const r = await api('league');
+    const el = document.getElementById('lgx'); if (!el) return;
+    if (!r.ok) { el.innerHTML = `<div class="empty">⚠️ ${esc(r.error || 'Xato')}</div>`; return; }
+    const left = Math.max(0, new Date(r.endsAt) - Date.now()), dd = Math.floor(left / 864e5), hh = Math.floor(left % 864e5 / 36e5);
+    const n = r.list.length;
+    const ini = x => esc(String(x || '?').split(' ').map(y => y[0]).slice(0, 2).join(''));
+    const rows = r.list.map((x, i) => {
+      let z = '';
+      if (r.up && i === r.up && n > r.up) z += '<div class="lg-zone up">▲ KO‘TARILISH ZONASI ▲</div>';
+      if (r.down && n > r.down * 2 && i === n - r.down) z += '<div class="lg-zone down">▼ TUSHISH ZONASI ▼</div>';
+      return z + `<div class="lg-row ${x.me ? 'me' : ''}"><div class="n">${x.rank <= 3 ? ['🥇', '🥈', '🥉'][x.rank - 1] : x.rank}</div><div class="av">${x.photo ? `<img src="${esc(x.photo)}" alt="">` : ini(x.name)}</div><div class="grow"><b>${esc(x.name)}</b>${x.me ? ' <span class="pill">siz</span>' : ''}</div><b>${x.xp} XP</b></div>`;
+    }).join('');
+    const lastTxt = r.last?.result ? `<div class="card" style="text-align:center">${r.last.result === 'up' ? '🎉 O‘tgan hafta ko‘tarildingiz!' : r.last.result === 'down' ? '📉 O‘tgan hafta pastga tushdingiz — qaytib chiqing!' : '🏅 O‘tgan hafta ligada qoldingiz'} (${r.last.final_rank}-o‘rin)</div>` : '';
+    el.innerHTML = `<div class="lg-head t${r.tier} fade"><div class="lg-tiers">${r.tiers.map((t, i) => `<span class="${i === r.tier ? 'on' : ''}">${t.icon}</span>`).join('')}</div><b>${r.tierIcon} ${esc(r.tierName)} ligasi</b>
+      <div style="opacity:.9;font-size:13px;margin-top:4px">⏳ Hafta tugashiga ${dd} kun ${hh} soat${r.up ? ` · TOP-${r.up} keyingi ligaga chiqadi` : ' · eng yuqori liga!'}</div></div>
+      ${lastTxt}${rows}
+      <div class="card muted" style="font-size:12px;margin-top:10px">⚡ ${esc(r.rules)}</div>
+      <button class="btn" style="width:100%;margin-top:6px" onclick="openSess()">⏱ XP to‘plash — o‘qishni boshlash</button>`;
+  }
   // ================= 📚 Uyga vazifa =================
   let HW = null;
   function hwLoad() { return api('hw_my').then(r => { HW = r.ok ? r : { pending: [], done: [], streak: 0 }; const el = document.getElementById('hw-slot'); if (el) el.innerHTML = hwCard(); if (location.hash === '#hw' && HW.pending.length) { history.replaceState(null, '', location.pathname + location.search); hwOpen(HW.pending[0].id); } }); }
@@ -847,7 +1143,7 @@
   }
   function closeQuiz() { if (Q) clearInterval(Q.timer); hideOvl('quiz'); Q = null; if (tab === 'home') { const el = document.getElementById('mix-slot'); if (el) el.innerHTML = mixCard(); } }
 
-  function backAny() { if (document.getElementById('quiz').classList.contains('on')) return closeQuiz(); if (document.getElementById('player').classList.contains('on')) return closePlayer(); if (document.getElementById('reader').classList.contains('on')) return closeReader(); if (document.getElementById('sheet').classList.contains('on')) return closeSheet(); if (tab === 'org' && !chat) { tab = 'home'; render(); return; } closeChat(); }
+  function backAny() { if (document.getElementById('sess').classList.contains('on')) return closeSess(); if (document.getElementById('jr').classList.contains('on')) return closeJr(); if (document.getElementById('jrl').classList.contains('on')) return hideOvl('jrl'); if (document.getElementById('quiz').classList.contains('on')) return closeQuiz(); if (document.getElementById('player').classList.contains('on')) return closePlayer(); if (document.getElementById('reader').classList.contains('on')) return closeReader(); if (document.getElementById('sheet').classList.contains('on')) return closeSheet(); if (tab === 'org' && !chat) { tab = 'home'; render(); return; } closeChat(); }
 
   // Bosh sahifa bloklari
   function streakCard() {
@@ -857,9 +1153,9 @@
     const mx = Math.max(rd.goal, ...rd.week.map(w => w.min));
     return `<div class="streak fade" onclick="goalPick()">
       <div class="ring" style="--p:${pct}"><div>${rd.todayMin}<br><small style="font-size:9px;color:var(--hint)">/${rd.goal} daq</small></div></div>
-      <div class="grow"><div class="flame">🔥 ${rd.streak} <small>kunlik seriya${rd.best > rd.streak ? ` · rekord ${rd.best}` : ''}</small></div>
+      <div class="grow"><div class="flame">🔥 ${rd.streak} <small>kunlik seriya${rd.best > rd.streak ? ` · rekord ${rd.best}` : ''}</small>${rd.freezes ? `<span class="frz" title="Seriyani muzlatish">❄️ ${rd.freezes}</span>` : ''}</div>
         <div class="muted" style="font-size:12px;margin-top:2px">${rd.doneToday ? '✅ Bugungi maqsad bajarildi!' : `Bugun yana <b>${Math.max(0, rd.goal - rd.todayMin)} daqiqa</b> — seriyani davom ettiring`}</div>
-        <div class="week">${rd.week.map((w, i) => `<i class="${w.min >= rd.goal ? 'ok' : ''} ${i === 6 ? 'td' : ''}" style="height:${Math.max(12, Math.round(w.min / mx * 100))}%" title="${w.min} daq"></i>`).join('')}</div>
+        <div class="week">${rd.week.map((w, i) => `<i class="${w.min >= rd.goal || (rd.frozen || []).includes(w.day) ? 'ok' : ''} ${i === 6 ? 'td' : ''}" style="height:${Math.max(12, Math.round(w.min / mx * 100))}%" title="${w.min} daq"></i>`).join('')}</div>
         <div style="display:flex;gap:5px;font-size:9px;color:var(--hint);margin-top:2px">${rd.week.map(w => `<span style="flex:1;text-align:center">${DN[new Date(w.day + 'T12:00:00').getDay()]}</span>`).join('')}</div></div></div>`;
   }
   function contCard() {
