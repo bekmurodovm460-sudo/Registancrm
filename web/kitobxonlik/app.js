@@ -911,11 +911,12 @@ window.instantLesson = async () => {
   setTimeout(render, 1500);
 };
 window.scheduleLesson = async (id) => {
-  const [{ data: groups }, { data: mt }] = await Promise.all([
+  const [{ data: groups }, { data: mt }, { data: books }] = await Promise.all([
     sb.from('ka_groups').select('id,name').eq('active', true).order('id'),
-    id ? sb.from('ka_meetings').select('*').eq('id', id).single() : { data: null }
+    id ? sb.from('ka_meetings').select('*').eq('id', id).single() : { data: null },
+    sb.from('ka_books').select('id,title').eq('active', true).order('title')
   ]);
-  const m = mt || { title: '', group_id: null, starts_at: new Date(Date.now() + 86400000).toISOString(), duration_min: 60, notes: '', lobby: true, record: false };
+  const m = mt || { title: '', group_id: null, starts_at: new Date(Date.now() + 86400000).toISOString(), duration_min: 60, notes: '', lobby: true, record: false, agenda: [], book_id: null };
   const local = v => new Date(new Date(v).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   modal(`
     <h2 class="font-serif text-2xl font-black mb-4">📅 ${id ? 'Darsni tahrirlash' : 'Dars rejalashtirish'}</h2>
@@ -925,6 +926,8 @@ window.scheduleLesson = async (id) => {
       <label class="f">Boshlanishi<input id="sl-start" type="datetime-local" class="inp" value="${local(m.starts_at)}"></label>
       <label class="f">Davomiyligi (daqiqa)<input id="sl-dur" type="number" class="inp" value="${m.duration_min}"></label>
       <label class="f sm:col-span-2">Izoh<input id="sl-notes" class="inp" value="${esc(m.notes || '')}"></label>
+      <label class="f sm:col-span-2">📖 Dars kitobi<select id="sl-book" class="inp"><option value="">— tanlanmagan —</option>${(books || []).map(b => `<option value="${b.id}" ${b.id === m.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
+      <label class="f sm:col-span-2">🗺 Dars rejasi (har qatorda bitta bosqich — darsda o‘quvchilar ko‘rib turadi)<textarea id="sl-agenda" class="inp" rows="4" placeholder="Salomlashish&#10;Uy vazifasini tekshirish&#10;Asar tahlili&#10;Viktorina&#10;Uyga vazifa">${esc((m.agenda || []).map(x => x.t).join('\n'))}</textarea></label>
     </div>
     <div class="flex gap-4 mt-3 text-sm"><label class="flex items-center gap-2"><input type="checkbox" id="sl-lobby" ${m.lobby ? 'checked' : ''}> 🚪 Kutish xonasi</label><label class="flex items-center gap-2"><input type="checkbox" id="sl-record" ${m.record ? 'checked' : ''}> ⏺ Yozib olish</label></div>
     ${(groups || []).length ? '' : '<p class="text-sm text-rose-600 mt-2">Avval “Guruhlar va chat” bo‘limida guruh yarating.</p>'}
@@ -935,7 +938,8 @@ window.saveLesson = async id => {
   if (!title || !start || !gid) return toast('Mavzu, guruh va vaqtni kiriting', false);
   const startsAt = new Date(start);
   const row = { group_id: gid, title, starts_at: startsAt.toISOString(), duration_min: Number($('sl-dur').value) || 60, notes: $('sl-notes').value.trim() || null,
-    lobby: $('sl-lobby').checked, record: $('sl-record').checked, reminded: startsAt.getTime() - Date.now() < 30 * 60000 };
+    lobby: $('sl-lobby').checked, record: $('sl-record').checked, reminded: startsAt.getTime() - Date.now() < 30 * 60000,
+    book_id: Number($('sl-book').value) || null, agenda: $('sl-agenda').value.split('\n').map(t => t.trim()).filter(Boolean).slice(0, 20).map(t => ({ t })) };
   const { data, error } = id ? await sb.from('ka_meetings').update(row).eq('id', id).select('id').single() : await sb.from('ka_meetings').insert(row).select('id').single();
   if (!chk(error)) return;
   const r = await fn('meeting_notify', { id: data.id });
@@ -1045,10 +1049,20 @@ window.lessonCard = id => {
 
 window.attendance = async id => {
   const { data: m } = await sb.from('ka_meetings').select('*, group:ka_groups(name)').eq('id', id).single();
-  const [{ data: rows }, { data: gm }] = await Promise.all([
+  const [{ data: rows }, { data: gm }, { data: fb }, { data: polls }, { data: qa }] = await Promise.all([
     sb.from('ka_attendance').select('*').eq('meeting_id', id).order('joined_at'),
-    m.group_id ? sb.from('ka_group_members').select('member:ka_members(id,full_name,phone)').eq('group_id', id ? m.group_id : 0) : { data: [] }
+    m.group_id ? sb.from('ka_group_members').select('member:ka_members(id,full_name,phone)').eq('group_id', id ? m.group_id : 0) : { data: [] },
+    sb.from('ka_lesson_feedback').select('name,stars,comment').eq('meeting_id', id),
+    sb.from('ka_lesson_polls').select('id,kind,question,correct,answers:ka_lesson_answers(option,points)').eq('meeting_id', id).order('id'),
+    sb.from('ka_lesson_qa').select('author_name,text,voters,answered').eq('meeting_id', id).order('id')
   ]);
+  const F = fb || [], avg = F.length ? (F.reduce((a, f) => a + f.stars, 0) / F.length).toFixed(1) : null;
+  const lessonInfo = (F.length || (polls || []).length || (qa || []).length) ? `
+    <div class="grid grid-cols-3 gap-2 mb-3 text-center"><div class="card py-2"><div class="text-xl font-black">${avg ? '⭐ ' + avg : '—'}</div><div class="text-[11px] text-slate-500">${F.length} ta baho</div></div>
+      <div class="card py-2"><div class="text-xl font-black">${(polls || []).length}</div><div class="text-[11px] text-slate-500">test / so‘rovnoma</div></div><div class="card py-2"><div class="text-xl font-black">${(qa || []).length}</div><div class="text-[11px] text-slate-500">savol</div></div></div>
+    ${(polls || []).map(p => { const A = p.answers || []; const ok = p.kind === 'quiz' && A.length ? Math.round(A.filter(x => x.option === p.correct).length / A.length * 100) : null; return `<div class="text-sm py-1 border-b border-slate-100">${{ quiz: '✅', poll: '📊', pulse: '👍' }[p.kind]} ${esc(p.question)} <span class="text-slate-400">· ${A.length} javob${ok !== null ? ` · <b class="${ok >= 60 ? 'text-emerald-600' : 'text-rose-600'}">${ok}% to‘g‘ri</b>` : ''}</span></div>`; }).join('')}
+    ${(qa || []).length ? `<details class="mt-2"><summary class="text-sm font-bold cursor-pointer">❓ Savollar (${qa.length})</summary>${qa.map(q => `<div class="text-sm py-1">${q.answered ? '✅' : '▫️'} <b>${esc(q.author_name)}:</b> ${esc(q.text)} <span class="text-slate-400">▲${q.voters.length}</span></div>`).join('')}</details>` : ''}
+    ${F.filter(f => f.comment).length ? `<details class="mt-2"><summary class="text-sm font-bold cursor-pointer">💬 Fikrlar</summary>${F.filter(f => f.comment).map(f => `<div class="text-sm py-1">${'⭐'.repeat(f.stars)} <b>${esc(f.name)}:</b> ${esc(f.comment)}</div>`).join('')}</details>` : ''}<div class="mb-4"></div>` : '';
   const came = new Set((rows || []).filter(r => r.member_id).map(r => r.member_id));
   const absent = (gm || []).map(x => x.member).filter(x => x && !came.has(x.id));
   const total = (gm || []).length;
@@ -1057,6 +1071,7 @@ window.attendance = async id => {
   modal(`
     <h2 class="font-serif text-2xl font-black">📋 Davomat</h2>
     <p class="text-sm text-slate-500 mb-3">${esc(m.title)} · ${esc(m.group?.name || 'Guruhsiz')} · ${fmt(m.starts_at)}</p>
+    ${lessonInfo}
     ${total ? `<div class="flex gap-2 mb-3 text-sm"><span class="badge bg-emerald-100 text-emerald-700">Keldi: ${came.size}/${total}</span><span class="badge bg-rose-100 text-rose-700">Kelmadi: ${absent.length}</span><span class="badge bg-gold-100 text-gold-700">${total ? Math.round(came.size / total * 100) : 0}%</span></div>` : ''}
     <table class="tbl"><thead><tr><th>Ism</th><th>Kirdi</th><th>Darsda</th><th>Kirishlar</th><th>Holat</th></tr></thead><tbody>
     ${(rows || []).map(r => `<tr><td class="font-bold">${r.staff_id ? '🎓 ' : ''}${esc(r.name)}</td><td class="text-xs">${hm(new Date(r.joined_at))}</td><td>${r.seconds ? mins(r.seconds) : '<span class="text-slate-400">—</span>'}</td><td>${r.joins}</td><td>${r.left_at ? '<span class="text-slate-400">chiqdi</span>' : '<span class="text-emerald-600 font-bold">● darsda</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="text-slate-400 text-center py-4">Hali hech kim kirmagan</td></tr>'}

@@ -131,6 +131,7 @@ async function tokenResponse(cfg: Jaas, mt: any, user: { id: string; name: strin
     jwt: await jaasJwt(cfg, mt.room, user, Math.min(ttl, 12 * 3600)),
     attend: await attendToken({ ...att, e: Math.floor(Date.now() / 1000) + 12 * 3600 }),
     moderator: user.moderator,
+    attendName: user.name,
     meeting: { id: mt.id, title: mt.title, notes: mt.notes, starts_at: mt.starts_at, duration_min: mt.duration_min, lobby: mt.lobby, record: mt.record, status: mt.status, group: g?.name || null }
   });
 }
@@ -173,6 +174,215 @@ async function notifyLive(mt: any) {
     await new Promise(r => setTimeout(r, 40));
   }
   return n;
+}
+
+
+// =========================================================
+// 🎓 Interaktiv sinf: reja, e'lon, taymer, savol-javob, so'rovnoma/viktorina,
+// qo'l ko'tarish, baholash. Kirish — davomat tokeni (ustoz tokenida `st` bo'ladi).
+// =========================================================
+const voterOf = (a: Att) => a.st ? `s${a.st}` : `m${a.mb}`;
+const clip = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
+
+async function lessonState(a: Att, host: boolean) {
+  const me = voterOf(a);
+  const [{ data: mt }, { data: polls }, { data: qa }, { data: hands }] = await Promise.all([
+    admin.from('ka_meetings').select('id,title,notes,status,starts_at,started_at,duration_min,group_id,agenda,agenda_step,materials,announce,timer_end,timer_label,rev,book:ka_books(id,title,author,cover_url)').eq('id', a.m).maybeSingle(),
+    admin.from('ka_lesson_polls').select('*').eq('meeting_id', a.m).order('id', { ascending: false }).limit(30),
+    admin.from('ka_lesson_qa').select('*').eq('meeting_id', a.m).order('id').limit(200),
+    admin.from('ka_lesson_hands').select('voter,name,raised_at').eq('meeting_id', a.m).order('raised_at')
+  ]);
+  if (!mt) return null;
+  const P = polls || [];
+  const now = Date.now();
+  // Muddati o'tgan so'rovnomalarni yopamiz
+  const expired = P.filter(p => !p.closed_at && new Date(p.opened_at).getTime() + p.duration_sec * 1000 + 1500 < now);
+  if (expired.length) {
+    const ts = new Date().toISOString();
+    await admin.from('ka_lesson_polls').update({ closed_at: ts }).in('id', expired.map(p => p.id)).is('closed_at', null);
+    expired.forEach(p => { p.closed_at = ts; });
+  }
+  const ids = P.map(p => p.id);
+  const { data: ans } = ids.length ? await admin.from('ka_lesson_answers').select('poll_id,voter,name,option,points,ms').in('poll_id', ids) : { data: [] };
+  const A = ans || [];
+  // Reyting (viktorina ballari)
+  const sc = new Map<string, { name: string; points: number; correct: number }>();
+  A.forEach(x => { const r = sc.get(x.voter) || { name: x.name, points: 0, correct: 0 }; r.points += x.points; if (x.points > 0) r.correct++; sc.set(x.voter, r); });
+  const board = [...sc.entries()].filter(([, r]) => r.points > 0).sort((x, y) => y[1].points - x[1].points);
+  const myRank = board.findIndex(([v]) => v === me) + 1;
+  // Ko'rsatiladigan so'rovnoma: ochiq yoki 2 daqiqa ichida yopilgan
+  const cur = P.find(p => !p.closed_at) || P.find(p => p.closed_at && now - new Date(p.closed_at).getTime() < 120000) || null;
+  let poll = null;
+  if (cur) {
+    const pa = A.filter(x => x.poll_id === cur.id);
+    const mine = pa.find(x => x.voter === me);
+    const closed = !!cur.closed_at;
+    const showCounts = closed || host || (cur.kind !== 'quiz' && !!mine);
+    poll = {
+      id: cur.id, kind: cur.kind, question: cur.question, options: cur.options, duration: cur.duration_sec,
+      endsAt: new Date(cur.opened_at).getTime() + cur.duration_sec * 1000, closed, total: pa.length,
+      my: mine ? mine.option : null, myPoints: mine?.points || 0,
+      counts: showCounts ? cur.options.map((_: string, i: number) => pa.filter(x => x.option === i).length) : null,
+      correct: (closed || host) && cur.kind === 'quiz' ? cur.correct : null,
+      fastest: closed && cur.kind === 'quiz' ? pa.filter(x => x.option === cur.correct).sort((x, y) => x.ms - y.ms).slice(0, 3).map(x => ({ name: x.name, sec: Math.round(x.ms / 100) / 10 })) : null
+    };
+  }
+  const out: Record<string, unknown> = {
+    ok: true, host, me, rev: mt.rev,
+    meeting: { id: mt.id, title: mt.title, notes: mt.notes, status: mt.status, starts_at: mt.starts_at, started_at: mt.started_at, duration_min: mt.duration_min,
+      agenda: mt.agenda || [], step: mt.agenda_step || 0, materials: mt.materials || [], announce: mt.announce, timerEnd: mt.timer_end, timerLabel: mt.timer_label, book: mt.book },
+    poll,
+    qa: (qa || []).map(q => ({ id: q.id, name: q.author_name, text: q.text, votes: q.voters.length, voted: q.voters.includes(me), answered: q.answered, pinned: q.pinned, mine: q.voter === me }))
+      .sort((x, y) => Number(y.pinned) - Number(x.pinned) || Number(x.answered) - Number(y.answered) || y.votes - x.votes || x.id - y.id),
+    hands: (hands || []).map(h => ({ voter: h.voter, name: h.name, at: h.raised_at })),
+    myHand: (hands || []).some(h => h.voter === me),
+    board: board.slice(0, 10).map(([v, r], i) => ({ rank: i + 1, name: r.name, points: r.points, correct: r.correct, me: v === me })),
+    my: { points: sc.get(me)?.points || 0, rank: myRank, quizzes: P.filter(p => p.kind === 'quiz').length }
+  };
+  if (host) {
+    const [{ data: att }, { data: fb }, roster] = await Promise.all([
+      admin.from('ka_attendance').select('member_id,staff_id,name,joined_at,left_at,seconds,last_seen').eq('meeting_id', a.m).order('joined_at'),
+      admin.from('ka_lesson_feedback').select('name,stars,comment,created_at').eq('meeting_id', a.m).order('created_at', { ascending: false }),
+      mt.group_id ? admin.from('ka_group_members').select('member:ka_members(id,full_name)').eq('group_id', mt.group_id) : Promise.resolve({ data: [] as any[] })
+    ]);
+    const came = new Set((att || []).filter(x => x.member_id).map(x => x.member_id));
+    out.attendance = (att || []).map(x => ({ name: x.name, staff: !!x.staff_id, joined: x.joined_at, online: !x.left_at && now - new Date(x.last_seen).getTime() < 150000, minutes: Math.round(x.seconds / 60) }));
+    out.absent = ((roster as any).data || []).map((x: any) => x.member).filter((x: any) => x && !came.has(x.id)).map((x: any) => x.full_name);
+    const F = fb || [];
+    out.feedback = { count: F.length, avg: F.length ? Math.round(F.reduce((s, f) => s + f.stars, 0) / F.length * 10) / 10 : null, items: F.slice(0, 20) };
+    out.polls = P.slice(0, 15).map(p => {
+      const pa = A.filter(x => x.poll_id === p.id);
+      return { id: p.id, kind: p.kind, question: p.question, total: pa.length, correctPct: p.kind === 'quiz' && pa.length ? Math.round(pa.filter(x => x.option === p.correct).length / pa.length * 100) : null };
+    });
+  }
+  return out;
+}
+
+async function bump(m: number, patch: Record<string, unknown> = {}) {
+  const { data } = await admin.from('ka_meetings').select('rev').eq('id', m).single();
+  await admin.from('ka_meetings').update({ ...patch, rev: (data?.rev || 0) + 1 }).eq('id', m);
+}
+
+async function classroom(action: string, a: Att, body: any) {
+  const host = !!a.st, me = voterOf(a), m = a.m;
+  const deny = () => json({ ok: false, error: 'Faqat ustoz uchun' }, 403);
+  switch (action) {
+    case 'state': break;
+    case 'ask': {
+      const text = clip(body.text, 500);
+      if (text.length < 2) return json({ ok: false, error: 'Savolni yozing' });
+      const { count } = await admin.from('ka_lesson_qa').select('id', { count: 'exact', head: true }).eq('meeting_id', m).eq('voter', me);
+      if ((count || 0) >= 15) return json({ ok: false, error: 'Savollar soni chegarasiga yetdingiz' });
+      await admin.from('ka_lesson_qa').insert({ meeting_id: m, voter: me, author_name: a.n, member_id: a.mb ?? null, text });
+      break;
+    }
+    case 'qvote': {
+      const { data: q } = await admin.from('ka_lesson_qa').select('id,voters').eq('id', Number(body.id)).eq('meeting_id', m).maybeSingle();
+      if (q) await admin.from('ka_lesson_qa').update({ voters: q.voters.includes(me) ? q.voters.filter((v: string) => v !== me) : [...q.voters, me] }).eq('id', q.id);
+      break;
+    }
+    case 'qmod': {
+      const id = Number(body.id);
+      const { data: q } = await admin.from('ka_lesson_qa').select('id,voter,answered,pinned').eq('id', id).eq('meeting_id', m).maybeSingle();
+      if (!q) break;
+      if (body.op === 'del' && (host || q.voter === me)) await admin.from('ka_lesson_qa').delete().eq('id', id);
+      else if (!host) return deny();
+      else if (body.op === 'answered') await admin.from('ka_lesson_qa').update({ answered: !q.answered, pinned: false }).eq('id', id);
+      else if (body.op === 'pin') { await admin.from('ka_lesson_qa').update({ pinned: false }).eq('meeting_id', m); if (!q.pinned) await admin.from('ka_lesson_qa').update({ pinned: true }).eq('id', id); }
+      break;
+    }
+    case 'hand': {
+      if (body.up) await admin.from('ka_lesson_hands').upsert({ meeting_id: m, voter: me, name: a.n }, { onConflict: 'meeting_id,voter', ignoreDuplicates: true });
+      else await admin.from('ka_lesson_hands').delete().eq('meeting_id', m).eq('voter', me);
+      break;
+    }
+    case 'hand_lower': {
+      if (!host) return deny();
+      let q = admin.from('ka_lesson_hands').delete().eq('meeting_id', m);
+      if (body.voter) q = q.eq('voter', String(body.voter));
+      await q;
+      break;
+    }
+    case 'answer': {
+      const { data: p } = await admin.from('ka_lesson_polls').select('*').eq('id', Number(body.pollId)).eq('meeting_id', m).maybeSingle();
+      const opt = Number(body.option);
+      if (!p || p.closed_at) return json({ ok: false, error: 'Savol yopilgan' });
+      const ms = Date.now() - new Date(p.opened_at).getTime();
+      if (ms > p.duration_sec * 1000 + 1500) return json({ ok: false, error: 'Vaqt tugadi ⏰' });
+      if (!(opt >= 0 && opt < p.options.length)) return json({ ok: false, error: 'Variant noto‘g‘ri' });
+      const points = p.kind === 'quiz' && opt === p.correct ? 10 + Math.max(0, Math.round(10 * (1 - ms / (p.duration_sec * 1000)))) : 0;
+      await admin.from('ka_lesson_answers').upsert({ poll_id: p.id, voter: me, name: a.n, member_id: a.mb ?? null, option: opt, ms, points }, { onConflict: 'poll_id,voter', ignoreDuplicates: true });
+      break;
+    }
+    case 'poll_open': {
+      if (!host) return deny();
+      const kind = ['poll', 'quiz', 'pulse'].includes(body.kind) ? body.kind : 'poll';
+      const options = kind === 'pulse' ? ['👍 Tushundim', '🤔 Qisman', '😕 Tushunmadim'] : (Array.isArray(body.options) ? body.options : []).map((o: unknown) => clip(o, 120)).filter(Boolean).slice(0, 6);
+      const question = kind === 'pulse' ? (clip(body.question, 200) || 'Mavzu tushunarlimi?') : clip(body.question, 300);
+      if (!question || options.length < 2) return json({ ok: false, error: 'Savol va kamida 2 ta variant kiriting' });
+      const correct = kind === 'quiz' ? Number(body.correct) : null;
+      if (kind === 'quiz' && !(correct! >= 0 && correct! < options.length)) return json({ ok: false, error: 'To‘g‘ri javobni belgilang' });
+      await admin.from('ka_lesson_polls').update({ closed_at: new Date().toISOString() }).eq('meeting_id', m).is('closed_at', null);
+      await admin.from('ka_lesson_polls').insert({ meeting_id: m, kind, question, options, correct, duration_sec: Math.min(600, Math.max(5, Number(body.duration) || 30)) });
+      break;
+    }
+    case 'poll_close': {
+      if (!host) return deny();
+      await admin.from('ka_lesson_polls').update({ closed_at: new Date().toISOString() }).eq('meeting_id', m).is('closed_at', null);
+      break;
+    }
+    case 'set': {
+      if (!host) return deny();
+      const patch: Record<string, unknown> = {};
+      if (Array.isArray(body.agenda)) patch.agenda = body.agenda.map((x: any) => ({ t: clip(x?.t ?? x, 160) })).filter((x: any) => x.t).slice(0, 20);
+      if (body.step !== undefined) patch.agenda_step = Math.max(0, Number(body.step) || 0);
+      if (Array.isArray(body.materials)) patch.materials = body.materials.map((x: any) => ({ title: clip(x?.title, 120), url: /^https?:\/\//.test(String(x?.url || '')) ? clip(x.url, 500) : '' })).filter((x: any) => x.title && x.url).slice(0, 15);
+      if (body.announce !== undefined) patch.announce = clip(body.announce, 300) || null;
+      if (body.timerSec !== undefined) { const t = Number(body.timerSec) || 0; patch.timer_end = t > 0 ? new Date(Date.now() + Math.min(t, 7200) * 1000).toISOString() : null; patch.timer_label = t > 0 ? clip(body.timerLabel, 80) || null : null; }
+      if (body.bookId !== undefined) patch.book_id = Number(body.bookId) || null;
+      await bump(m, patch);
+      break;
+    }
+    case 'feedback': {
+      const stars = Math.round(Number(body.stars));
+      if (!(stars >= 1 && stars <= 5)) return json({ ok: false, error: 'Baho 1–5' });
+      await admin.from('ka_lesson_feedback').upsert({ meeting_id: m, voter: me, name: a.n, member_id: a.mb ?? null, stars, comment: clip(body.comment, 500) || null }, { onConflict: 'meeting_id,voter' });
+      if (stars <= 2 || body.comment) {
+        const { data: mt } = await admin.from('ka_meetings').select('title').eq('id', m).single();
+        if (stars <= 2) await notifyStaff(`⭐ Dars bahosi: <b>${stars}/5</b> — ${esc(mt?.title || '')}\n👤 ${esc(a.n)}${body.comment ? `\n💬 ${esc(clip(body.comment, 500))}` : ''}`, ['admin']).catch(() => null);
+      }
+      return json({ ok: true });
+    }
+    case 'remind': {
+      if (!host) return deny();
+      const { data: mt } = await admin.from('ka_meetings').select('id,title,room,group_id').eq('id', m).single();
+      if (!mt?.group_id) return json({ ok: false, error: 'Ochiq darsda guruh ro‘yxati yo‘q' });
+      const [{ data: gm }, { data: att }] = await Promise.all([
+        admin.from('ka_group_members').select('member:ka_members(id,chat_id,full_name,status)').eq('group_id', mt.group_id),
+        admin.from('ka_attendance').select('member_id').eq('meeting_id', m)
+      ]);
+      const came = new Set((att || []).map(x => x.member_id));
+      const btn = await meetButton('🎥 Darsga kirish', mt.id, mt.room);
+      let n = 0;
+      for (const x of (gm || []).map(g => g.member as any)) {
+        if (!x?.chat_id || x.status !== 'active' || came.has(x.id)) continue;
+        const r = await send(x.chat_id, `⏰ <b>${esc(x.full_name.split(' ').slice(-1)[0])}, dars ketyapti — sizni kutyapmiz!</b>\n🎥 ${esc(mt.title)}`, { reply_markup: { inline_keyboard: [[btn]] } }).catch(() => null);
+        if (r?.ok) n++;
+        await new Promise(r => setTimeout(r, 40));
+      }
+      return json({ ok: true, sent: n });
+    }
+    case 'summary': {
+      const st = await lessonState(a, false) as any;
+      const { data: att } = a.mb ? await admin.from('ka_attendance').select('seconds').eq('meeting_id', m).eq('member_id', a.mb).maybeSingle() : { data: null };
+      const { data: fb } = await admin.from('ka_lesson_feedback').select('stars').eq('meeting_id', m).eq('voter', me).maybeSingle();
+      const { data: my } = await admin.from('ka_lesson_answers').select('points,poll:ka_lesson_polls!inner(meeting_id,kind)').eq('voter', me).eq('poll.meeting_id', m);
+      return json({ ok: true, minutes: Math.round((att?.seconds || 0) / 60), points: st?.my.points || 0, rank: st?.my.rank || 0, answered: (my || []).length,
+        correct: (my || []).filter((x: any) => x.points > 0).length, quizzes: st?.my.quizzes || 0, rated: fb?.stars || null, board: st?.board || [] });
+    }
+    default: return json({ ok: false, error: 'Noma’lum amal' }, 400);
+  }
+  return json(await lessonState(a, host) || { ok: false, error: 'Dars topilmadi' });
 }
 
 // ---------------- JaaS webhook ----------------
@@ -237,6 +447,14 @@ Deno.serve(async req => {
       return json({ ok: true });
     }
 
+    // Interaktiv sinf (davomat tokeni bilan)
+    const CLASS = ['state', 'ask', 'qvote', 'qmod', 'hand', 'hand_lower', 'answer', 'poll_open', 'poll_close', 'set', 'feedback', 'remind', 'summary'];
+    if (CLASS.includes(action)) {
+      const a = await readAttend(body.t);
+      if (!a) return json({ ok: false, error: 'Sessiya tugadi — darsga qayta kiring' }, 401);
+      return await classroom(action, a, body);
+    }
+
     const staff = await callerStaff(req);
     if (action === 'status') {
       if (staff?.role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
@@ -253,7 +471,7 @@ Deno.serve(async req => {
     const fallback = async (mt: any, name: string, att: Omit<Att, 'e'>, moderator: boolean) => {
       const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
       return json({
-        ok: true, fallback: true, moderator, url: jitsiUrl(jitsi.domain, mt.room, name),
+        ok: true, fallback: true, moderator, attendName: name, url: jitsiUrl(jitsi.domain, mt.room, name),
         attend: await attendToken({ ...att, e: Math.floor(Date.now() / 1000) + 12 * 3600 }),
         meeting: { id: mt.id, title: mt.title, status: mt.status, starts_at: mt.starts_at, duration_min: mt.duration_min }
       });
