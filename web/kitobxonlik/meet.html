@@ -137,6 +137,21 @@
     #wb .bar .lbl { font-size: 11px; color: var(--muted); font-weight: 800; white-space: nowrap; flex: none; }
     #wb .pg { position: absolute; left: 50%; transform: translateX(-50%); bottom: 12px; display: none; gap: 6px; align-items: center; background: rgba(15,12,41,.85); padding: 5px 8px; border-radius: 999px; font-weight: 900; font-size: 13px; }
     #wb .pg button { border: 0; background: rgba(255,255,255,.12); border-radius: 50%; width: 32px; height: 32px; cursor: pointer; font-size: 15px; }
+    /* 🎮 O'yin: rangli javob tugmalari, Kahoot PIN kartasi, shohsupa */
+    .opt.gm { color: #fff; border: 0; min-height: 58px; font-size: 16px; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
+    .opt.gm b { background: rgba(255,255,255,.22); }
+    .opt.gm.c0 { background: #e11d48; } .opt.gm.c1 { background: #2563eb; } .opt.gm.c2 { background: #d97706; } .opt.gm.c3 { background: #059669; } .opt.gm.c4 { background: #7c3aed; } .opt.gm.c5 { background: #0891b2; }
+    .opt.gm:not(:disabled):active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0,0,0,.25); }
+    .opt.gm:disabled { opacity: .45; } .opt.gm.me, .opt.gm.ok { opacity: 1; } .opt.gm.ok { outline: 3px solid #fff; } .opt.gm.bad { opacity: .8; outline: 3px dashed #fff; }
+    .opt.gm .fill { background: rgba(0,0,0,.25); }
+    #gamePin { position: absolute; left: 50%; transform: translateX(-50%); bottom: 70px; z-index: 2; display: none; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 18px; background: linear-gradient(135deg, #46178f, #7c3aed); box-shadow: 0 10px 30px rgba(0,0,0,.45); font-weight: 900; white-space: nowrap; animation: drop .35s ease; }
+    #gamePin small { display: block; font-size: 10px; opacity: .8; font-weight: 800; letter-spacing: .06em; }
+    #gamePin .x { border: 0; background: rgba(255,255,255,.15); border-radius: 10px; width: 28px; height: 28px; cursor: pointer; }
+    .podium { display: flex; align-items: flex-end; justify-content: center; gap: 8px; margin: 18px 0 8px; }
+    .podium div { width: 31%; border-radius: 14px 14px 0 0; text-align: center; padding: 10px 4px; font-weight: 900; display: flex; flex-direction: column; justify-content: flex-end; animation: rise .8s ease backwards; }
+    .podium div span { font-size: 34px; } .podium div em { font-style: normal; display: block; font-size: 13px; word-break: break-word; } .podium div small { opacity: .85; font-size: 12px; }
+    .podium .p1 { height: 170px; background: linear-gradient(180deg, #fbbf24, #b45309); animation-delay: .6s; } .podium .p2 { height: 130px; background: linear-gradient(180deg, #cbd5e1, #64748b); animation-delay: .3s; } .podium .p3 { height: 100px; background: linear-gradient(180deg, #fdba74, #9a3412); }
+    @keyframes rise { from { transform: translateY(60px); opacity: 0; } }
     /* Video ⇄ Doska almashtirgich + kichik video oyna (PiP) */
     #modeSw { position: absolute; left: 10px; top: 10px; z-index: 6; display: none; gap: 3px; padding: 3px; border-radius: 999px; background: rgba(15,12,41,.88); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.45); backdrop-filter: blur(8px); }
     #modeSw button { border: 0; background: none; border-radius: 999px; padding: 7px 13px; font-weight: 900; font-size: 13px; cursor: pointer; color: var(--muted); position: relative; transition: background .2s, color .2s; }
@@ -170,6 +185,7 @@
       <div id="jitsi"></div>
       <div id="announce"><span style="font-size:18px">📢</span><div class="grow" id="ann-t"></div><button class="x" onclick="hideAnn()">✕</button></div>
       <div id="tchip"></div>
+      <div id="gamePin"><span style="font-size:24px">🎮</span><div><small>KAHOOT · PIN</small><span id="gpN" style="font-size:20px;letter-spacing:.08em"></span></div><button class="btn sm" style="background:#fff;color:#46178f" onclick="openKahoot()">Kirish ▶</button><button class="x" onclick="hidePin()">✕</button></div>
       <div id="fly"></div>
       <div id="rbar" style="display:none">
         <div class="more"><button onclick="react('❤️')">❤️</button><button onclick="react('🔥')">🔥</button><button onclick="react('😂')">😂</button><button onclick="react('🤔')">🤔</button><button onclick="react('👍')">👍</button></div>
@@ -207,6 +223,7 @@
   const L = 'ABCDEF';
   const wide = () => matchMedia('(min-width: 900px)').matches;
 
+  let pinHidden = '';
   let J = null, api = null, beat = null, startedAt = Date.now(), ended = false, eco = false;
   let S = null, tab = null, lastPoll = 0, lastRev = -1, lastHands = 0, lastQa = 0, seenQa = 0, annHidden = '', chan = null, pollT = null, wake = null, tWarned = '';
 
@@ -409,6 +426,12 @@
     const ann = r.meeting.announce;
     if (ann && ann !== annHidden) { $('ann-t').textContent = ann; $('announce').style.display = 'flex'; if (prev?.meeting.announce !== ann) vib(); } else $('announce').style.display = 'none';
     $('tchip').classList.toggle('has-ann', $('announce').style.display !== 'none');
+    // 🎮 Kahoot PIN
+    const pin = r.meeting.gamePin;
+    if (pin && pin !== pinHidden) { $('gpN').textContent = pin; $('gamePin').style.display = 'flex'; if (prev && prev.meeting.gamePin !== pin && !r.host) { vib([40, 60, 40]); toast('🎮 Kahoot o‘yini boshlandi — «Kirish»ni bosing'); } } else $('gamePin').style.display = 'none';
+    // 🏆 O'yin tugadi — shohsupa
+    const gm = r.meeting.game;
+    if (gm?.done && !(prev?.meeting.game?.done)) setTimeout(podium, 600);
     // Yangi so'rovnoma
     const p = r.poll;
     if (p && p.id !== lastPoll) { lastPoll = p.id; if (!r.host && !p.closed && p.my === null) { vib([40, 60, 40]); openPoll(); } }
@@ -493,10 +516,12 @@
     return `<div class="row"><span class="kind">${KIND}</span><span class="grow"></span>${p.closed ? '<span class="pill">yopildi</span>' : `<span class="pill y" data-left>⏳ ${left} s</span>`}</div>
       <div class="bigq">${h(p.question)}</div><div class="muted">${p.total} ta javob${p.kind === 'quiz' && !p.closed ? ' · tez javob — ko‘proq ball' : ''}</div>
       ${!p.closed ? `<div class="cbar"><i data-bar style="width:${Math.round(left / p.duration * 100)}%"></i></div>` : '<div style="height:12px"></div>'}
-      ${p.options.map((o, i) => { const c = p.counts?.[i]; const st = p.correct !== null && p.correct !== undefined ? (i === p.correct ? 'ok' : p.my === i ? 'bad' : '') : ''; return `<button class="opt ${p.my === i ? 'me' : ''} ${st}" ${canAns ? `onclick="answer(${p.id},${i})"` : 'disabled'}>
+      ${p.options.map((o, i) => { const c = p.counts?.[i]; const st = p.correct !== null && p.correct !== undefined ? (i === p.correct ? 'ok' : p.my === i ? 'bad' : '') : ''; return `<button class="opt ${p.kind === 'quiz' ? `gm c${i}` : ''} ${p.my === i ? 'me' : ''} ${st}" ${canAns ? `onclick="answer(${p.id},${i})"` : 'disabled'}>
         ${c !== undefined && c !== null ? `<div class="fill" style="width:${Math.round(c / sum * 100)}%"></div>` : ''}<b>${p.kind === 'pulse' ? o.split(' ')[0] : L[i]}</b><span>${h(p.kind === 'pulse' ? o.split(' ').slice(1).join(' ') : o)}</span>${c !== undefined && c !== null ? `<em>${Math.round(c / sum * 100)}%</em>` : st === 'ok' ? '<em>✓</em>' : ''}</button>`; }).join('')}
       ${!S.host && p.my !== null && !p.closed ? `<div class="card" style="text-align:center">✅ Javobingiz qabul qilindi${p.kind === 'quiz' ? ' — natija vaqt tugagach' : ''}</div>` : ''}
       ${!S.host && p.closed && p.kind === 'quiz' ? `<div class="card" style="text-align:center;font-size:16px;font-weight:900">${p.my === null ? '⌛ Javob bermadingiz' : p.myPoints > 0 ? `🎉 To‘g‘ri! +${p.myPoints} ball` : '😔 Bu safar noto‘g‘ri'}</div>` : ''}
+      ${p.closed && /^🎮 /.test(p.question) && S.board.length ? `<div class="h3 sec">🏆 Hozirgi TOP-5</div>${S.board.slice(0, 5).map(b => `<div class="lb ${b.me ? 'me' : ''}"><span class="n">${['🥇', '🥈', '🥉'][b.rank - 1] || b.rank}</span><div class="grow">${h(b.name)}</div><b>${b.points}</b></div>`).join('')}` : ''}
+      ${S.host && p.closed && S.meeting.game && !S.meeting.game.done ? `<button class="btn g w" style="margin-top:8px;font-size:16px" onclick="gameNext()">${S.meeting.game.i + 1 >= S.meeting.game.n ? '🏆 Natijalar va shohsupa' : '▶ Keyingi savol'}</button>` : ''}
       ${p.fastest?.length ? `<div class="muted" style="margin-top:6px">⚡ Eng tezkorlar: ${p.fastest.map((f, i) => `${['🥇', '🥈', '🥉'][i]} ${h(f.name)} (${f.sec} s)`).join(' · ')}</div>` : ''}
       ${S.host && !p.closed ? `<button class="btn red w" style="margin-top:8px" onclick="act('poll_close')">⏹ Hozir yopish va natijani ko‘rsatish</button>` : ''}
       ${inModal ? `<button class="btn w" style="margin-top:8px" onclick="closePoll()">${canAns ? 'Keyinroq' : 'Yopish'}</button>` : ''}`;
@@ -594,6 +619,7 @@
         <button class="qa" onclick="pulseNow()"><span>👍</span>Tushundimi?</button>
         <button class="qa" onclick="confettiAll()"><span>🎉</span>Tabrik</button>
       </div>
+      ${gameCtl()}
       <div class="h3 sec">⏱ Taymer ${tLeft ? `<span class="pill y">${mmss(tLeft)}</span>` : ''}</div>
       <input id="tl" class="inp" placeholder="Nima uchun? (masalan: 12-betni o‘qing)" style="margin-bottom:8px" value="${h(m.timerLabel || '')}">
       <div class="row" style="flex-wrap:wrap">${[1, 3, 5, 10, 15].map(x => `<button class="btn sm" onclick="setTimer(${x * 60})">${x} daq</button>`).join('')}${tLeft ? '<button class="btn sm red" onclick="setTimer(0)">⏹</button>' : ''}</div>
@@ -639,6 +665,54 @@
   // ✋ va reaksiyalar
   window.toggleHand = async () => { vib(); const up = !S?.myHand; $('handBtn').classList.toggle('on', up); await act('hand', { up }, up ? '✋ Qo‘lingiz ko‘tarildi — ustoz ko‘radi' : 'Qo‘l tushirildi'); };
   let lastR = 0;
+
+
+  // =========================================================
+  // 🎮 O'yinlar: kitob savollaridan viktorina o'yini + Kahoot PIN
+  // =========================================================
+  let gBooks = null, gSel = '', gCnt = 10, gSec = 20;
+  function gameCtl() {
+    const g = S.meeting.game, pin = S.meeting.gamePin;
+    if (!gBooks) { gBooks = []; cls('game_books').then(r => { gBooks = r.ok ? r.list : []; if (!gSel && gBooks[0]) gSel = String(gBooks[0].id); if (tab === 'ctl') renderPane(); }); }
+    const game = g && !g.done
+      ? `<div class="card"><div class="row"><b class="grow">🎮 ${h(g.title)}</b><span class="pill y">${Math.max(0, g.i + 1)}/${g.n}</span></div>
+          <div class="row" style="margin-top:8px"><button class="btn g grow" onclick="gameNext()">${S.poll && !S.poll.closed ? '⏭ Yopib, keyingisi' : g.i + 1 >= g.n ? '🏆 Natijalar' : '▶ Keyingi savol'}</button><button class="btn red" onclick="gameEnd()">⏹</button></div></div>`
+      : `<div class="card"><div class="muted" style="margin-bottom:8px">Kitob savollaridan tayyor o‘yin: rangli tugmalar, tezlik uchun ball, har savoldan keyin TOP-5, oxirida shohsupa 🏆</div>
+          <select id="gB" class="inp" style="margin-bottom:6px" onchange="gSel=this.value">${(gBooks || []).map(b => `<option value="${b.id}" ${String(b.id) === gSel ? 'selected' : ''}>${h(b.title)}</option>`).join('') || '<option>⏳ yuklanmoqda…</option>'}</select>
+          <div class="row" style="margin-bottom:6px"><select class="inp" onchange="gCnt=+this.value">${[5, 10, 15, 20].map(x => `<option value="${x}" ${x === gCnt ? 'selected' : ''}>${x} ta savol</option>`).join('')}</select><select class="inp" onchange="gSec=+this.value">${[10, 15, 20, 30, 45].map(x => `<option value="${x}" ${x === gSec ? 'selected' : ''}>⏱ ${x} s</option>`).join('')}</select></div>
+          <button class="btn g w" onclick="gameStart()">🎮 O‘yinni boshlash</button>${g?.done ? '<button class="btn w" style="margin-top:6px" onclick="podium()">🏆 Shohsupani qayta ko‘rsatish</button>' : ''}</div>`;
+    return `<div class="h3 sec">🎮 Viktorina o‘yini</div>${game}
+      <div class="h3 sec">🟣 Kahoot</div>
+      <div class="card"><div class="muted" style="margin-bottom:8px">Kahoot’da o‘yin oching (kahoot.com → Start), PIN’ni yozing — o‘quvchilarda «Kirish» tugmasi chiqadi, PIN o‘zi qo‘yiladi.</div>
+        <div class="row"><input id="kp" class="inp" inputmode="numeric" maxlength="12" placeholder="Game PIN, masalan 1234567" value="${h(pin || '')}"><button class="btn g" onclick="setPin()">📢</button></div>
+        ${pin ? `<div class="row" style="margin-top:6px"><button class="btn sm grow" onclick="openKahoot()">▶ O‘zim ochish</button><button class="btn sm red" onclick="act('set',{gamePin:''},'🎮 PIN olib tashlandi')">✕ Olib tashlash</button></div>` : ''}</div>`;
+  }
+  window.gameStart = async () => {
+    if (!gSel) return toast('📚 Kitobni tanlang');
+    const r = await act('game_start', { testId: Number(gSel), count: gCnt, sec: gSec }, '🎮 O‘yin boshlandi!');
+    if (r.ok) { confetti(25); if (!wide()) { tab = null; renderTabs(); } openPoll(); }
+  };
+  window.gameNext = async () => { const r = await act('game_next'); if (r.ok) { if (r.meeting.game?.done) { closePoll(); podium(); } else openPoll(); } };
+  window.gameEnd = () => { if (confirm('O‘yin to‘xtatilsinmi?')) act('game_end', {}, '⏹ O‘yin to‘xtatildi'); };
+  window.setPin = () => { const v = $('kp').value.replace(/\D/g, ''); if (v.length < 4) return toast('🔢 PIN — 4–12 ta raqam'); act('set', { gamePin: v }, '📢 PIN o‘quvchilarga yuborildi'); };
+  window.hidePin = () => { pinHidden = S?.meeting.gamePin || ''; $('gamePin').style.display = 'none'; };
+  window.openKahoot = () => {
+    const pin = S?.meeting.gamePin; if (!pin) return;
+    const u = `https://kahoot.it/?pin=${encodeURIComponent(pin)}&refer_method=link`;
+    if (tgApp?.openLink && tgApp.initData) tgApp.openLink(u); else window.open(u, '_blank') || (location.href = u);
+    toast('🎮 Kahoot ochildi — dars shu yerda davom etadi', 3500);
+  };
+  window.podium = () => {
+    const B = S?.board || [], top = [B[1], B[0], B[2]], cls3 = ['p2', 'p1', 'p3'], med = ['🥈', '🥇', '🥉'];
+    const mine = S?.my?.rank ? `<div class="card" style="text-align:center">Sizning o‘rningiz: <b>${S.my.rank}</b> · ${S.my.points} ball</div>` : '';
+    $('dlgBox').innerHTML = `<div class="h3">🏆 O‘yin yakunlandi! <button class="btn sm" onclick="closeDlg()">✕</button></div>
+      <div class="muted">${h(S?.meeting.game?.title || '')}</div>
+      ${B.length ? `<div class="podium">${top.map((b, i) => b ? `<div class="${cls3[i]}"><span>${med[i]}</span><em>${h(b.name)}</em><small>${b.points} ball</small></div>` : '<div style="visibility:hidden"></div>').join('')}</div>` : '<div class="empty"><div>🤷</div>Hech kim ball olmadi</div>'}
+      ${B.slice(3, 10).map(b => `<div class="lb ${b.me ? 'me' : ''}"><span class="n">${b.rank}</span><div class="grow">${h(b.name)}</div><b>${b.points}</b></div>`).join('')}
+      ${S?.host ? '' : mine}
+      ${S?.host ? `<button class="btn w" style="margin-top:8px" onclick="closeDlg();act('game_end')">✓ Yopish</button>` : ''}`;
+    $('dlg').classList.add('on'); confetti(80); vib([60, 40, 60, 40, 120]);
+  };
 
   // =========================================================
   // 🖍 Doska: ustoz chizadi / PDF va rasm ko'rsatadi — hamma real vaqtda ko'radi

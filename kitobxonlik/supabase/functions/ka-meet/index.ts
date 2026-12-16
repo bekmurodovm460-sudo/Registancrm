@@ -9,6 +9,8 @@
 //  ?hook=<maxfiy> — JaaS webhook: yozuv tayyor (RECORDING_UPLOADED), xona yopildi (ROOM_DESTROYED)
 // Shaxsiy kalit faqat serverda (ka_secrets) — brauzerga hech qachon chiqmaydi.
 // =========================================================
+import { drawAttempt } from '../_shared/quiz.ts';
+import { mixBank } from '../_shared/mixtest.ts';
 import { admin, botToken, callerStaff, cors, esc, fmtDate, getSecret, getSetting, guestCode, json, jitsiUrl, meetButton, notifyStaff, send, siteBase } from '../_shared/common.ts';
 
 const enc = new TextEncoder();
@@ -192,7 +194,7 @@ const clip = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
 async function lessonState(a: Att, host: boolean) {
   const me = voterOf(a);
   const [{ data: mt }, { data: polls }, { data: qa }, { data: hands }] = await Promise.all([
-    admin.from('ka_meetings').select('id,title,notes,status,starts_at,started_at,duration_min,group_id,agenda,agenda_step,materials,announce,timer_end,timer_label,rev,book:ka_books(id,title,author,cover_url)').eq('id', a.m).maybeSingle(),
+    admin.from('ka_meetings').select('id,title,notes,status,starts_at,started_at,duration_min,group_id,agenda,agenda_step,materials,announce,timer_end,timer_label,rev,game_pin,game,book:ka_books(id,title,author,cover_url)').eq('id', a.m).maybeSingle(),
     admin.from('ka_lesson_polls').select('*').eq('meeting_id', a.m).order('id', { ascending: false }).limit(30),
     admin.from('ka_lesson_qa').select('*').eq('meeting_id', a.m).order('id').limit(200),
     admin.from('ka_lesson_hands').select('voter,name,raised_at').eq('meeting_id', a.m).order('raised_at')
@@ -235,7 +237,8 @@ async function lessonState(a: Att, host: boolean) {
   const out: Record<string, unknown> = {
     ok: true, host, me, rev: mt.rev,
     meeting: { id: mt.id, title: mt.title, notes: mt.notes, status: mt.status, starts_at: mt.starts_at, started_at: mt.started_at, duration_min: mt.duration_min,
-      agenda: mt.agenda || [], step: mt.agenda_step || 0, materials: mt.materials || [], announce: mt.announce, timerEnd: mt.timer_end, timerLabel: mt.timer_label, book: mt.book },
+      agenda: mt.agenda || [], step: mt.agenda_step || 0, materials: mt.materials || [], announce: mt.announce, timerEnd: mt.timer_end, timerLabel: mt.timer_label, book: mt.book,
+      gamePin: mt.game_pin || null, game: mt.game ? { title: mt.game.title, i: mt.game.i, n: (mt.game.qs || []).length, done: !!mt.game.done } : null },
     poll,
     qa: (qa || []).map(q => ({ id: q.id, name: q.author_name, text: q.text, votes: q.voters.length, voted: q.voters.includes(me), answered: q.answered, pinned: q.pinned, mine: q.voter === me }))
       .sort((x, y) => Number(y.pinned) - Number(x.pinned) || Number(x.answered) - Number(y.answered) || y.votes - x.votes || x.id - y.id),
@@ -331,6 +334,50 @@ async function classroom(action: string, a: Att, body: any) {
       await admin.from('ka_lesson_polls').insert({ meeting_id: m, kind, question, options, correct, duration_sec: Math.min(600, Math.max(5, Number(body.duration) || 30)) });
       break;
     }
+    // 🎮 Viktorina o'yini: kitob savollar bazasidan ketma-ket savollar, tezlik uchun ball, oxirida shohsupa
+    case 'game_books': {
+      if (!host) return deny();
+      const { data } = await admin.from('ka_tests').select('id,kind,title,book:ka_books(title)').in('kind', ['book', 'mix']).eq('active', true).order('kind', { ascending: false }).order('id');
+      // deno-lint-ignore no-explicit-any
+      return json({ ok: true, list: (data || []).filter((t: any) => t.kind === 'mix' || t.book).map((t: any) => ({ id: t.id, title: t.kind === 'mix' ? '🎲 Aralash — barcha kitoblar' : t.book.title })) });
+    }
+    case 'game_start': {
+      if (!host) return deny();
+      const { data: t } = await admin.from('ka_tests').select('id,kind,title,questions,book:ka_books(title)').eq('id', Number(body.testId)).maybeSingle();
+      if (!t) return json({ ok: false, error: 'Test topilmadi' });
+      const n = Math.min(20, Math.max(3, Number(body.count) || 10));
+      // deno-lint-ignore no-explicit-any
+      const short = (x: any) => x?.q && x?.ans && !x.w && x.ans.length <= 110 && x.q.length <= 280;
+      // deno-lint-ignore no-explicit-any
+      const bank = (t.kind === 'mix' ? (await mixBank()).bank : (t.questions || [])).filter(short) as any[];
+      if (bank.length < 4) return json({ ok: false, error: 'Bu kitobda o‘yin uchun savollar yetarli emas' });
+      // deno-lint-ignore no-explicit-any
+      const qs = drawAttempt({ draw_mcq: n, draw_text: 0 }, new Set(), bank).filter((x: any) => Array.isArray(x.o) && x.a >= 0)
+        // deno-lint-ignore no-explicit-any
+        .map((x: any) => ({ q: clip(x.q, 300), o: x.o.map((o: string) => clip(o, 120)), a: x.a }));
+      // deno-lint-ignore no-explicit-any
+      const title = t.kind === 'mix' ? 'Aralash viktorina' : (t.book as any)?.title || t.title;
+      await bump(m, { game: { title, qs, i: -1, sec: Math.min(60, Math.max(10, Number(body.sec) || 20)), done: false } });
+      return classroom('game_next', a, {});
+    }
+    case 'game_next': {
+      if (!host) return deny();
+      const { data: mt } = await admin.from('ka_meetings').select('game').eq('id', m).single();
+      const g = mt?.game; if (!g) return json({ ok: false, error: 'O‘yin boshlanmagan' });
+      await admin.from('ka_lesson_polls').update({ closed_at: new Date().toISOString() }).eq('meeting_id', m).is('closed_at', null);
+      g.i = (g.i ?? -1) + 1;
+      if (g.i >= g.qs.length) { g.done = true; await bump(m, { game: g }); break; }
+      const q = g.qs[g.i];
+      await admin.from('ka_lesson_polls').insert({ meeting_id: m, kind: 'quiz', question: `🎮 ${g.i + 1}/${g.qs.length}. ${q.q}`, options: q.o, correct: q.a, duration_sec: g.sec });
+      await bump(m, { game: g });
+      break;
+    }
+    case 'game_end': {
+      if (!host) return deny();
+      await admin.from('ka_lesson_polls').update({ closed_at: new Date().toISOString() }).eq('meeting_id', m).is('closed_at', null);
+      await bump(m, { game: null });
+      break;
+    }
     case 'poll_close': {
       if (!host) return deny();
       await admin.from('ka_lesson_polls').update({ closed_at: new Date().toISOString() }).eq('meeting_id', m).is('closed_at', null);
@@ -345,6 +392,7 @@ async function classroom(action: string, a: Att, body: any) {
       if (body.announce !== undefined) patch.announce = clip(body.announce, 300) || null;
       if (body.timerSec !== undefined) { const t = Number(body.timerSec) || 0; patch.timer_end = t > 0 ? new Date(Date.now() + Math.min(t, 7200) * 1000).toISOString() : null; patch.timer_label = t > 0 ? clip(body.timerLabel, 80) || null : null; }
       if (body.bookId !== undefined) patch.book_id = Number(body.bookId) || null;
+      if (body.gamePin !== undefined) { const pin = String(body.gamePin || '').replace(/\D/g, ''); patch.game_pin = pin.length >= 4 && pin.length <= 12 ? pin : null; }
       await bump(m, patch);
       break;
     }
@@ -489,7 +537,7 @@ Deno.serve(async req => {
     }
 
     // Interaktiv sinf (davomat tokeni bilan)
-    const CLASS = ['state', 'ask', 'qvote', 'qmod', 'hand', 'hand_lower', 'answer', 'poll_open', 'poll_close', 'set', 'feedback', 'remind', 'summary'];
+    const CLASS = ['game_books', 'game_start', 'game_next', 'game_end', 'state', 'ask', 'qvote', 'qmod', 'hand', 'hand_lower', 'answer', 'poll_open', 'poll_close', 'set', 'feedback', 'remind', 'summary'];
     if (CLASS.includes(action)) {
       const a = await readAttend(body.t);
       if (!a) return json({ ok: false, error: 'Sessiya tugadi — darsga qayta kiring' }, 401);

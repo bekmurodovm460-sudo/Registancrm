@@ -23,7 +23,7 @@ export async function mixList(member: any) {
   });
 }
 
-async function mixBank() {
+export async function mixBank() {
   const { data: src } = await admin.from('ka_tests').select('book_id,questions,book:ka_books(title)').eq('kind', 'book').eq('active', true).not('draw_mcq', 'is', null).order('id', { ascending: false });
   const seen = new Set<number>();
   const bank = (src || []).filter(x => !seen.has(x.book_id) && seen.add(x.book_id))
