@@ -236,6 +236,10 @@
     .qg-r { display: flex; gap: 10px; text-align: left; background: var(--bg2); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; font-size: 14px; line-height: 1.4; box-shadow: var(--shadow); } .qg-r > b { font-size: 20px; }
     .qg-warn { position: fixed; inset: 0; z-index: 200; background: rgba(15,10,30,.6); display: grid; place-items: center; padding: 20px; }
     .qg-warn .box { background: var(--bg); color: var(--text); border-radius: 22px; padding: 22px 18px; text-align: center; max-width: 340px; } .qg-warn p { font-size: 14px; color: var(--hint); margin: 8px 0 14px; }
+    .qz-pics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .qz-pic { position: relative; border: 2px solid var(--line); background: var(--bg2); border-radius: 22px; padding: 12px 6px; display: grid; place-items: center; cursor: pointer; }
+    .qz-pic em { position: absolute; left: 8px; top: 8px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--soft); color: #7c3aed; font: 800 12px Inter, sans-serif; font-style: normal; z-index: 1; }
+    .qz-pic.sel { border-color: #7c3aed; background: var(--soft); transform: scale(.96); } .qz-pic canvas { display: block; pointer-events: none; }
     .qz-res { text-align: center; padding: 10px 0 6px; }
     .qz-ring { width: 132px; height: 132px; border-radius: 50%; margin: 6px auto 12px; display: grid; place-items: center; background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--soft) 0); }
     .qz-ring span { width: 106px; height: 106px; border-radius: 50%; background: var(--bg); display: grid; place-items: center; font: 900 30px 'Playfair Display', serif; }
@@ -1135,6 +1139,29 @@
   }
   async function qzGo() { const r = await qgEvent('ready'); if (r) qzSetQ(r); qzRender(); }
   const LT = ['A', 'B', 'C', 'D', 'E', 'F'];
+  // 🖼 Rasmli savollar: rasm canvas'ga chiziladi (matn yo'q — AI kengaytmalari o'qiy olmaydi)
+  const PIC = { horse: '🐎', dog: '🐕', cat: '🐈', lion: '🦁', elephant: '🐘', camel: '🐫', cow: '🐄', sheep: '🐑', wolf: '🐺', fox: '🦊', rooster: '🐓', dove: '🕊️', eagle: '🦅', fish: '🐟', snake: '🐍', bear: '🐻', rabbit: '🐇', goat: '🐐', mouse: '🐁', tiger: '🐅', bird: '🐦', owl: '🦉', monkey: '🐒', bee: '🐝',
+    sun: '☀️', moon: '🌙', star: '⭐', mountain: '⛰️', river: '🏞️', sea: '🌊', tree: '🌳', rose: '🌹', tulip: '🌷', snow: '❄️', fire: '🔥', rock: '🪨', rain: '🌧️', cloud: '☁️', wind: '🌬️', lightning: '⚡', desert: '🏜️', forest: '🌲',
+    book: '📕', pencil: '✏️', clock: '⏰', key: '🔑', ring: '💍', crown: '👑', coin: '🪙', money: '💰', sword: '🗡️', bow: '🏹', shield: '🛡️', drum: '🥁', lute: '🪕', letter: '✉️', lamp: '🪔', candle: '🕯️', ship: '⛵', plane: '✈️', phone: '📱', flag: '🚩', pill: '💊', axe: '🪓', chain: '⛓️', bell: '🔔', mirror: '🪞', train: '🚂', car: '🚗', bicycle: '🚲', newspaper: '📰', scroll: '📜', salt: '🧂', poison: '☠️', ghost: '👻', tent: '⛺', camera: '📷', printer: '🖨️', gift: '🎁',
+    bread: '🍞', apple: '🍎', grapes: '🍇', melon: '🍈', watermelon: '🍉', orange: '🍊', pear: '🍐', peach: '🍑', wheat: '🌾', tea: '🍵', milk: '🥛', honey: '🍯', egg: '🥚', meat: '🍖', rice: '🍚',
+    castle: '🏰', mosque: '🕌', school: '🏫', house: '🏠', bridge: '🌉', hospital: '🏥', village: '🏘️', city: '🏙️', bank: '🏦', market: '🏪', prison: '⛓️',
+    leg: '🦵', hand: '✋', eye: '👁️', heart: '❤️', tooth: '🦷', ear: '👂', nose: '👃',
+    king: '🤴', queen: '👸', soldier: '💂', farmer: '🧑‍🌾', doctor: '🧑‍⚕️', teacher: '🧑‍🏫', oldman: '👴', oldwoman: '👵', child: '🧒', girl: '👧', cook: '🧑‍🍳', judge: '🧑‍⚖️', police: '👮', scientist: '🧑‍🔬', artist: '🧑‍🎨', writer: '✍️', dervish: '🧙', merchant: '🧔', hunter: '🏹', pilot: '🧑‍✈️', angel: '👼', devil: '😈' };
+  const PIC_BG = [['#fde68a', '#fb923c'], ['#bae6fd', '#6366f1'], ['#bbf7d0', '#10b981'], ['#fbcfe8', '#ec4899'], ['#ddd6fe', '#8b5cf6'], ['#fecaca', '#f43f5e']];
+  function picCanvas(key, size = 120, i = 0) {
+    const c = document.createElement('canvas'), x = c.getContext('2d'), dpr = Math.min(3, window.devicePixelRatio || 1);
+    c.width = c.height = size * dpr; c.style.width = c.style.height = size + 'px'; x.scale(dpr, dpr);
+    const [a, b] = PIC_BG[i % PIC_BG.length], g = x.createLinearGradient(0, 0, size, size);
+    g.addColorStop(0, a); g.addColorStop(1, b); x.fillStyle = g;
+    x.beginPath(); x.arc(size / 2, size / 2, size * .46, 0, Math.PI * 2); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.35)'; x.beginPath(); x.ellipse(size * .36, size * .28, size * .18, size * .09, -.5, 0, Math.PI * 2); x.fill();
+    x.font = `${Math.round(size * .52)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = size * .06; x.shadowOffsetY = size * .03;
+    x.fillStyle = '#000'; x.globalAlpha = 1;
+    x.fillText(PIC[key] || '❓', size / 2, size * .54);
+    c.setAttribute('aria-hidden', 'true');
+    return c;
+  }
   // ⏱ Umumiy vaqt (tepada) + ⏳ savol vaqti (pastda); tugasa avtomatik o'tadi
   function qzTick() {
     if (!Q || Q.done) return;
@@ -1185,16 +1212,18 @@
       ${q.t === 1 ? `<div class="qz-hint">✍️ Javobni o‘zingiz yozing — bir necha so‘z yetarli</div>
         <textarea id="qz-in" class="qz-in" maxlength="200" placeholder="Javobingiz…" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
         <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" style="flex:1" onclick="qzSend(document.getElementById('qz-in').value)">Javob berish ➤</button><button class="btn soft" onclick="qzSend('')">⏭ Bilmayman</button></div>`
+      : q.pk ? `<div class="qz-hint">🖼 To‘g‘ri rasmni tanlang</div><div class="qz-pics">${q.pk.map((k, i) => `<button class="qz-pic" onclick="qzPick(this,${i})"><em>${LT[i]}</em><span class="qp-c" data-i="${i}"></span></button>`).join('')}</div>`
       : q.o.map((o, i) => `<button class="qz-o" onclick="qzPick(this,${i})"><em>${LT[i]}</em><span class="qo-c" data-i="${i}"></span></button>`).join('')}</div>`;
     const cs = getComputedStyle(document.body), color = cs.getPropertyValue('--text').trim() || '#111';
     const qq = document.getElementById('qz-qq'), W = Math.max(200, qq.clientWidth || body.clientWidth - 32);
     if (Q.guard) {
       qq.appendChild(qzCanvas(q.q, "700 19px 'Playfair Display', serif", color, W));
-      if (q.t !== 1) body.querySelectorAll('.qo-c').forEach(sp => { const w = Math.max(120, sp.clientWidth || W - 60); sp.appendChild(qzCanvas(q.o[+sp.dataset.i], "600 15px Inter, sans-serif", color, w)); });
+      if (q.t !== 1 && !q.pk) body.querySelectorAll('.qo-c').forEach(sp => { const w = Math.max(120, sp.clientWidth || W - 60); sp.appendChild(qzCanvas(q.o[+sp.dataset.i], "600 15px Inter, sans-serif", color, w)); });
     } else {
       qq.textContent = q.q;
-      if (q.t !== 1) body.querySelectorAll('.qo-c').forEach(sp => { sp.textContent = q.o[+sp.dataset.i]; });
+      if (q.t !== 1 && !q.pk) body.querySelectorAll('.qo-c').forEach(sp => { sp.textContent = q.o[+sp.dataset.i]; });
     }
+    if (q.pk) body.querySelectorAll('.qp-c').forEach(sp => { const i = +sp.dataset.i; sp.appendChild(picCanvas(q.pk[i], Math.min(130, Math.floor((W - 40) / 2)), i + Q.cur)); });
     body.scrollTop = 0;
     const ta = document.getElementById('qz-in');
     if (ta) {

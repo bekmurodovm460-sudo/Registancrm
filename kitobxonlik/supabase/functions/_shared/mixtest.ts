@@ -3,6 +3,7 @@
 // =========================================================
 import { admin } from './common.ts';
 import { drawAttempt, mistakes, scoreAttempt, seenKeys } from './quiz.ts';
+import { picturize } from './pics.ts';
 
 export const MIX_POINTS = 10;
 const deadlineOf = (t: any, at: any) => (t?.time_limit_min ? new Date(at.started_at).getTime() + t.time_limit_min * 60000 : null);
@@ -32,7 +33,7 @@ export async function mixBank() {
 }
 
 /** Savolni mijozga javobsiz ko'rinishda berish (faqat joriy savol — butun test oldindan berilmaydi). */
-const publicQ = (q: any) => (!q ? null : q.t === 1 ? { q: q.q, b: q.b, t: 1 } : { q: q.q, b: q.b, o: q.o });
+const publicQ = (q: any) => (!q ? null : q.t === 1 ? { q: q.q, b: q.b, t: 1 } : q.pk ? { q: q.q, b: q.b, pk: q.pk, o: q.o.map(() => '') } : { q: q.q, b: q.b, o: q.o });
 
 // 🛡 Test himoyasi
 const WEB_PLATFORMS = new Set(['weba', 'webk', 'web', 'unknown', '']);
@@ -65,7 +66,7 @@ export async function mixStart(member: any, testId: number, paid: boolean, platf
     if (done >= (t.max_attempts || 20)) return { ok: false, error: `Urinishlar tugadi (${t.max_attempts} ta)` };
     const { bank } = await mixBank();
     if (bank.length < 10) return { ok: false, error: 'Savollar bazasi hali tayyor emas' };
-    const qset = drawAttempt(t, seenKeys(atts || []), bank);
+    const qset = picturize(drawAttempt(t, seenKeys(atts || []), bank)); // 🖼 mos savollar rasmli bo'ladi
     const { data: ins, error } = await admin.from('ka_attempts').insert({ test_id: t.id, member_id: member.id, total: qset.length, qset, q_at: new Date().toISOString(), flags: { platform, qi: 0 } }).select(sel).single();
     if (error || !ins) return { ok: false, error: 'Testni boshlab bo‘lmadi' };
     at = ins;
