@@ -9,6 +9,7 @@ import {
 } from '../_shared/common.ts';
 import { gradeReview, publishContest, sendCertificate } from '../_shared/academy.ts';
 import { simAnnounce, simCloseRound, simCreate, simFinalize, simGrade, simGradeQA, simOpenRound, simStart } from '../_shared/sim.ts';
+import { streakReminders } from '../_shared/reading.ts';
 import { battleDeadlines, battleFinish, fcFinish, fcStart, loanReminders, pledgeReminders, prizeFund, tourStart } from '../_shared/family.ts';
 
 const ROLES: Record<string, string[]> = {
@@ -122,6 +123,7 @@ async function runCron() {
   out.battles = await battleDeadlines().catch(e => { console.error('battles', e); return -1; });
   out.loans = await loanReminders().catch(e => { console.error('loans', e); return -1; });
   out.pledges = await pledgeReminders().catch(e => { console.error('pledges', e); return -1; });
+  out.streak = await streakReminders().catch(e => { console.error('streak', e); return -1; });
   // 3) A'zolik muddati 3 kun ichida tugaydiganlar (bir marta eslatish)
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
   if (ms.enabled) {

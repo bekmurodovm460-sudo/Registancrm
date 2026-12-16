@@ -159,6 +159,16 @@
       { id: 1, group_id: 1, member_id: 1, author_name: 'Karimova Dilnoza', text: 'Assalomu alaykum! 5-bobni o‘qib chiqdim 📖', created_at: iso(now - 3 * H) },
       { id: 2, group_id: 1, staff_id: 'demo-user', author_name: 'Demo Ustoz', text: 'Ajoyib! Bugungi darsda shu bobni muhokama qilamiz.', created_at: iso(now - 2 * H) }
     ],
+    ka_collections: [
+      { id: 1, title: 'Jadidlar merosi', emoji: '🕊', color: '#0f766e', description: 'Behbudiy, Fitrat, Cho‘lpon — milliy uyg‘onish adabiyoti', book_ids: [1, 2], sort: 0, active: true },
+      { id: 2, title: 'Yozgi ta’til uchun', emoji: '☀️', color: '#ea580c', description: 'Maktab o‘quvchilari uchun 10 ta tanlangan kitob', book_ids: [3, 1], sort: 1, active: true }
+    ],
+    ka_reading_days: [0, 1, 2, 3, 4, 5, 6, 7].flatMap(i => [1, 2, 3].slice(0, 3 - (i % 2)).map(m => ({ member_id: m, day: iso(now - i * D).slice(0, 10), seconds: 600 + m * 420 + i * 60 }))),
+    ka_reading: [
+      { member_id: 1, book_id: 1, status: 'reading', seconds: 7400, book: { title: 'O‘tkan kunlar' } },
+      { member_id: 2, book_id: 3, status: 'finished', seconds: 5200, book: { title: 'Kichkina shahzoda' } },
+      { member_id: 3, book_id: 2, status: 'reading', seconds: 2900, book: { title: 'Shum bola' } }
+    ],
     ka_payments: [], ka_recordings: [], ka_homework: [], ka_hw_submissions: [], ka_reading_logs: [],
     ka_videos: [
       { id: 1, title: '«O‘tkan kunlar» — 1-dars: davr va qahramonlar', description: 'Roman yozilgan davr, Otabek va Kumush obrazlari', book_id: 1, book: { title: 'O‘tkan kunlar' }, video_url: 'https://youtu.be/dQw4w9WgXcQ', duration_sec: 1520, views: 34, active: true, premium: false, sort: 0 },

@@ -148,6 +148,7 @@ const NAV = [
   { id: 'members', icon: '👤', label: 'A’zolar', roles: ['admin', 'moderator', 'kassir'] },
   { id: 'courses', icon: '🎓', label: 'Kurs arizalari', roles: ['admin', 'moderator', 'kassir'] },
   { id: 'books', icon: '📚', label: 'Kitoblar', roles: ['admin', 'moderator'] },
+  { id: 'collections', icon: '🔥', label: 'To‘plamlar va mutolaa', roles: ['admin', 'moderator'] },
   { id: 'tests', icon: '📝', label: 'Kitob testlari', roles: ['admin', 'moderator'] },
   { id: 'reviews', icon: '🎙', label: 'Audio taqrizlar', roles: ['admin', 'moderator'], badge: 'reviews_new' },
   { id: 'groups', icon: '👥', label: 'Guruhlar va chat', roles: ['admin', 'moderator'] },
@@ -2744,6 +2745,58 @@ window.savePayCfg = async () => {
   const err = await putSetting('payroll', { jshds: Number(v('jshds')) || 0, inps: Number(v('inps')) || 0, social: Number(v('social')) || 0, overtime: Number(v('overtime')) || 200, orgName: v('orgName'), orgInn: v('orgInn'), director: v('director'), accountant: v('accountant') });
   if (chk(err, 'Saqlandi')) render();
 };
+
+// =========================================================
+// 📚 To'plamlar (Mini App'da tanlangan kitoblar jamlanmasi) va ilovadagi mutolaa statistikasi
+// =========================================================
+VIEWS.collections = async () => {
+  const [{ data: cols }, { data: books }, { data: days }, { data: rd }] = await Promise.all([
+    sb.from('ka_collections').select('*').order('sort').order('id'),
+    sb.from('ka_books').select('id,title,author,cover_url').eq('active', true).order('title'),
+    sb.from('ka_reading_days').select('member_id,day,seconds').gte('day', isoDay(new Date(Date.now() - 29 * 864e5))),
+    sb.from('ka_reading').select('status,book_id,seconds,book:ka_books(title)').limit(5000)
+  ]);
+  S.cache.cols = cols || []; S.cache.colBooks = books || [];
+  const D = days || [], R = rd || [];
+  const min = Math.round(D.reduce((s, d) => s + d.seconds, 0) / 60), readers = new Set(D.map(d => d.member_id)).size;
+  const today = isoDay(), todayR = new Set(D.filter(d => d.day === today).map(d => d.member_id)).size;
+  const top = {}; R.forEach(r => { const t = r.book?.title; if (t) top[t] = (top[t] || 0) + r.seconds; });
+  const bm = Object.fromEntries((books || []).map(b => [b.id, b]));
+  $('view').innerHTML = page('To‘plamlar va mutolaa', 'Ilovadagi kitob jamlanmalari hamda ilova ichida o‘qish/tinglash statistikasi', '<button class="btn btn-gold" onclick="editCol()">＋ To‘plam</button>') + `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">${stat('⏱', '30 kunda mutolaa (daq.)', sum0(min))}${stat('👥', '30 kunda o‘quvchilar', readers)}${stat('🔥', 'Bugun o‘qiganlar', todayR)}${stat('✅', 'Ilovada tugatilgan', R.filter(r => r.status === 'finished').length)}</div>
+    <div class="grid lg:grid-cols-3 gap-4">
+      <div class="lg:col-span-2 grid sm:grid-cols-2 gap-4 content-start">
+        ${S.cache.cols.map(c => `<div class="card relative overflow-hidden" style="background:linear-gradient(135deg, ${esc(c.color || '#7c3aed')}, #1e1b4b);color:#fff">
+          <div class="text-5xl absolute right-2 bottom-0 opacity-30">${esc(c.emoji || '📚')}</div>
+          <div class="font-black text-lg relative pr-12">${esc(c.emoji || '')} ${esc(c.title)}</div><div class="text-xs opacity-80 relative pr-12">${esc(c.description || '')}</div>
+          <div class="text-xs mt-2 opacity-90">${(c.book_ids || []).map(i => esc(bm[i]?.title || '')).filter(Boolean).slice(0, 4).join(' · ')}${c.book_ids?.length > 4 ? ' …' : ''}</div>
+          <div class="flex items-center gap-2 mt-3 relative"><span class="badge bg-white/20 text-white">${c.book_ids?.length || 0} kitob</span>${c.active ? '' : '<span class="badge bg-white/20 text-white">yashirin</span>'}
+            <button class="btn btn-soft btn-sm ml-auto" onclick="editCol(${c.id})">✏️</button><button class="btn btn-soft btn-sm" onclick="delCol(${c.id})">🗑</button></div></div>`).join('') || '<div class="card text-slate-400 sm:col-span-2">Hali to‘plam yo‘q. Masalan: «Yozgi ta’til uchun 10 kitob», «Jadidlar merosi», «1–4-sinf o‘quvchilariga».</div>'}
+      </div>
+      <div class="card"><h3 class="font-black mb-3">⏱ Eng ko‘p o‘qilgan (ilovada)</h3>${Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([t, s], i) => `<div class="flex justify-between text-sm py-1 border-b border-slate-100"><span>${i + 1}. ${esc(t)}</span><b>${Math.round(s / 60)} daq</b></div>`).join('') || '<div class="text-sm text-slate-400">Hali ma’lumot yo‘q</div>'}</div>
+    </div>`;
+};
+window.editCol = id => {
+  const c = S.cache.cols.find(x => x.id === id) || { emoji: '📚', color: '#7c3aed', book_ids: [], active: true, sort: 0 };
+  const sel = new Set(c.book_ids || []);
+  modal(`<h2 class="font-serif text-2xl font-black mb-4">📚 ${id ? 'To‘plamni tahrirlash' : 'Yangi to‘plam'}</h2><div class="grid gap-3">
+    <div class="grid grid-cols-4 gap-2"><label class="f">Emoji<input id="cl-e" class="inp" value="${esc(c.emoji || '')}" maxlength="4"></label><label class="f col-span-2">Nomi *<input id="cl-t" class="inp" value="${esc(c.title || '')}"></label><label class="f">Rang<input id="cl-c" type="color" class="inp h-[42px]" value="${esc(c.color || '#7c3aed')}"></label></div>
+    <label class="f">Tavsif<input id="cl-d" class="inp" value="${esc(c.description || '')}"></label>
+    <div class="grid grid-cols-2 gap-2"><label class="f">Tartib<input id="cl-s" type="number" class="inp" value="${c.sort || 0}"></label><label class="flex items-center gap-2 text-sm mt-6"><input type="checkbox" id="cl-a" ${c.active ? 'checked' : ''}> Ilovada ko‘rinsin</label></div>
+    <input class="inp" placeholder="🔎 Kitob qidirish" oninput="document.querySelectorAll('.cl-row').forEach(r=>r.style.display=r.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none')">
+    <div class="max-h-64 overflow-auto border rounded-xl p-2">${S.cache.colBooks.map(b => `<label class="cl-row flex items-center gap-2 text-sm py-1"><input type="checkbox" class="cl-b" value="${b.id}" ${sel.has(b.id) ? 'checked' : ''}> ${esc(b.title)} <span class="text-slate-400 text-xs">${esc(b.author || '')}</span></label>`).join('')}</div>
+    <button class="btn btn-gold" onclick="saveCol(${id || 0})">💾 Saqlash</button></div>`);
+};
+window.saveCol = async id => {
+  const title = $('cl-t').value.trim(); if (!title) return toast('Nomini yozing', false);
+  const old = S.cache.cols.find(x => x.id === id)?.book_ids || [];
+  const picked = [...document.querySelectorAll('.cl-b:checked')].map(x => Number(x.value));
+  const ids = [...old.filter(i => picked.includes(i)), ...picked.filter(i => !old.includes(i))];
+  const row = { title, emoji: $('cl-e').value.trim() || '📚', color: $('cl-c').value, description: $('cl-d').value.trim() || null, sort: Number($('cl-s').value) || 0, active: $('cl-a').checked, book_ids: ids };
+  const { error } = id ? await sb.from('ka_collections').update(row).eq('id', id) : await sb.from('ka_collections').insert(row);
+  if (chk(error, 'Saqlandi')) { closeModal(); render(); }
+};
+window.delCol = async id => { if (!confirm('To‘plam o‘chirilsinmi?')) return; const { error } = await sb.from('ka_collections').delete().eq('id', id); if (chk(error, 'O‘chirildi')) render(); };
 
 // =========================================================
 // 👨‍👩‍👧 «1+3» loyihasi: qarindoshlar, va'dalar, ota-onaga xabarlar
