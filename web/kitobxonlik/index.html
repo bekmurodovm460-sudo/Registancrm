@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Akademiya">
-  <meta name="description" content="Laylo Pardayeva Kitobxonlik Akademiyasi — boshqaruv paneli">
+  <meta name="description" content="Kitobxonlik Akademiyasi — boshqaruv paneli">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com/3.4.16"></script>
@@ -115,6 +115,54 @@
     .tabbar button.on { background: linear-gradient(135deg, #f59e0b, #f97316); color: #fff; }
     @media (min-width: 1024px) { .tabbar { display: none; } }
     @media (max-width: 1023px) { main { padding-bottom: 110px !important; } }
+    /* Segment, chip, turnir setkasi, sovrinlar */
+    .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(255,255,255,.7); border: 1px solid var(--line); flex-wrap: wrap; }
+    .seg button { padding: .45rem .95rem; border-radius: 999px; font-weight: 800; font-size: .8rem; color: var(--muted); }
+    .seg button.on { background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; box-shadow: 0 6px 14px rgba(79,70,229,.28); }
+    .chip { display: inline-flex; align-items: center; gap: .35rem; padding: .35rem .75rem; border-radius: 999px; background: #fff; border: 1.5px solid #e4e0f5; font-size: .78rem; font-weight: 700; cursor: pointer; }
+    .chip.on, .chip:has(input:checked) { border-color: #a78bfa; background: #f3f0ff; color: #5b21b6; }
+    .bracket { display: flex; gap: 18px; overflow-x: auto; padding-bottom: 6px; }
+    .bracket-col { min-width: 210px; display: flex; flex-direction: column; }
+    .bracket-h { font-size: 11px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: #7c3aed; margin-bottom: 8px; text-align: center; }
+    .bracket-games { display: flex; flex-direction: column; justify-content: space-around; gap: 12px; flex: 1; }
+    .bracket-card { background: #fff; border: 1.5px solid #ebe7fb; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
+    .bracket-card.live { border-color: #fb7185; box-shadow: 0 0 0 4px rgba(251,113,133,.15); animation: pulse-live 1.6s infinite; }
+    @keyframes pulse-live { 50% { box-shadow: 0 0 0 7px rgba(251,113,133,.05); } }
+    .champion { padding: .8rem 1rem; border-radius: 16px; background: linear-gradient(135deg, #fde68a, #fbbf24); color: #78350f; font-size: .95rem; box-shadow: 0 10px 24px rgba(251,191,36,.3); }
+    .prize { min-width: 108px; text-align: center; padding: .7rem .9rem; border-radius: 18px; color: #3b2f00; }
+    .prize.p1 { background: linear-gradient(135deg, #fde68a, #f59e0b); } .prize.p2 { background: linear-gradient(135deg, #f1f5f9, #cbd5e1); } .prize.p3 { background: linear-gradient(135deg, #fed7aa, #fb923c); }
+  
+    /* 💼 Buxgalteriya */
+    .pay-hero { position: relative; overflow: hidden; border-radius: 1.75rem; padding: 1.5rem; color: #fff; background: radial-gradient(120% 140% at 0% 0%, #059669 0%, #065f46 50%, #022c22 100%); box-shadow: 0 20px 40px rgba(6, 95, 70, .28); }
+    .pay-hero::before { content: ''; position: absolute; width: 320px; height: 320px; right: -80px; top: -140px; border-radius: 50%; background: radial-gradient(circle, rgba(250, 204, 21, .45), transparent 65%); }
+    .pay-hero::after { content: '💼'; position: absolute; right: 24px; bottom: -18px; font-size: 110px; opacity: .08; transform: rotate(-12deg); }
+    .pay-tbl td:not(:first-child) { white-space: nowrap; }
+    /* 🏛 Kutubxona kafedrasi */
+    .lib-hero { position: relative; overflow: hidden; border-radius: 1.75rem; padding: 1.5rem; color: #fff; background: radial-gradient(120% 140% at 0% 0%, #6d28d9 0%, #4c1d95 45%, #1e1b4b 100%); box-shadow: 0 20px 40px rgba(76, 29, 149, .28); }
+    .lib-hero::before { content: ''; position: absolute; width: 340px; height: 340px; right: -90px; top: -140px; border-radius: 50%; background: radial-gradient(circle, rgba(249, 115, 22, .55), transparent 65%); }
+    .lib-hero::after { content: '📚'; position: absolute; right: 24px; bottom: -18px; font-size: 120px; opacity: .08; transform: rotate(-12deg); }
+    .hero-num { background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .18); border-radius: 1rem; padding: .55rem .8rem; min-width: 76px; backdrop-filter: blur(6px); }
+    .desk-search { display: flex; align-items: center; gap: .5rem; background: #fff; border-radius: 999px; padding: .35rem .4rem .35rem 1rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .18); flex-wrap: wrap; }
+    .desk-search input { flex: 1; min-width: 180px; border: 0; outline: 0; font-size: 1rem; color: var(--ink); background: transparent; padding: .5rem 0; }
+    .desk-reader { background: #fff; color: var(--ink); border-radius: 1.25rem; padding: 1rem 1.1rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .15); animation: pop .25s ease; }
+    @keyframes pop { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+    .desk-loan { display: flex; align-items: center; gap: .4rem; padding: .55rem .7rem; border-radius: .9rem; background: #f0fdf4; border: 1px solid #bbf7d0; font-size: .85rem; }
+    .desk-loan.late { background: #fff1f2; border-color: #fecdd3; }
+    .avatar { width: 40px; height: 40px; flex: none; border-radius: 999px; display: grid; place-items: center; font-weight: 900; color: #fff; background: linear-gradient(135deg, #7c3aed, #f97316); font-size: .85rem; }
+    .avatar-lg { width: 58px; height: 58px; font-size: 1.2rem; box-shadow: 0 8px 18px rgba(124, 58, 237, .35); }
+    .visit-btn { position: relative; display: flex; flex-direction: column; align-items: center; gap: .2rem; padding: .9rem .4rem; border-radius: 1.2rem; background: linear-gradient(180deg, #faf5ff, #f3e8ff); border: 1px solid #e9d5ff; font-size: .78rem; transition: transform .12s, box-shadow .12s; }
+    .visit-btn:hover { transform: translateY(-2px); box-shadow: 0 10px 20px rgba(124, 58, 237, .18); }
+    .visit-btn:active { transform: scale(.95); }
+    .visit-n { position: absolute; top: 6px; right: 8px; min-width: 22px; padding: 0 6px; border-radius: 999px; background: #7c3aed; color: #fff; font-weight: 900; font-size: .7rem; line-height: 20px; }
+    .quick-act { display: flex; flex-direction: column; align-items: center; gap: .25rem; padding: .85rem .4rem; border-radius: 1.1rem; font-weight: 800; font-size: .78rem; background: #fff7ed; border: 1px solid #fed7aa; transition: transform .12s; }
+    .quick-act span { font-size: 1.6rem; }
+    .quick-act:hover { transform: translateY(-2px); background: #ffedd5; }
+    .scan-frame { position: absolute; inset: 18% 15%; border: 3px solid #f97316; border-radius: 1rem; box-shadow: 0 0 0 999px rgba(0, 0, 0, .35); animation: pulse 1.4s ease-in-out infinite; }
+    .event-ph { height: 150px; border-radius: 1rem; background: #ede9fe center/cover; position: relative; }
+    .event-ph span { position: absolute; right: 8px; bottom: 8px; background: rgba(0, 0, 0, .55); color: #fff; font-size: .7rem; border-radius: 999px; padding: 2px 8px; }
+    .event-ph-empty { display: grid; place-items: center; font-size: 56px; background: linear-gradient(135deg, #ede9fe, #ffedd5); }
+    .bar { height: 6px; border-radius: 999px; background: #f1f5f9; overflow: hidden; margin-top: 3px; }
+    .bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #7c3aed, #f97316); }
   </style>
 </head>
 <body class="font-sans">
@@ -123,7 +171,7 @@
     <div class="card w-full max-w-sm" style="box-shadow: var(--shadow-lg); padding: 1.75rem">
       <div class="text-center mb-5">
         <img src="icon-192.png" alt="" class="w-20 h-20 rounded-3xl mx-auto mb-3 float shadow-xl">
-        <div class="text-[11px] tracking-[0.22em] font-extrabold text-orange-500">LAYLO PARDAYEVA</div>
+        <div class="text-[11px] tracking-[0.22em] font-extrabold text-orange-500">KITOB · BILIM · OILA</div>
         <h1 class="font-serif text-3xl font-black mt-1 leading-tight">Kitobxonlik Akademiyasi</h1>
         <p class="text-xs text-slate-500 mt-1">Video-darslar · kurslar · kitobxonlik CRM</p>
       </div>
@@ -156,7 +204,7 @@
         <div class="flex items-center gap-3">
           <img src="icon-192.png" alt="" class="w-11 h-11 rounded-2xl shadow-lg ring-2 ring-white/10">
           <div>
-            <div class="text-[10px] tracking-[0.18em] font-extrabold text-amber-300">LAYLO PARDAYEVA</div>
+            <div class="text-[10px] tracking-[0.18em] font-extrabold text-amber-300">KITOB · BILIM · OILA</div>
             <div class="font-serif text-lg font-black leading-tight">Kitobxonlik Akademiyasi</div>
           </div>
         </div>

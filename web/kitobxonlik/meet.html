@@ -2,63 +2,177 @@
 <html lang="uz">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111827">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f0c29">
   <title>Dars xonasi — Kitobxonlik Akademiyasi</title>
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&display=swap" rel="stylesheet">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="config.js"></script>
   <style>
-    :root { --bg: #17153a; --panel: #1e1b4b; --text: #eef1f5; --muted: #95a1b2; --gold: #e2bf6a; --red: #e5484d; --green: #2fb36d; }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 Inter, -apple-system, "Segoe UI", Roboto, sans-serif; }
-    .wrap { height: 100%; display: flex; flex-direction: column; }
-    header { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid #232c3a; padding-top: calc(10px + env(safe-area-inset-top)); }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px rgba(229,72,77,.18); flex: none; }
-    .title { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    :root { --bg: #0f0c29; --bg2: #18143f; --card: rgba(255,255,255,.06); --line: rgba(255,255,255,.09); --text: #f4f2ff; --muted: #a8a3cf; --gold: #fbbf24; --red: #f43f5e; --green: #22c55e; --violet: #8b5cf6; --sky: #38bdf8;
+      --grad: linear-gradient(135deg, #7c3aed, #db2777 55%, #f97316); --dock: 64px; --head: 54px; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+    button { font: inherit; color: inherit; }
+    .app { height: 100%; display: flex; flex-direction: column; }
+    header { height: calc(var(--head) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 10px 0; display: flex; align-items: center; gap: 10px; background: linear-gradient(90deg, #1b1550, #2a1460); border-bottom: 1px solid var(--line); flex: none; z-index: 5; }
+    .live { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 900; letter-spacing: .08em; padding: 4px 8px; border-radius: 999px; background: rgba(244,63,94,.18); color: #fda4af; flex: none; }
+    .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--red); animation: pulse 1.4s infinite; }
+    @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(244,63,94,.7); } 70% { box-shadow: 0 0 0 8px rgba(244,63,94,0); } 100% { box-shadow: 0 0 0 0 rgba(244,63,94,0); } }
+    .ttl { flex: 1; min-width: 0; } .ttl b { display: block; font-weight: 900; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ttl > span { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hbtn { border: 0; border-radius: 12px; height: 36px; padding: 0 12px; font-weight: 800; font-size: 13px; cursor: pointer; background: rgba(255,255,255,.08); flex: none; }
+    .hbtn.red { background: var(--red); } .hbtn.ico { width: 36px; padding: 0; font-size: 16px; }
+    main.room { flex: 1; min-height: 0; display: flex; position: relative; }
+    #stage { flex: 1; position: relative; min-width: 0; background: #000; }
+    #jitsi { position: absolute; inset: 0; } #jitsi iframe { border: 0; }
+    .over { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px; background: radial-gradient(ellipse at top, #2e1065, var(--bg) 70%); z-index: 3; overflow: auto; }
+    .spinner { width: 46px; height: 46px; border-radius: 50%; border: 4px solid rgba(255,255,255,.1); border-top-color: var(--gold); animation: s 1s linear infinite; } @keyframes s { to { transform: rotate(360deg); } }
     .muted { color: var(--muted); font-size: 12px; }
+    .btn { border: 0; border-radius: 14px; padding: 11px 16px; font-weight: 800; font-size: 14px; cursor: pointer; background: rgba(255,255,255,.1); display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    .btn.g { background: var(--grad); box-shadow: 0 8px 24px rgba(219,39,119,.35); } .btn.red { background: var(--red); } .btn.green { background: var(--green); } .btn.sm { padding: 7px 11px; font-size: 12px; border-radius: 11px; } .btn.w { width: 100%; }
+    .btn:active { transform: scale(.97); }
+    /* Ustki qatlamlar */
+    #announce { position: absolute; left: 10px; right: 10px; top: 10px; z-index: 2; display: none; padding: 10px 12px 10px 14px; border-radius: 16px; background: linear-gradient(135deg, rgba(251,191,36,.96), rgba(249,115,22,.96)); color: #1c1003; font-weight: 800; box-shadow: 0 10px 30px rgba(0,0,0,.4); align-items: center; gap: 8px; animation: drop .35s ease; }
+    #announce .x { border: 0; background: rgba(0,0,0,.12); border-radius: 10px; width: 28px; height: 28px; cursor: pointer; flex: none; }
+    @keyframes drop { from { transform: translateY(-20px); opacity: 0; } }
+    #tchip { position: absolute; left: 50%; transform: translateX(-50%); top: 10px; z-index: 2; display: none; white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: rgba(15,12,41,.9); border: 1px solid var(--line); font-weight: 900; font-variant-numeric: tabular-nums; box-shadow: 0 8px 24px rgba(0,0,0,.4); backdrop-filter: blur(8px); }
+    #tchip.has-ann { top: 70px; } #tchip.end { background: var(--red); animation: shake .5s 3; }
+    @keyframes shake { 25% { transform: translateX(-52%); } 75% { transform: translateX(-48%); } }
+    #rbar { position: absolute; right: 8px; bottom: 74px; z-index: 2; display: flex; flex-direction: column; gap: 6px; }
+    #rbar button { width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(15,12,41,.78); font-size: 20px; cursor: pointer; backdrop-filter: blur(6px); box-shadow: 0 4px 14px rgba(0,0,0,.35); transition: transform .15s; }
+    #rbar button:active { transform: scale(1.25); } #rbar .hand.on { background: var(--gold); animation: wave 1s infinite; }
+    #rbar .more { display: none; flex-direction: column; gap: 6px; } #rbar.open .more { display: flex; }
+    @keyframes wave { 50% { transform: rotate(18deg); } }
+    #fly { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+    .fl { position: absolute; bottom: 60px; font-size: 34px; animation: up 3.2s ease-out forwards; text-align: center; }
+    .fl small { display: block; font-size: 10px; font-weight: 800; background: rgba(0,0,0,.55); border-radius: 8px; padding: 1px 6px; color: #fff; white-space: nowrap; }
+    @keyframes up { 0% { transform: translateY(0) scale(.6); opacity: 0; } 12% { opacity: 1; transform: translateY(-40px) scale(1.15); } 100% { transform: translateY(-62vh) scale(1); opacity: 0; } }
+    /* Panel: kompyuterda o'ngda, telefonda pastki dock + varaq */
+    #side { width: 380px; flex: none; display: flex; flex-direction: column; background: var(--bg2); border-left: 1px solid var(--line); min-height: 0; }
+    #tabs { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--line); flex: none; }
+    #tabs button { flex: 1; border: 0; background: none; border-radius: 12px; padding: 6px 2px; cursor: pointer; font-size: 10px; font-weight: 800; color: var(--muted); position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+    #tabs button span { font-size: 19px; line-height: 1.2; } #tabs button.on { background: rgba(139,92,246,.2); color: #fff; }
+    #tabs .bd { position: absolute; top: 2px; right: 18%; min-width: 17px; height: 17px; border-radius: 9px; background: var(--red); color: #fff; font-size: 10px; display: grid; place-items: center; padding: 0 4px; }
+    #pane { flex: 1; overflow-y: auto; padding: 14px; min-height: 0; }
+    @media (max-width: 899px) {
+      #side { position: fixed; left: 0; right: 0; bottom: 0; width: auto; border: 0; background: transparent; z-index: 6; pointer-events: none; }
+      #tabs { order: 2; pointer-events: auto; background: rgba(24,20,63,.97); border-top: 1px solid var(--line); border-bottom: 0; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); backdrop-filter: blur(12px); }
+      #pane { order: 1; pointer-events: auto; display: none; max-height: 62vh; min-height: 40vh; background: var(--bg2); border-radius: 22px 22px 0 0; box-shadow: 0 -16px 40px rgba(0,0,0,.5); border-top: 1px solid var(--line); animation: sheet .25s ease; }
+      #side.open #pane { display: block; }
+      #pane::before { content: ''; display: block; width: 40px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.2); margin: -4px auto 12px; }
+      main.room { padding-bottom: calc(var(--dock) + env(safe-area-inset-bottom)); }
+      #rbar { bottom: 14px; }
+      .hide-m { display: none !important; }
+    }
+    @keyframes sheet { from { transform: translateY(40px); opacity: .4; } }
+    .h3 { font-weight: 900; font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; margin-bottom: 10px; }
+    .sec { margin-top: 16px; }
+    .inp, textarea.inp, select.inp { width: 100%; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 15px; outline: none; }
+    .inp:focus { border-color: var(--violet); }
+    .row { display: flex; align-items: center; gap: 8px; }
     .grow { flex: 1; min-width: 0; }
-    .btn { border: 0; border-radius: 10px; padding: 9px 14px; font-weight: 800; font-size: 13px; cursor: pointer; color: #fff; background: #2a3546; white-space: nowrap; }
-    .btn.red { background: var(--red); }
-    .btn.gold { background: linear-gradient(135deg, #f59e0b, #f97316); }
-    #stage { flex: 1; position: relative; }
-    #jitsi { position: absolute; inset: 0; }
-    .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px; }
-    .spinner { width: 42px; height: 42px; border-radius: 50%; border: 4px solid #2a3546; border-top-color: var(--gold); animation: s 1s linear infinite; }
-    @keyframes s { to { transform: rotate(360deg); } }
-    .pill { font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: #2a3546; color: var(--gold); }
-    @media (max-width: 560px) { .hide-sm { display: none; } }
+    .pill { font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,.1); color: var(--muted); white-space: nowrap; }
+    .pill.v { background: rgba(139,92,246,.25); color: #ddd6fe; } .pill.g { background: rgba(34,197,94,.2); color: #86efac; } .pill.y { background: rgba(251,191,36,.2); color: #fde68a; }
+    /* Reja */
+    .step { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border-radius: 12px; margin-bottom: 4px; }
+    .step i { width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 900; background: rgba(255,255,255,.08); }
+    .step.done { opacity: .55; } .step.done i { background: var(--green); } .step.cur { background: rgba(139,92,246,.18); box-shadow: inset 3px 0 0 var(--violet); } .step.cur i { background: var(--grad); }
+    .book { display: flex; gap: 12px; align-items: center; } .book img, .book .ph { width: 52px; height: 76px; border-radius: 8px; object-fit: cover; background: var(--grad); flex: none; }
+    .mat { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; background: rgba(255,255,255,.04); margin-bottom: 6px; text-decoration: none; color: inherit; }
+    /* Savollar */
+    .q { display: flex; gap: 10px; padding: 10px; border-radius: 14px; background: rgba(255,255,255,.04); margin-bottom: 6px; border: 1px solid transparent; }
+    .q.pin { border-color: var(--gold); background: rgba(251,191,36,.08); } .q.ans { opacity: .55; }
+    .vote { border: 1px solid var(--line); background: none; border-radius: 12px; width: 44px; flex: none; cursor: pointer; padding: 4px 0; font-weight: 900; font-size: 13px; }
+    .vote.on { background: rgba(139,92,246,.3); border-color: var(--violet); }
+    .q .nm { font-size: 11px; color: var(--muted); font-weight: 700; } .q .tx { word-break: break-word; }
+    .q .acts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+    /* So'rovnoma */
+    .opt { width: 100%; text-align: left; border: 1px solid var(--line); background: rgba(255,255,255,.05); border-radius: 14px; padding: 12px; margin-bottom: 8px; cursor: pointer; font-weight: 700; font-size: 15px; display: flex; gap: 10px; align-items: center; position: relative; overflow: hidden; }
+    .opt b { width: 28px; height: 28px; border-radius: 9px; background: rgba(255,255,255,.1); display: grid; place-items: center; flex: none; font-size: 13px; position: relative; }
+    .opt .fill { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(139,92,246,.28); transition: width .6s; }
+    .opt span, .opt em { position: relative; } .opt em { margin-left: auto; font-style: normal; font-weight: 900; }
+    .opt.me { border-color: var(--violet); } .opt.ok { border-color: var(--green); } .opt.ok .fill { background: rgba(34,197,94,.3); } .opt.bad { border-color: var(--red); }
+    .opt:disabled { cursor: default; }
+    .cbar { height: 6px; border-radius: 6px; background: rgba(255,255,255,.08); overflow: hidden; margin: 8px 0 14px; } .cbar i { display: block; height: 100%; background: var(--grad); transition: width 1s linear; }
+    .modal { position: fixed; inset: 0; z-index: 20; display: none; align-items: flex-end; justify-content: center; background: rgba(5,3,20,.6); backdrop-filter: blur(4px); }
+    .modal.on { display: flex; } .modal .box { width: 100%; max-width: 520px; max-height: 88vh; overflow-y: auto; background: var(--bg2); border-radius: 24px 24px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); animation: sheet .3s ease; }
+    @media (min-width: 700px) { .modal { align-items: center; } .modal .box { border-radius: 24px; } }
+    .kind { display: inline-flex; gap: 6px; align-items: center; font-size: 11px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; color: var(--gold); }
+    .bigq { font-size: 19px; font-weight: 900; margin: 6px 0 2px; line-height: 1.3; }
+    /* Reyting */
+    .lb { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 12px; margin-bottom: 4px; background: rgba(255,255,255,.04); } .lb.me { background: rgba(139,92,246,.2); }
+    .lb .n { width: 26px; text-align: center; font-weight: 900; }
+    .seg { display: flex; background: rgba(0,0,0,.25); border-radius: 12px; padding: 3px; gap: 3px; margin-bottom: 10px; } .seg button { flex: 1; border: 0; background: none; border-radius: 9px; padding: 7px 4px; font-weight: 800; font-size: 12px; cursor: pointer; color: var(--muted); } .seg button.on { background: var(--violet); color: #fff; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .qa { border: 1px solid var(--line); background: rgba(255,255,255,.05); border-radius: 14px; padding: 12px 6px; cursor: pointer; font-weight: 800; font-size: 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+    .qa span { font-size: 22px; } .qa.on { background: rgba(139,92,246,.25); border-color: var(--violet); }
+    .person { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--line); }
+    .av { width: 32px; height: 32px; border-radius: 50%; background: var(--grad); display: grid; place-items: center; font-weight: 900; font-size: 12px; flex: none; position: relative; }
+    .av.on::after { content: ''; position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; background: var(--green); border: 2px solid var(--bg2); }
+    .empty { text-align: center; color: var(--muted); padding: 24px 10px; } .empty div { font-size: 38px; margin-bottom: 6px; }
+    #toast { position: fixed; left: 50%; top: calc(150px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 30; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+    #toast div { background: rgba(15,12,41,.95); border: 1px solid var(--line); padding: 9px 14px; border-radius: 14px; font-weight: 700; box-shadow: 0 10px 30px rgba(0,0,0,.4); animation: drop .3s ease; max-width: 86vw; }
+    .stars { display: flex; justify-content: center; gap: 6px; font-size: 38px; } .stars button { border: 0; background: none; cursor: pointer; filter: grayscale(1) opacity(.4); transition: transform .15s; } .stars button.on { filter: none; transform: scale(1.1); }
+    .sumg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; width: 100%; max-width: 380px; }
+    .sumg div { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; } .sumg b { display: block; font-size: 24px; font-weight: 900; }
+    .cf { position: fixed; top: -10px; width: 9px; height: 14px; z-index: 40; animation: fall linear forwards; pointer-events: none; }
+    @keyframes fall { to { transform: translateY(105vh) rotate(720deg); } }
+    .kbd { font-family: ui-monospace, monospace; font-size: 11px; background: rgba(255,255,255,.08); border-radius: 5px; padding: 1px 5px; }
   </style>
 </head>
 <body>
-<div class="wrap">
+<div class="app">
   <header>
-    <span class="dot" id="live-dot" title="Jonli"></span>
-    <div class="grow">
-      <div class="title" id="m-title">Dars xonasi</div>
-      <div class="muted"><span id="m-sub"></span> · <span id="timer">00:00</span></div>
-    </div>
-    <span class="pill hide-sm" id="role-pill"></span>
-    <button class="btn red" id="end-btn" style="display:none" onclick="endForAll()">Darsni yakunlash</button>
-    <button class="btn" onclick="leave()">Chiqish</button>
+    <span class="live" id="live"><i></i>JONLI</span>
+    <div class="ttl"><b id="m-title">Dars xonasi</b><span id="m-sub">⏱ <span id="timer">00:00</span></span></div>
+    <button class="hbtn ico hide-m" id="sideBtn" title="Panel" onclick="toggleSide()">☰</button>
+    <button class="hbtn ico" id="ecoBtn" title="Tejamkor rejim (sekin internet)" onclick="toggleEco()">📶</button>
+    <button class="hbtn red" id="end-btn" style="display:none" onclick="endForAll()" title="Darsni hamma uchun yakunlash">⏹<span class="hide-m"> Yakunlash</span></button>
+    <button class="hbtn" onclick="leave()" title="Chiqish">🚪<span class="hide-m"> Chiqish</span></button>
   </header>
-  <div id="stage">
-    <div id="jitsi"></div>
-    <div class="center" id="overlay"><div class="spinner"></div><div class="muted">Dars xonasi tayyorlanmoqda…</div></div>
-  </div>
+  <main class="room">
+    <section id="stage">
+      <div id="jitsi"></div>
+      <div id="announce"><span style="font-size:18px">📢</span><div class="grow" id="ann-t"></div><button class="x" onclick="hideAnn()">✕</button></div>
+      <div id="tchip"></div>
+      <div id="fly"></div>
+      <div id="rbar" style="display:none">
+        <div class="more"><button onclick="react('❤️')">❤️</button><button onclick="react('🔥')">🔥</button><button onclick="react('😂')">😂</button><button onclick="react('🤔')">🤔</button><button onclick="react('👍')">👍</button></div>
+        <button onclick="react('👏')" title="Olqish">👏</button>
+        <button onclick="document.getElementById('rbar').classList.toggle('open')" title="Reaksiyalar">😊</button>
+        <button class="hand" id="handBtn" onclick="toggleHand()" title="Qo‘l ko‘tarish">✋</button>
+      </div>
+      <div class="over" id="overlay"><div class="spinner"></div><div class="muted">Dars xonasi tayyorlanmoqda…</div></div>
+    </section>
+    <aside id="side" style="display:none"><div id="pane"></div><nav id="tabs"></nav></aside>
+  </main>
 </div>
+<div class="modal" id="pollModal" onclick="if(event.target===this)closePoll()"><div class="box" id="pollBox"></div></div>
+<div class="modal" id="dlg" onclick="if(event.target===this)closeDlg()"><div class="box" id="dlgBox"></div></div>
+<div id="toast"></div>
 
 <script type="module">
   import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
   const tgApp = window.Telegram?.WebApp;
   tgApp?.ready(); tgApp?.expand();
+  try { tgApp?.setHeaderColor?.('#1b1550'); tgApp?.setBackgroundColor?.('#0f0c29'); tgApp?.disableVerticalSwipes?.(); } catch (e) { /* */ }
   const { SUPABASE_URL, SUPABASE_KEY } = window.KA_CONFIG;
   const FN = `${SUPABASE_URL}/functions/v1/ka-meet`;
   const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'ka-academy-auth' } });
   const $ = id => document.getElementById(id);
-  const overlay = (html) => { $('overlay').style.display = 'flex'; $('overlay').innerHTML = html; };
+  const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const overlay = html => { $('overlay').style.display = 'flex'; $('overlay').innerHTML = html; };
+  const vib = p => { try { tgApp?.HapticFeedback?.impactOccurred?.('medium'); navigator.vibrate?.(p || 30); } catch (e) { /* */ } };
+  const ini = n => h(String(n || '?').split(' ').map(x => x[0]).slice(0, 2).join('').toUpperCase());
+  const L = 'ABCDEF';
+  const wide = () => matchMedia('(min-width: 900px)').matches;
 
-  let J = null, api = null, beat = null, startedAt = Date.now(), ended = false;
+  let J = null, api = null, beat = null, startedAt = Date.now(), ended = false, eco = false;
+  let S = null, tab = null, lastPoll = 0, lastRev = -1, lastHands = 0, lastQa = 0, seenQa = 0, annHidden = '', chan = null, pollT = null, wake = null, tWarned = '';
 
   async function call(body, withAuth) {
     const headers = { 'Content-Type': 'application/json', apikey: SUPABASE_KEY };
@@ -66,10 +180,11 @@
     const r = await fetch(FN, { method: 'POST', headers, body: JSON.stringify(body) });
     return r.json().catch(() => ({ ok: false, error: 'Tarmoq xatosi' }));
   }
-  const ping = (event) => J && call({ action: 'ping', t: J.attend, event }).catch(() => {});
+  const cls = (action, extra = {}) => call({ action, t: J.attend, ...extra });
+  const ping = event => J && call({ action: 'ping', t: J.attend, event }).catch(() => {});
+  function toast(t, ms = 2600) { const d = document.createElement('div'); d.innerHTML = t; $('toast').appendChild(d); setTimeout(() => d.remove(), ms); }
 
   async function getJoin() {
-    // 1) CRM'dan: sessionStorage'da tayyor javob; 2) Telegram Mini App: ?m=<id> → initData bilan token
     for (const st of [localStorage, sessionStorage]) {
       try { const s = st.getItem('ka-meet-join'); if (s) { st.removeItem('ka-meet-join'); return JSON.parse(s); } } catch (e) { /* */ }
     }
@@ -78,114 +193,430 @@
     if (tgApp?.initData) return call({ action: 'token', meetingId: Number(id), initData: tgApp.initData });
     return call({ action: 'token', meetingId: Number(id) }, true);
   }
-
-  function loadScript(src) {
-    return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Video modul yuklanmadi')); document.head.appendChild(s); });
-  }
-
+  const loadScript = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Video modul yuklanmadi — internetni tekshiring')); document.head.appendChild(s); });
+  const mmss = s => `${s >= 3600 ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   function tick() {
-    const s = Math.floor((Date.now() - startedAt) / 1000);
-    $('timer').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    $('timer').textContent = mmss(Math.floor((Date.now() - startedAt) / 1000));
+    timerChip(); pollCountdown();
   }
+
+  // ---------- Ekran yoqilgan tursin, Android «orqaga» tugmasi darsdan chiqarib yubormasin ----------
+  async function keepAwake() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wake = await navigator.wakeLock.request('screen'); } catch (e) { /* */ } }
+  history.pushState({ lesson: 1 }, '');
+  addEventListener('popstate', () => {
+    if ($('pollModal').classList.contains('on')) { closePoll(); history.pushState({ lesson: 1 }, ''); return; }
+    if ($('dlg').classList.contains('on')) { closeDlg(); history.pushState({ lesson: 1 }, ''); return; }
+    if ($('side').classList.contains('open') && !wide()) { $('side').classList.remove('open'); tab = null; renderTabs(); history.pushState({ lesson: 1 }, ''); return; }
+    if (ended || confirm('Darsdan chiqasizmi?')) { leave(true); return; }
+    history.pushState({ lesson: 1 }, '');
+  });
+  tgApp?.BackButton?.show?.(); tgApp?.BackButton?.onClick?.(() => history.back());
 
   async function main() {
     J = await getJoin();
     if (!J?.ok) {
-      overlay(`<div style="font-size:42px">📅</div><div style="font-weight:800;font-size:16px">${(J?.error || 'Darsga kirib bo‘lmadi').replace(/[<>&]/g, '')}</div><button class="btn" onclick="leave()">Orqaga</button>`);
+      overlay(`<div style="font-size:52px">📅</div><div style="font-weight:900;font-size:18px">${h(J?.error || 'Darsga kirib bo‘lmadi')}</div><button class="btn" onclick="leave(true)">Orqaga</button>`);
       return;
     }
     const m = J.meeting;
     document.title = `${m.title} — Dars`;
-    if (J.fallback) return openFree(J);
     $('m-title').textContent = m.title;
-    $('m-sub').textContent = [m.group, J.moderator ? 'Siz — ustoz' : 'Qatnashuvchi'].filter(Boolean).join(' · ');
-    $('role-pill').textContent = J.moderator ? '🎓 MODERATOR' : '👤 QATNASHUVCHI';
-    if (J.moderator) $('end-btn').style.display = '';
-    if (m.status === 'live' && m.started_at) startedAt = Date.now();
+    $('m-sub').innerHTML = `${J.moderator ? '🎓 Ustoz' : '👤 O‘quvchi'}${m.group ? ' · ' + h(m.group) : ''} · ⏱ <span id="timer">00:00</span> · 👥 <span id="pcount">1</span>`;
+    if (J.moderator) { $('end-btn').style.display = ''; $('handBtn').style.display = 'none'; }
     setInterval(tick, 1000);
+    keepAwake();
+    startClassroom();
+    if (J.fallback) return openFree(J);
 
+    overlay(`<div style="font-size:54px">🎥</div><div style="font-weight:900;font-size:20px;max-width:440px">${h(m.title)}</div>
+      <div class="muted">${J.moderator ? 'Siz — ustoz. Kamera va mikrofonga ruxsat bering.' : 'Mikrofoningiz o‘chiq holda kirasiz — gapirish uchun ✋ ko‘taring.'}</div><div class="spinner"></div>`);
     await loadScript(`https://8x8.vc/${J.appId}/external_api.js`);
     $('overlay').style.display = 'none';
+    const tb = ['microphone', 'camera', 'desktop', 'chat', 'participants-pane', 'tileview', 'select-background', 'settings', 'fullscreen', 'hangup'];
     api = new JitsiMeetExternalAPI(J.domain, {
-      roomName: J.roomName,
-      jwt: J.jwt,
-      parentNode: $('jitsi'),
-      lang: 'uz',
+      roomName: J.roomName, jwt: J.jwt, parentNode: $('jitsi'), lang: 'uz',
+      userInfo: { displayName: J.attendName || undefined },
       configOverwrite: {
-        prejoinConfig: { enabled: true },
-        disableDeepLinking: true,
-        startWithAudioMuted: !J.moderator,
-        subject: m.title,
-        hideConferenceSubject: false,
-        toolbarButtons: J.moderator
-          ? ['microphone', 'camera', 'desktop', 'chat', 'raisehand', 'participants-pane', 'tileview', 'recording', 'reactions', 'security', 'settings', 'fullscreen', 'hangup']
-          : ['microphone', 'camera', 'desktop', 'chat', 'raisehand', 'participants-pane', 'tileview', 'reactions', 'settings', 'fullscreen', 'hangup']
+        prejoinConfig: { enabled: true }, disableDeepLinking: true,
+        startWithAudioMuted: !J.moderator, startWithVideoMuted: false,
+        subject: m.title, hideConferenceSubject: true, disableReactions: true, disableRaiseHand: false,
+        whiteboard: { enabled: true }, enableNoisyMicDetection: true, enableNoAudioDetection: true,
+        toolbarButtons: J.moderator ? [...tb, 'recording', 'security', 'mute-everyone', 'mute-video-everyone', 'whiteboard', 'sharedvideo', 'noisesuppression', 'stats'] : [...tb, 'noisesuppression']
       },
-      interfaceConfigOverwrite: { MOBILE_APP_PROMO: false, SHOW_JITSI_WATERMARK: false }
+      interfaceConfigOverwrite: { MOBILE_APP_PROMO: false, SHOW_JITSI_WATERMARK: false, SHOW_CHROME_EXTENSION_BANNER: false }
     });
+    const pc = () => { try { const n = api.getNumberOfParticipants(); if ($('pcount') && n > 0) $('pcount').textContent = n; } catch (e) { /* */ } };
+    api.addListener('participantJoined', pc); api.addListener('participantLeft', pc);
     api.addListener('videoConferenceJoined', () => {
-      startedAt = Date.now();
-      ping('join');
-      clearInterval(beat);
-      beat = setInterval(() => ping('ping'), 60000);
+      startedAt = Date.now(); pc();
+      ping('join'); clearInterval(beat); beat = setInterval(() => ping('ping'), 60000);
+      $('rbar').style.display = 'flex';
       if (J.moderator) {
         if (m.lobby) setTimeout(() => api.executeCommand('toggleLobby', true), 1500);
         if (m.record) setTimeout(() => api.executeCommand('startRecording', { mode: 'file' }), 3000);
       }
+      if (!wide()) toast('👇 Pastdagi paneldan: reja, savollar, testlar');
     });
     api.addListener('videoConferenceLeft', () => { ping('leave'); clearInterval(beat); done(); });
     api.addListener('readyToClose', done);
   }
 
-  // Bepul Jitsi (meet.jit.si): kirish davomatga yoziladi, dars alohida oynada/ilovada ochiladi
+  // Bepul Jitsi: video alohida ochiladi, sinf paneli shu yerda ishlayveradi
   async function openFree(J) {
-    const m = J.meeting;
-    $('m-title').textContent = m.title;
-    $('m-sub').textContent = J.moderator ? 'Siz — ustoz' : 'Qatnashuvchi';
-    $('role-pill').textContent = J.moderator ? '🎓 USTOZ' : '👤 QATNASHUVCHI';
-    setInterval(tick, 1000);
-    await ping('join');
-    ended = true; // bu sahifada video yo'q — chiqishni Jitsi'ning o'zi boshqaradi
-    const open = () => { if (tgApp?.openLink && tgApp.initData) tgApp.openLink(J.url); else location.href = J.url; };
-    overlay(`<div style="font-size:46px">🎥</div>
-      <div style="font-weight:800;font-size:18px">${String(m.title).replace(/[<>&]/g, '')}</div>
-      <div class="muted">✅ Kirishingiz davomatga yozildi. Dars Jitsi Meet’da ochiladi.</div>
-      ${J.moderator ? '<div class="muted" style="max-width:420px">Ustoz: Jitsi xonani ochishda Google yoki GitHub orqali kirishni so‘rashi mumkin — bu bir martalik.</div>' : '<div class="muted" style="max-width:420px">Telefonda “Jitsi Meet” ilovasi bo‘lsa, dars o‘sha ilovada ochiladi; bo‘lmasa brauzerda.</div>'}
-      <button class="btn gold" style="font-size:16px;padding:14px 22px" onclick="openJitsi()">▶ Darsga kirish</button>
-      <button class="btn" onclick="leave()">Orqaga</button>`);
+    await ping('join'); clearInterval(beat); beat = setInterval(() => ping('ping'), 60000);
+    const open = () => { if (tgApp?.openLink && tgApp.initData) tgApp.openLink(J.url); else window.open(J.url, '_blank') || (location.href = J.url); };
     window.openJitsi = open;
-    setTimeout(open, 600);
+    $('rbar').style.display = 'flex';
+    overlay(`<div style="font-size:52px">🎥</div><div style="font-weight:900;font-size:18px">${h(J.meeting.title)}</div>
+      <div class="muted" style="max-width:420px">✅ Davomatga yozildingiz. Video «Jitsi Meet»da ochiladi, savollar, testlar va reaksiyalar — shu sahifada.</div>
+      <button class="btn g" style="font-size:16px;padding:14px 24px" onclick="openJitsi()">▶ Videoni ochish</button>`);
   }
 
-  function done() {
-    if (ended) return;
-    ended = true;
-    try { api?.dispose(); } catch (e) { /* */ }
-    overlay(`<div style="font-size:42px">👋</div><div style="font-weight:800;font-size:16px">Darsdan chiqdingiz</div><div class="muted">Davomatingiz yozildi.</div><button class="btn gold" onclick="leave()">Yopish</button>`);
+  // =========================================================
+  // 🎓 Sinf qatlami
+  // =========================================================
+  function startClassroom() {
+    $('side').style.display = 'flex';
+    tab = wide() ? (J.moderator ? 'ctl' : 'plan') : null;
+    renderTabs();
+    refresh();
+    clearInterval(pollT); pollT = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 6000);
+    try {
+      const key = (J.roomName || J.url || '').split('/').pop().replace(/[^\w-]/g, '').slice(-24);
+      chan = sb.channel(`ka-lesson-${J.meeting.id}-${key}`, { config: { broadcast: { self: false } } })
+        .on('broadcast', { event: 'poke' }, () => refresh())
+        .on('broadcast', { event: 'react' }, ({ payload }) => flyEmoji(payload.e, payload.n))
+        .subscribe();
+    } catch (e) { /* realtime bo'lmasa — oddiy so'rov bilan ishlaydi */ }
+  }
+  const poke = () => { try { chan?.send({ type: 'broadcast', event: 'poke', payload: {} }); } catch (e) { /* */ } };
+  async function act(action, extra = {}, msg) {
+    const r = await cls(action, extra);
+    if (!r.ok) { toast('⚠️ ' + h(r.error || 'Xatolik')); return r; }
+    if (r.meeting) apply(r);
+    poke();
+    if (msg) toast(msg);
+    return r;
+  }
+  window.act = act;
+  async function refresh() { if (!J || ended) return; const r = await cls('state'); if (r.ok) apply(r); else if (r.error && /Sessiya/.test(r.error)) clearInterval(pollT); }
+
+  function apply(r) {
+    const prev = S; S = r;
+    // E'lon
+    const ann = r.meeting.announce;
+    if (ann && ann !== annHidden) { $('ann-t').textContent = ann; $('announce').style.display = 'flex'; if (prev?.meeting.announce !== ann) vib(); } else $('announce').style.display = 'none';
+    $('tchip').classList.toggle('has-ann', $('announce').style.display !== 'none');
+    // Yangi so'rovnoma
+    const p = r.poll;
+    if (p && p.id !== lastPoll) { lastPoll = p.id; if (!r.host && !p.closed && p.my === null) { vib([40, 60, 40]); openPoll(); } }
+    if ($('pollModal').classList.contains('on')) renderPoll();
+    if (p && p.closed && prev?.poll && prev.poll.id === p.id && !prev.poll.closed && !r.host) { openPoll(); if (p.myPoints > 0) confetti(40); }
+    // Qo'l ko'tarish (ustozga)
+    if (r.host && r.hands.length > lastHands) { const nw = r.hands[r.hands.length - 1]; toast(`✋ <b>${h(nw.name)}</b> so‘z so‘rayapti`); vib([30, 50, 30]); }
+    lastHands = r.hands.length;
+    if (r.host && r.qa.length > lastQa && lastQa) toast(`❓ Yangi savol: ${h(r.qa.find(q => q.id === Math.max(...r.qa.map(x => x.id)))?.text.slice(0, 60) || '')}`);
+    lastQa = r.qa.length;
+    $('handBtn').classList.toggle('on', !!r.myHand);
+    renderTabs();
+    const typing = document.activeElement && $('pane').contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if (tab && !typing) renderPane();
   }
 
-  window.leave = () => {
-    if (!ended) { ping('leave'); try { api?.executeCommand('hangup'); } catch (e) { /* */ } }
-    ended = true;
-    if (tgApp?.close && tgApp.initData) return tgApp.close();
-    if (history.length > 1) history.back(); else location.href = './';
+  // ---------- Panel va bo'limlar ----------
+  const TABS = () => J.moderator
+    ? [['ctl', '🎛', 'Boshqaruv'], ['plan', '📋', 'Reja'], ['qa', '❓', 'Savollar'], ['test', '📊', 'Test'], ['ppl', '👥', 'Qatnashchi'], ['top', '🏆', 'Reyting']]
+    : [['plan', '📋', 'Dars'], ['qa', '❓', 'Savollar'], ['test', '📊', 'Test'], ['notes', '📝', 'Konspekt'], ['top', '🏆', 'Reyting']];
+  function badge(k) {
+    if (!S) return 0;
+    if (k === 'qa') return J.moderator ? S.qa.filter(q => !q.answered).length : Math.max(0, S.qa.length - seenQa);
+    if (k === 'test') return S.poll && !S.poll.closed && S.poll.my === null && !S.host ? 1 : 0;
+    if (k === 'ppl') return S.hands.length;
+    return 0;
+  }
+  function renderTabs() {
+    $('tabs').innerHTML = TABS().map(([k, i, l]) => { const b = badge(k); return `<button class="${tab === k ? 'on' : ''}" onclick="setTab('${k}')"><span>${i}</span>${l}${b ? `<em class="bd">${b}</em>` : ''}</button>`; }).join('');
+    $('side').classList.toggle('open', !!tab);
+  }
+  window.setTab = k => {
+    if (tab === k && !wide()) tab = null; else tab = k;
+    if (tab === 'qa' && S) seenQa = S.qa.length;
+    renderTabs(); if (tab) { renderPane(); $('pane').scrollTop = 0; }
+  };
+  window.toggleSide = () => { const s = $('side'); s.style.display = s.style.display === 'none' ? 'flex' : 'none'; };
+  function renderPane() {
+    if (!tab) return;
+    if (!S) { $('pane').innerHTML = '<div class="empty"><div class="spinner" style="margin:0 auto"></div></div>'; return; }
+    const f = { ctl: paneCtl, plan: panePlan, qa: paneQa, test: paneTest, ppl: panePpl, top: paneTop, notes: paneNotes }[tab];
+    $('pane').innerHTML = f ? f() : '';
+    if (tab === 'notes') { const t = $('notes'); t.value = notesGet(); t.oninput = () => notesSet(t.value); }
+  }
+
+  // 📋 Reja / dars
+  function panePlan() {
+    const m = S.meeting, A = m.agenda || [];
+    const book = m.book ? `<div class="card book">${m.book.cover_url ? `<img src="${h(m.book.cover_url)}" alt="">` : '<div class="ph"></div>'}<div class="grow"><div class="muted">📖 Dars kitobi</div><b style="font-size:15px">${h(m.book.title)}</b><div class="muted">${h(m.book.author || '')}</div></div></div>` : '';
+    const steps = A.length ? A.map((s, i) => `<div class="step ${i < m.step ? 'done' : i === m.step ? 'cur' : ''}"><i>${i < m.step ? '✓' : i + 1}</i><div class="grow">${h(s.t)}${i === m.step ? ' <span class="pill v">hozir</span>' : ''}</div></div>`).join('')
+      : `<div class="muted">${J.moderator ? 'Dars rejasini «🎛 Boshqaruv» bo‘limida yozing — o‘quvchilar qaysi bosqichda ekaningizni ko‘rib turadi.' : 'Ustoz dars rejasini hali kiritmagan.'}</div>`;
+    return `${book}<div class="h3">🗺 Dars rejasi ${A.length ? `<span class="pill">${Math.min(m.step + 1, A.length)}/${A.length}</span>` : ''}</div>
+      ${A.length ? `<div class="cbar" style="margin-top:0"><i style="width:${Math.round(Math.min(m.step, A.length) / A.length * 100)}%"></i></div>` : ''}${steps}
+      ${J.moderator && A.length ? `<div class="row" style="margin-top:8px"><button class="btn sm" onclick="act('set',{step:${Math.max(0, m.step - 1)}})">◀ Orqaga</button><button class="btn sm g grow" onclick="act('set',{step:${m.step + 1}},'➡️ Keyingi bosqich')">Keyingi bosqich ▶</button></div>` : ''}
+      ${(m.materials || []).length ? `<div class="sec h3">📎 Materiallar</div>${m.materials.map(x => `<a class="mat" href="${h(x.url)}" target="_blank" rel="noopener" onclick="openUrl(event,'${h(x.url)}')"><span style="font-size:20px">${/youtu/.test(x.url) ? '▶️' : /\.pdf/i.test(x.url) ? '📄' : '🔗'}</span><div class="grow"><b>${h(x.title)}</b><div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h(x.url.replace(/^https?:\/\//, ''))}</div></div>›</a>`).join('')}` : ''}
+      ${m.notes ? `<div class="sec card"><div class="muted">📝 Izoh</div>${h(m.notes)}</div>` : ''}
+      ${!J.moderator ? `<div class="sec card" style="background:rgba(139,92,246,.12)"><b>💡 Darsda faol bo‘ling!</b><div class="muted" style="margin-top:4px">Testlarga tez va to‘g‘ri javob bering — ball to‘playsiz. Savolingiz bo‘lsa «❓ Savollar»ga yozing, boshqalar ovoz bersa — ustoz birinchi bo‘lib javob beradi.</div></div>` : ''}`;
+  }
+  window.openUrl = (e, u) => { if (tgApp?.openLink && tgApp.initData) { e.preventDefault(); tgApp.openLink(u); } };
+
+  // ❓ Savol-javob
+  function paneQa() {
+    const Q = S.qa;
+    return `<div class="h3">❓ Savollar <span class="pill">${Q.length}</span></div>
+      <form class="row" onsubmit="event.preventDefault();ask()" style="margin-bottom:12px"><input id="qin" class="inp" maxlength="500" placeholder="${J.moderator ? 'Savol yoki eslatma…' : 'Savolingizni yozing…'}"><button class="btn g">➤</button></form>
+      ${Q.map(q => `<div class="q ${q.pinned ? 'pin' : ''} ${q.answered ? 'ans' : ''}">
+        <button class="vote ${q.voted ? 'on' : ''}" onclick="act('qvote',{id:${q.id}})">▲<br>${q.votes}</button>
+        <div class="grow"><div class="nm">${q.pinned ? '📌 ' : ''}${h(q.name)}${q.answered ? ' · ✅ javob berildi' : ''}</div><div class="tx">${h(q.text)}</div>
+          ${J.moderator || q.mine ? `<div class="acts">${J.moderator ? `<button class="btn sm" onclick="act('qmod',{id:${q.id},op:'pin'})">📌 ${q.pinned ? 'Olib tashlash' : 'Ekranga'}</button><button class="btn sm" onclick="act('qmod',{id:${q.id},op:'answered'})">${q.answered ? '↩️ Qaytarish' : '✅ Javob berildi'}</button>` : ''}<button class="btn sm" onclick="act('qmod',{id:${q.id},op:'del'})">🗑</button></div>` : ''}</div></div>`).join('')
+      || '<div class="empty"><div>💬</div>Hali savol yo‘q. Birinchi bo‘lib so‘rang!</div>'}`;
+  }
+  window.ask = async () => { const v = $('qin').value.trim(); if (v.length < 2) return; $('qin').value = ''; $('qin').blur(); await act('ask', { text: v }, '✅ Savolingiz yuborildi'); if (S) seenQa = S.qa.length; };
+
+  // 📊 Test / so'rovnoma
+  let pk = 'quiz';
+  function pollBody(p, inModal) {
+    const KIND = { poll: '📊 So‘rovnoma', quiz: '✅ Viktorina', pulse: '👍 Tezkor tekshiruv' }[p.kind];
+    const left = Math.max(0, Math.ceil((p.endsAt - Date.now()) / 1000));
+    const max = Math.max(1, ...(p.counts || [0]));
+    const sum = (p.counts || []).reduce((a, b) => a + b, 0) || 1;
+    const canAns = !S.host && !p.closed && p.my === null;
+    return `<div class="row"><span class="kind">${KIND}</span><span class="grow"></span>${p.closed ? '<span class="pill">yopildi</span>' : `<span class="pill y" data-left>⏳ ${left} s</span>`}</div>
+      <div class="bigq">${h(p.question)}</div><div class="muted">${p.total} ta javob${p.kind === 'quiz' && !p.closed ? ' · tez javob — ko‘proq ball' : ''}</div>
+      ${!p.closed ? `<div class="cbar"><i data-bar style="width:${Math.round(left / p.duration * 100)}%"></i></div>` : '<div style="height:12px"></div>'}
+      ${p.options.map((o, i) => { const c = p.counts?.[i]; const st = p.correct !== null && p.correct !== undefined ? (i === p.correct ? 'ok' : p.my === i ? 'bad' : '') : ''; return `<button class="opt ${p.my === i ? 'me' : ''} ${st}" ${canAns ? `onclick="answer(${p.id},${i})"` : 'disabled'}>
+        ${c !== undefined && c !== null ? `<div class="fill" style="width:${Math.round(c / sum * 100)}%"></div>` : ''}<b>${p.kind === 'pulse' ? o.split(' ')[0] : L[i]}</b><span>${h(p.kind === 'pulse' ? o.split(' ').slice(1).join(' ') : o)}</span>${c !== undefined && c !== null ? `<em>${Math.round(c / sum * 100)}%</em>` : st === 'ok' ? '<em>✓</em>' : ''}</button>`; }).join('')}
+      ${!S.host && p.my !== null && !p.closed ? `<div class="card" style="text-align:center">✅ Javobingiz qabul qilindi${p.kind === 'quiz' ? ' — natija vaqt tugagach' : ''}</div>` : ''}
+      ${!S.host && p.closed && p.kind === 'quiz' ? `<div class="card" style="text-align:center;font-size:16px;font-weight:900">${p.my === null ? '⌛ Javob bermadingiz' : p.myPoints > 0 ? `🎉 To‘g‘ri! +${p.myPoints} ball` : '😔 Bu safar noto‘g‘ri'}</div>` : ''}
+      ${p.fastest?.length ? `<div class="muted" style="margin-top:6px">⚡ Eng tezkorlar: ${p.fastest.map((f, i) => `${['🥇', '🥈', '🥉'][i]} ${h(f.name)} (${f.sec} s)`).join(' · ')}</div>` : ''}
+      ${S.host && !p.closed ? `<button class="btn red w" style="margin-top:8px" onclick="act('poll_close')">⏹ Hozir yopish va natijani ko‘rsatish</button>` : ''}
+      ${inModal ? `<button class="btn w" style="margin-top:8px" onclick="closePoll()">${canAns ? 'Keyinroq' : 'Yopish'}</button>` : ''}`;
+  }
+  function paneTest() {
+    const p = S.poll;
+    let out = p ? `<div class="card">${pollBody(p, false)}</div>` : '';
+    if (S.host) {
+      out += `<div class="h3 sec">➕ Yangi savol</div>
+        <div class="seg">${[['quiz', '✅ Viktorina'], ['poll', '📊 So‘rovnoma'], ['pulse', '👍 Tushundimi?']].map(([k, l]) => `<button type="button" class="${pk === k ? 'on' : ''}" onclick="setPk('${k}')">${l}</button>`).join('')}</div>
+        ${pk === 'pulse' ? `<input id="pq" class="inp" placeholder="Mavzu tushunarlimi?" style="margin-bottom:8px"><div class="muted" style="margin-bottom:8px">Variantlar: 👍 Tushundim · 🤔 Qisman · 😕 Tushunmadim</div>`
+        : `<input id="pq" class="inp" placeholder="${pk === 'quiz' ? 'Masalan: «O‘tkan kunlar» muallifi kim?' : 'Masalan: Keyingi darsda qaysi asarni o‘qiymiz?'}" style="margin-bottom:8px">
+          ${[0, 1, 2, 3].map(i => `<div class="row" style="margin-bottom:6px">${pk === 'quiz' ? `<input type="radio" name="pc" value="${i}" ${i === 0 ? 'checked' : ''} style="width:20px;height:20px;accent-color:#22c55e" title="To‘g‘ri javob">` : `<b style="width:20px;text-align:center">${L[i]}</b>`}<input class="inp po" placeholder="${i < 2 ? 'Variant' : 'Variant (ixtiyoriy)'} ${L[i]}"></div>`).join('')}
+          ${pk === 'quiz' ? '<div class="muted" style="margin-bottom:8px">🟢 Doiracha — to‘g‘ri javob</div>' : ''}`}
+        <div class="row"><select id="pd" class="inp" style="width:auto">${[15, 20, 30, 45, 60, 90, 120].map(s => `<option value="${s}" ${s === (pk === 'pulse' ? 20 : 30) ? 'selected' : ''}>⏱ ${s} soniya</option>`).join('')}</select><button class="btn g grow" onclick="openPollNow()">🚀 Yuborish</button></div>
+        ${(S.polls || []).length ? `<div class="h3 sec">🗂 O‘tkazilganlar</div>${S.polls.map(x => `<div class="person"><span>${{ quiz: '✅', poll: '📊', pulse: '👍' }[x.kind]}</span><div class="grow">${h(x.question)}</div><span class="pill">${x.total} javob${x.correctPct !== null ? ` · ${x.correctPct}% to‘g‘ri` : ''}</span></div>`).join('')}` : ''}`;
+    } else if (!p) out += '<div class="empty"><div>📊</div>Ustoz savol yuborganda shu yerda paydo bo‘ladi.<br>Telefoningiz tebranadi 📳</div>';
+    if (!S.host) out += `<div class="card sec row"><span style="font-size:26px">⭐</span><div class="grow"><b>${S.my.points} ball</b><div class="muted">${S.my.rank ? `Darsdagi o‘rningiz: ${S.my.rank}` : 'Hali ball yo‘q'}</div></div><button class="btn sm" onclick="setTab('top')">🏆 Reyting</button></div>`;
+    return out;
+  }
+  window.setPk = k => { pk = k; renderPane(); };
+  window.openPollNow = async () => {
+    const q = $('pq').value.trim();
+    const opts = [...document.querySelectorAll('.po')].map(x => x.value.trim());
+    const correct = pk === 'quiz' ? Number(document.querySelector('input[name=pc]:checked')?.value) : null;
+    let options = opts, corr = correct;
+    if (pk !== 'pulse') { if (pk === 'quiz' && !opts[correct]) return toast('⚠️ To‘g‘ri javob varianti bo‘sh'); const keep = opts.map((o, i) => [o, i]).filter(([o]) => o); options = keep.map(([o]) => o); corr = pk === 'quiz' ? keep.findIndex(([, i]) => i === correct) : null; }
+    const r = await act('poll_open', { kind: pk, question: q, options, correct: corr, duration: Number($('pd').value) }, '🚀 Savol yuborildi');
+    if (r.ok) renderPane();
+  };
+  window.answer = async (id, i) => { vib(); const r = await act('answer', { pollId: id, option: i }); if (r.ok) { renderPoll(); toast('✅ Qabul qilindi'); } };
+  window.openPoll = () => { if (!S?.poll) return; $('pollModal').classList.add('on'); renderPoll(); };
+  function renderPoll() { if (S?.poll) $('pollBox').innerHTML = pollBody(S.poll, true); }
+  window.closePoll = () => $('pollModal').classList.remove('on');
+  function pollCountdown() {
+    const p = S?.poll; if (!p || p.closed) return;
+    const left = Math.max(0, Math.ceil((p.endsAt - Date.now()) / 1000));
+    document.querySelectorAll('[data-left]').forEach(e => { e.textContent = `⏳ ${left} s`; });
+    document.querySelectorAll('[data-bar]').forEach(e => { e.style.width = Math.round(left / p.duration * 100) + '%'; });
+    if (left === 0 && !p._r) { p._r = 1; setTimeout(refresh, 1800); }
+  }
+
+  // 👥 Qatnashchilar (ustoz)
+  function panePpl() {
+    const A = S.attendance || [], on = A.filter(x => x.online && !x.staff);
+    return `${S.hands.length ? `<div class="h3">✋ So‘z navbati <button class="btn sm" onclick="act('hand_lower',{})">Hammasini tushirish</button></div>
+      ${S.hands.map((x, i) => `<div class="person"><div class="av">${i + 1}</div><div class="grow"><b>${h(x.name)}</b><div class="muted">${new Date(x.at).toLocaleTimeString('uz', { hour: '2-digit', minute: '2-digit' })}</div></div><button class="btn sm green" onclick="act('hand_lower',{voter:'${h(x.voter)}'},'🎤 So‘z berildi')">🎤 So‘z berish</button></div>`).join('')}<div class="sec"></div>` : ''}
+      <div class="h3">👥 Darsda <span class="pill g">${on.length} onlayn</span></div>
+      ${A.filter(x => !x.staff).map(x => `<div class="person"><div class="av ${x.online ? 'on' : ''}">${ini(x.name)}</div><div class="grow"><b>${h(x.name)}</b><div class="muted">${new Date(x.joined).toLocaleTimeString('uz', { hour: '2-digit', minute: '2-digit' })} da kirdi · ${x.minutes} daq</div></div>${x.online ? '' : '<span class="pill">chiqdi</span>'}</div>`).join('') || '<div class="muted">Hali hech kim kirmadi</div>'}
+      ${(S.absent || []).length ? `<div class="h3 sec">🚫 Kelmaganlar <span class="pill">${S.absent.length}</span></div><div class="muted" style="margin-bottom:8px">${S.absent.map(h).join(', ')}</div><button class="btn w" onclick="remind()">📨 Botda eslatma yuborish</button>` : ''}
+      ${S.feedback?.count ? `<div class="h3 sec">⭐ Baholar <span class="pill y">${S.feedback.avg} / 5 · ${S.feedback.count}</span></div>${S.feedback.items.filter(f => f.comment).map(f => `<div class="card"><b>${'⭐'.repeat(f.stars)}</b> <span class="muted">${h(f.name)}</span><div>${h(f.comment)}</div></div>`).join('')}` : ''}`;
+  }
+  window.remind = async () => { const r = await cls('remind'); toast(r.ok ? `📨 ${r.sent} kishiga eslatma yuborildi` : '⚠️ ' + h(r.error)); };
+
+  // 🏆 Reyting
+  function paneTop() {
+    const B = S.board;
+    return `<div class="h3">🏆 Dars reytingi <span class="pill">${S.my.quizzes} viktorina</span></div>
+      ${B.length ? B.map(x => `<div class="lb ${x.me ? 'me' : ''}"><div class="n">${x.rank <= 3 ? ['🥇', '🥈', '🥉'][x.rank - 1] : x.rank}</div><div class="av">${ini(x.name)}</div><div class="grow"><b>${h(x.name)}</b>${x.me ? ' <span class="pill v">siz</span>' : ''}<div class="muted">✅ ${x.correct} to‘g‘ri</div></div><b>${x.points}</b></div>`).join('')
+        : '<div class="empty"><div>🏆</div>Viktorinalardan keyin reyting shu yerda chiqadi</div>'}
+      ${!S.host && S.my.points && S.my.rank > 10 ? `<div class="lb me"><div class="n">${S.my.rank}</div><div class="grow"><b>Siz</b></div><b>${S.my.points}</b></div>` : ''}`;
+  }
+
+  // 📝 Konspekt (faqat qurilmada saqlanadi)
+  const nkey = () => `ka-notes-${J.meeting.id}`;
+  const notesGet = () => { try { return localStorage.getItem(nkey()) || ''; } catch (e) { return ''; } };
+  const notesSet = v => { try { localStorage.setItem(nkey(), v); } catch (e) { /* */ } };
+  function paneNotes() {
+    return `<div class="h3">📝 Mening konspektim <span class="pill">avtomatik saqlanadi</span></div>
+      <textarea id="notes" class="inp" rows="9" placeholder="Muhim fikrlar, iqtiboslar, savollar…" style="min-height:180px;resize:vertical"></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn sm" onclick="stamp()">⏱ Vaqt belgisi</button><button class="btn sm" onclick="copyNotes()">📋 Nusxa</button><button class="btn sm g grow" onclick="dlNotes()">📥 Yuklab olish</button></div>
+      <div class="muted" style="margin-top:8px">Konspekt faqat shu qurilmada saqlanadi. Dars tugagach yuklab oling.</div>`;
+  }
+  window.stamp = () => { const t = $('notes'); t.value += `${t.value && !t.value.endsWith('\n') ? '\n' : ''}[${$('timer').textContent}] `; notesSet(t.value); t.focus(); };
+  window.copyNotes = () => { navigator.clipboard?.writeText(notesGet()).then(() => toast('📋 Nusxa olindi')); };
+  window.dlNotes = () => {
+    const txt = `${J.meeting.title}\n${new Date().toLocaleDateString('uz')}\n\n${notesGet()}`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' })); a.download = `Konspekt_${J.meeting.title.replace(/[^\wА-Яа-яЁё‘’ ]+/g, '').slice(0, 30)}.txt`; a.click();
   };
 
+  // 🎛 Ustoz boshqaruvi
+  function paneCtl() {
+    const m = S.meeting, tLeft = m.timerEnd ? Math.max(0, Math.round((new Date(m.timerEnd) - Date.now()) / 1000)) : 0;
+    const vid = !!api;
+    return `<div class="grid3">
+        ${vid ? `<button class="qa" onclick="jx('muteEveryone','audio','🔇 Hammaning mikrofoni o‘chirildi')"><span>🔇</span>Hammani jim</button>
+        <button class="qa" onclick="jx('muteEveryone','video','📷 Kameralar o‘chirildi')"><span>📷</span>Kameralarni o‘chirish</button>
+        <button class="qa" onclick="jx('toggleTileView',null)"><span>🔲</span>Plitka ko‘rinish</button>
+        <button class="qa" onclick="jx('toggleShareScreen',null)"><span>🖥</span>Ekran ulashish</button>
+        <button class="qa" onclick="jx('toggleWhiteboard',null)"><span>🧑‍🏫</span>Doska</button>
+        <button class="qa" onclick="lobbyT()"><span>🚪</span>Kutish xonasi</button>` : ''}
+        <button class="qa" onclick="setTab('test');setPk('quiz')"><span>✅</span>Viktorina</button>
+        <button class="qa" onclick="pulseNow()"><span>👍</span>Tushundimi?</button>
+        <button class="qa" onclick="confettiAll()"><span>🎉</span>Tabrik</button>
+      </div>
+      <div class="h3 sec">⏱ Taymer ${tLeft ? `<span class="pill y">${mmss(tLeft)}</span>` : ''}</div>
+      <input id="tl" class="inp" placeholder="Nima uchun? (masalan: 12-betni o‘qing)" style="margin-bottom:8px" value="${h(m.timerLabel || '')}">
+      <div class="row" style="flex-wrap:wrap">${[1, 3, 5, 10, 15].map(x => `<button class="btn sm" onclick="setTimer(${x * 60})">${x} daq</button>`).join('')}${tLeft ? '<button class="btn sm red" onclick="setTimer(0)">⏹</button>' : ''}</div>
+      <div class="h3 sec">📢 Ekrandagi e’lon</div>
+      <div class="row"><input id="an" class="inp" maxlength="300" placeholder="Masalan: Kitobning 45-betini oching" value="${h(m.announce || '')}"><button class="btn g" onclick="act('set',{announce:$('an').value},'📢 E’lon chiqarildi')">➤</button></div>
+      ${m.announce ? `<button class="btn sm" style="margin-top:6px" onclick="act('set',{announce:''})">✕ E’lonni olib tashlash</button>` : ''}
+      <div class="h3 sec">🗺 Dars rejasi</div>
+      <textarea id="ag" class="inp" rows="5" placeholder="Har qatorda bitta bosqich:\nSalomlashish va kayfiyat\nUy vazifasini tekshirish\n«O‘tkan kunlar» 5-bob tahlili\nViktorina\nUyga vazifa">${h((m.agenda || []).map(x => x.t).join('\n'))}</textarea>
+      <button class="btn w" style="margin-top:6px" onclick="saveAgenda()">💾 Rejani saqlash</button>
+      <div class="h3 sec">📎 Materiallar</div>
+      <textarea id="mt" class="inp" rows="3" placeholder="Nomi | https://havola\nTaqdimot | https://...\nVideo | https://youtu.be/...">${h((m.materials || []).map(x => `${x.title} | ${x.url}`).join('\n'))}</textarea>
+      <button class="btn w" style="margin-top:6px" onclick="saveMat()">💾 Materiallarni saqlash</button>
+      <div class="sec card muted">⌨️ Klaviatura: <span class="kbd">N</span> keyingi bosqich · <span class="kbd">Q</span> viktorina · <span class="kbd">T</span> 5 daq taymer</div>`;
+  }
+  window.jx = (cmd, arg, msg) => { try { arg === null ? api.executeCommand(cmd) : api.executeCommand(cmd, arg); if (msg) toast(msg); } catch (e) { toast('⚠️ Bu imkoniyat hozir mavjud emas'); } };
+  let lobbyOn = true;
+  window.lobbyT = () => { lobbyOn = !lobbyOn; jx('toggleLobby', lobbyOn, lobbyOn ? '🚪 Kutish xonasi yoqildi' : '🚪 Kutish xonasi o‘chirildi'); };
+  window.setTimer = s => act('set', { timerSec: s, timerLabel: $('tl')?.value || '' }, s ? `⏱ Taymer: ${s / 60} daqiqa` : '⏹ Taymer to‘xtatildi');
+  window.pulseNow = () => act('poll_open', { kind: 'pulse', duration: 20 }, '👍 Tezkor tekshiruv yuborildi');
+  window.saveAgenda = () => act('set', { agenda: $('ag').value.split('\n').map(t => t.trim()).filter(Boolean).map(t => ({ t })), step: 0 }, '💾 Reja saqlandi');
+  window.saveMat = () => act('set', { materials: $('mt').value.split('\n').map(l => { const i = l.lastIndexOf('|'); return i > 0 ? { title: l.slice(0, i).trim(), url: l.slice(i + 1).trim() } : { title: l.trim(), url: l.trim() }; }).filter(x => /^https?:\/\//.test(x.url)) }, '💾 Saqlandi');
+  window.confettiAll = () => { confetti(80); try { chan?.send({ type: 'broadcast', event: 'react', payload: { e: '🎉', n: 'Ustoz' } }); } catch (e) { /* */ } for (let i = 0; i < 5; i++) setTimeout(() => flyEmoji('🎉', ''), i * 150); };
+  addEventListener('keydown', e => {
+    if (!J?.moderator || !S || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
+    if (e.key === 'n' || e.key === 'N') act('set', { step: S.meeting.step + 1 }, '➡️ Keyingi bosqich');
+    if (e.key === 'q' || e.key === 'Q') { tab = 'test'; pk = 'quiz'; renderTabs(); renderPane(); }
+    if (e.key === 't' || e.key === 'T') setTimer(300);
+  });
+
+  // ⏱ Taymer chip
+  function timerChip() {
+    const m = S?.meeting; const el = $('tchip');
+    if (!m?.timerEnd) { el.style.display = 'none'; return; }
+    const left = Math.round((new Date(m.timerEnd) - Date.now()) / 1000);
+    if (left < -8) { el.style.display = 'none'; return; }
+    el.style.display = 'flex';
+    el.classList.toggle('end', left <= 0);
+    el.innerHTML = left > 0 ? `⏱ ${mmss(left)}${m.timerLabel ? ` <span style="font-weight:700;opacity:.8">· ${h(m.timerLabel)}</span>` : ''}` : '⏰ Vaqt tugadi!';
+    if (left <= 0 && tWarned !== m.timerEnd) { tWarned = m.timerEnd; vib([80, 60, 80]); }
+  }
+  window.hideAnn = () => { annHidden = S?.meeting.announce || ''; $('announce').style.display = 'none'; $('tchip').classList.remove('has-ann'); };
+
+  // ✋ va reaksiyalar
+  window.toggleHand = async () => { vib(); const up = !S?.myHand; $('handBtn').classList.toggle('on', up); await act('hand', { up }, up ? '✋ Qo‘lingiz ko‘tarildi — ustoz ko‘radi' : 'Qo‘l tushirildi'); };
+  let lastR = 0;
+  window.react = e => {
+    if (Date.now() - lastR < 700) return; lastR = Date.now();
+    vib(10); flyEmoji(e, 'Siz');
+    try { chan?.send({ type: 'broadcast', event: 'react', payload: { e, n: (J.attendName || '').split(' ').slice(-1)[0] || '' } }); } catch (x) { /* */ }
+    $('rbar').classList.remove('open');
+  };
+  function flyEmoji(e, n) {
+    if (!/^[\p{Extended_Pictographic}‍️]{1,8}$/u.test(e)) return;
+    const d = document.createElement('div'); d.className = 'fl';
+    d.style.right = (20 + Math.random() * 90) + 'px';
+    d.innerHTML = `${e}${n ? `<small>${h(String(n).slice(0, 16))}</small>` : ''}`;
+    $('fly').appendChild(d); setTimeout(() => d.remove(), 3300);
+  }
+  function confetti(n) {
+    const C = ['#f43f5e', '#fbbf24', '#22c55e', '#38bdf8', '#a78bfa', '#f97316'];
+    for (let i = 0; i < n; i++) { const d = document.createElement('div'); d.className = 'cf'; d.style.left = Math.random() * 100 + 'vw'; d.style.background = C[i % C.length]; d.style.animationDuration = (2 + Math.random() * 2) + 's'; d.style.animationDelay = Math.random() * .5 + 's'; document.body.appendChild(d); setTimeout(() => d.remove(), 4600); }
+  }
+
+  // 📶 Tejamkor rejim
+  window.toggleEco = () => {
+    eco = !eco; $('ecoBtn').style.background = eco ? 'var(--green)' : '';
+    try { api?.executeCommand('setVideoQuality', eco ? 180 : 720); } catch (e) { /* */ }
+    toast(eco ? '📶 Tejamkor rejim: video sifati pasaytirildi' : '📶 Oddiy sifat');
+  };
+  window.closeDlg = () => $('dlg').classList.remove('on');
+
+  // ---------- Dars yakuni: natija va baho ----------
+  async function done() {
+    if (ended) return;
+    ended = true; clearInterval(pollT); clearInterval(beat);
+    try { api?.dispose(); } catch (e) { /* */ }
+    try { chan && sb.removeChannel(chan); } catch (e) { /* */ }
+    $('rbar').style.display = 'none'; $('side').style.display = 'none'; closePoll();
+    try { wake?.release(); } catch (e) { /* */ }
+    if (J.moderator) {
+      const st = S || {};
+      overlay(`<div style="font-size:56px">🎓</div><div style="font-weight:900;font-size:20px">Dars yakunlandi</div>
+        <div class="sumg"><div><b>${(st.attendance || []).filter(x => !x.staff).length}</b><span class="muted">qatnashdi</span></div><div><b>${st.feedback?.avg ?? '—'}</b><span class="muted">o‘rtacha baho</span></div>
+        <div><b>${(st.polls || []).length}</b><span class="muted">test/so‘rovnoma</span></div><div><b>${(st.qa || []).length}</b><span class="muted">savol</span></div></div>
+        <div class="muted">Batafsil davomat — «Darslar jadvali» → 📋</div><button class="btn g" onclick="leave(true)">Yopish</button>`);
+      return;
+    }
+    overlay('<div class="spinner"></div>');
+    const r = await cls('summary').catch(() => ({ ok: false }));
+    const s = r.ok ? r : { minutes: 0, points: 0, rank: 0, correct: 0, answered: 0, rated: null };
+    const notes = notesGet();
+    overlay(`<div style="font-size:56px">${s.rank === 1 ? '🏆' : s.points ? '🌟' : '👋'}</div><div style="font-weight:900;font-size:21px">${s.rank === 1 ? 'Siz darsning chempionisiz!' : 'Dars uchun rahmat!'}</div>
+      <div class="sumg"><div><b>${s.minutes}</b><span class="muted">daqiqa darsda</span></div><div><b>${s.points}</b><span class="muted">ball</span></div>
+        <div><b>${s.correct}/${s.answered}</b><span class="muted">to‘g‘ri javob</span></div><div><b>${s.rank || '—'}</b><span class="muted">o‘rin</span></div></div>
+      <div id="rate" style="width:100%;max-width:380px">${s.rated ? `<div class="card">⭐ Bahoyingiz: ${s.rated}/5 — rahmat!</div>` : `<div style="font-weight:800">Dars sizga yoqdimi?</div>
+        <div class="stars" id="stars">${[1, 2, 3, 4, 5].map(i => `<button onclick="star(${i})">⭐</button>`).join('')}</div>
+        <textarea id="fbc" class="inp" rows="2" placeholder="Fikringiz (ixtiyoriy)" style="margin-top:8px"></textarea><button class="btn g w" style="margin-top:8px" onclick="sendFb()">Yuborish</button>`}</div>
+      ${notes ? '<button class="btn" onclick="dlNotes()">📥 Konspektni yuklab olish</button>' : ''}
+      <button class="btn" onclick="leave(true)">Yopish</button>`);
+    if (s.points) confetti(s.rank === 1 ? 120 : 50);
+  }
+  let stars = 0;
+  window.star = i => { stars = i; vib(10); document.querySelectorAll('#stars button').forEach((b, k) => b.classList.toggle('on', k < i)); };
+  window.sendFb = async () => {
+    if (!stars) return toast('⭐ Yulduzchani tanlang');
+    const r = await cls('feedback', { stars, comment: $('fbc').value });
+    $('rate').innerHTML = r.ok ? `<div class="card">💜 Rahmat! Bahoyingiz ustozga yetkazildi.</div>` : `<div class="card">⚠️ ${h(r.error)}</div>`;
+  };
+
+  window.leave = (force) => {
+    if (!ended) { ping('leave'); try { api?.executeCommand('hangup'); } catch (e) { /* */ } if (!force) return done(); }
+    ended = true;
+    if (tgApp?.close && tgApp.initData) return tgApp.close();
+    history.go(-2); setTimeout(() => { location.href = './'; }, 400);
+  };
   window.endForAll = async () => {
     if (!confirm('Dars hamma uchun yakunlansinmi?')) return;
     try { api?.executeCommand('endConference'); } catch (e) { /* */ }
     await call({ action: 'end', meetingId: J.meeting.id }, true);
-    ping('leave');
-    done();
+    ping('leave'); done();
   };
+  window.$ = $;
 
-  // Sahifa yopilsa ham chiqish qayd etiladi
-  addEventListener('pagehide', () => {
-    if (J && !ended) navigator.sendBeacon?.(FN, new Blob([JSON.stringify({ action: 'ping', t: J.attend, event: 'leave' })], { type: 'text/plain' }));
-  });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && J && !ended) ping('ping'); });
+  addEventListener('pagehide', () => { if (J && !ended) navigator.sendBeacon?.(FN, new Blob([JSON.stringify({ action: 'ping', t: J.attend, event: 'leave' })], { type: 'text/plain' })); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && J && !ended) { ping('ping'); refresh(); keepAwake(); } });
 
-  main().catch(e => overlay(`<div style="font-size:42px">⚠️</div><div>${String(e.message || e).replace(/[<>&]/g, '')}</div><button class="btn" onclick="location.reload()">Qayta urinish</button>`));
+  main().catch(e => overlay(`<div style="font-size:46px">⚠️</div><div>${h(e.message || e)}</div><button class="btn g" onclick="location.reload()">Qayta urinish</button>`));
 </script>
 </body>
 </html>

@@ -2,7 +2,23 @@
 // Mini App backend: guruh chati, uchrashuvlar (Jitsi), profil
 // Har bir so'rov Telegram initData HMAC imzosi bilan tekshiriladi (bot tokeni).
 // =========================================================
-import { admin, botToken, cors, DEFAULT_MEMBERSHIP, getSecret, getSetting, isPaid, json, jitsiUrl, Membership } from '../_shared/common.ts';
+import { admin, botToken, cors, DEFAULT_MEMBERSHIP, getSecret, getSetting, isPaid, json, jitsiUrl, Membership, SUPABASE_URL, webhookSecret } from '../_shared/common.ts';
+import { CATALOG, memberSections, parentsOnStart } from '../_shared/family.ts';
+import { readingSummary, tashDay } from '../_shared/reading.ts';
+import { orgJoin, orgLeave, orgPremium, orgSummary } from '../_shared/corp.ts';
+
+// Daraja tizimi (ball bo'yicha)
+const LEVELS: [number, string][] = [[0, '🌱 Yangi kitobxon'], [20, '📖 Havaskor kitobxon'], [60, '🔥 Faol kitobxon'], [120, '⭐ Kitob ishqibozi'], [250, '🏅 Kitobxon ustasi'], [500, '👑 Akademik']];
+function level(points: number) {
+  let i = 0; while (i + 1 < LEVELS.length && points >= LEVELS[i + 1][0]) i++;
+  const next = LEVELS[i + 1];
+  return { name: LEVELS[i][1], from: LEVELS[i][0], next: next ? next[0] : null, nextName: next ? next[1] : null };
+}
+// Mini App tugmalari → botdagi bo'limlar (foydalanuvchi nomidan bot webhook'iga)
+const GO_MENU: Record<string, string> = {
+  battle: '⚔️ Jang', family: '👨‍👩‍👧 1+3 Oila', library: '🏛 Kutubxona', catalog: '🗂 Katalog', tests: '📝 Testlar', results: '🏅 Natijalarim',
+  contests: '🏆 Tanlovlar', sim: '🏁 Sinov tanlovi', video: '🎬 Video darslar', audio: '🎧 Audio kitoblar', pdf: '📄 PDF kitoblar'
+};
 
 const enc = new TextEncoder();
 async function hmac(key: Uint8Array, msg: string) {
@@ -41,7 +57,8 @@ Deno.serve(async req => {
   if (member.status === 'blocked') return json({ ok: false, error: 'Hisobingiz cheklangan' }, 403);
 
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  const paid = isPaid(member, ms);
+  // Shaxsiy obuna yoki tashkilot (korporativ) obunasi
+  const paid = isPaid(member, ms) || await orgPremium(member);
 
   async function myGroup(groupId: number) {
     const { data } = await admin.from('ka_group_members').select('group:ka_groups(*)').eq('member_id', member.id).eq('group_id', groupId).maybeSingle();
@@ -57,23 +74,146 @@ Deno.serve(async req => {
       const groups = (gm || []).map(x => x.group as any).filter(g => g?.active);
       const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
       const jaas = await getSecret('jaas_app_id');
-      const { data: meets } = groups.length
-        ? await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status').in('group_id', groups.map(g => g.id))
-          .gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30)
-        : { data: [] };
-      const { data: comps } = await admin.from('ka_completions').select('kind,points').eq('member_id', member.id);
+      // Guruh darslari + ochiq (tezkor) darslar — hamma a'zolar uchun
+      const { data: meets } = await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status')
+        .or(groups.length ? `group_id.is.null,group_id.in.(${groups.map(g => g.id).join(',')})` : 'group_id.is.null')
+        .neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30);
+      const { data: comps } = await admin.from('ka_completions').select('kind,points,title,created_at,book:ka_books(title,cover_url)').eq('member_id', member.id).order('id', { ascending: false });
+      const [{ data: lb }, { data: bt }, { count: rels }, { count: loans }] = await Promise.all([
+        admin.rpc('ka_leaderboard', { p_period: 'all', p_limit: 200 }),
+        admin.from('ka_battles').select('winner_id,b_id').eq('status', 'done').or(`a_id.eq.${member.id},b_id.eq.${member.id}`).not('b_id', 'is', null),
+        admin.from('ka_relatives').select('id', { count: 'exact', head: true }).eq('member_id', member.id),
+        admin.from('ka_loans').select('id', { count: 'exact', head: true }).eq('member_id', member.id).is('returned_at', null)
+      ]);
+      const pts = (comps || []).reduce((s, c) => s + Number(c.points || 0), 0);
+      const myRank = (lb || []).find((r: any) => r.member_id === member.id)?.rank || null;
       const { data: openGroups } = await admin.from('ka_groups').select('id,name,description,premium,book:ka_books(title)').eq('active', true).eq('is_open', true).order('id');
       const joined = new Set(groups.map(g => g.id));
       return json({
         ok: true,
         member: { id: member.id, full_name: member.full_name, city: member.city, paid_until: member.paid_until },
+        org: member.org_id ? ((await admin.from('ka_orgs').select('name').eq('id', member.org_id).maybeSingle()).data?.name || null) : null,
         membership: { enabled: ms.enabled, paid, price: ms.price, days: ms.days },
-        stats: { points: (comps || []).reduce((s, c) => s + Number(c.points || 0), 0), books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
+        level: level(pts), rank: myRank, total: (lb || []).length,
+        battles: { played: (bt || []).length, wins: (bt || []).filter(b => b.winner_id === member.id).length },
+        family: rels || 0, loans: loans || 0,
+        recent: (comps || []).slice(0, 6).map(c => ({ kind: c.kind, title: (c.book as any)?.title || c.title, cover: (c.book as any)?.cover_url || null, at: c.created_at, points: c.points })),
+        catalog: CATALOG.map(c => ({ key: c.key, icon: c.icon, name: c.name, subs: c.subs || null })),
+        mySections: memberSections(member),
+        reading: await readingSummary(member, { books: (comps || []).filter(c => c.kind === 'book').length, wins: (bt || []).filter(b => b.winner_id === member.id).length, family: rels || 0, contests: (comps || []).filter(c => c.kind === 'contest').length }),
+        collections: ((await admin.from('ka_collections').select('id,title,emoji,color,description,book_ids').eq('active', true).order('sort').order('id')).data || []).filter(c => c.book_ids?.length),
+        stats: { points: pts, books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
         openGroups: (openGroups || []).filter(g => !joined.has(g.id)),
-        meetings: (meets || []).filter(x => new Date(x.starts_at).getTime() + x.duration_min * 60000 > Date.now())
+        meetings: (meets || []).filter(x => new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now())
           .map(x => ({ ...x, url: `meet.html?m=${x.id}`, inApp: true, jaas: !!jaas, room: undefined }))
       });
+    }
+    // ---------- Ilova ichida o'qish / tinglash ----------
+    case 'file': {
+      const kind = body.kind === 'audio' ? 'audio' : 'pdf';
+      const { data: b } = await admin.from('ka_books').select('*').eq('id', Number(body.bookId)).eq('active', true).maybeSingle();
+      if (!b) return json({ ok: false, error: 'Kitob topilmadi' });
+      if (b.premium && !paid) return json({ ok: false, error: '🔒 Bu kitob pullik a’zolar uchun — botda /azolik' });
+      if (!b[`${kind}_path`] && !b[`${kind}_file_id`]) return json({ ok: false, error: 'Fayl hali yuklanmagan' });
+      // Birinchi ochilish — ota-onaga «farzandingiz kitob boshladi» xabari; statistikaga yozish
+      const { count: before } = await admin.from('ka_book_opens').select('book_id', { count: 'exact', head: true }).eq('member_id', member.id).eq('book_id', b.id).in('kind', ['pdf', 'audio']);
+      if (!before) await parentsOnStart(member.id, b.id).catch(e => console.error('parents start', e));
+      await admin.from('ka_book_opens').insert({ member_id: member.id, book_id: b.id, kind });
+      await admin.from('ka_reading').upsert({ member_id: member.id, book_id: b.id, status: 'reading', updated_at: new Date().toISOString() }, { onConflict: 'member_id,book_id', ignoreDuplicates: true });
+      const { data: rd } = await admin.from('ka_reading').select('status,pdf_page,pdf_pages,audio_pos,audio_len').eq('member_id', member.id).eq('book_id', b.id).maybeSingle();
+      if (rd?.status === 'want') await admin.from('ka_reading').update({ status: 'reading' }).eq('member_id', member.id).eq('book_id', b.id);
+      const meta = { title: b.title, author: b.author, cover: b.cover_url, progress: rd || null };
+      if (b[`${kind}_path`]) {
+        const { data: sig } = await admin.storage.from('ka-books').createSignedUrl(b[`${kind}_path`], 4 * 3600);
+        if (sig?.signedUrl) return json({ ok: true, url: sig.signedUrl, ...meta });
+      }
+      return json({ ok: true, stream: true, ...meta });
+    }
+    case 'stream': {
+      // Faqat Telegram'da saqlangan fayl (≤20 MB): bot tokeni brauzerga chiqmasligi uchun shu yerdan uzatamiz
+      const kind = body.kind === 'audio' ? 'audio' : 'pdf';
+      const { data: b } = await admin.from('ka_books').select('id,premium,pdf_file_id,audio_file_id').eq('id', Number(body.bookId)).eq('active', true).maybeSingle();
+      if (!b || (b.premium && !paid)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+      const fid = b[`${kind}_file_id`];
+      if (!fid) return json({ ok: false, error: 'Fayl yo‘q' }, 404);
+      const token = await botToken();
+      const gf = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fid)}`).then(r => r.json()).catch(() => null);
+      if (!gf?.ok) return json({ ok: false, error: 'Fayl juda katta (20 MB dan ortiq) — botda oching' }, 413);
+      const f = await fetch(`https://api.telegram.org/file/bot${token}/${gf.result.file_path}`);
+      if (!f.ok || !f.body) return json({ ok: false, error: 'Fayl olinmadi' }, 502);
+      return new Response(f.body, { headers: { ...cors, 'Content-Type': kind === 'audio' ? 'audio/mpeg' : 'application/pdf', 'Cache-Control': 'private, max-age=3600' } });
+    }
+    case 'progress': {
+      const bookId = Number(body.bookId);
+      const upd: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (body.page != null) { upd.pdf_page = Math.max(0, Math.min(100000, Number(body.page) || 0)); upd.pdf_pages = Math.max(0, Math.min(100000, Number(body.pages) || 0)); }
+      if (body.pos != null) { upd.audio_pos = Math.max(0, Math.round(Number(body.pos) || 0)); upd.audio_len = Math.max(0, Math.round(Number(body.len) || 0)); }
+      await admin.from('ka_reading').update(upd).eq('member_id', member.id).eq('book_id', bookId);
+      const sec = Math.max(0, Math.min(120, Math.round(Number(body.sec) || 0)));
+      if (sec) await admin.rpc('ka_add_reading', { p_member: member.id, p_book: bookId, p_sec: sec, p_day: tashDay() });
+      const { data: d } = await admin.from('ka_reading_days').select('seconds').eq('member_id', member.id).eq('day', tashDay()).maybeSingle();
+      return json({ ok: true, todayMin: Math.round((d?.seconds || 0) / 60), goal: member.daily_goal_min || 15 });
+    }
+    case 'shelf': {
+      const status = ['want', 'reading', 'finished'].includes(body.status) ? body.status : null;
+      const bookId = Number(body.bookId);
+      if (!status) { await admin.from('ka_reading').delete().eq('member_id', member.id).eq('book_id', bookId); return json({ ok: true }); }
+      const { error } = await admin.from('ka_reading').upsert({ member_id: member.id, book_id: bookId, status, updated_at: new Date().toISOString(), ...(status === 'finished' ? { finished_at: new Date().toISOString() } : {}) }, { onConflict: 'member_id,book_id' });
+      return json({ ok: !error, error: error?.message });
+    }
+    case 'goal': {
+      const min = Math.max(5, Math.min(240, Math.round(Number(body.min) || 15)));
+      await admin.from('ka_members').update({ daily_goal_min: min }).eq('id', member.id);
+      return json({ ok: true, goal: min });
+    }
+    // ---------- 🏢 Korporativ mutolaa ----------
+    case 'org': return json({ ok: true, org: await orgSummary(member) });
+    case 'org_join': {
+      const r = await orgJoin(member, String(body.code || ''), body.dept ? String(body.dept) : null);
+      return json(r);
+    }
+    case 'org_leave': return json(await orgLeave(member));
+    case 'books': {
+      if (Array.isArray(body.ids)) body.idsList = body.ids.map(Number).filter(Boolean).slice(0, 60);
+      const sec = String(body.sec || '').slice(0, 40);
+      const q = String(body.q || '').replace(/[%,()]/g, ' ').trim().slice(0, 60);
+      let qb = admin.from('ka_books').select('id,title,author,category,description,cover_url,pages,premium,sections,pdf_path,pdf_file_id,audio_path,audio_file_id,trailer_url').eq('active', true);
+      if (sec) qb = sec.includes(':') ? qb.contains('sections', [sec]) : qb.overlaps('sections', [sec, ...(CATALOG.find(c => c.key === sec)?.subs || []).map(([k]) => `${sec}:${k}`)]);
+      if (q) qb = qb.or(`title.ilike.%${q}%,author.ilike.%${q}%`);
+      if (body.idsList) qb = qb.in('id', body.idsList.length ? body.idsList : [0]);
+      const [{ data: books }, { data: done }, { data: tests }] = await Promise.all([
+        qb.order('sort').order('id', { ascending: false }).limit(60),
+        admin.from('ka_completions').select('book_id').eq('member_id', member.id).eq('kind', 'book'),
+        admin.from('ka_tests').select('book_id').eq('kind', 'book').eq('active', true)
+      ]);
+      const d = new Set((done || []).map(x => x.book_id)), t = new Set((tests || []).map(x => x.book_id));
+      return json({ ok: true, books: (books || []).map(b => ({
+        id: b.id, title: b.title, author: b.author, category: b.category, description: b.description, cover: b.cover_url, pages: b.pages, premium: b.premium && !paid,
+        sections: b.sections, pdf: !!(b.pdf_path || b.pdf_file_id), audio: !!(b.audio_path || b.audio_file_id), trailer: b.trailer_url || null, test: t.has(b.id), done: d.has(b.id)
+      })) });
+    }
+    case 'top': {
+      const period = ['week', 'month', 'all'].includes(body.period) ? body.period : 'month';
+      const { data } = await admin.rpc('ka_leaderboard', { p_period: period, p_limit: 30 });
+      return json({ ok: true, rows: (data || []).map((r: any) => ({ rank: r.rank, name: r.full_name, city: r.city, points: r.points, books: r.books, me: r.member_id === member.id })) });
+    }
+    case 'go': {
+      // Botdagi bo'limni shu foydalanuvchi nomidan ochish (bot o'zi javob yozadi)
+      const to = String(body.to || '');
+      const chatId = member.chat_id || user.id;
+      const from = { id: user.id, is_bot: false, first_name: user.first_name || '', username: user.username };
+      let update: any = null;
+      if (GO_MENU[to]) update = { update_id: 0, message: { message_id: 0, date: Math.floor(Date.now() / 1000), chat: { id: chatId, type: 'private' }, from, text: GO_MENU[to] } };
+      else {
+        const m = to.match(/^(book|test|pdf|audio):(\d+)$/);
+        if (!m) return json({ ok: false, error: 'Noma’lum bo‘lim' }, 400);
+        const data = m[1] === 'book' ? `bk:${m[2]}` : m[1] === 'test' ? `tb:${m[2]}` : `f:${m[2]}:${m[1]}`;
+        update = { update_id: 0, callback_query: { id: '0', from, data, message: { message_id: 0, date: Math.floor(Date.now() / 1000), chat: { id: chatId, type: 'private' } } } };
+      }
+      const token = await botToken();
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/ka-bot`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': await webhookSecret(token) }, body: JSON.stringify(update) });
+      return json({ ok: r.ok });
     }
     case 'messages': {
       const g = await myGroup(Number(body.groupId));

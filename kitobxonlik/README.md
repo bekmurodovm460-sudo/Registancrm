@@ -1,4 +1,4 @@
-# 📚 Laylo Pardayeva Kitobxonlik Akademiyasi
+# 📚 Kitobxonlik Akademiyasi
 
 **Telegram bot + Mini App + CRM**. Registan CRM bilan umumiy kodi yo‘q va alohida bot ishlatadi. Bepul Supabase loyiha chegarasi sabab jadvallar (`ka_*`), funksiyalar (`ka-*`) va storage (`ka-books`, `ka-covers`) Registan bilan **bitta Supabase loyihada** (`bbnakgvgoydahagiwltn`) joylashgan; Supabase Auth umumiy, lekin Akademiya xodimlari alohida `ka_staff` jadvalida — Registan hisobi bilan kirgan odam Akademiyada “kutilmoqda” bo‘ladi va admin rol bermaguncha hech narsa ko‘rmaydi.
 

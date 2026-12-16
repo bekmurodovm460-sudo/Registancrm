@@ -54,7 +54,7 @@ export function certSvg(c: CertInfo) {
     <path d="M-62 -34 Q-31 -50 0 -34 Q31 -50 62 -34 L62 30 Q31 14 0 30 Q-31 14 -62 30 Z" fill="none" stroke="${gold}" stroke-width="5" stroke-linejoin="round"/>
     <line x1="0" y1="-34" x2="0" y2="30" stroke="${gold}" stroke-width="4"/>
   </g>
-  <text x="${W / 2}" y="262" text-anchor="middle" font-family="Inter" font-weight="800" font-size="26" letter-spacing="6" fill="${gold}">LAYLO PARDAYEVA KITOBXONLIK AKADEMIYASI</text>
+  <text x="${W / 2}" y="262" text-anchor="middle" font-family="Inter" font-weight="800" font-size="26" letter-spacing="6" fill="${gold}">KITOBXONLIK AKADEMIYASI</text>
   <text x="${W / 2}" y="368" text-anchor="middle" font-family="Playfair Display" font-weight="900" font-size="76" fill="${ink}">${x(heading)}</text>
   <line x1="${W / 2 - 220}" y1="404" x2="${W / 2 + 220}" y2="404" stroke="url(#gold)" stroke-width="4"/>
   <text x="${W / 2}" y="470" text-anchor="middle" font-family="Inter" font-weight="600" font-size="28" fill="${soft}">Ushbu sertifikat</text>
@@ -65,8 +65,8 @@ export function certSvg(c: CertInfo) {
   <text x="${W / 2}" y="868" text-anchor="middle" font-family="Inter" font-weight="800" font-size="28" fill="${ink}">${x(stats.filter(Boolean).join('   ·   '))}</text>
   <g font-family="Inter">
     <line x1="170" y1="960" x2="520" y2="960" stroke="${soft}" stroke-width="2"/>
-    <text x="345" y="1000" text-anchor="middle" font-weight="700" font-size="24" fill="${ink}">Laylo Pardayeva</text>
-    <text x="345" y="1032" text-anchor="middle" font-weight="600" font-size="20" fill="${soft}">Akademiya asoschisi</text>
+    <text x="345" y="1000" text-anchor="middle" font-weight="700" font-size="24" fill="${ink}">Kitobxonlik Akademiyasi</text>
+    <text x="345" y="1032" text-anchor="middle" font-weight="600" font-size="20" fill="${soft}">Rahbariyat</text>
     <line x1="${W - 520}" y1="960" x2="${W - 170}" y2="960" stroke="${soft}" stroke-width="2"/>
     <text x="${W - 345}" y="1000" text-anchor="middle" font-weight="700" font-size="24" fill="${ink}">${x(c.date)}</text>
     <text x="${W - 345}" y="1032" text-anchor="middle" font-weight="600" font-size="20" fill="${soft}">№ ${x(c.certNo)}</text>

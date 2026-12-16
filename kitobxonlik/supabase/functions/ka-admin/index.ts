@@ -8,14 +8,18 @@ import {
   Membership, money, send, sha256Hex, sleep, SUPABASE_URL, tg, webhookSecret
 } from '../_shared/common.ts';
 import { gradeReview, publishContest, sendCertificate } from '../_shared/academy.ts';
-import { simAnnounce, simCloseRound, simCreate, simFinalize, simGrade, simOpenRound, simStart } from '../_shared/sim.ts';
+import { simAnnounce, simCloseRound, simCreate, simFinalize, simGrade, simGradeQA, simOpenRound, simStart } from '../_shared/sim.ts';
+import { orgMonthlyReports } from '../_shared/corp.ts';
+import { streakReminders } from '../_shared/reading.ts';
+import { battleDeadlines, battleFinish, fcFinish, fcStart, loanReminders, pledgeReminders, prizeFund, tourStart } from '../_shared/family.ts';
 
 const ROLES: Record<string, string[]> = {
-  setup: ['admin'], status: ['admin'], broadcast: ['admin'], resend_cert: ['admin', 'moderator'],
+  setup: ['admin'], status: ['admin'], tour_start: ['admin', 'moderator'], tour_announce: ['admin', 'moderator'], battle_close: ['admin', 'moderator'],
+  fc_start: ['admin', 'moderator'], fc_finish: ['admin', 'moderator'], fc_announce: ['admin', 'moderator'], fc_pay: ['admin', 'kassir'], loan_remind: ['admin', 'moderator', 'kassir'], res_status: ['admin', 'moderator', 'kassir'], reader_create: ['admin', 'moderator', 'kassir'], fc_fund: ['admin', 'moderator', 'kassir'], admins: ['admin'], admin_code_rotate: ['admin'], admin_remove: ['admin'], broadcast: ['admin'], resend_cert: ['admin', 'moderator'],
   media: ['admin', 'moderator', 'kassir'], grade_review: ['admin', 'moderator'], contest_publish: ['admin', 'moderator'],
   payment_decide: ['admin', 'kassir'],
   video_announce: ['admin', 'moderator'], sim_create: ['admin', 'moderator'], sim_announce: ['admin', 'moderator'], sim_start: ['admin', 'moderator'], sim_open: ['admin', 'moderator'],
-  sim_close: ['admin', 'moderator'], sim_grade: ['admin', 'moderator'], sim_finalize: ['admin', 'moderator'], payment_add: ['admin', 'kassir'], meeting_notify: ['admin', 'moderator']
+  sim_close: ['admin', 'moderator'], sim_grade: ['admin', 'moderator'], sim_grade_qa: ['admin', 'moderator'], sim_finalize: ['admin', 'moderator'], payment_add: ['admin', 'kassir'], meeting_notify: ['admin', 'moderator']
 };
 
 async function canGroup(staff: { id: string; role: string }, groupId: number) {
@@ -46,6 +50,13 @@ async function announceMeeting(meetingId: number, reminder: boolean) {
 
 const BOT_COMMANDS = [
   { command: 'start', description: 'Bosh menyu' },
+  { command: 'dars', description: '🎥 Onlayn dars — darsga kirish' },
+  { command: 'jamoa', description: '🏢 Korporativ mutolaa — jamoam' },
+  { command: 'ilova', description: '📱 Ilovani ochish' },
+  { command: 'katalog', description: '🗂 Katalog (sinf, yosh, fanlar)' },
+  { command: 'jang', description: '⚔️ Jang — 1v1 savollar jangi' },
+  { command: 'oila', description: '👨‍👩‍👧 1+3 — yaqinlarim' },
+  { command: 'kutubxona', description: '🏛 Kutubxona formulyari' },
   { command: 'audio', description: '🎧 Audio kitoblar' },
   { command: 'pdf', description: '📄 PDF kitoblar' },
   { command: 'nizom', description: '📜 Tanlov nizomi' },
@@ -74,7 +85,8 @@ async function guardWebhook() {
   if (url === expected) return 'ok';
   const wh = await tg('setWebhook', { url: expected, secret_token: await webhookSecret(token), allowed_updates: ['message', 'callback_query'] }, token);
   await tg('setMyCommands', { commands: BOT_COMMANDS }, token).catch(() => {});
-  await tg('setChatMenuButton', { menu_button: { type: 'commands' } }, token).catch(() => {});
+  const mini = await getSetting<string>('miniAppUrl', '');
+  await tg('setChatMenuButton', { menu_button: mini ? { type: 'web_app', text: '📱 Ilova', web_app: { url: mini } } : { type: 'commands' } }, token).catch(() => {});
   const { data: last } = await admin.from('ka_settings').select('value').eq('key', 'webhookGuard').maybeSingle();
   const hits = Number((last?.value as any)?.hits || 0) + 1;
   await admin.from('ka_settings').upsert({ key: 'webhookGuard', value: { hits, lastUrl: url || '(o‘chirilgan)', at: new Date().toISOString() } });
@@ -109,6 +121,12 @@ async function runCron() {
   const { data: simDue } = await admin.from('ka_sim_rounds').select('id').eq('status', 'open').lt('closes_at', new Date().toISOString());
   for (const r of simDue || []) await simCloseRound(r.id);
   out.simClosed = (simDue || []).length;
+  // 2c) Jang muddatlari, kutubxona qaytarish va ota-ona va'dalari eslatmalari
+  out.battles = await battleDeadlines().catch(e => { console.error('battles', e); return -1; });
+  out.loans = await loanReminders().catch(e => { console.error('loans', e); return -1; });
+  out.pledges = await pledgeReminders().catch(e => { console.error('pledges', e); return -1; });
+  out.orgReports = await orgMonthlyReports().catch(e => { console.error('org', e); return -1; });
+  out.streak = await streakReminders().catch(e => { console.error('streak', e); return -1; });
   // 3) A'zolik muddati 3 kun ichida tugaydiganlar (bir marta eslatish)
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
   if (ms.enabled) {
@@ -214,12 +232,112 @@ Deno.serve(async req => {
         if (me.ok) await admin.from('ka_settings').upsert({ key: 'botUsername', value: me.result.username });
         const miniApp = String(body.miniAppUrl || await getSetting<string>('miniAppUrl', '') || '');
         let menu: any = null;
+        const appUrl = String(body.appUrl || '').trim();
+        if (/^https:\/\/[^\s#?]+\/$/.test(appUrl)) await admin.from('ka_settings').upsert({ key: 'appUrl', value: appUrl });
         if (miniApp) {
           await admin.from('ka_settings').upsert({ key: 'miniAppUrl', value: miniApp });
           menu = await tg('setChatMenuButton', { menu_button: { type: 'web_app', text: '📱 Ilova', web_app: { url: miniApp } } });
         }
         if (!wh.ok) return json({ ok: false, error: wh.description });
         return json({ ok: true, url, commands: cmd.ok, miniApp: menu?.ok ? miniApp : null, miniAppError: menu && !menu.ok ? menu.description : undefined });
+      }
+      case 'admins':
+      case 'admin_code_rotate':
+      case 'admin_remove': {
+        if (action === 'admin_code_rotate') {
+          const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', rnd = crypto.getRandomValues(new Uint8Array(8));
+          await admin.from('ka_secrets').upsert({ key: 'bot_admin_code', value: [...rnd].map(b => abc[b % abc.length]).join('') });
+        }
+        if (action === 'admin_remove') {
+          const tgId = Number(body.tg_user_id);
+          if (!tgId) return json({ ok: false, error: 'tg_user_id' }, 400);
+          await admin.from('ka_bot_admins').delete().eq('tg_user_id', tgId);
+          // Ilova hisobi ham bo'lsa — kirishni yopamiz (o'zini emas)
+          await admin.from('ka_staff').update({ role: 'pending' }).eq('tg_user_id', tgId).neq('id', staff.id);
+        }
+        const [code, bot, { data: list }] = await Promise.all([
+          getSecret('bot_admin_code'), getSetting<string>('botUsername', ''),
+          admin.from('ka_bot_admins').select('tg_user_id,full_name,username,added_at').order('added_at')
+        ]);
+        return json({ ok: true, code, link: bot && code ? `https://t.me/${bot}?start=adm_${code}` : null, admins: list || [] });
+      }
+      case 'tour_start': return json(await tourStart(Number(body.id)));
+      case 'battle_close': return json({ ok: true, battle: await battleFinish(Number(body.id), true) });
+      case 'tour_announce':
+      case 'fc_announce': {
+        const tour = action === 'tour_announce';
+        const { data: x } = await admin.from(tour ? 'ka_tournaments' : 'ka_fcontests').select('*').eq('id', Number(body.id)).maybeSingle();
+        if (!x || x.status !== 'registration') return json({ ok: false, error: 'Ro‘yxat bosqichida emas' });
+        const { data: ms } = await admin.from('ka_members').select('chat_id').eq('status', 'active').not('chat_id', 'is', null);
+        const text = tour
+          ? `⚔️ <b>Yangi jang turniri: ${esc(x.title)}</b>${x.age_group ? ` (${esc(x.age_group)})` : ''}\n\n👥 ${x.size} o‘rin · chorak final → yarim final → final!\nG‘oliblarga diplom va ota-onalar va’da qilgan rag‘bat 🎁`
+          : `👨‍👩‍👧 <b>Oilaviy onlayn tanlov: ${esc(x.title)}</b>\n\n${x.description ? esc(x.description) + '\n\n' : ''}Butun oila bilan birga quiz! 💳 Badal: ${money(x.fee)}. Yig‘ilgan badallar sovrin jamg‘armasiga tushadi va 1–3-o‘rinlarga taqsimlanadi (${(x.split as number[]).join('/')}%).`;
+        let sent = 0;
+        for (const m of ms || []) {
+          const r = await send(m.chat_id, text, { reply_markup: { inline_keyboard: [[tour ? { text: '✍️ Qatnashish', callback_data: `tj:${x.id}` } : { text: '✍️ Oilamiz bilan qatnashish', callback_data: `fr:${x.id}` }]] } }).catch(() => ({ ok: false }));
+          if (r.ok) sent++;
+          await sleep(40);
+        }
+        return json({ ok: true, sent });
+      }
+      case 'fc_start': return json(await fcStart(Number(body.id)));
+      case 'fc_finish': return json(await fcFinish(Number(body.id)));
+      case 'fc_fund': {
+        const { data: c } = await admin.from('ka_fcontests').select('*').eq('id', Number(body.id)).maybeSingle();
+        const { data: es } = await admin.from('ka_fentries').select('amount,pay_status').eq('contest_id', Number(body.id));
+        return json({ ok: true, ...prizeFund(c, es || []) });
+      }
+      case 'fc_pay': {
+        const st = body.ok ? 'Tasdiqlandi' : 'Rad etildi';
+        const { data: e } = await admin.from('ka_fentries').update({ pay_status: st, approved_at: body.ok ? new Date().toISOString() : null })
+          .eq('id', Number(body.id)).select('family_name,amount,member:ka_members(chat_id),contest:ka_fcontests(title,status)').maybeSingle();
+        if (!e) return json({ ok: false, error: 'topilmadi' });
+        const chat = (e.member as any)?.chat_id;
+        if (chat) await send(chat, body.ok
+          ? `✅ <b>${esc(e.family_name)}</b>: «${esc((e.contest as any)?.title)}» badali (${money(e.amount)}) tasdiqlandi! ${(e.contest as any)?.status === 'running' ? 'Tanlov boshlangan — 🏆 Tanlovlar bo‘limidan boshlang.' : 'Tanlov boshlanganda xabar beramiz.'}`
+          : `❌ «${esc((e.contest as any)?.title)}» badali tasdiqlanmadi. Chekni tekshirib, qayta yuboring yoki kassirga murojaat qiling.`).catch(() => {});
+        return json({ ok: true });
+      }
+      case 'loan_remind': {
+        const { data: l } = await admin.from('ka_loans').select('id,due_at,book:ka_books(title),member:ka_members(chat_id)').eq('id', Number(body.id)).maybeSingle();
+        const chat = (l?.member as any)?.chat_id;
+        if (!chat) return json({ ok: false, error: 'Kitobxon botga ulanmagan' });
+        const over = new Date(l!.due_at).getTime() < Date.now();
+        await send(chat, `📕 <b>Kutubxonadan eslatma</b>\n«${esc((l!.book as any)?.title)}» kitobini ${over ? 'qaytarish muddati o‘tdi' : `${fmtDate(l!.due_at)} gacha qaytarish kerak`}. Rahmat! 🙏`);
+        await admin.from('ka_loans').update({ reminded_at: new Date().toISOString() }).eq('id', l!.id);
+        return json({ ok: true });
+      }
+      case 'res_status': {
+        const st = String(body.status);
+        if (!['ready', 'cancelled'].includes(st)) return json({ ok: false, error: 'Holat noto‘g‘ri' });
+        const { data: r } = await admin.from('ka_reservations').update({ status: st, ...(st === 'ready' ? { ready_at: new Date().toISOString() } : { closed_at: new Date().toISOString() }) })
+          .eq('id', Number(body.id)).in('status', ['new', 'ready']).select('id,book:ka_books(title,shelf),member:ka_members(chat_id)').maybeSingle();
+        if (!r) return json({ ok: false, error: 'Bron topilmadi' });
+        const chat = (r.member as any)?.chat_id;
+        const lib = await getSetting<{ name?: string; address?: string; hours?: string }>('library', {});
+        if (chat) await send(chat, st === 'ready'
+          ? `📌 <b>Kitobingiz tayyor!</b>\n\n📖 «${esc((r.book as any)?.title)}» siz uchun ajratib qo‘yildi.\n🏛 ${esc(lib.name || 'Kutubxona')}${lib.address ? `\n📍 ${esc(lib.address)}` : ''}${lib.hours ? `\n🕘 ${esc(lib.hours)}` : ''}\n\n3 kun ichida olib keting. Formulyaringizni (🏛 Kutubxona bo‘limida) ko‘rsating.`
+          : `📌 «${esc((r.book as any)?.title)}» kitobi bo‘yicha broningiz bekor qilindi.`).catch(() => {});
+        return json({ ok: true, notified: !!chat });
+      }
+      case 'reader_create': {
+        const name = String(body.full_name || '').trim().slice(0, 120), phone = String(body.phone || '').trim().slice(0, 30);
+        if (name.length < 3) return json({ ok: false, error: 'F.I.Sh. ni to‘liq yozing' });
+        if (phone.replace(/\D/g, '').length < 9) return json({ ok: false, error: 'Telefon raqamini yozing' });
+        const tail = phone.replace(/\D/g, '').slice(-9);
+        const { data: same } = await admin.from('ka_members').select('id,full_name,card_no,phone').not('phone', 'is', null).limit(10000);
+        const dup = (same || []).find(m => String(m.phone).replace(/\D/g, '').slice(-9) === tail);
+        if (dup) {
+          const card = dup.card_no || `F-${String(dup.id).padStart(5, '0')}`;
+          if (!dup.card_no) await admin.from('ka_members').update({ card_no: card }).eq('id', dup.id);
+          return json({ ok: true, id: dup.id, card_no: card, existed: true });
+        }
+        const age = Number(body.age) || null, grade = Number(body.grade) || null;
+        const { data: m, error } = await admin.from('ka_members').insert({ full_name: name, phone, age: age && age >= 5 && age <= 120 ? age : null, grade: grade && grade >= 1 && grade <= 11 ? grade : null, school: body.school ? String(body.school).slice(0, 120) : null, note: 'Kutubxonada ochilgan formulyar' }).select('id').single();
+        if (error) return json({ ok: false, error: error.message });
+        const card = `F-${String(m.id).padStart(5, '0')}`;
+        await admin.from('ka_members').update({ card_no: card }).eq('id', m.id);
+        return json({ ok: true, id: m.id, card_no: card });
       }
       case 'media': {
         // Faqat bazada mavjud fayllar (taqriz ovozi yoki to'lov cheki) — bot tokeni brauzerga chiqmaydi
@@ -229,7 +347,23 @@ Deno.serve(async req => {
           admin.from('ka_payments').select('id').eq('receipt_file_id', fileId).limit(1).maybeSingle(),
           admin.from('ka_sim_results').select('id').eq('file_id', fileId).limit(1).maybeSingle()
         ]);
-        const rv = rv0 || simr;
+        let rv: any = rv0 || simr;
+        if (!rv && !pay) {
+          // Oilaviy tanlov cheki yoki va'da bajarilgani rasmi
+          const [{ data: fe }, { data: pl }] = await Promise.all([
+            admin.from('ka_fentries').select('id').eq('receipt_file_id', fileId).limit(1).maybeSingle(),
+            admin.from('ka_pledges').select('id').eq('report_file_id', fileId).limit(1).maybeSingle()
+          ]);
+          rv = fe || pl;
+        }
+        if (!rv && !pay) {
+          // Ovozli savol-javob: qatnashchi javobi yoki admin yozgan savol ovozi
+          const [{ data: a1 }, { data: a2 }] = await Promise.all([
+            admin.from('ka_sim_results').select('id').contains('answers', [{ f: fileId }]).limit(1).maybeSingle(),
+            admin.from('ka_sim_rounds').select('id').contains('questions', [{ voice: fileId }]).limit(1).maybeSingle()
+          ]);
+          rv = a1 || a2;
+        }
         const allowed = (rv && ['admin', 'moderator'].includes(staff.role)) || (pay && ['admin', 'kassir'].includes(staff.role));
         if (!allowed) return json({ ok: false, error: 'Fayl topilmadi' }, 404);
         const info = await tg('getFile', { file_id: fileId }, token);
@@ -265,6 +399,7 @@ Deno.serve(async req => {
       case 'sim_open': return json(await simOpenRound(Number(body.id), Number(body.hours) || 24));
       case 'sim_close': return json(await simCloseRound(Number(body.id)));
       case 'sim_grade': return json(await simGrade(Number(body.id), Number(body.score) || 0, String(body.comment || '').slice(0, 1000), staff.id));
+      case 'sim_grade_qa': return json(await simGradeQA(Number(body.id), Array.isArray(body.marks) ? body.marks.map(Boolean) : [], String(body.comment || '').slice(0, 1000), staff.id));
       case 'sim_finalize': return json(await simFinalize(Number(body.id), !!body.force));
       case 'resend_cert':
         return json(await sendCertificate(Number(body.id)));
