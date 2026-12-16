@@ -238,6 +238,9 @@
       userInfo: { displayName: J.attendName || undefined },
       configOverwrite: {
         prejoinConfig: { enabled: true }, disableDeepLinking: true,
+        // 2 kishilik suhbatda ham video serverdan (JVB) o'tsin: telefon-telefon (P2P) ulanish
+        // uyali tarmoqlarda ko'pincha o'tmaydi — ishtirokchilar bir-birini ko'rmay qoladi
+        p2p: { enabled: false }, enableLayerSuspension: true,
         startWithAudioMuted: !J.moderator, startWithVideoMuted: false,
         subject: m.title, hideConferenceSubject: true, disableReactions: true, disableRaiseHand: false,
         whiteboard: { enabled: true }, enableNoisyMicDetection: true, enableNoAudioDetection: true,
@@ -247,6 +250,13 @@
     });
     const pc = () => { try { const n = api.getNumberOfParticipants(); if ($('pcount') && n > 0) $('pcount').textContent = n; } catch (e) { /* */ } };
     api.addListener('participantJoined', pc); api.addListener('participantLeft', pc);
+    // Diagnostika: muammo bo'lsa serverga qisqa yozuv (sababini topish uchun)
+    const diag = (ev, d) => { try { call({ action: 'diag', t: J.attend, ev, d: JSON.stringify(d ?? null).slice(0, 400), ua: navigator.userAgent.slice(0, 160) }); } catch (e) { /* */ } };
+    api.addListener('errorOccurred', e => { diag('error', e); if (e?.error?.isFatal) toast('⚠️ Video ulanishida xato — qayta kiring'); });
+    api.addListener('peerConnectionFailure', e => { diag('pcfail', e); toast('⚠️ Video ulanmadi — internetni tekshiring yoki 📶 tejamkor rejimni yoqing', 5000); });
+    api.addListener('cameraError', e => { diag('camera', e); toast('📷 Kameraga ruxsat berilmadi — Telegram sozlamalarida ruxsat bering', 5000); });
+    api.addListener('micError', e => { diag('mic', e); toast('🎙 Mikrofonga ruxsat berilmadi', 5000); });
+    api.addListener('videoConferenceJoined', () => setTimeout(() => { try { diag('joined', { n: api.getNumberOfParticipants() }); } catch (e) { /* */ } }, 8000));
     api.addListener('videoConferenceJoined', () => {
       startedAt = Date.now(); pc();
       ping('join'); clearInterval(beat); beat = setInterval(() => ping('ping'), 60000);

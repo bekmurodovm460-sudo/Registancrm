@@ -452,6 +452,12 @@ Deno.serve(async req => {
       return json({ ok: true });
     }
 
+    if (action === 'diag') {
+      const a = await readAttend(body.t);
+      if (a) console.log('meet-diag', JSON.stringify({ m: a.m, who: a.n, ev: String(body.ev || '').slice(0, 20), d: String(body.d || '').slice(0, 400), ua: String(body.ua || '').slice(0, 160) }));
+      return json({ ok: true });
+    }
+
     // Interaktiv sinf (davomat tokeni bilan)
     const CLASS = ['state', 'ask', 'qvote', 'qmod', 'hand', 'hand_lower', 'answer', 'poll_open', 'poll_close', 'set', 'feedback', 'remind', 'summary'];
     if (CLASS.includes(action)) {
