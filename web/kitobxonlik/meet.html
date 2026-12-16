@@ -137,6 +137,24 @@
     #wb .bar .lbl { font-size: 11px; color: var(--muted); font-weight: 800; white-space: nowrap; flex: none; }
     #wb .pg { position: absolute; left: 50%; transform: translateX(-50%); bottom: 12px; display: none; gap: 6px; align-items: center; background: rgba(15,12,41,.85); padding: 5px 8px; border-radius: 999px; font-weight: 900; font-size: 13px; }
     #wb .pg button { border: 0; background: rgba(255,255,255,.12); border-radius: 50%; width: 32px; height: 32px; cursor: pointer; font-size: 15px; }
+    /* 🎙 Yuzma-yuz: holat chipi, navbat qatori, navbat jadvali */
+    #f2fBar { position: absolute; left: 50%; transform: translateX(-50%); top: 10px; z-index: 3; display: none; flex-direction: column; align-items: center; gap: 6px; max-width: 94%; pointer-events: none; }
+    #f2fBar > div { pointer-events: auto; }
+    .f2fChip { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-radius: 999px; background: linear-gradient(135deg, #be185d, #7c3aed); font-weight: 900; box-shadow: 0 10px 28px rgba(0,0,0,.45); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+    .f2fChip button { border: 0; border-radius: 999px; padding: 5px 10px; font-weight: 900; font-size: 12px; cursor: pointer; background: rgba(255,255,255,.2); color: #fff; }
+    .qline { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 14px; background: rgba(15,12,41,.88); border: 1px solid var(--line); font-size: 12px; font-weight: 800; white-space: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; backdrop-filter: blur(8px); }
+    .qline::-webkit-scrollbar { display: none; }
+    .qline span { padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.08); }
+    .qline span.me { background: var(--gold); color: #1c1003; }
+    #tchip.has-f2f { top: auto; bottom: 74px; }
+    .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+    .slot { border: 1px solid var(--line); background: rgba(255,255,255,.05); border-radius: 12px; padding: 8px 6px; text-align: center; cursor: pointer; font-weight: 800; font-size: 12px; min-height: 54px; }
+    .slot b { display: block; font-size: 14px; } .slot small { display: block; color: var(--muted); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .slot.busy { background: rgba(139,92,246,.22); border-color: var(--violet); } .slot.mine { background: rgba(251,191,36,.22); border-color: var(--gold); }
+    .slot.done { opacity: .45; } .slot.past { opacity: .35; cursor: default; } .slot.now { outline: 2px solid var(--red); }
+    .hwq { white-space: pre-wrap; background: rgba(255,255,255,.06); border-radius: 12px; padding: 10px; margin: 6px 0 8px; text-align: left; }
+    .sub { border-top: 1px solid var(--line); padding: 8px 0; } .sub .tx { white-space: pre-wrap; font-size: 13px; margin: 4px 0; }
+    .stars5 { display: flex; gap: 2px; } .stars5 button { border: 0; background: none; font-size: 20px; cursor: pointer; filter: grayscale(1) opacity(.35); padding: 0 1px; } .stars5 button.on { filter: none; }
     /* 🎮 O'yin: rangli javob tugmalari, Kahoot PIN kartasi, shohsupa */
     .opt.gm { color: #fff; border: 0; min-height: 58px; font-size: 16px; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
     .opt.gm b { background: rgba(255,255,255,.22); }
@@ -185,6 +203,7 @@
       <div id="jitsi"></div>
       <div id="announce"><span style="font-size:18px">📢</span><div class="grow" id="ann-t"></div><button class="x" onclick="hideAnn()">✕</button></div>
       <div id="tchip"></div>
+      <div id="f2fBar"></div>
       <div id="gamePin"><span style="font-size:24px">🎮</span><div><small>KAHOOT · PIN</small><span id="gpN" style="font-size:20px;letter-spacing:.08em"></span></div><button class="btn sm" style="background:#fff;color:#46178f" onclick="openKahoot()">Kirish ▶</button><button class="x" onclick="hidePin()">✕</button></div>
       <div id="fly"></div>
       <div id="rbar" style="display:none">
@@ -303,7 +322,7 @@
   const mmss = s => `${s >= 3600 ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   function tick() {
     $('timer').textContent = mmss(Math.floor((Date.now() - startedAt) / 1000));
-    timerChip(); pollCountdown();
+    timerChip(); pollCountdown(); f2fTick();
   }
 
   // ---------- Ekran yoqilgan tursin, Android «orqaga» tugmasi darsdan chiqarib yubormasin ----------
@@ -321,6 +340,8 @@
 
   async function main() {
     J = await getJoin();
+    // 📚 Uyga vazifa bajarilmagan — avval vazifa, keyin dars
+    while (J?.ok && J.gate) { await homeworkGate(J); J = await getJoin(); }
     if (!J?.ok) {
       overlay(`<div style="font-size:52px">📅</div><div style="font-weight:900;font-size:18px">${h(J?.error || 'Darsga kirib bo‘lmadi')}</div><button class="btn" onclick="leave(true)">Orqaga</button>`);
       return;
@@ -339,24 +360,35 @@
       <div class="muted">${J.moderator ? 'Siz — ustoz. Kamera va mikrofonga ruxsat bering.' : 'Mikrofoningiz o‘chiq holda kirasiz — gapirish uchun ✋ ko‘taring.'}</div><div class="spinner"></div>`);
     await loadScript(`https://8x8.vc/${J.appId}/external_api.js`);
     $('overlay').style.display = 'none';
+    mountJitsi({ roomName: J.roomName, jwt: J.jwt });
+  }
+
+  // 🎥 Video xonani ulash: umumiy dars yoki 🎙 alohida (yuzma-yuz) xona
+  let inPrivate = false, switching = false, firstJoin = true, curF2f = null, switchT = null;
+  function mountJitsi(o) {
+    const m = J.meeting, priv = !!o.private;
+    switching = true; clearTimeout(switchT); switchT = setTimeout(() => { switching = false; }, 20000);
+    try { api?.dispose(); } catch (e) { /* */ }
+    $('jitsi').querySelectorAll('iframe').forEach(f => f.remove());
     const canShare = !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     const tb = ['microphone', 'camera', ...(canShare ? ['desktop'] : []), 'chat', 'participants-pane', 'tileview', 'select-background', 'settings', 'fullscreen', 'hangup'];
-    api = new JitsiMeetExternalAPI(J.domain, {
-      roomName: J.roomName, jwt: J.jwt, parentNode: $('jitsi'), lang: 'uz',
+    api = new JitsiMeetExternalAPI(o.domain || J.domain, {
+      roomName: o.roomName, jwt: o.jwt, parentNode: $('jitsi'), lang: 'uz',
       userInfo: { displayName: J.attendName || undefined },
       configOverwrite: {
         prejoinConfig: { enabled: false }, disableDeepLinking: true, disableInitialGUM: false,
         // 2 kishilik suhbatda ham video serverdan (JVB) o'tsin: telefon-telefon (P2P) ulanish
         // uyali tarmoqlarda ko'pincha o'tmaydi — ishtirokchilar bir-birini ko'rmay qoladi
         p2p: { enabled: false }, enableLayerSuspension: true,
-        startWithAudioMuted: !J.moderator, startWithVideoMuted: false,
-        subject: m.title, hideConferenceSubject: true, disableReactions: true, disableRaiseHand: false,
+        startWithAudioMuted: priv ? false : !J.moderator, startWithVideoMuted: false,
+        subject: priv ? '🎙 Yuzma-yuz suhbat' : m.title, hideConferenceSubject: true, disableReactions: true, disableRaiseHand: false,
         whiteboard: { enabled: false }, enableNoisyMicDetection: true, enableNoAudioDetection: true,
-        toolbarButtons: J.moderator ? [...tb, 'recording', 'security', 'mute-everyone', 'mute-video-everyone', 'sharedvideo', 'noisesuppression', 'stats'] : [...tb, 'noisesuppression']
+        toolbarButtons: priv ? ['microphone', 'camera', 'select-background', 'hangup']
+          : J.moderator ? [...tb, 'recording', 'security', 'mute-everyone', 'mute-video-everyone', 'sharedvideo', 'noisesuppression', 'stats'] : [...tb, 'noisesuppression']
       },
       interfaceConfigOverwrite: { MOBILE_APP_PROMO: false, SHOW_JITSI_WATERMARK: false, SHOW_CHROME_EXTENSION_BANNER: false }
     });
-    const pc = () => { try { const n = api.getNumberOfParticipants(); if ($('pcount') && n > 0) $('pcount').textContent = n; } catch (e) { /* */ } };
+    const pc = () => { try { const n = api.getNumberOfParticipants(); if ($('pcount') && n > 0 && !inPrivate) $('pcount').textContent = n; } catch (e) { /* */ } };
     api.addListener('participantJoined', pc); api.addListener('participantLeft', pc);
     // Diagnostika: muammo bo'lsa serverga qisqa yozuv (sababini topish uchun)
     const diag = (ev, d) => { try { call({ action: 'diag', t: J.attend, ev, d: JSON.stringify(d ?? null).slice(0, 400), ua: navigator.userAgent.slice(0, 160) }); } catch (e) { /* */ } };
@@ -364,9 +396,12 @@
     api.addListener('peerConnectionFailure', e => { diag('pcfail', e); toast('⚠️ Video ulanmadi — internetni tekshiring yoki 📶 tejamkor rejimni yoqing', 5000); });
     api.addListener('cameraError', e => { diag('camera', e); toast('📷 Kameraga ruxsat berilmadi — Telegram sozlamalarida ruxsat bering', 5000); });
     api.addListener('micError', e => { diag('mic', e); toast('🎙 Mikrofonga ruxsat berilmadi', 5000); });
-    api.addListener('videoConferenceJoined', () => setTimeout(() => { try { diag('joined', { n: api.getNumberOfParticipants() }); } catch (e) { /* */ } }, 8000));
     api.addListener('videoConferenceJoined', () => {
-      startedAt = Date.now(); pc();
+      switching = false; clearTimeout(switchT); pc();
+      if (priv) return;
+      if (!firstJoin) return;
+      firstJoin = false; startedAt = Date.now();
+      setTimeout(() => { try { diag('joined', { n: api.getNumberOfParticipants() }); } catch (e) { /* */ } }, 8000);
       ping('join'); clearInterval(beat); beat = setInterval(() => ping('ping'), 60000);
       $('rbar').style.display = 'flex';
       if (J.moderator) {
@@ -375,8 +410,12 @@
       }
       if (!wide()) toast('👇 Pastdagi paneldan: reja, savollar, testlar');
     });
-    api.addListener('videoConferenceLeft', () => { ping('leave'); clearInterval(beat); done(); });
-    api.addListener('readyToClose', done);
+    api.addListener('videoConferenceLeft', () => {
+      if (switching) return;
+      if (inPrivate) { f2fHangup(); return; }
+      ping('leave'); clearInterval(beat); done();
+    });
+    api.addListener('readyToClose', () => { if (!switching && !inPrivate) done(); });
   }
 
   // Bepul Jitsi: video alohida ochiladi, sinf paneli shu yerda ishlayveradi
@@ -429,6 +468,8 @@
     // 🎮 Kahoot PIN
     const pin = r.meeting.gamePin;
     if (pin && pin !== pinHidden) { $('gpN').textContent = pin; $('gamePin').style.display = 'flex'; if (prev && prev.meeting.gamePin !== pin && !r.host) { vib([40, 60, 40]); toast('🎮 Kahoot o‘yini boshlandi — «Kirish»ni bosing'); } } else $('gamePin').style.display = 'none';
+    // 🎙 Yuzma-yuz
+    f2fApply(r);
     // 🏆 O'yin tugadi — shohsupa
     const gm = r.meeting.game;
     if (gm?.done && !(prev?.meeting.game?.done)) setTimeout(podium, 600);
@@ -488,6 +529,7 @@
       ${J.moderator && A.length ? `<div class="row" style="margin-top:8px"><button class="btn sm" onclick="act('set',{step:${Math.max(0, m.step - 1)}})">◀ Orqaga</button><button class="btn sm g grow" onclick="act('set',{step:${m.step + 1}},'➡️ Keyingi bosqich')">Keyingi bosqich ▶</button></div>` : ''}
       ${(m.materials || []).length ? `<div class="sec h3">📎 Materiallar</div>${m.materials.map(x => `<a class="mat" href="${h(x.url)}" target="_blank" rel="noopener" onclick="openUrl(event,'${h(x.url)}')"><span style="font-size:20px">${/youtu/.test(x.url) ? '▶️' : /\.pdf/i.test(x.url) ? '📄' : '🔗'}</span><div class="grow"><b>${h(x.title)}</b><div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h(x.url.replace(/^https?:\/\//, ''))}</div></div>›</a>`).join('')}` : ''}
       ${m.notes ? `<div class="sec card"><div class="muted">📝 Izoh</div>${h(m.notes)}</div>` : ''}
+      ${!J.moderator && J.attend ? mySlotCard() : ''}
       ${!J.moderator ? `<div class="sec card" style="background:rgba(139,92,246,.12)"><b>💡 Darsda faol bo‘ling!</b><div class="muted" style="margin-top:4px">Testlarga tez va to‘g‘ri javob bering — ball to‘playsiz. Savolingiz bo‘lsa «❓ Savollar»ga yozing, boshqalar ovoz bersa — ustoz birinchi bo‘lib javob beradi.</div></div>` : ''}`;
   }
   window.openUrl = (e, u) => { if (tgApp?.openLink && tgApp.initData) { e.preventDefault(); tgApp.openLink(u); } };
@@ -619,6 +661,8 @@
         <button class="qa" onclick="pulseNow()"><span>👍</span>Tushundimi?</button>
         <button class="qa" onclick="confettiAll()"><span>🎉</span>Tabrik</button>
       </div>
+      ${f2fCtl()}
+      ${hwCtl()}
       ${gameCtl()}
       <div class="h3 sec">⏱ Taymer ${tLeft ? `<span class="pill y">${mmss(tLeft)}</span>` : ''}</div>
       <input id="tl" class="inp" placeholder="Nima uchun? (masalan: 12-betni o‘qing)" style="margin-bottom:8px" value="${h(m.timerLabel || '')}">
@@ -666,6 +710,174 @@
   window.toggleHand = async () => { vib(); const up = !S?.myHand; $('handBtn').classList.toggle('on', up); await act('hand', { up }, up ? '✋ Qo‘lingiz ko‘tarildi — ustoz ko‘radi' : 'Qo‘l tushirildi'); };
   let lastR = 0;
 
+
+
+  // =========================================================
+  // 📚 Uyga vazifa — darsga kirish sharti
+  // =========================================================
+  function homeworkGate(G) {
+    const list = G.gate.homework || [];
+    return new Promise(res => {
+      overlay(`<div style="font-size:50px">📚</div><div style="font-weight:900;font-size:19px">Avval uyga vazifa</div>
+        <div class="muted" style="max-width:440px">«${h(G.meeting?.title || 'Dars')}» darsiga kirish uchun vazifani bajaring — javobingiz ustozga boradi.<br>🎁 Topshirsangiz <b>+3 ball</b>, ustoz bahosi ham ballingizga qo‘shiladi.</div>
+        <div style="width:100%;max-width:520px;text-align:left">${list.map((x, i) => `<div class="card"><b>${list.length > 1 ? `${i + 1}-vazifa` : 'Vazifa'}</b><div class="hwq">${h(x.task)}</div>
+          <textarea class="inp hwa" data-id="${x.id}" rows="5" placeholder="Javobingizni shu yerga yozing (kamida 1–2 gap)…"></textarea></div>`).join('')}
+          <button class="btn g w" id="hwGo" style="font-size:16px;padding:14px">✅ Topshirish va darsga kirish</button><div class="muted" id="hwErr" style="text-align:center;margin-top:6px"></div></div>`);
+      $('overlay').style.justifyContent = 'flex-start';
+      $('hwGo').onclick = async () => {
+        const items = [...document.querySelectorAll('.hwa')].map(t => ({ id: Number(t.dataset.id), text: t.value.trim() }));
+        const short = items.find(x => x.text.length < 20);
+        if (short) { $('hwErr').textContent = '✍️ Javob juda qisqa — kamida 1–2 gap yozing'; return; }
+        $('hwGo').disabled = true; $('hwGo').textContent = '⏳ Yuborilmoqda…';
+        for (const x of items) {
+          const r = await call({ action: 'hw_submit', t: G.attend, homeworkId: x.id, text: x.text });
+          if (!r.ok) { $('hwErr').textContent = '⚠️ ' + (r.error || 'Xato'); $('hwGo').disabled = false; $('hwGo').textContent = '✅ Topshirish va darsga kirish'; return; }
+        }
+        $('overlay').style.justifyContent = ''; toast('✅ Vazifa qabul qilindi! +3 ball 🎉'); confetti(30);
+        res();
+      };
+    });
+  }
+  function hwCtl() {
+    return `<div class="h3 sec">📚 Uyga vazifa</div>
+      <div class="card"><button class="btn w" onclick="hwDlg()" style="margin-bottom:8px">📋 Shu darsga topshirilgan javoblar</button>
+        <textarea id="hwT" class="inp" rows="3" placeholder="Keyingi darsga vazifa: masalan, «3-bobni o‘qing va bosh qahramon haqida 5 gap yozing»"></textarea>
+        <button class="btn g w" style="margin-top:6px" onclick="hwGive()">📤 Vazifa berish</button>
+        <div class="muted" style="margin-top:6px">Botda o‘quvchilarga boradi. Keyingi darsga vazifani bajarmasdan kira olishmaydi.</div></div>`;
+  }
+  window.hwGive = async () => { const t = $('hwT').value.trim(); if (t.length < 5) return toast('✍️ Vazifani yozing'); const r = await act('hw_give', { task: t }, '📤 Vazifa yuborildi'); if (r.ok) $('hwT').value = ''; };
+  window.hwDlg = async () => {
+    $('dlgBox').innerHTML = '<div class="empty"><div class="spinner" style="margin:0 auto"></div></div>'; $('dlg').classList.add('on');
+    const r = await cls('hw_list'); if (!r.ok) { $('dlgBox').innerHTML = `<div class="card">⚠️ ${h(r.error)}</div>`; return; }
+    const blk = (x, title) => `<div class="card"><div class="muted">${title}</div><div class="hwq">${h(x.task)}</div><div class="row"><b class="grow">✍️ ${x.subs.length} ta javob${x.missing?.length ? ` · ❌ ${x.missing.length} ta bajarmagan` : ''}</b>${x.missing?.length ? `<button class="btn sm" onclick="hwNudge(${x.id})">📩 Eslatish</button>` : ''}</div>
+      ${x.missing?.length ? `<div class="muted" style="margin:4px 0 6px">❌ ${x.missing.map(h).join(', ')}</div>` : ''}
+      ${x.subs.map(sb => `<div class="sub"><div class="row"><b class="grow">${h(sb.name)}</b><div class="stars5">${[1, 2, 3, 4, 5].map(n => `<button class="${sb.score >= n ? 'on' : ''}" onclick="hwGrade(${sb.id},${n})">⭐</button>`).join('')}</div></div><div class="tx">${h(sb.text)}</div></div>`).join('') || '<div class="muted">Hali javob yo‘q</div>'}</div>`;
+    $('dlgBox').innerHTML = `<div class="h3">📚 Uyga vazifa <button class="btn sm" onclick="closeDlg()">✕</button></div>
+      ${r.due.length ? r.due.map(x => blk(x, '📥 Shu darsga berilgan vazifa')).join('') : '<div class="muted" style="margin-bottom:8px">Shu darsga vazifa berilmagan edi.</div>'}
+      ${r.given.length ? `<div class="h3 sec">📤 Shu darsda berilgan (keyingi darsga)</div>${r.given.map(x => blk(x, 'Keyingi darsga')).join('')}` : ''}`;
+  };
+  window.hwNudge = async id => { const r = await cls('hw_nudge', { homeworkId: id }); toast(r.ok ? `📩 ${r.sent} ta o‘quvchiga eslatma yuborildi` : '⚠️ ' + h(r.error)); };
+  window.hwGrade = async (id, n) => { const r = await cls('hw_grade', { subId: id, score: n }); if (r.ok) { toast(`⭐ ${n}/5 — o‘quvchiga yuborildi`); hwDlg(); } else toast('⚠️ ' + h(r.error)); };
+
+  // =========================================================
+  // 🎙 Yuzma-yuz savol-javob: navbati kelgan o'quvchi + ustoz alohida xonada
+  // =========================================================
+  const lessonStart = () => new Date(S?.meeting.started_at || S?.meeting.starts_at || Date.now()).getTime();
+  const hm = t => new Date(t).toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const slotT = at => lessonStart() + at * 60000;
+  const upcoming = () => (S?.meeting.slots || []).filter(x => !x.done && slotT(x.at) + 5 * 60000 > Date.now()).sort((a, b) => a.at - b.at);
+  async function enterPrivate(f) {
+    const r = await cls('f2f_token');
+    if (!r.ok) { toast('⚠️ ' + h(r.error)); return; }
+    inPrivate = true; curF2f = f.id;
+    toast(J.moderator ? `🎙 ${h(f.name)} bilan alohida xonadasiz — boshqalar ko‘rmaydi va eshitmaydi` : '🎙 Navbatingiz! Ustoz bilan alohida xonadasiz — sizni boshqalar ko‘rmaydi va eshitmaydi', 5000);
+    vib([60, 40, 60]);
+    if (WB?.open && !WB.hidden) wbShow(false);
+    mountJitsi({ roomName: r.roomName, jwt: r.jwt, domain: r.domain, private: true });
+  }
+  function leavePrivate() {
+    if (!inPrivate) return;
+    inPrivate = false;
+    toast('↩️ Umumiy darsga qaytdingiz');
+    mountJitsi({ roomName: J.roomName, jwt: J.jwt });
+  }
+  function f2fHangup() { if (J.moderator) act('f2f_stop'); leavePrivate(); }
+  function f2fApply(r) {
+    const f = r.meeting.f2f, inIt = f && (r.host || f.mine);
+    if (inIt && curF2f !== f.id && api) enterPrivate(f);
+    if (!f) curF2f = null;
+    if ((!f || !inIt) && inPrivate) leavePrivate();
+  }
+  let f2fWarn = {}, autoBusy = 0, f2fStopping = '';
+  function f2fTick() {
+    if (!S) return;
+    const f = S.meeting.f2f, bar = $('f2fBar'), now = Date.now(), up = upcoming();
+    const left = f ? Math.max(0, Math.round((new Date(f.until) - now) / 1000)) : 0;
+    let html = '';
+    if (f) html += `<div class="f2fChip">🎙 ${f.mine ? 'Ustoz bilan alohida suhbat' : J.moderator ? `${h(f.name)} bilan alohida` : `Ustoz hozir <u>${h(f.name)}</u> bilan alohida suhbatda`} · ${mmss(left)}
+      ${J.moderator ? `<button onclick="act('f2f_more')">+1 daq</button><button onclick="f2fStop()">⏹</button>` : ''}</div>`;
+    const q = up.filter(x => !(f && x.at <= Math.floor((now - lessonStart()) / 60000) && x.name === f.name));
+    if (q.length) html += `<div class="qline">🎙 Navbat:${q.slice(0, 6).map((x, i) => `<span class="${x.mine ? 'me' : ''}">${i + 1}. ${h(x.mine ? 'Siz' : x.name || 'band')} ${hm(slotT(x.at))}</span>`).join('')}${q.length > 6 ? `<span>+${q.length - 6}</span>` : ''}</div>`;
+    bar.innerHTML = html; bar.style.display = html ? 'flex' : 'none';
+    $('tchip').classList.toggle('has-f2f', !!html);
+    // Ustoz: vaqt tugasa — avtomatik yakun; navbat vaqti kelsa — avtomatik boshlash
+    if (J.moderator) {
+      if (f && left <= 0 && f2fStopping !== f.id) { f2fStopping = f.id; act('f2f_stop'); }
+      const due = !f && up.find(x => x.name && slotT(x.at) <= now && now < slotT(x.at) + 5 * 60000);
+      if (due && now - autoBusy > 8000 && S.meeting.slots.find(x => x.at === due.at)?.voter) {
+        autoBusy = now; const sl = S.meeting.slots.find(x => x.at === due.at);
+        toast(`🎙 Navbat: ${h(sl.name)} — alohida suhbat boshlandi`); act('f2f_start', { voter: sl.voter, name: sl.name, min: 5, slotAt: sl.at });
+      }
+    } else {
+      // O'quvchi: navbati yaqinlashsa eslatma (3 va 1 daqiqa oldin)
+      const mine = up.find(x => x.mine);
+      if (mine) {
+        const t = slotT(mine.at) - now;
+        for (const [k, ms, txt] of [['3', 180000, '3 daqiqadan keyin'], ['1', 60000, '1 daqiqadan keyin']]) {
+          const key = mine.at + ':' + k;
+          if (t <= ms && t > 0 && !f2fWarn[key]) { f2fWarn[key] = 1; vib([80, 60, 80]); toast(`🎙 ${txt} sizning navbatingiz — ustoz bilan yuzma-yuz. Kamera va mikrofonni tayyorlang!`, 6000); }
+        }
+      }
+    }
+  }
+  window.f2fStop = () => { act('f2f_stop', {}, '⏹ Suhbat yakunlandi'); };
+  window.f2fNow = () => {
+    const v = $('f2fWho').value; if (!v) return toast('👤 O‘quvchini tanlang');
+    const p = (S.attendance || []).find(x => x.voter === v);
+    act('f2f_start', { voter: v, name: p?.name || '', min: Number($('f2fMin').value) || 5 });
+  };
+  function f2fCtl() {
+    const f = S.meeting.f2f, ppl = (S.attendance || []).filter(x => x.voter && !x.staff);
+    const busy = (S.meeting.slots || []).filter(x => !x.done).length;
+    return `<div class="h3 sec">🎙 Yuzma-yuz savol-javob</div>
+      <div class="card">${f ? `<div class="row"><b class="grow">🎙 ${h(f.name)} bilan · ${mmss(Math.max(0, Math.round((new Date(f.until) - Date.now()) / 1000)))}</b><button class="btn sm" onclick="act('f2f_more')">+1 daq</button><button class="btn sm red" onclick="f2fStop()">⏹</button></div>`
+        : `<div class="muted" style="margin-bottom:8px">O‘quvchi bilan alohida xonada gaplashasiz — boshqalar ko‘rmaydi va eshitmaydi, vaqt tugasa hammangiz darsga qaytasiz.</div>
+        <div class="row" style="margin-bottom:6px"><select id="f2fWho" class="inp grow"><option value="">👤 O‘quvchini tanlang</option>${ppl.map(x => `<option value="${h(x.voter)}">${x.online ? '🟢' : '⚪'} ${h(x.name)}</option>`).join('')}</select>
+        <select id="f2fMin" class="inp" style="width:auto">${[3, 5, 10].map(x => `<option value="${x}" ${x === 5 ? 'selected' : ''}>${x} daq</option>`).join('')}</select></div>
+        <button class="btn g w" onclick="f2fNow()">▶ Hozir boshlash</button>`}
+        <button class="btn w" style="margin-top:6px" onclick="slotsDlg()">🗓 Navbatlar jadvali${busy ? ` · ${busy} band` : ''}</button></div>`;
+  }
+  // 🗓 Navbat jadvali: dars 5 daqiqalik bo'laklarga bo'linadi
+  let slotPick = null;
+  window.slotsDlg = () => {
+    const m = S.meeting, dur = m.duration_min || 120, now = Date.now(), map = new Map((m.slots || []).map(x => [x.at, x]));
+    const cells = [];
+    for (let at = 0; at < dur; at += 5) {
+      const x = map.get(at), t = slotT(at), past = t + 5 * 60000 < now, cur = t <= now && now < t + 5 * 60000;
+      cells.push(`<div class="slot ${x ? x.mine ? 'mine' : 'busy' : ''} ${x?.done ? 'done' : ''} ${past && !x ? 'past' : ''} ${cur ? 'now' : ''}" onclick="slotTap(${at})">
+        <b>${hm(t)}</b><small>${x ? (x.done ? '✓ ' : '') + h(x.mine ? 'Siz' : x.name || 'band') : past ? '—' : 'bo‘sh'}</small></div>`);
+    }
+    const mine = (m.slots || []).find(x => x.mine && !x.done);
+    $('dlgBox').innerHTML = `<div class="h3">🗓 Yuzma-yuz navbatlari <button class="btn sm" onclick="closeDlg()">✕</button></div>
+      <div class="muted" style="margin-bottom:10px">${J.moderator ? 'Bo‘sh vaqtni bosing — o‘quvchini tanlang. Band vaqtni bossangiz — bo‘shatiladi. Vaqti kelganda suhbat o‘zi boshlanadi (5 daqiqa).' : m.slotsOpen ? 'Bo‘sh vaqtni tanlang — o‘sha 5 daqiqada ustoz bilan alohida (yuzma-yuz) gaplashasiz.' : 'Navbatni ustoz belgilaydi.'}</div>
+      ${J.moderator ? `<label class="row" style="margin-bottom:10px;font-weight:700"><input type="checkbox" ${m.slotsOpen ? 'checked' : ''} onchange="act('slots_open',{v:this.checked})" style="width:20px;height:20px"> O‘quvchilar o‘zi navbat olsin</label>` : ''}
+      ${!J.moderator && mine ? `<div class="card row"><div class="grow">⏰ Sizning navbatingiz: <b>${hm(slotT(mine.at))}–${hm(slotT(mine.at + 5))}</b></div>${m.slotsOpen ? `<button class="btn sm red" onclick="slotFree()">Bekor</button>` : ''}</div>` : ''}
+      <div class="slots">${cells.join('')}</div>
+      <div id="slotPick"></div>`;
+    $('dlg').classList.add('on');
+  };
+  window.slotTap = at => {
+    const m = S.meeting, x = (m.slots || []).find(s => s.at === at), past = slotT(at) + 5 * 60000 < Date.now();
+    if (J.moderator) {
+      if (x && !x.done) { if (confirm(`${x.name} — ${hm(slotT(at))} navbati bo‘shatilsinmi?`)) act('slot_set', { at }).then(slotsDlg); return; }
+      if (past) return;
+      const ppl = (S.attendance || []).filter(p => p.voter && !p.staff);
+      $('slotPick').innerHTML = `<div class="card sec"><b>${hm(slotT(at))} — kim?</b>${ppl.map(p => `<div class="person" style="cursor:pointer" onclick="slotAssign(${at},'${h(p.voter)}')"><span>${p.online ? '🟢' : '⚪'}</span><div class="grow">${h(p.name)}</div><span class="pill">${(m.slots || []).some(s => s.voter === p.voter && !s.done) ? 'navbati bor' : 'tanlash'}</span></div>`).join('') || '<div class="muted">Hali o‘quvchilar kirmagan</div>'}</div>`;
+      $('slotPick').scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (x || past) return;
+    if (!m.slotsOpen) return toast('🔒 Navbatni ustoz belgilaydi');
+    act('slot_book', { at }, `⏰ Navbat olindi: ${hm(slotT(at))}`).then(r => { if (r.ok) slotsDlg(); });
+  };
+  window.slotAssign = (at, voter) => { const p = (S.attendance || []).find(x => x.voter === voter); act('slot_set', { at, voter, name: p?.name || '' }, `⏰ ${h(p?.name || '')} — ${hm(slotT(at))}`).then(slotsDlg); };
+  window.slotFree = () => act('slot_free', {}, 'Navbat bekor qilindi').then(slotsDlg);
+  function mySlotCard() {
+    const m = S.meeting, mine = (m.slots || []).find(x => x.mine && !x.done);
+    return `<div class="sec card" style="background:rgba(190,24,93,.14)"><b>🎙 Ustoz bilan yuzma-yuz</b>
+      <div class="muted" style="margin:4px 0 8px">${mine ? `⏰ Navbatingiz: <b>${hm(slotT(mine.at))}–${hm(slotT(mine.at + 5))}</b>. Vaqti kelganda ustoz bilan alohida xonaga o‘tasiz — boshqalar ko‘rmaydi va eshitmaydi.` : '5 daqiqa ustoz bilan alohida savol-javob. Bo‘sh vaqtni tanlang.'}</div>
+      <button class="btn w" onclick="slotsDlg()">🗓 ${mine ? 'Navbatni ko‘rish' : m.slotsOpen ? 'Navbat olish' : 'Navbatlar'}</button></div>`;
+  }
 
   // =========================================================
   // 🎮 O'yinlar: kitob savollaridan viktorina o'yini + Kahoot PIN

@@ -162,6 +162,16 @@
     .mixc .row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; position: relative; }
     .mixc .tag { font-size: 11px; font-weight: 800; background: rgba(255,255,255,.18); border-radius: 99px; padding: 4px 9px; }
     .mixc .go { margin-left: auto; background: #fff; color: #6d28d9; box-shadow: none; }
+    .hwc { border-radius: 22px; padding: 16px; color: #fff; background: radial-gradient(220px 150px at 100% 0%, rgba(251,191,36,.5), transparent 70%), linear-gradient(135deg, #9f1239, #e11d48 55%, #f97316); box-shadow: 0 14px 30px rgba(225,29,72,.35); margin-bottom: 10px; position: relative; overflow: hidden; }
+    .hwc.ok { background: radial-gradient(220px 150px at 100% 0%, rgba(251,191,36,.45), transparent 70%), linear-gradient(135deg, #065f46, #059669 55%, #10b981); box-shadow: 0 14px 30px rgba(5,150,105,.3); }
+    .hwc .e { position: absolute; right: -6px; top: -12px; font-size: 80px; opacity: .18; transform: rotate(12deg); }
+    .hwc b { display: block; font: 900 19px/1.2 'Playfair Display', serif; position: relative; }
+    .hwc p { margin: 6px 0 10px; font-size: 13px; opacity: .95; line-height: 1.45; position: relative; white-space: pre-wrap; }
+    .hwc .row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; position: relative; }
+    .hwc .tag { font-size: 11px; font-weight: 800; background: rgba(255,255,255,.2); border-radius: 99px; padding: 4px 9px; }
+    .hwc .go { margin-left: auto; background: #fff; color: #be123c; box-shadow: none; }
+    .hwc.ok .go { color: #047857; }
+    .hw-ta { width: 100%; min-height: 150px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg2); color: inherit; padding: 12px; font: inherit; font-size: 15px; resize: vertical; box-sizing: border-box; }
     .qz-top { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--bg2); border-bottom: 1px solid var(--line); }
     .qz-top .t { flex: 1; font-weight: 800; font-size: 14px; }
     .qz-bar { height: 5px; background: var(--soft); } .qz-bar i { display: block; height: 100%; background: var(--grad); transition: width .3s; }
@@ -430,7 +440,7 @@
     if (tab === 'home') {
       const ms = state.membership;
       const mine = state.mySections?.[0] || '';
-      main.innerHTML = `${streakCard()}${contCard()}<div id="mix-slot">${mixCard()}</div>${state.org ? orgBanner() : ''}
+      main.innerHTML = `<div id="hw-slot">${hwCard()}</div>${streakCard()}${contCard()}<div id="mix-slot">${mixCard()}</div>${state.org ? orgBanner() : ''}
         <div class="h"><b>Bo‘limlar</b></div>
         <div class="tiles fade">
           <button class="tile" onclick="tab='books';render()"><i class="t2">🗂</i>Katalog</button>
@@ -718,6 +728,48 @@
     document.getElementById('sheet').classList.add('on'); document.getElementById('sheet-bg').classList.add('on');
   }
   async function setGoal(m) { const r = await api('goal', { min: m }); if (r.ok) { state.reading.goal = r.goal; closeSheet(); render(); toast(`🎯 Maqsad: kuniga ${r.goal} daqiqa`); } }
+  // ================= 📚 Uyga vazifa =================
+  let HW = null;
+  function hwLoad() { return api('hw_my').then(r => { HW = r.ok ? r : { pending: [], done: [], streak: 0 }; const el = document.getElementById('hw-slot'); if (el) el.innerHTML = hwCard(); if (location.hash === '#hw' && HW.pending.length) { history.replaceState(null, '', location.pathname + location.search); hwOpen(HW.pending[0].id); } }); }
+  function hwCard() {
+    if (!HW) { if (HW === null) { HW = false; hwLoad(); } return ''; }
+    const st = HW.streak || 0, fire = st >= 10 ? '🏆' : st >= 5 ? '🥇' : st >= 3 ? '🔥' : '⭐';
+    if (HW.pending.length) return HW.pending.map(h => `<div class="hwc fade"><div class="e">📚</div><b>📚 Uyga vazifa kutyapti!</b>
+      <p>${esc(h.task.length > 220 ? h.task.slice(0, 220) + '…' : h.task)}</p>
+      <div class="row2"><span class="tag">🎁 +${HW.points} ball</span>${Date.now() - new Date(h.at).getTime() < 864e5 ? `<span class="tag">⚡ hozir topshirsangiz yana +${HW.early}</span>` : ''}<span class="tag">🔒 bajarilmasa darsga kirish yopiq</span>
+      <button class="btn go" onclick="hwOpen(${h.id})">✍️ Bajarish</button></div></div>`).join('');
+    if (!HW.done.length) return '';
+    const last = HW.done[0];
+    return `<div class="hwc ok fade"><div class="e">✅</div><b>${fire} Vazifalar seriyasi: ${st}</b>
+      <p>Barcha uyga vazifalar topshirilgan — zo‘r! ${last.score ? `Oxirgi baho: ${'⭐'.repeat(last.score)} ${last.score}/5` : 'Oxirgi javobingiz ustozda — baholanishini kuting.'}${last.comment ? `\n💬 ${esc(last.comment)}` : ''}</p>
+      <div class="row2">${HW.done.slice(0, 5).map(d => `<span class="tag">${d.score ? '⭐' + d.score : '⏳'}</span>`).join('')}</div></div>`;
+  }
+  function hwOpen(id) {
+    const h = HW.pending.find(x => x.id === id) || HW.done.find(x => x.id === id); if (!h) return;
+    haptic('medium');
+    let draft = ''; try { draft = localStorage.getItem('ka-hw-' + id) || ''; } catch (e) { /* */ }
+    document.getElementById('sheet').innerHTML = `<div class="grab"></div><div style="font-family:'Playfair Display',serif;font-size:22px;font-weight:900">📚 Uyga vazifa</div>
+      <div class="muted" style="margin:6px 0 10px;white-space:pre-wrap">${esc(h.task)}</div>
+      <textarea id="hw-ta" class="hw-ta" placeholder="Javobingizni shu yerga yozing (kamida 1–2 gap)…" oninput="try{localStorage.setItem('ka-hw-${id}',this.value)}catch(e){}">${esc(draft)}</textarea>
+      <div class="muted" id="hw-err" style="margin:6px 0"></div>
+      <button class="btn" style="width:100%;padding:14px;font-size:16px" id="hw-go" onclick="hwSend(${id})">✅ Topshirish</button>`;
+    document.getElementById('sheet').classList.add('on'); document.getElementById('sheet-bg').classList.add('on');
+  }
+  async function hwSend(id) {
+    const t = document.getElementById('hw-ta').value.trim();
+    if (t.length < 20) { document.getElementById('hw-err').textContent = '✍️ Javob juda qisqa — kamida 1–2 gap yozing'; return; }
+    const b = document.getElementById('hw-go'); b.disabled = true; b.textContent = '⏳ Yuborilmoqda…';
+    const r = await api('hw_submit', { homeworkId: id, text: t });
+    if (!r.ok) { document.getElementById('hw-err').textContent = '⚠️ ' + (r.error || 'Xato'); b.disabled = false; b.textContent = '✅ Topshirish'; return; }
+    try { localStorage.removeItem('ka-hw-' + id); } catch (e) { /* */ }
+    haptic('heavy');
+    document.getElementById('sheet').innerHTML = `<div class="grab"></div><div style="text-align:center;padding:10px 0 4px"><div style="font-size:64px">${r.again ? '♻️' : '🎉'}</div>
+      <div style="font-family:'Playfair Display',serif;font-size:24px;font-weight:900;margin:6px 0">${r.again ? 'Javob yangilandi' : `+${r.points} ball!`}</div>
+      <div class="muted" style="margin-bottom:6px">${r.again ? 'Ustoz yangi javobingizni ko‘radi.' : `${r.early ? '⚡ Tez topshirganingiz uchun bonus ham qo‘shildi! ' : ''}🔥 Ketma-ket vazifalar: <b>${r.streak}</b>`}</div>
+      <div class="muted">🔓 Keyingi darsga kirish ochiq</div>
+      <button class="btn" style="width:100%;margin-top:14px" onclick="closeSheet()">👍 Zo‘r</button></div>`;
+    HW = null; hwLoad();
+  }
   // ================= 🎲 Aralash test =================
   let MIX = null, Q = null;
   function mixCard() {

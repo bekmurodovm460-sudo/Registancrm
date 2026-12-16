@@ -7,6 +7,7 @@ import { CATALOG, memberSections, parentsOnStart } from '../_shared/family.ts';
 import { readingSummary, tashDay } from '../_shared/reading.ts';
 import { orgJoin, orgLeave, orgPremium, orgSummary } from '../_shared/corp.ts';
 import { mixAnswer, mixFinish, mixList, mixStart } from '../_shared/mixtest.ts';
+import { hwMy, hwSubmit } from '../_shared/homework.ts';
 
 // Daraja tizimi (ball bo'yicha)
 const LEVELS: [number, string][] = [[0, '🌱 Yangi kitobxon'], [20, '📖 Havaskor kitobxon'], [60, '🔥 Faol kitobxon'], [120, '⭐ Kitob ishqibozi'], [250, '🏅 Kitobxon ustasi'], [500, '👑 Akademik']];
@@ -113,6 +114,16 @@ Deno.serve(async req => {
     }
     // ---------- Ilova ichida o'qish / tinglash ----------
     // 🎲 Aralash test (Mini App ichida)
+    // 📚 Uyga vazifa (Mini App ichida topshirish)
+    case 'hw_my': return json({ ok: true, ...(await hwMy(member.id)) });
+    case 'hw_submit': {
+      const text = String(body.text || '').trim();
+      if (text.length < 20) return json({ ok: false, error: 'Javob juda qisqa — kamida 1–2 gap yozing' });
+      const my = await hwMy(member.id);
+      const id = Number(body.homeworkId);
+      if (!my.pending.some(h => h.id === id) && !my.done.some(h => h.id === id)) return json({ ok: false, error: 'Vazifa topilmadi' });
+      return json(await hwSubmit(member.id, id, text));
+    }
     case 'mix_list': return json({ ok: true, tests: await mixList(member) });
     case 'mix_start': return json(await mixStart(member, Number(body.testId), paid));
     case 'mix_answer': return json(await mixAnswer(member, Number(body.attemptId), Number(body.idx), body.value));

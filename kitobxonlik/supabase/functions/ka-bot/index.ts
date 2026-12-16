@@ -11,6 +11,7 @@ import {
   Membership, money, notifyStaff, Rules, send, sha256Hex, siteBase, tg, webhookSecret
 } from '../_shared/common.ts';
 import { orgJoin, orgPremium } from '../_shared/corp.ts';
+import { hwMy, hwSubmit } from '../_shared/homework.ts';
 import { dmIncoming, isDmReply } from '../_shared/chat.ts';
 import { attemptQs, drawAttempt, isBankTest, mistakes, scoreAttempt, seenKeys, testSize } from '../_shared/quiz.ts';
 import { BOOK_FILE_LABEL, BookFileKind, sendBookFile, sendCertificate, sendStored } from '../_shared/academy.ts';
@@ -2033,6 +2034,15 @@ async function onMessage(m: any) {
 
   switch (s.step) {
     case 'review_voice': return onReviewVoice(chatId, member, s, m);
+    case 'hw_text': {
+      if (raw === B_CANCEL || cmd === '/cancel') { await setSession(chatId, null); return void send(chatId, 'Bekor qilindi.', { reply_markup: await menu(isAdm) }); }
+      const text = String(m.text || m.caption || '').trim();
+      if (text.length < 20) return void send(chatId, '✍️ Javob juda qisqa — kamida 1–2 gap yozing (matn ko‘rinishida).');
+      const my = await hwMy(member.id), hid = Number(s.data?.hw);
+      const r = [...my.pending, ...my.done].some(x => x.id === hid) ? await hwSubmit(member.id, hid, text) : { ok: false, error: 'Bu vazifa sizga berilmagan', msg: '' };
+      await setSession(chatId, null);
+      return void send(chatId, r.ok ? r.msg! : `⚠️ ${esc(r.error)}`, { reply_markup: await menu(isAdm) });
+    }
     case 'test_text':
       if (!raw) return void send(chatId, '✍️ Javobni matn ko‘rinishida yozing yoki «⏭ Bilmayman» tugmasini bosing.');
       return onTextAnswer(chatId, member, Number(s.data?.attemptId), Number(s.data?.idx), raw);
@@ -2125,6 +2135,13 @@ async function onCallback(q: any) {
     if (!o) return;
     await tg('editMessageReplyMarkup', { chat_id: chatId, message_id: msgId, reply_markup: { inline_keyboard: [] } }).catch(() => null);
     return orgStart(chatId, member, o.join_code, (o.departments || [])[i] || null);
+  }
+  if (data.startsWith('hw:')) {
+    const { data: hw } = await admin.from('ka_homework').select('id,title,description').eq('id', Number(data.slice(3))).maybeSingle();
+    if (!hw) return void send(chatId, 'Vazifa topilmadi.');
+    const { data: done } = await admin.from('ka_hw_submissions').select('id').eq('homework_id', hw.id).eq('member_id', member.id).maybeSingle();
+    await setSession(chatId, 'hw_text', { hw: hw.id });
+    return void send(chatId, `${done ? '♻️ Javobingiz bor edi — yangisi uning o‘rniga yoziladi.\n\n' : ''}📚 <b>Vazifa:</b> ${esc(hw.description || hw.title)}\n\n✍️ Javobingizni bitta xabarda yozing:`, { reply_markup: { keyboard: [[{ text: B_CANCEL }]], resize_keyboard: true } });
   }
   if (data.startsWith('lst:')) { const [, kind, page] = data.split(':'); return showFiles(chatId, member, kind as any, Number(page), msgId); }
   if (data.startsWith('crs:')) return onCourseCallback(chatId, member, data.slice(4), q);
