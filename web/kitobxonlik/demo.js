@@ -159,6 +159,15 @@
       { id: 1, group_id: 1, member_id: 1, author_name: 'Karimova Dilnoza', text: 'Assalomu alaykum! 5-bobni o‘qib chiqdim 📖', created_at: iso(now - 3 * H) },
       { id: 2, group_id: 1, staff_id: 'demo-user', author_name: 'Demo Ustoz', text: 'Ajoyib! Bugungi darsda shu bobni muhokama qilamiz.', created_at: iso(now - 2 * H) }
     ],
+    ka_orgs: [
+      { id: 1, name: '«Navoiyazot» AJ', kind: 'korxona', inn: '200123456', contact_name: 'Rasulova Nigora (HR)', phone: '+998 79 222 33 44', seats: 120, valid_until: iso(now + 200 * D).slice(0, 10), join_code: 'NAZ7K2', departments: ['Buxgalteriya', 'Kadrlar bo‘limi', 'Ishlab chiqarish', 'IT bo‘limi'], goal_min: 15, manager_member_id: 1, premium: true, active: true, note: 'Shartnoma № 14/2026' },
+      { id: 2, name: 'Navoiy viloyat hokimligi', kind: 'davlat', contact_name: 'Yo‘ldoshev Anvar', seats: 80, valid_until: iso(now + 90 * D).slice(0, 10), join_code: 'HOK3M9', departments: ['Ijtimoiy soha', 'Iqtisodiyot'], goal_min: 20, premium: true, active: true },
+      { id: 3, name: '12-son maktab o‘qituvchilari', kind: 'maktab', seats: 60, valid_until: null, join_code: 'MKT12A', departments: [], goal_min: 15, premium: false, active: true }
+    ],
+    ka_org_challenges: [
+      { id: 1, org_id: null, title: 'Navoiy oyligi: 30 kunda 600 daqiqa', description: 'Alisher Navoiy tavalludi munosabati bilan tashkilotlararo marafon', book_ids: [1, 2], goal_min: 600, starts_on: iso(now - 10 * D).slice(0, 10), ends_on: iso(now + 20 * D).slice(0, 10), prize: 'G‘olib jamoaga kitob to‘plami', active: true },
+      { id: 2, org_id: 1, title: 'Yangi yil oldidan: 5 kitob', description: null, book_ids: [3], goal_min: 300, starts_on: iso(now + 5 * D).slice(0, 10), ends_on: iso(now + 35 * D).slice(0, 10), prize: null, active: true }
+    ],
     ka_collections: [
       { id: 1, title: 'Jadidlar merosi', emoji: '🕊', color: '#0f766e', description: 'Behbudiy, Fitrat, Cho‘lpon — milliy uyg‘onish adabiyoti', book_ids: [1, 2], sort: 0, active: true },
       { id: 2, title: 'Yozgi ta’til uchun', emoji: '☀️', color: '#ea580c', description: 'Maktab o‘quvchilari uchun 10 ta tanlangan kitob', book_ids: [3, 1], sort: 1, active: true }
@@ -211,6 +220,13 @@
       { rank: 2, member_id: 2, full_name: 'Rahimov Jasur', city: 'Shahrisabz', points: 17, books: 1, contests: 0 }
     ],
     ka_jaas_webhook_url: '— demo —',
+    ka_org_board: [
+      { org_id: 1, name: '«Navoiyazot» AJ', kind: 'korxona', members: 64, active: 41, minutes: 18240, avg_min: 285, finished: 23 },
+      { org_id: 2, name: 'Navoiy viloyat hokimligi', kind: 'davlat', members: 37, active: 19, minutes: 7030, avg_min: 190, finished: 9 },
+      { org_id: 3, name: '12-son maktab o‘qituvchilari', kind: 'maktab', members: 22, active: 18, minutes: 5280, avg_min: 240, finished: 11 }
+    ],
+    ka_org_stats: [['Karimova Dilnoza', 'Buxgalteriya', 640, 22, 3, 2], ['Rahimov Jasur', 'IT bo‘limi', 515, 19, 2, 1], ['Tursunova Madina', 'Kadrlar bo‘limi', 470, 18, 1, 1], ['Aliyev Sardor', 'Ishlab chiqarish', 390, 14, 1, 0], ['Nazarova Shahzoda', 'IT bo‘limi', 355, 15, 2, 2], ['Qodirov Bekzod', 'Ishlab chiqarish', 210, 9, 0, 0], ['Ergasheva Lola', 'Buxgalteriya', 180, 8, 1, 1], ['Sobirov Ulug‘bek', 'Ishlab chiqarish', 0, 0, 0, 0]]
+      .map(([n, d, m, dy, f, t], i) => ({ member_id: i + 1, full_name: n, dept: d, joined_at: iso(now - 40 * D), minutes: m, days: dy, finished: f, tests: t, last_day: m ? iso(now - (i % 3) * D).slice(0, 10) : null })),
     ka_library_report: { issued: 24, returned: 19, on_hand: 7, overdue: 2, readers: 17, new_members: 12, active_members: 41, opens: 136, completions: 9, fund_titles: 5, fund_copies: 20, e_titles: 5, parents: 2,
       top_books: [{ title: 'O‘tkan kunlar', n: 31 }, { title: 'Kichkina shahzoda', n: 22 }, { title: 'Shum bola', n: 14 }], by_section: { yosh: 3, milliy: 3, oila: 2, jadid: 1, attest: 1 },
       visits: 486, visits_by_kind: { maktab: 214, talaba: 96, kattalar: 131, bola: 33, boshqa: 12 }, visits_by_purpose: { kitob: 260, oqish_zali: 118, tadbir: 74, internet: 26, maslahat: 8 },

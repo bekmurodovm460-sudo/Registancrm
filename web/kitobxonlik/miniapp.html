@@ -177,6 +177,26 @@
     .pl-ext button { border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08); color: #fff; border-radius: 999px; padding: 8px 14px; font-weight: 800; font-size: 12px; }
     .fin { position: absolute; inset: auto 14px 80px; background: var(--bg2); color: var(--text); border-radius: 20px; padding: 16px; box-shadow: 0 20px 50px rgba(0,0,0,.3); text-align: center; animation: up .3s ease; }
     .ktoast { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 99; background: rgba(20,16,40,.92); color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; max-width: 90vw; text-align: center; animation: up .25s ease; }
+    /* 🏢 Korporativ mutolaa */
+    .banner.b4 { background: linear-gradient(135deg, #0f172a, #334155 55%, #0ea5e9); }
+    .orgh { position: relative; overflow: hidden; border-radius: 24px; padding: 18px; color: #fff; margin: 14px 0 12px; background: linear-gradient(135deg, #0f172a, #1e3a8a 55%, #0ea5e9); box-shadow: var(--shadow); }
+    .orgh .k { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; opacity: .75; font-weight: 800; }
+    .orgh h2 { margin: 2px 0 2px; font-size: 22px; font-weight: 900; line-height: 1.15; }
+    .orgh .bg { position: absolute; right: -6px; bottom: -14px; font-size: 92px; opacity: .14; }
+    .orgh .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+    .orgh .nums div { background: rgba(255,255,255,.12); border-radius: 14px; padding: 8px; text-align: center; backdrop-filter: blur(6px); }
+    .orgh .nums b { display: block; font-size: 20px; font-weight: 900; } .orgh .nums span { font-size: 10px; opacity: .8; }
+    .chl { border-radius: 20px; padding: 14px; margin-bottom: 10px; background: var(--bg2); box-shadow: var(--shadow); border: 1px solid var(--line); }
+    .chl .t { font-weight: 900; font-size: 15px; } .chl .pbar { height: 10px; margin: 10px 0 4px; }
+    .chl .bk { display: flex; gap: 8px; overflow-x: auto; margin-top: 10px; scrollbar-width: none; }
+    .chl .bk div { flex: none; width: 54px; height: 80px; border-radius: 8px; overflow: hidden; background: var(--soft); position: relative; font-size: 9px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 2px; }
+    .chl .bk img { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; } .chl .bk .ok::after { content: '✓'; position: absolute; right: 3px; bottom: 3px; width: 18px; height: 18px; border-radius: 50%; background: #22c55e; color: #fff; font-size: 11px; display: grid; place-items: center; font-weight: 900; }
+    .dep { margin-bottom: 10px; } .dep .r { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; } .dep .r b { font-weight: 800; }
+    .dep .tr { height: 12px; border-radius: 99px; background: var(--soft); overflow: hidden; } .dep .tr i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #0ea5e9, #6366f1); }
+    .dep.me .tr i { background: linear-gradient(90deg, #f59e0b, #f97316); }
+    .codebox { font-family: ui-monospace, monospace; font-size: 26px; font-weight: 900; letter-spacing: .25em; text-align: center; padding: 12px; border-radius: 16px; background: var(--soft); color: var(--a1); }
+    .stbl { width: 100%; border-collapse: collapse; font-size: 12px; } .stbl td, .stbl th { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: left; } .stbl th { color: var(--hint); font-weight: 700; font-size: 11px; } .stbl td.n { text-align: right; font-weight: 800; }
+    .inp { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg2); color: var(--text); font-size: 16px; }
   </style>
 </head>
 <body>
@@ -261,6 +281,7 @@
       return;
     }
     state = r;
+    if (new URLSearchParams(location.search).get('tab') === 'org' || tgApp?.initDataUnsafe?.start_param === 'org') tab = 'org';
     hero();
     render();
     const g = new URLSearchParams(location.search).get('g') || tgApp?.initDataUnsafe?.start_param?.replace(/^g/, '');
@@ -360,10 +381,12 @@
   async function render() {
     const main = document.getElementById('main');
       document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    if (tab === 'org') { tgApp?.BackButton?.show(); await orgView(main); return; }
+    if (!chat && !document.querySelector('.ovl.on')) tgApp?.BackButton?.hide();
     if (tab === 'home') {
       const ms = state.membership;
       const mine = state.mySections?.[0] || '';
-      main.innerHTML = `${streakCard()}${contCard()}
+      main.innerHTML = `${streakCard()}${contCard()}${state.org ? orgBanner() : ''}
         <div class="h"><b>Bo‘limlar</b></div>
         <div class="tiles fade">
           <button class="tile" onclick="tab='books';render()"><i class="t2">🗂</i>Katalog</button>
@@ -384,6 +407,7 @@
         <div class="shelf" id="shelf"><div class="shimmer" style="width:108px;height:162px;flex:none"></div><div class="shimmer" style="width:108px;height:162px;flex:none"></div><div class="shimmer" style="width:108px;height:162px;flex:none"></div></div>
         ${state.recent.length ? `<div class="h"><b>So‘nggi yutuqlarim</b><a href="#" onclick="go('results','🏅 Natijalarim');return false">Sertifikatlar ›</a></div>
           ${state.recent.slice(0, 3).map(c => `<div class="card row fade"><div style="font-size:26px">${c.kind === 'book' ? '🎓' : '🏆'}</div><div class="grow"><div class="title">${esc(c.title)}</div><div class="muted">${fmt(c.at)}</div></div><span class="pill">+${c.points}</span></div>`).join('')}` : ''}
+        ${state.org ? '' : orgBanner()}
         ${badgesRow()}
         <div class="h"><b>Onlayn darslar</b></div>
         ${state.meetings.slice(0, 2).map(meetingCard).join('') || '<div class="card muted fade">📅 Rejalashtirilgan uchrashuv yo‘q.</div>'}
@@ -646,7 +670,7 @@
     document.getElementById('sheet').classList.add('on'); document.getElementById('sheet-bg').classList.add('on');
   }
   async function setGoal(m) { const r = await api('goal', { min: m }); if (r.ok) { state.reading.goal = r.goal; closeSheet(); render(); toast(`🎯 Maqsad: kuniga ${r.goal} daqiqa`); } }
-  function backAny() { if (document.getElementById('player').classList.contains('on')) return closePlayer(); if (document.getElementById('reader').classList.contains('on')) return closeReader(); if (document.getElementById('sheet').classList.contains('on')) return closeSheet(); closeChat(); }
+  function backAny() { if (document.getElementById('player').classList.contains('on')) return closePlayer(); if (document.getElementById('reader').classList.contains('on')) return closeReader(); if (document.getElementById('sheet').classList.contains('on')) return closeSheet(); if (tab === 'org' && !chat) { tab = 'home'; render(); return; } closeChat(); }
 
   // Bosh sahifa bloklari
   function streakCard() {
@@ -690,6 +714,73 @@
   async function openBookById(id) {
     if (!Object.values(books).flat().some(x => x.id === id)) { const r = await api('books', { ids: [id] }); if (r.ok) books['id:' + id] = r.books; }
     openBook(id);
+  }
+
+  // =========================================================
+  // 🏢 Korporativ mutolaa — «Jamoam»
+  // =========================================================
+  let orgData = null, orgSeg = 'team';
+  function orgBanner() {
+    if (state.org) return `<div class="banner b4 fade" onclick="tab='org';render()"><b>🏢 Jamoam: ${esc(state.org)}</b><span>Jamoa reytingi, bo‘limlar bellashuvi va mutolaa marafonlari</span><div class="big">🏢</div></div>`;
+    return `<div class="card row fade" onclick="tab='org';render()" style="cursor:pointer"><div style="font-size:26px">🏢</div><div class="grow"><div class="title">Korporativ mutolaa</div><div class="muted" style="font-size:12px">Tashkilotingiz kodi bormi? Jamoangiz bilan birga o‘qing</div></div><span class="pill">Kod</span></div>`;
+  }
+  async function orgJoinSubmit(dept) {
+    const code = (document.getElementById('orgcode')?.value || window._orgCode || '').trim();
+    if (!code) return;
+    window._orgCode = code;
+    const r = await api('org_join', { code, dept: dept || null });
+    if (!r.ok) return alertMsg(r.error || 'Xatolik');
+    if (r.needDept) {
+      document.getElementById('orgjoin').innerHTML = `<div class="h"><b>🏬 Bo‘limingizni tanlang</b></div><div class="muted" style="margin-bottom:8px">${esc(r.org.name)}</div>` +
+        r.needDept.map((d, i) => `<button class="btn soft" style="width:100%;margin-bottom:6px;text-align:left" onclick="orgJoinSubmit(window._orgDepts[${i}])">${esc(d)}</button>`).join('');
+      window._orgDepts = r.needDept; return;
+    }
+    haptic('heavy'); toast(`🎉 ${r.org.name} jamoasiga qo‘shildingiz!`);
+    state.org = r.org.name; orgData = null; await refreshMe(); tab = 'org'; render();
+  }
+  async function orgLeaveAsk() {
+    if (!confirm('Tashkilot jamoasidan chiqasizmi? Korporativ obuna imkoniyatlari o‘chadi.')) return;
+    await api('org_leave'); state.org = null; orgData = null; await refreshMe(); tab = 'home'; render();
+  }
+  function chlCard(c) {
+    const d = s => s.slice(8, 10) + '.' + s.slice(5, 7);
+    return `<div class="chl fade"><div style="display:flex;justify-content:space-between;gap:8px"><div class="t">🏁 ${esc(c.title)}</div><span class="pill">${c.global ? '🌍 umumiy' : '🏢 jamoa'}</span></div>
+      <div class="muted" style="font-size:12px;margin-top:2px">${d(c.starts)} – ${d(c.ends)} · maqsad: <b>${c.goal} daqiqa</b>${c.prize ? ` · 🎁 ${esc(c.prize)}` : ''}</div>
+      ${c.description ? `<div style="font-size:13px;margin-top:6px">${esc(c.description)}</div>` : ''}
+      ${c.started ? `<div class="pbar"><i style="width:${c.pct}%"></i></div><div style="display:flex;justify-content:space-between;font-size:12px"><span><b>${c.myMin}</b> / ${c.goal} daq ${c.pct >= 100 ? '✅' : ''}</span><span class="muted">jamoa: ${c.teamMin} daq · ${c.reached} kishi bajardi</span></div>` : '<div class="muted" style="font-size:12px;margin-top:8px">⏳ Marafon hali boshlanmagan</div>'}
+      ${c.books.length ? `<div class="bk">${c.books.map(b => `<div class="${b.done ? 'ok' : ''}" onclick="openBookById(${b.id})">${b.cover ? `<img src="${esc(b.cover)}" alt="">` : esc(b.title)}</div>`).join('')}</div>` : ''}</div>`;
+  }
+  async function orgView(main) {
+    if (!state.org) {
+      main.innerHTML = `<div class="orgh fade"><div class="k">Korporativ mutolaa</div><h2>Jamoangiz bilan birga o‘qing</h2><div style="font-size:13px;opacity:.85;margin-top:4px">Tashkilotingiz bergan kodni kiriting: bo‘limlar bellashuvi, mutolaa marafonlari va korporativ obuna sizni kutmoqda.</div><div class="bg">🏢</div></div>
+        <div class="card fade" id="orgjoin"><form onsubmit="event.preventDefault();orgJoinSubmit()"><input id="orgcode" class="inp" placeholder="Masalan: AB12CD" maxlength="12" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.2em;text-align:center;font-weight:800"><div style="height:10px"></div><button class="btn" style="width:100%">🤝 Jamoaga qo‘shilish</button></form></div>
+        <div class="card muted fade" style="font-size:13px">💡 Tashkilotingiz hali ulanmaganmi? Rahbariyatga ayting — akademiya bilan bog‘lanib, xodimlar uchun korporativ mutolaa dasturini ochishadi.</div>`;
+      return;
+    }
+    if (!orgData) { main.innerHTML = '<div class="shimmer" style="height:180px;margin-top:14px"></div>'; const r = await api('org'); if (!r.ok || !r.org) { main.innerHTML = `<div class="card">⚠️ ${esc(r.error || 'Ma’lumot topilmadi')}</div>`; return; } orgData = r.org; }
+    const o = orgData, M = o.month;
+    const segs = [['team', '👥 Jamoa'], ['dept', '🏬 Bo‘lim'], ['orgs', '🏆 Reyting']].concat(o.isManager ? [['mgr', '📊 Rahbar']] : []);
+    let body = '';
+    if (orgSeg === 'team') {
+      body = o.top.map(x => `<div class="lb fade ${x.me ? 'me' : ''}"><div class="n">${x.rank <= 3 ? ['🥇', '🥈', '🥉'][x.rank - 1] : x.rank}</div><div class="grow"><div class="title">${esc(x.name)}${x.me ? ' <span class="pill">siz</span>' : ''}</div><div class="muted">${esc(x.dept || '')}${x.finished ? ` · ✅ ${x.finished} kitob` : ''}</div></div><b>${x.minutes}<small class="muted"> daq</small></b></div>`).join('') || '<div class="empty">Bu oy hali hech kim o‘qimadi — birinchi bo‘ling! 📖</div>';
+      if (M.rank > 10) body += `<div class="lb me fade"><div class="n">${M.rank}</div><div class="grow"><div class="title">Siz</div></div><b>${M.minutes}<small class="muted"> daq</small></b></div>`;
+    } else if (orgSeg === 'dept') {
+      const mx = Math.max(1, ...o.depts.map(d => d.avg));
+      body = `<div class="card fade">${o.depts.map((d, i) => `<div class="dep ${d.dept === (o.dept || 'Umumiy') ? 'me' : ''}"><div class="r"><span>${i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1 + '.'} ${esc(d.dept)}</span><b>${d.avg} daq/kishi</b></div><div class="tr"><i style="width:${Math.round(d.avg / mx * 100)}%"></i></div><div class="muted" style="font-size:11px;margin-top:2px">faol: ${d.active}/${d.members} · jami ${d.minutes} daq</div></div>`).join('') || '<div class="muted">Bo‘limlar yo‘q</div>'}</div>`;
+    } else if (orgSeg === 'orgs') {
+      body = `<div class="muted" style="font-size:12px;margin-bottom:8px">Bu oy: xodim boshiga o‘rtacha mutolaa daqiqasi</div>` + o.board.top.map(x => `<div class="lb fade ${x.me ? 'me' : ''}"><div class="n">${x.rank <= 3 ? ['🥇', '🥈', '🥉'][x.rank - 1] : x.rank}</div><div class="grow"><div class="title">${esc(x.name)}${x.me ? ' <span class="pill">biz</span>' : ''}</div><div class="muted">👥 ${x.members}</div></div><b>${x.avg}</b></div>`).join('') +
+        (o.board.rank > 5 ? `<div class="lb me fade"><div class="n">${o.board.rank}</div><div class="grow"><div class="title">${esc(o.name)}</div></div></div>` : '');
+    } else if (orgSeg === 'mgr') {
+      const T = o.team, st = o.staff || [];
+      body = `<div class="card fade"><div class="muted" style="font-size:12px">Xodimlarni taklif qilish kodi</div><div class="codebox" onclick="navigator.clipboard?.writeText('${esc(o.code)}');toast('📋 Nusxa olindi')">${esc(o.code)}</div><div class="muted" style="font-size:12px;margin-top:6px">Xodimlar botda <b>/jamoa ${esc(o.code)}</b> deb yozadi yoki shu bo‘limda kodni kiritadi.</div></div>
+        <div class="card fade"><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;text-align:center"><div><b style="font-size:22px">${T.active}/${T.members}</b><div class="muted" style="font-size:11px">faol xodim (${T.members ? Math.round(T.active / T.members * 100) : 0}%)</div></div><div><b style="font-size:22px">${Math.round(T.minutes / 60)}</b><div class="muted" style="font-size:11px">soat mutolaa</div></div><div><b style="font-size:22px">${T.members ? Math.round(T.minutes / T.members) : 0}</b><div class="muted" style="font-size:11px">daq/kishi</div></div><div><b style="font-size:22px">${T.finished}</b><div class="muted" style="font-size:11px">tugatilgan kitob</div></div></div></div>
+        <div class="card fade" style="overflow-x:auto"><table class="stbl"><tr><th>Xodim</th><th>Bo‘lim</th><th>Daq</th><th>Kun</th><th>✅</th></tr>${st.map(x => `<tr><td>${x.minutes ? '' : '💤 '}${esc(x.name)}</td><td class="muted">${esc(x.dept || '')}</td><td class="n">${x.minutes}</td><td class="n">${x.days}</td><td class="n">${x.finished}</td></tr>`).join('')}</table></div>`;
+    }
+    main.innerHTML = `<div class="orgh fade"><div class="k">${esc(o.kind)}${o.dept ? ' · ' + esc(o.dept) : ''}</div><h2>${esc(o.name)}</h2><div style="font-size:12px;opacity:.8">${o.premium ? '💎 Korporativ obuna faol' : 'Obuna faol emas'}${o.validUntil ? ` · ${o.validUntil.split('-').reverse().join('.')} gacha` : ''}</div>
+        <div class="nums"><div><b>${M.minutes}</b><span>daq bu oy</span></div><div><b>${M.rank ? M.rank + '/' + M.of : '—'}</b><span>jamoada o‘rin</span></div><div><b>${o.board.rank ? '#' + o.board.rank : '—'}</b><span>tashkilotlar</span></div></div><div class="bg">🏢</div></div>
+      ${o.challenges.length ? `<div class="h"><b>Mutolaa marafonlari</b></div>${o.challenges.map(chlCard).join('')}` : ''}
+      <div class="seg" style="margin-top:6px">${segs.map(([k, l]) => `<button class="${orgSeg === k ? 'on' : ''}" onclick="orgSeg='${k}';render()">${l}</button>`).join('')}</div>${body}
+      <div style="text-align:center;margin:18px 0"><button class="btn soft" onclick="orgLeaveAsk()">Jamoadan chiqish</button></div>`;
   }
 
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { haptic(); tab = b.dataset.tab; scrollTo({ top: 0 }); render(); });

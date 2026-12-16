@@ -9,6 +9,7 @@ import {
 } from '../_shared/common.ts';
 import { gradeReview, publishContest, sendCertificate } from '../_shared/academy.ts';
 import { simAnnounce, simCloseRound, simCreate, simFinalize, simGrade, simGradeQA, simOpenRound, simStart } from '../_shared/sim.ts';
+import { orgMonthlyReports } from '../_shared/corp.ts';
 import { streakReminders } from '../_shared/reading.ts';
 import { battleDeadlines, battleFinish, fcFinish, fcStart, loanReminders, pledgeReminders, prizeFund, tourStart } from '../_shared/family.ts';
 
@@ -50,6 +51,7 @@ async function announceMeeting(meetingId: number, reminder: boolean) {
 const BOT_COMMANDS = [
   { command: 'start', description: 'Bosh menyu' },
   { command: 'dars', description: '🎥 Onlayn dars — darsga kirish' },
+  { command: 'jamoa', description: '🏢 Korporativ mutolaa — jamoam' },
   { command: 'ilova', description: '📱 Ilovani ochish' },
   { command: 'katalog', description: '🗂 Katalog (sinf, yosh, fanlar)' },
   { command: 'jang', description: '⚔️ Jang — 1v1 savollar jangi' },
@@ -123,6 +125,7 @@ async function runCron() {
   out.battles = await battleDeadlines().catch(e => { console.error('battles', e); return -1; });
   out.loans = await loanReminders().catch(e => { console.error('loans', e); return -1; });
   out.pledges = await pledgeReminders().catch(e => { console.error('pledges', e); return -1; });
+  out.orgReports = await orgMonthlyReports().catch(e => { console.error('org', e); return -1; });
   out.streak = await streakReminders().catch(e => { console.error('streak', e); return -1; });
   // 3) A'zolik muddati 3 kun ichida tugaydiganlar (bir marta eslatish)
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);

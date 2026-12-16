@@ -5,6 +5,7 @@
 import { admin, botToken, cors, DEFAULT_MEMBERSHIP, getSecret, getSetting, isPaid, json, jitsiUrl, Membership, SUPABASE_URL, webhookSecret } from '../_shared/common.ts';
 import { CATALOG, memberSections, parentsOnStart } from '../_shared/family.ts';
 import { readingSummary, tashDay } from '../_shared/reading.ts';
+import { orgJoin, orgLeave, orgPremium, orgSummary } from '../_shared/corp.ts';
 
 // Daraja tizimi (ball bo'yicha)
 const LEVELS: [number, string][] = [[0, '🌱 Yangi kitobxon'], [20, '📖 Havaskor kitobxon'], [60, '🔥 Faol kitobxon'], [120, '⭐ Kitob ishqibozi'], [250, '🏅 Kitobxon ustasi'], [500, '👑 Akademik']];
@@ -56,7 +57,8 @@ Deno.serve(async req => {
   if (member.status === 'blocked') return json({ ok: false, error: 'Hisobingiz cheklangan' }, 403);
 
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  const paid = isPaid(member, ms);
+  // Shaxsiy obuna yoki tashkilot (korporativ) obunasi
+  const paid = isPaid(member, ms) || await orgPremium(member);
 
   async function myGroup(groupId: number) {
     const { data } = await admin.from('ka_group_members').select('group:ka_groups(*)').eq('member_id', member.id).eq('group_id', groupId).maybeSingle();
@@ -90,6 +92,7 @@ Deno.serve(async req => {
       return json({
         ok: true,
         member: { id: member.id, full_name: member.full_name, city: member.city, paid_until: member.paid_until },
+        org: member.org_id ? ((await admin.from('ka_orgs').select('name').eq('id', member.org_id).maybeSingle()).data?.name || null) : null,
         membership: { enabled: ms.enabled, paid, price: ms.price, days: ms.days },
         level: level(pts), rank: myRank, total: (lb || []).length,
         battles: { played: (bt || []).length, wins: (bt || []).filter(b => b.winner_id === member.id).length },
@@ -164,6 +167,13 @@ Deno.serve(async req => {
       await admin.from('ka_members').update({ daily_goal_min: min }).eq('id', member.id);
       return json({ ok: true, goal: min });
     }
+    // ---------- 🏢 Korporativ mutolaa ----------
+    case 'org': return json({ ok: true, org: await orgSummary(member) });
+    case 'org_join': {
+      const r = await orgJoin(member, String(body.code || ''), body.dept ? String(body.dept) : null);
+      return json(r);
+    }
+    case 'org_leave': return json(await orgLeave(member));
     case 'books': {
       if (Array.isArray(body.ids)) body.idsList = body.ids.map(Number).filter(Boolean).slice(0, 60);
       const sec = String(body.sec || '').slice(0, 40);

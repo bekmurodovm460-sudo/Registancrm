@@ -10,6 +10,7 @@ import {
   admin, ACADEMY, botToken, DEFAULT_MEMBERSHIP, DEFAULT_RULES, esc, fmtDate, getSecret, getSetting, isPaid, meetButton,
   Membership, money, notifyStaff, Rules, send, sha256Hex, tg, webhookSecret
 } from '../_shared/common.ts';
+import { orgJoin, orgPremium } from '../_shared/corp.ts';
 import { BOOK_FILE_LABEL, BookFileKind, sendBookFile, sendCertificate, sendStored } from '../_shared/academy.ts';
 import { isJuryKind, kindLabel, passText, Q, roundMax, simFinishResult, Stage, VQ } from '../_shared/sim.ts';
 import {
@@ -120,6 +121,7 @@ async function finishRegistration(chatId: number, m: any, s: Session, phone: str
   await notifyStaff(`👤 Yangi a’zo: <b>${esc(mem.full_name)}</b>${mem.age ? `, ${mem.age} yosh` : ''}${mem.city ? `, ${esc(mem.city)}` : ''} · ${esc(phone)}${m.from.username ? ` · @${esc(m.from.username)}` : ''}`, ['admin']);
   if (s.data.pendingGroup) await joinByCode(chatId, mem, s.data.pendingGroup);
   if (s.data.pendingBattle) await battleByCode(chatId, mem, s.data.pendingBattle);
+  if (s.data.pendingOrg) await orgStart(chatId, mem, s.data.pendingOrg);
 }
 
 // =========================================================
@@ -183,7 +185,7 @@ async function bookFile(chatId: number, member: any, bookId: number, kind: BookF
   const { data: b } = await admin.from('ka_books').select('*').eq('id', bookId).eq('active', true).maybeSingle();
   if (!b) return void send(chatId, 'Kitob topilmadi.');
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  if (b.premium && !isPaid(member, ms)) return membershipBlock(chatId);
+  if (b.premium && !(isPaid(member, ms) || await orgPremium(member))) return membershipBlock(chatId);
   await tg('sendChatAction', { chat_id: chatId, action: kind === 'audio' ? 'upload_voice' : kind === 'trailer' ? 'upload_video' : 'upload_document' });
   const ok = await sendBookFile(chatId, b, kind);
   if (!ok) return void send(chatId, '⚠️ Fayl hali yuklanmagan yoki juda katta. Administratorga xabar berdik.');
@@ -203,7 +205,7 @@ async function showGuide(chatId: number, member: any, bookId: number) {
   const { data: b } = await admin.from('ka_books').select('*').eq('id', bookId).maybeSingle();
   if (!b) return;
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  if (b.premium && !isPaid(member, ms)) return membershipBlock(chatId);
+  if (b.premium && !(isPaid(member, ms) || await orgPremium(member))) return membershipBlock(chatId);
   if (b.guide) {
     // Telegram xabar chegarasi 4096 belgi
     const text = `📘 <b>${esc(b.title)} — qo‘llanma</b>\n\n${esc(b.guide)}`;
@@ -239,7 +241,7 @@ async function startBookTest(chatId: number, member: any, bookId: number) {
   if (!test || !(test.questions as any[])?.length) return void send(chatId, 'Bu kitob uchun test hali tayyor emas.');
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
   const { data: book } = await admin.from('ka_books').select('premium,title').eq('id', bookId).maybeSingle();
-  if ((test.premium || book?.premium) && !isPaid(member, ms)) return membershipBlock(chatId);
+  if ((test.premium || book?.premium) && !(isPaid(member, ms) || await orgPremium(member))) return membershipBlock(chatId);
 
   const { data: comp } = await admin.from('ka_completions').select('id').eq('member_id', member.id).eq('book_id', bookId).eq('kind', 'book').maybeSingle();
   if (comp) return void send(chatId, '✅ Siz bu kitobni allaqachon yakunlagansiz.', { reply_markup: { inline_keyboard: [[{ text: '🎓 Sertifikat', callback_data: `ct:${comp.id}` }]] } });
@@ -269,7 +271,7 @@ async function startContest(chatId: number, member: any, testId: number) {
   if (t.opens_at && new Date(t.opens_at).getTime() > now) return void send(chatId, `⏳ Tanlov <b>${fmtDate(t.opens_at)}</b> da ochiladi.`);
   if (t.closes_at && new Date(t.closes_at).getTime() < now) return void send(chatId, '⌛ Tanlov yopilgan.');
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  if (t.premium && !isPaid(member, ms)) return membershipBlock(chatId);
+  if (t.premium && !(isPaid(member, ms) || await orgPremium(member))) return membershipBlock(chatId);
   const { data: atts } = await admin.from('ka_attempts').select('id,status').eq('test_id', testId).eq('member_id', member.id);
   const open = (atts || []).find(a => a.status === 'in_progress');
   if (open) return sendQuestion(chatId, open.id);
@@ -438,7 +440,7 @@ async function sendVideoLesson(chatId: number, member: any, id: number) {
   const { data: v } = await admin.from('ka_videos').select('*, book:ka_books(id,title)').eq('id', id).eq('active', true).maybeSingle();
   if (!v) return void send(chatId, 'Video topilmadi.');
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  if (v.premium && !isPaid(member, ms)) return membershipBlock(chatId);
+  if (v.premium && !(isPaid(member, ms) || await orgPremium(member))) return membershipBlock(chatId);
   const caption = `🎬 <b>${esc(v.title)}</b>${v.duration_sec ? ` · ⏱ ${fmtDur(v.duration_sec)}` : ''}${v.book ? `\n📖 ${esc(v.book.title)}` : ''}${v.description ? `\n\n${esc(v.description).slice(0, 800)}` : ''}`;
   const kbd = v.book ? { reply_markup: { inline_keyboard: [[{ text: '📖 Kitob sahifasi', callback_data: `bk:${v.book.id}` }]] } } : {};
   let ok = false;
@@ -814,6 +816,35 @@ async function openApp(chatId: number) {
   });
 }
 
+// =========================================================
+// 🏢 Korporativ mutolaa: tashkilot kodi orqali qo'shilish
+// =========================================================
+async function orgStart(chatId: number, member: any, code: string, dept?: string | null) {
+  const r: any = await orgJoin(member, code, dept);
+  if (!r.ok) return void send(chatId, `⚠️ ${esc(r.error)}`);
+  if (r.needDept) {
+    return void send(chatId, `🏢 <b>${esc(r.org.name)}</b>
+Qaysi bo‘limda ishlaysiz?`, {
+      reply_markup: { inline_keyboard: r.needDept.slice(0, 40).map((d: string, i: number) => [{ text: d.slice(0, 60), callback_data: `oj:${r.org.id}:${i}` }]) }
+    });
+  }
+  const app = await miniAppUrl();
+  await send(chatId, `✅ Siz <b>${esc(r.org.name)}</b> korporativ mutolaa dasturiga qo‘shildingiz!${dept ? `
+🏬 Bo‘lim: ${esc(dept)}` : ''}
+
+📖 Ilovada kitob o‘qing yoki tinglang — har bir daqiqa jamoangiz reytingiga qo‘shiladi. Bo‘limlar bellashuvi va marafonlarni «🏢 Jamoam» bo‘limida kuzating.`,
+    app ? { reply_markup: { inline_keyboard: [[{ text: '🏢 Jamoam', web_app: { url: app + (app.includes('?') ? '&' : '?') + 'tab=org' } }]] } } : {});
+}
+async function orgCmd(chatId: number, member: any, arg: string) {
+  if (arg) return orgStart(chatId, member, arg);
+  if (!member.org_id) return void send(chatId, '🏢 <b>Korporativ mutolaa</b>\nTashkilotingiz bergan kodni yuboring, masalan:\n<code>/jamoa AB12CD</code>');
+  const app = await miniAppUrl();
+  const { data: o } = await admin.from('ka_orgs').select('name').eq('id', member.org_id).maybeSingle();
+  await send(chatId, `🏢 <b>${esc(o?.name || '')}</b>${member.org_dept ? ` · ${esc(member.org_dept)}` : ''}
+Jamoa reytingi, bo‘limlar bellashuvi va marafonlar — ilovada.`,
+    app ? { reply_markup: { inline_keyboard: [[{ text: '🏢 Jamoam', web_app: { url: app + (app.includes('?') ? '&' : '?') + 'tab=org' } }]] } } : {});
+}
+
 async function listOpenGroups(chatId: number, member: any) {
   const [{ data: groups }, { data: mine }] = await Promise.all([
     admin.from('ka_groups').select('id,name,premium,book:ka_books(title)').eq('active', true).eq('is_open', true).order('id'),
@@ -828,7 +859,7 @@ async function listOpenGroups(chatId: number, member: any) {
 async function joinGroup(chatId: number, member: any, group: any) {
   if (!group || !group.active) return void send(chatId, 'Guruh topilmadi.');
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  if (group.premium && !isPaid(member, ms)) return membershipBlock(chatId);
+  if (group.premium && !(isPaid(member, ms) || await orgPremium(member))) return membershipBlock(chatId);
   await admin.from('ka_group_members').upsert({ group_id: group.id, member_id: member.id }, { onConflict: 'group_id,member_id', ignoreDuplicates: true });
   await setSession(chatId, null);
   const url = await miniAppUrl(group.id);
@@ -1791,7 +1822,8 @@ async function onMessage(m: any) {
     if (cmd === '/start') {
       const code = arg.startsWith('g_') ? arg.slice(2) : '';
       const bt = arg.startsWith('bt_') ? arg.slice(3) : '';
-      return startRegistration(chatId, code ? { pendingGroup: code } : bt ? { pendingBattle: bt } : {});
+      const org = arg.startsWith('o_') ? arg.slice(2) : '';
+      return startRegistration(chatId, code ? { pendingGroup: code } : bt ? { pendingBattle: bt } : org ? { pendingOrg: org } : {});
     }
     switch (s.step) {
       case 'reg_name':
@@ -1843,6 +1875,7 @@ async function onMessage(m: any) {
     await setSession(chatId, null);
     if (arg.startsWith('g_')) return joinByCode(chatId, member, arg.slice(2));
     if (arg.startsWith('bt_')) return battleByCode(chatId, member, arg.slice(3));
+    if (arg.startsWith('o_')) return orgStart(chatId, member, arg.slice(2));
     const about = await getSetting<{ text: string }>('about', { text: '' });
     return void send(chatId, `${about.text || `📚 <b>${ACADEMY}</b>`}\n\nBo‘limni tanlang 👇`, { reply_markup: await menu(isAdm) });
   }
@@ -1860,6 +1893,7 @@ async function onMessage(m: any) {
   if (raw === B_SIM || cmd === '/sinov') { await setSession(chatId, null); return showSim(chatId, member); }
   if (raw === B_TESTS || cmd === '/testlar') { await setSession(chatId, null); return showTests(chatId, member); }
   if (raw === B_GROUPS || cmd === '/guruhlar') { await setSession(chatId, null); return showGroups(chatId, member); }
+  if (cmd === '/jamoa') { await setSession(chatId, null); return orgCmd(chatId, member, arg); }
   if (raw === B_LESSON || cmd === '/dars') { await setSession(chatId, null); return showLessons(chatId, member); }
   if (raw === B_APP || cmd === '/ilova') { await setSession(chatId, null); return openApp(chatId); }
   if (raw === B_CONTESTS || cmd === '/tanlovlar') { await setSession(chatId, null); return showContests(chatId, member); }
@@ -1946,6 +1980,13 @@ async function onCallback(q: any) {
   if (!member) return startRegistration(chatId);
   if (member.status === 'blocked') return;
 
+  if (data.startsWith('oj:')) {
+    const [, oid, i] = data.split(':').map(Number);
+    const { data: o } = await admin.from('ka_orgs').select('join_code,departments').eq('id', oid).maybeSingle();
+    if (!o) return;
+    await tg('editMessageReplyMarkup', { chat_id: chatId, message_id: msgId, reply_markup: { inline_keyboard: [] } }).catch(() => null);
+    return orgStart(chatId, member, o.join_code, (o.departments || [])[i] || null);
+  }
   if (data.startsWith('lst:')) { const [, kind, page] = data.split(':'); return showFiles(chatId, member, kind as any, Number(page), msgId); }
   if (data.startsWith('crs:')) return onCourseCallback(chatId, member, data.slice(4), q);
   if (data.startsWith('bp:')) return showBooks(chatId, Number(data.slice(3)), q.message?.text ? msgId : undefined);
