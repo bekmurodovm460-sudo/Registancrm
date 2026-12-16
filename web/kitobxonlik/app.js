@@ -10,6 +10,7 @@ const { SUPABASE_URL, SUPABASE_KEY } = window.KA_CONFIG;
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'ka-academy-auth' } });
 
 const S = { me: null, view: 'dashboard', settings: {}, cache: {} };
+window.S = S; // inline onclick'lar (S.libTab=..., S.tourId=...) uchun
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = d => (d ? new Date(d).toLocaleString('uz-UZ', { dateStyle: 'short', timeStyle: 'short' }) : '—');
@@ -1811,17 +1812,8 @@ function sectionsPicker(sel = []) {
 // =========================================================
 // 🏛 Kutubxona: fond, kitob berish/qaytarish, hisobot
 // =========================================================
-S.libTab = 'loans';
+S.libTab = 'desk';
 let liveSub = null;
-VIEWS.library = async () => {
-  const tab = S.libTab;
-  const tabs = [['loans', '📤 Berish / qaytarish'], ['fond', '📚 Fond'], ['report', '📊 Hisobot']];
-  $('view').innerHTML = page('Kutubxona', 'Bosma fond, kitobxon formulyari, qarzdorlar va oylik hisobot', `<button class="btn btn-gold" onclick="issueLoan()">＋ Kitob berish</button>`) +
-    `<div class="seg mb-4">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="S.libTab='${k}';render()">${l}</button>`).join('')}</div><div id="lib-body"><div class="text-slate-400">⏳</div></div>`;
-  if (tab === 'loans') return libLoans();
-  if (tab === 'fond') return libFond();
-  return libReport();
-};
 async function libLoans() {
   const { data: loans } = await sb.from('ka_loans').select('*, book:ka_books(title,author), member:ka_members(full_name,phone,card_no)').order('returned_at', { ascending: true, nullsFirst: true }).order('due_at').limit(300);
   S.cache.loans = loans || [];
@@ -1847,7 +1839,7 @@ async function libLoans() {
     </tbody></table></div>`;
 }
 const stat = (icon, label, val, cls = '') => `<div class="card"><div class="text-xs font-bold text-slate-500">${icon} ${label}</div><div class="text-3xl font-black mt-1 ${cls}">${val}</div></div>`;
-window.issueLoan = async bookId => {
+window.issueLoan = async (bookId, memberId, invNo) => {
   const [{ data: books }, { data: members }] = await Promise.all([
     sb.from('ka_books').select('id,title,author,copies').order('title'),
     sb.from('ka_members').select('id,full_name,phone,card_no').order('full_name').limit(2000)
@@ -1857,13 +1849,13 @@ window.issueLoan = async bookId => {
     <div class="grid gap-3">
       <label class="f">Kitob *<input id="l-book" class="inp" list="l-books" placeholder="Nomini yozing…" value="${bookId ? esc(S.cache.lb.find(b => b.id === bookId)?.title || '') : ''}">
         <datalist id="l-books">${S.cache.lb.map(b => `<option value="${esc(b.title)}">${esc(b.author || '')}${b.copies ? ` · ${b.copies} nusxa` : ''}</option>`).join('')}</datalist></label>
-      <label class="f">Kitobxon (bot a’zosi) — ism, telefon yoki formulyar №<input id="l-mem" class="inp" list="l-mems" placeholder="Qidirish…">
+      <label class="f">Kitobxon (bot a’zosi) — ism, telefon yoki formulyar №<input id="l-mem" class="inp" list="l-mems" placeholder="Qidirish…" value="${memberId ? (m => m ? esc(`${m.full_name} · ${m.phone || ''}${m.card_no ? ' · ' + m.card_no : ''}`) : '')(S.cache.lm.find(x => x.id === memberId)) : ''}">
         <datalist id="l-mems">${S.cache.lm.map(m => `<option value="${esc(m.full_name)} · ${esc(m.phone || '')}${m.card_no ? ' · ' + esc(m.card_no) : ''}"></option>`).join('')}</datalist></label>
       <div class="text-xs text-slate-500 -mt-1">Bot a’zosi bo‘lmasa — quyiga ism va telefon yozing:</div>
       <div class="grid grid-cols-2 gap-2"><input id="l-name" class="inp" placeholder="F.I.Sh."><input id="l-phone" class="inp" placeholder="Telefon"></div>
       <div class="grid grid-cols-2 gap-2">
-        <label class="f">Inventar №<input id="l-inv" class="inp"></label>
-        <label class="f">Muddat (kun)<input id="l-days" type="number" class="inp" value="14" min="1" max="120"></label>
+        <label class="f">Inventar №<input id="l-inv" class="inp" value="${esc(invNo || '')}" placeholder="bo‘sh bo‘lsa — avtomatik"></label>
+        <label class="f">Muddat (kun)<input id="l-days" type="number" class="inp" value="${Number(S.settings.library?.loanDays) || 14}" min="1" max="120"></label>
       </div>
       <button class="btn btn-gold" onclick="saveLoan()">📤 Berish</button>
     </div>`);
@@ -1878,8 +1870,15 @@ window.saveLoan = async () => {
   if (!m && !name) return toast('Kitobxonni tanlang yoki ismini yozing', false);
   const days = Math.min(120, Math.max(1, Number($('l-days').value) || 14));
   if (m && !m.card_no) await sb.from('ka_members').update({ card_no: `F-${String(m.id).padStart(5, '0')}` }).eq('id', m.id);
-  const { error } = await sb.from('ka_loans').insert({ book_id: b.id, member_id: m?.id || null, reader_name: m ? null : name, reader_phone: m ? null : phone || null, inv_no: $('l-inv').value.trim() || null, due_at: new Date(Date.now() + days * 864e5).toISOString() });
-  if (chk(error, 'Kitob berildi')) { closeModal(); S.libTab = 'loans'; render(); }
+  // Inventar nusxasi: yozilgan inv. № yoki fonddagi birinchi bo'sh nusxa
+  const inv = $('l-inv').value.trim();
+  let cp = null;
+  if (inv) { const { data } = await sb.from('ka_copies').select('id,inv_no,book_id,status').eq('inv_no', inv).maybeSingle(); cp = data; if (cp && cp.status !== 'fond') return toast(`inv. ${inv} hozir fondda emas (${cp.status})`, false); }
+  else { const { data } = await sb.from('ka_copies').select('id,inv_no').eq('book_id', b.id).eq('status', 'fond').order('inv_no').limit(1); cp = data?.[0] || null; }
+  const { error } = await sb.from('ka_loans').insert({ book_id: b.id, member_id: m?.id || null, reader_name: m ? null : name, reader_phone: m ? null : phone || null, copy_id: cp?.id || null, inv_no: cp?.inv_no || inv || null, due_at: new Date(Date.now() + days * 864e5).toISOString() });
+  if (!chk(error, `Kitob berildi${cp ? ' · inv. ' + cp.inv_no : ''}`)) return;
+  if (m) await sb.from('ka_reservations').update({ status: 'done', closed_at: new Date().toISOString() }).eq('member_id', m.id).eq('book_id', b.id).in('status', ['new', 'ready']);
+  closeModal(); render();
 };
 window.returnLoan = async id => { const { error } = await sb.from('ka_loans').update({ returned_at: new Date().toISOString() }).eq('id', id); if (chk(error, 'Qaytarildi')) render(); };
 window.extendLoan = async id => { const l = S.cache.loans.find(x => x.id === id); const { error } = await sb.from('ka_loans').update({ due_at: new Date(Math.max(Date.now(), new Date(l.due_at).getTime()) + 7 * 864e5).toISOString(), reminded_at: null }).eq('id', id); if (chk(error, 'Muddat 7 kunga uzaytirildi')) render(); };
@@ -1893,6 +1892,7 @@ async function libFond() {
   const busy = {}; (open || []).forEach(l => { busy[l.book_id] = (busy[l.book_id] || 0) + 1; });
   const copies = (books || []).reduce((s, b) => s + (b.copies || 0), 0);
   $('lib-body').innerHTML = `
+    <div class="flex flex-wrap gap-2 justify-end mb-3"><button class="btn btn-gold" onclick="importBooks()">📥 Excel’dan import</button><button class="btn btn-soft" onclick="addCopies()">🏷 Kitob kirimi</button><button class="btn btn-soft" onclick="go('books');setTimeout(()=>editBook(),400)">＋ Yangi kitob</button></div>
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
       ${stat('📚', 'Nomlar', (books || []).length)}${stat('📗', 'Bosma nusxalar', copies)}
       ${stat('📤', 'Qo‘lda', Object.values(busy).reduce((a, b) => a + b, 0))}${stat('💻', 'Elektron (PDF/audio)', (books || []).filter(b => b.pdf_path || b.pdf_file_id || b.audio_path || b.audio_file_id).length)}
@@ -1910,18 +1910,31 @@ async function libFond() {
 window.setCopies = async (id, n) => { if (n < 0) return; const { error } = await sb.from('ka_books').update({ copies: n }).eq('id', id); if (chk(error)) render(); };
 
 async function libReport() {
-  const m = S.libMonth || new Date().toISOString().slice(0, 7);
-  const from = new Date(m + '-01T00:00:00'), to = new Date(from); to.setMonth(to.getMonth() + 1);
+  const m = S.libMonth || new Date().toISOString().slice(0, 7), yearly = S.libPeriod === 'year';
+  const from = yearly ? new Date(m.slice(0, 4) + '-01-01T00:00:00') : new Date(m + '-01T00:00:00'), to = new Date(from);
+  if (yearly) to.setFullYear(to.getFullYear() + 1); else to.setMonth(to.getMonth() + 1);
   const { data: r, error } = await sb.rpc('ka_library_report', { p_from: from.toISOString(), p_to: to.toISOString() });
   if (error) { $('lib-body').innerHTML = `<div class="card text-rose-600">${esc(error.message)}</div>`; return; }
   S.cache.libReport = { m, r };
   const secName = { milliy: '🇺🇿 Milliy harakat', yosh: '🏆 Yosh kitobxon', jadid: '📜 Jadidlar izidan', oila: '👨‍👩‍👧 Oila tanlovi', sertifikat: '🎓 Milliy sertifikat', attest: '👩‍🏫 Attestatsiya' };
   $('lib-body').innerHTML = `
-    <div class="flex gap-2 items-center mb-4"><input type="month" class="inp w-44" value="${m}" onchange="S.libMonth=this.value;render()"><button class="btn btn-soft" onclick="exportLibReport()">⬇️ Excel</button><button class="btn btn-soft" onclick="print()">🖨 Chop etish</button></div>
+    <div class="flex flex-wrap gap-2 items-center mb-4"><div class="seg"><button class="${yearly ? '' : 'on'}" onclick="S.libPeriod='month';render()">Oylik</button><button class="${yearly ? 'on' : ''}" onclick="S.libPeriod='year';render()">Yillik</button></div>
+      <input type="month" class="inp w-44" value="${m}" onchange="S.libMonth=this.value;render()"><button class="btn btn-soft" onclick="exportLibReport()">⬇️ Excel</button><button class="btn btn-gold" onclick="printLibReport()">🖨 Rasmiy hisobot</button></div>
+    <h3 class="font-black text-slate-500 text-xs uppercase tracking-widest mb-2">👣 Kitobxonlarga xizmat</h3>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+      ${stat('👣', 'Tashriflar', r.visits)}${stat('🎪', 'Tadbirlar', r.events)}${stat('👥', 'Tadbir qatnashchilari', r.events_audience)}${stat('📌', 'Bron so‘rovlari', r.reservations)}
+    </div>
+    <h3 class="font-black text-slate-500 text-xs uppercase tracking-widest mb-2">📚 Kitob berish va fond</h3>
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
       ${stat('📤', 'Berilgan kitoblar', r.issued)}${stat('📥', 'Qaytarilgan', r.returned)}${stat('👥', 'Kitobxonlar (bosma)', r.readers)}${stat('🔴', 'Qarzdorlar (hozir)', r.overdue, r.overdue ? 'text-rose-600' : '')}
       ${stat('🆕', 'Yangi a’zolar', r.new_members)}${stat('⚡', 'Faol a’zolar', r.active_members)}${stat('💻', 'Elektron yuklab olish', r.opens)}${stat('🎓', 'Yakunlangan kitoblar', r.completions)}
       ${stat('📚', 'Fond: nomlar', r.fund_titles)}${stat('📗', 'Fond: nusxalar', r.fund_copies)}${stat('💾', 'Elektron nomlar', r.e_titles)}${stat('👨‍👩‍👧', '1+3: ulangan ota-onalar', r.parents)}
+      ${stat('🏷', 'Kirim (nusxa)', r.acquired)}${stat('💰', 'Kirim summasi', Number(r.acquired_sum || 0).toLocaleString('uz-UZ'))}${stat('🗑', 'Hisobdan chiqarilgan', r.written_off)}${stat('❓', 'Yo‘qolgan (jami)', r.lost, r.lost ? 'text-rose-600' : '')}
+    </div>
+    <div class="grid lg:grid-cols-3 gap-4 mt-4">
+      <div class="card"><h3 class="font-black mb-3">👣 Tashriflar toifasi</h3>${Object.entries(VKIND).map(([k, [i, l]]) => { const n = Number(r.visits_by_kind?.[k] || 0), pc = r.visits ? Math.round(n * 100 / r.visits) : 0; return `<div class="text-sm py-1"><div class="flex justify-between"><span>${i} ${l}</span><b>${n}</b></div><div class="bar"><i style="width:${pc}%"></i></div></div>`; }).join('')}</div>
+      <div class="card"><h3 class="font-black mb-3">🎯 Tashrif maqsadi</h3>${Object.entries(VPURP).map(([k, l]) => { const n = Number(r.visits_by_purpose?.[k] || 0), pc = r.visits ? Math.round(n * 100 / r.visits) : 0; return `<div class="text-sm py-1"><div class="flex justify-between"><span>${l}</span><b>${n}</b></div><div class="bar"><i style="width:${pc}%"></i></div></div>`; }).join('')}</div>
+      <div class="card"><h3 class="font-black mb-3">🏅 Faol kitobxonlar</h3>${(r.top_readers || []).map((x, i) => `<div class="flex justify-between text-sm py-1 border-b border-slate-100"><span>${i + 1}. ${esc(x.name)}</span><b>${x.n}</b></div>`).join('') || '<div class="text-slate-400 text-sm">Ma’lumot yo‘q</div>'}</div>
     </div>
     <div class="grid lg:grid-cols-2 gap-4 mt-4">
       <div class="card"><h3 class="font-black mb-3">🔥 Eng ko‘p o‘qilganlar</h3>${(r.top_books || []).map((b, i) => `<div class="flex justify-between text-sm py-1 border-b border-slate-100"><span>${i + 1}. ${esc(b.title)}</span><b>${b.n}</b></div>`).join('') || '<div class="text-slate-400 text-sm">Ma’lumot yo‘q</div>'}</div>
@@ -1936,7 +1949,521 @@ window.exportLibReport = async () => {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.entries(L).map(([k, l]) => ({ "Ko‘rsatkich": l, Qiymat: r[k] }))), 'Hisobot');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((r.top_books || []).map(b => ({ Kitob: b.title, Soni: b.n }))), 'Top kitoblar');
   if (S.cache.loans?.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(S.cache.loans.map(l => ({ Kitob: l.book?.title, Kitobxon: l.member?.full_name || l.reader_name, Formulyar: l.member?.card_no || '', Berildi: fmtDay(l.issued_at), Muddat: fmtDay(l.due_at), Qaytdi: l.returned_at ? fmtDay(l.returned_at) : '' }))), 'Formulyar');
-  XLSX.writeFile(wb, `Kutubxona_hisoboti_${m}.xlsx`);
+  XLSX.writeFile(wb, `Kutubxona_hisoboti_${S.libPeriod === 'year' ? m.slice(0, 4) : m}.xlsx`);
+};
+window.printLibReport = () => {
+  const { m, r } = S.cache.libReport || {}; if (!r) return;
+  const lib = S.settings.library || {}, yearly = S.libPeriod === 'year';
+  const per = yearly ? `${m.slice(0, 4)}-yil` : new Date(m + '-01').toLocaleDateString('uz-UZ', { month: 'long', year: 'numeric' });
+  const row = (n, l, v) => `<tr><td>${n}</td><td>${l}</td><td class="v">${v ?? 0}</td></tr>`;
+  const kinds = o => Object.entries(o).map(([k, l]) => `${l}: <b>${(r.visits_by_kind || {})[k] || 0}</b>`).join(' · ');
+  printHtml('Kutubxona hisoboti', `<style>h1{font-size:15pt;text-align:center;margin:0}h2{font-size:11pt;text-align:center;font-weight:400;margin:2mm 0 6mm}table{width:100%;border-collapse:collapse;font-size:10pt}td,th{border:1px solid #888;padding:1.6mm 2.5mm}td.v{text-align:right;font-weight:800;width:30mm}th{background:#eee}.sec td{background:#f3f0ff;font-weight:800}.sign{margin-top:14mm;display:flex;justify-content:space-between;font-size:10pt}</style>
+    <h1>${esc(lib.name || 'Kutubxona')}</h1><h2>${esc(per)} faoliyati bo‘yicha statistik hisobot</h2>
+    <table><tr><th>№</th><th>Ko‘rsatkich</th><th>Soni</th></tr>
+    <tr class="sec"><td colspan="3">I. Kitobxonlarga xizmat ko‘rsatish</td></tr>
+    ${row(1, 'Tashriflar soni', r.visits)}${row(2, 'Shundan: ' + Object.entries(VKIND).map(([k, [, l]]) => `${l.toLowerCase()} — ${(r.visits_by_kind || {})[k] || 0}`).join(', '), '')}
+    ${row(3, 'Bosma kitob bergan kitobxonlar', r.readers)}${row(4, 'Yangi ro‘yxatga olingan kitobxonlar', r.new_members)}${row(5, 'Faol (botdan foydalangan) kitobxonlar', r.active_members)}
+    <tr class="sec"><td colspan="3">II. Kitob berish</td></tr>
+    ${row(6, 'Berilgan bosma kitoblar', r.issued)}${row(7, 'Qaytarilgan kitoblar', r.returned)}${row(8, 'Elektron (PDF/audio) foydalanish', r.opens)}${row(9, 'Muddati o‘tgan qarzdorlik (hisobot sanasida)', r.overdue)}${row(10, 'Bron so‘rovlari', r.reservations)}
+    <tr class="sec"><td colspan="3">III. Fond</td></tr>
+    ${row(11, 'Fond: nomlar', r.fund_titles)}${row(12, 'Fond: nusxalar', r.fund_copies)}${row(13, 'Kirim (nusxa)', r.acquired)}${row(14, 'Kirim summasi, so‘m', Number(r.acquired_sum || 0).toLocaleString('uz-UZ'))}${row(15, 'Hisobdan chiqarilgan', r.written_off)}${row(16, 'Elektron resurslar (nomlar)', r.e_titles)}
+    <tr class="sec"><td colspan="3">IV. Ommaviy tadbirlar</td></tr>
+    ${row(17, 'O‘tkazilgan tadbirlar', r.events)}${Object.entries(EKIND).filter(([k]) => (r.events_by_kind || {})[k]).map(([k, l], i) => row('17.' + (i + 1), l.replace(/^\S+ /, ''), r.events_by_kind[k])).join('')}${row(18, 'Tadbirlar qatnashchilari', r.events_audience)}
+    <tr class="sec"><td colspan="3">V. Kitobxonlikni targ‘ib qilish</td></tr>
+    ${row(19, 'Kitobni to‘liq o‘qib, test/taqriz topshirganlar', r.completions)}${row(20, '«1+3» loyihasiga ulangan ota-onalar', r.parents)}
+    </table>
+    <p style="font-size:9pt;margin-top:4mm"><b>Eng ko‘p o‘qilgan kitoblar:</b> ${(r.top_books || []).slice(0, 5).map(b => esc(b.title) + ' (' + b.n + ')').join(', ') || '—'}</p>
+    <div class="sign"><span>Kutubxona rahbari: ____________________</span><span>Sana: ${new Date().toLocaleDateString('uz-UZ')}</span></div>`);
+};
+
+// =========================================================
+// 🏛 Kutubxona tizimi: kafedra (bugun), inventar, bron, tadbirlar, formulyarlar
+// =========================================================
+const VKIND = { maktab: ['🎒', 'O‘quvchi'], talaba: ['🎓', 'Talaba'], kattalar: ['🧑', 'Kattalar'], bola: ['🧸', 'Maktabgacha'], boshqa: ['👤', 'Boshqa'] };
+const VPURP = { kitob: '📚 Kitob olish', oqish_zali: '🪑 O‘qish zali', tadbir: '🎪 Tadbir', internet: '💻 Internet/elektron', maslahat: '💬 Ma’lumot/maslahat' };
+const EKIND = { taqdimot: '📕 Kitob taqdimoti', uchrashuv: '🤝 Ijodkor bilan uchrashuv', davra: '🗣 Davra suhbati', kitobxonlik_soati: '⏰ Kitobxonlik soati', korgazma: '🖼 Kitob ko‘rgazmasi', tanlov: '🏆 Tanlov', boshqa: '✨ Boshqa' };
+const CSRC = { 'sotib olish': '🛒 Sotib olish', sovga: '🎁 Sovg‘a', homiylik: '🤝 Homiylik', almashinuv: '🔁 Almashinuv', boshqa: 'Boshqa' };
+const CST = { fond: ['📗 Fondda', 'bg-emerald-100 text-emerald-700'], berilgan: ['📤 Berilgan', 'bg-amber-100 text-amber-700'], yoqolgan: ['❓ Yo‘qolgan', 'bg-rose-100 text-rose-700'], chiqarilgan: ['🗑 Chiqarilgan', 'bg-slate-100 text-slate-500'] };
+const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const isoDay = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const cardNo = id => `F-${String(id).padStart(5, '0')}`;
+async function loadQr() {
+  if (window.qrcode) return;
+  await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+}
+const qrSvg = (text, cell = 3) => { const q = window.qrcode(0, 'M'); q.addData(String(text)); q.make(); return q.createSvgTag({ cellSize: cell, margin: 0, scalable: true }); };
+
+VIEWS.library = async () => {
+  const tab = S.libTab || 'desk';
+  const tabs = [['desk', '🏠 Kafedra'], ['loans', '📤 Berish / qaytarish'], ['res', '📌 Bron'], ['inv', '🏷 Inventar'], ['fond', '📚 Fond'], ['events', '🎪 Tadbirlar'], ['cards', '🪪 Formulyarlar'], ['report', '📊 Hisobot']];
+  $('view').innerHTML = page('Kutubxona', 'Kitob berish, inventar daftari, tashriflar, tadbirlar va hisobotlar — bir joyda',
+    `<button class="btn btn-soft" onclick="libInfo()">⚙️ Kutubxona ma’lumoti</button><button class="btn btn-gold" onclick="issueLoan()">＋ Kitob berish</button>`) +
+    `<div class="seg mb-4">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="S.libTab='${k}';render()">${l}${k === 'res' ? '<span id="res-badge"></span>' : ''}</button>`).join('')}</div><div id="lib-body"><div class="text-slate-400">⏳</div></div>`;
+  sb.from('ka_reservations').select('id', { count: 'exact', head: true }).eq('status', 'new').then(({ count }) => { const b = $('res-badge'); if (b && count) b.innerHTML = ` <span class="badge bg-rose-500 text-white">${count}</span>`; });
+  return ({ desk: libDesk, loans: libLoans, res: libRes, inv: libInv, fond: libFond, events: libEvents, cards: libCards, report: libReport }[tab] || libDesk)();
+};
+
+// ---------- 🏠 Kafedra: bugungi ish stoli ----------
+async function libDesk() {
+  const t0 = today0().toISOString(), day = isoDay();
+  const [{ data: vis }, { count: issued }, { count: returned }, { data: over }, { data: res }, { data: evs }] = await Promise.all([
+    sb.from('ka_visits').select('kind,purpose,cnt').eq('day', day),
+    sb.from('ka_loans').select('id', { count: 'exact', head: true }).gte('issued_at', t0),
+    sb.from('ka_loans').select('id', { count: 'exact', head: true }).gte('returned_at', t0),
+    sb.from('ka_loans').select('id,due_at,member_id,reader_name,book:ka_books(title),member:ka_members(full_name,card_no)').is('returned_at', null).lt('due_at', new Date().toISOString()).order('due_at').limit(6),
+    sb.from('ka_reservations').select('id,status,created_at,book:ka_books(title,shelf),member:ka_members(full_name,card_no,phone)').in('status', ['new', 'ready']).order('id').limit(8),
+    sb.from('ka_events').select('id,title,kind,held_at,audience').gte('held_at', t0).order('held_at').limit(3)
+  ]);
+  const V = vis || [], vt = V.reduce((s, v) => s + v.cnt, 0);
+  const byK = k => V.filter(v => v.kind === k).reduce((s, v) => s + v.cnt, 0);
+  const lib = S.settings.library || {};
+  const dname = new Date().toLocaleDateString('uz-UZ', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('lib-body').innerHTML = `
+    <div class="lib-hero mb-4">
+      <div class="flex flex-wrap items-start justify-between gap-4 relative z-10">
+        <div><div class="text-xs font-black tracking-[.2em] text-amber-200 uppercase">${esc(dname)}</div>
+          <div class="font-serif text-3xl font-black mt-1">${esc(lib.name || 'Kutubxona kafedrasi')}</div>
+          <div class="text-sm text-indigo-100 mt-1">${lib.hours ? '🕘 ' + esc(lib.hours) : 'Bugungi ish — bir qarashda'}</div></div>
+        <div class="grid grid-cols-4 gap-2 text-center">
+          ${[['👣', vt, 'tashrif'], ['📤', issued || 0, 'berildi'], ['📥', returned || 0, 'qaytdi'], ['🔴', (over || []).length, 'qarzdor']].map(([i, n, l]) => `<div class="hero-num"><div class="text-2xl font-black">${n}</div><div class="text-[11px] text-indigo-100">${i} ${l}</div></div>`).join('')}
+        </div>
+      </div>
+      <div class="desk-search relative z-10 mt-5">
+        <span class="text-xl">🔎</span>
+        <input id="desk-q" placeholder="Formulyar № (F-00012), inventar №, ISBN, kitob nomi yoki telefon…" autocomplete="off" onkeydown="if(event.key==='Enter')deskFind(this.value)">
+        <button class="btn btn-gold" onclick="deskFind($('desk-q').value)">Topish</button>
+        <button class="btn btn-soft" title="Kamera orqali QR / shtrix-kod" onclick="deskScan()">📷 Skaner</button>
+      </div>
+      <div id="desk-ctx" class="relative z-10"></div>
+    </div>
+    <div id="desk-res" class="mb-4"></div>
+    <div class="grid lg:grid-cols-3 gap-4">
+      <div class="card lg:col-span-2">
+        <div class="flex items-center justify-between mb-3"><h3 class="font-black">👣 Tashrif hisobi — bir bosishda</h3><span class="text-xs text-slate-500">bugun: <b>${vt}</b></span></div>
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          ${Object.entries(VKIND).map(([k, [ic, l]]) => `<button class="visit-btn" onclick="addVisit('${k}')"><span class="text-3xl">${ic}</span><b>${l}</b><span class="visit-n">${byK(k)}</span></button>`).join('')}
+        </div>
+        <div class="flex flex-wrap gap-2 mt-3 items-center text-xs"><span class="text-slate-500">Maqsad:</span>
+          ${Object.entries(VPURP).map(([k, l]) => `<label class="chip"><input type="radio" name="vp" value="${k}" ${k === (S.vPurp || 'kitob') ? 'checked' : ''} onchange="S.vPurp=this.value" hidden>${l}</label>`).join('')}
+          <button class="btn btn-soft btn-sm ml-auto" onclick="groupVisit()">👥 Guruh (sinf) tashrifi</button></div>
+      </div>
+      <div class="card">
+        <h3 class="font-black mb-3">⚡ Tezkor amallar</h3>
+        <div class="grid grid-cols-2 gap-2">
+          <button class="quick-act" onclick="issueLoan()"><span>📤</span>Kitob berish</button>
+          <button class="quick-act" onclick="quickReturn()"><span>📥</span>Qaytarish</button>
+          <button class="quick-act" onclick="newReader()"><span>🪪</span>Yangi formulyar</button>
+          <button class="quick-act" onclick="addCopies()"><span>🏷</span>Kitob kirim</button>
+          <button class="quick-act" onclick="editEvent()"><span>🎪</span>Tadbir yozish</button>
+          <button class="quick-act" onclick="S.libTab='report';render()"><span>📊</span>Hisobot</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="flex items-center justify-between mb-2"><h3 class="font-black">📌 Bron so‘rovlari</h3><a class="text-xs text-indigo-600 font-bold cursor-pointer" onclick="S.libTab='res';render()">Barchasi ›</a></div>
+        ${(res || []).map(r => `<div class="flex items-center gap-2 py-2 border-b border-slate-100"><div class="flex-1 min-w-0"><div class="font-bold text-sm truncate">${esc(r.book?.title)}</div><div class="text-[11px] text-slate-500">${esc(r.member?.full_name)} · ${esc(r.member?.card_no || '')}${r.book?.shelf ? ' · 🗄 ' + esc(r.book.shelf) : ''}</div></div>
+          ${r.status === 'new' ? `<button class="btn btn-green btn-sm" onclick="resAct(${r.id},'ready')">✅ Tayyor</button>` : `<span class="badge bg-sky-100 text-sky-700">kutmoqda</span>`}</div>`).join('') || '<div class="text-sm text-slate-400 py-3">Yangi bron yo‘q. Kitobxonlar botdagi «🏛 Kutubxona → 🔎 Qidirish» orqali bron qiladi.</div>'}
+      </div>
+      <div class="card">
+        <div class="flex items-center justify-between mb-2"><h3 class="font-black">🔴 Muddati o‘tganlar</h3><a class="text-xs text-indigo-600 font-bold cursor-pointer" onclick="S.libTab='loans';render()">Barchasi ›</a></div>
+        ${(over || []).map(l => `<div class="flex items-center gap-2 py-2 border-b border-slate-100"><div class="flex-1 min-w-0"><div class="font-bold text-sm truncate">${esc(l.book?.title)}</div><div class="text-[11px] text-slate-500">${esc(l.member?.full_name || l.reader_name)} · <span class="text-rose-600 font-bold">${Math.ceil((Date.now() - new Date(l.due_at)) / 864e5)} kun</span></div></div>
+          ${l.member_id ? `<button class="btn btn-soft btn-sm" title="Botda eslatish" onclick="remindLoan(${l.id})">🔔</button>` : ''}</div>`).join('') || '<div class="text-sm text-emerald-600 py-3">🎉 Qarzdor yo‘q!</div>'}
+      </div>
+      <div class="card">
+        <div class="flex items-center justify-between mb-2"><h3 class="font-black">🎪 Bugungi tadbirlar</h3><button class="btn btn-soft btn-sm" onclick="editEvent()">＋</button></div>
+        ${(evs || []).map(e => `<div class="py-2 border-b border-slate-100"><div class="font-bold text-sm">${esc(e.title)}</div><div class="text-[11px] text-slate-500">${EKIND[e.kind] || ''} · ${fmt(e.held_at)} · 👥 ${e.audience}</div></div>`).join('') || '<div class="text-sm text-slate-400 py-3">Bugun tadbir yozilmagan.</div>'}
+      </div>
+    </div>`;
+  if (S.desk?.member) deskShowMember(S.desk.member.id);
+  setTimeout(() => $('desk-q')?.focus(), 50);
+}
+
+window.addVisit = async (kind, cnt = 1) => {
+  const { error } = await sb.from('ka_visits').insert({ kind, cnt, purpose: S.vPurp || 'kitob', day: isoDay() });
+  if (chk(error, `${VKIND[kind][0]} +${cnt} tashrif`)) { if (S.libTab === 'desk' || !S.libTab) libDesk(); }
+};
+window.groupVisit = () => modal(`<h2 class="font-serif text-2xl font-black mb-4">👥 Guruh tashrifi</h2>
+  <div class="grid gap-3"><label class="f">Toifa<select id="gv-kind" class="inp">${Object.entries(VKIND).map(([k, [i, l]]) => `<option value="${k}">${i} ${l}</option>`).join('')}</select></label>
+  <label class="f">Soni<input id="gv-n" type="number" min="1" max="1000" value="25" class="inp"></label>
+  <label class="f">Maqsad<select id="gv-p" class="inp">${Object.entries(VPURP).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+  <button class="btn btn-gold" onclick="S.vPurp=$('gv-p').value;closeModal();addVisit($('gv-kind').value, Math.max(1, Math.min(1000, Number($('gv-n').value)||1)))">Saqlash</button></div>`);
+
+// ---------- Aqlli qidiruv: formulyar / inventar / ISBN / nom ----------
+window.deskFind = async raw => {
+  const q = String(raw || '').trim();
+  if (!q) return;
+  const box = $('desk-res'); box.innerHTML = '<div class="card text-slate-400">⏳ Qidirilmoqda…</div>';
+  const term = q.replace(/[%,()]/g, ' ');
+  // 1) Formulyar raqami
+  if (/^F-?\d+$/i.test(q)) {
+    const no = cardNo(q.replace(/\D/g, ''));
+    const { data: m } = await sb.from('ka_members').select('id').or(`card_no.eq.${no},id.eq.${Number(q.replace(/\D/g, ''))}`).limit(1).maybeSingle();
+    if (m) { box.innerHTML = ''; return deskShowMember(m.id); }
+  }
+  // 2) Inventar raqami
+  const { data: cp } = await sb.from('ka_copies').select('id,inv_no,status,book_id,book:ka_books(id,title,author,shelf)').eq('inv_no', q).maybeSingle();
+  if (cp) return deskShowCopy(cp);
+  // 3) ISBN
+  const digits = q.replace(/[^0-9Xx]/g, '');
+  let books = [];
+  if (digits.length >= 10) {
+    const { data } = await sb.from('ka_books').select('id,title,author,isbn,shelf,copies').or(`isbn.eq.${q},isbn.eq.${digits}`).limit(5);
+    books = data || [];
+  }
+  // 4) Telefon / ism → kitobxon
+  const [{ data: mem }, { data: bk }] = await Promise.all([
+    sb.from('ka_members').select('id,full_name,phone,card_no,age,grade').or(`full_name.ilike.%${term}%,phone.ilike.%${term.replace(/\D/g, '') || term}%`).limit(6),
+    books.length ? { data: [] } : sb.from('ka_books').select('id,title,author,isbn,shelf,copies').or(`title.ilike.%${term}%,author.ilike.%${term}%`).limit(8)
+  ]);
+  books = books.concat(bk || []);
+  if ((mem || []).length === 1 && !books.length) { box.innerHTML = ''; return deskShowMember(mem[0].id); }
+  if (!(mem || []).length && !books.length) { box.innerHTML = `<div class="card text-slate-500">«${esc(q)}» bo‘yicha hech narsa topilmadi. <button class="btn btn-soft btn-sm ml-2" onclick="newReader('${esc(q)}')">🪪 Yangi kitobxon</button></div>`; return; }
+  box.innerHTML = `<div class="grid lg:grid-cols-2 gap-4">
+    ${(mem || []).length ? `<div class="card"><h3 class="font-black mb-2">👤 Kitobxonlar</h3>${mem.map(m => `<div class="flex items-center gap-3 py-2 border-b border-slate-100 cursor-pointer hover:bg-indigo-50 rounded-xl px-2" onclick="$('desk-res').innerHTML='';deskShowMember(${m.id})">
+      <div class="avatar">${esc((m.full_name || '?').split(' ').map(x => x[0]).slice(0, 2).join(''))}</div><div class="flex-1"><b>${esc(m.full_name)}</b><div class="text-[11px] text-slate-500">${esc(m.card_no || '—')} · ${esc(m.phone || '')}</div></div><span class="text-indigo-500">›</span></div>`).join('')}</div>` : ''}
+    ${books.length ? `<div class="card"><h3 class="font-black mb-2">📚 Kitoblar</h3>${books.map(b => `<div class="flex items-center gap-3 py-2 border-b border-slate-100"><div class="flex-1"><b>${esc(b.title)}</b><div class="text-[11px] text-slate-500">${esc(b.author || '')}${b.shelf ? ' · 🗄 ' + esc(b.shelf) : ''} · ${b.copies || 0} nusxa</div></div>
+      <button class="btn btn-soft btn-sm" onclick="deskIssueBook(${b.id})">📤 Berish</button><button class="btn btn-soft btn-sm" onclick="addCopies(${b.id})">🏷</button></div>`).join('')}</div>` : ''}
+  </div>`;
+};
+
+async function deskShowMember(id) {
+  const [{ data: m }, { data: loans }, { data: res }] = await Promise.all([
+    sb.from('ka_members').select('id,full_name,phone,card_no,age,grade,school,city,chat_id,created_at').eq('id', id).single(),
+    sb.from('ka_loans').select('id,issued_at,due_at,returned_at,inv_no,book:ka_books(title)').eq('member_id', id).order('id', { ascending: false }).limit(50),
+    sb.from('ka_reservations').select('id,status,book_id,book:ka_books(title)').eq('member_id', id).in('status', ['new', 'ready'])
+  ]);
+  if (!m) return;
+  if (!m.card_no) { m.card_no = cardNo(m.id); await sb.from('ka_members').update({ card_no: m.card_no }).eq('id', m.id); }
+  S.desk = { member: m };
+  const open = (loans || []).filter(l => !l.returned_at), now = Date.now();
+  $('desk-ctx').innerHTML = `<div class="desk-reader mt-4">
+    <div class="flex flex-wrap items-center gap-4">
+      <div class="avatar avatar-lg">${esc((m.full_name || '?').split(' ').map(x => x[0]).slice(0, 2).join(''))}</div>
+      <div class="flex-1 min-w-[180px]"><div class="text-xs font-bold text-indigo-500">🪪 FORMULYAR ${esc(m.card_no)}</div><div class="text-xl font-black">${esc(m.full_name)}</div>
+        <div class="text-xs text-slate-500">${esc(m.phone || '')}${m.grade ? ` · ${m.grade}-sinf` : m.age ? ` · ${m.age} yosh` : ''}${m.school ? ' · ' + esc(m.school) : ''}${m.chat_id ? ' · ✈️ botda' : ''}</div></div>
+      <div class="text-center px-3"><div class="text-2xl font-black">${(loans || []).length}</div><div class="text-[11px] text-slate-500">jami olgan</div></div>
+      <div class="text-center px-3"><div class="text-2xl font-black ${open.some(l => new Date(l.due_at) < now) ? 'text-rose-600' : ''}">${open.length}</div><div class="text-[11px] text-slate-500">qo‘lida</div></div>
+      <div class="flex gap-2"><button class="btn btn-gold" onclick="issueLoan(null, ${m.id})">📤 Kitob berish</button><button class="btn btn-soft" onclick="addVisit('${m.grade ? 'maktab' : 'kattalar'}')">👣 Tashrif</button><button class="btn btn-soft" onclick="printCards([${m.id}])">🖨 Karta</button><button class="btn btn-soft" onclick="S.desk=null;$('desk-ctx').innerHTML=''">✕</button></div>
+    </div>
+    ${open.length ? `<div class="mt-3 grid sm:grid-cols-2 gap-2">${open.map(l => { const late = new Date(l.due_at) < now; return `<div class="desk-loan ${late ? 'late' : ''}"><div class="flex-1 min-w-0"><b class="truncate block">${esc(l.book?.title)}</b><span class="text-[11px]">${l.inv_no ? 'inv. ' + esc(l.inv_no) + ' · ' : ''}${late ? `🔴 ${Math.ceil((now - new Date(l.due_at)) / 864e5)} kun kechikdi` : `${fmtDay(l.due_at)} gacha`}</span></div>
+      <button class="btn btn-green btn-sm" onclick="deskReturn(${l.id})">📥 Qaytdi</button><button class="btn btn-soft btn-sm" title="+7 kun" onclick="deskExtend(${l.id}, '${l.due_at}')">⏩</button></div>`; }).join('')}</div>` : ''}
+    ${(res || []).length ? `<div class="mt-3 text-sm">📌 Bron: ${res.map(r => `<span class="badge bg-sky-100 text-sky-700 mr-1">${esc(r.book?.title)}</span><button class="btn btn-soft btn-sm mr-2" onclick="deskIssueBook(${r.book_id}, ${r.id})">📤 Berish</button>`).join('')}</div>` : ''}
+    <div class="text-[11px] text-slate-500 mt-3">💡 Endi kitobning inventar raqamini yoki ISBN’ini yozing/skanerlang — kitob shu kitobxonga beriladi.</div>
+  </div>`;
+}
+async function deskShowCopy(cp) {
+  const box = $('desk-res');
+  if (cp.status === 'berilgan') {
+    const { data: l } = await sb.from('ka_loans').select('id,due_at,member_id,reader_name,member:ka_members(full_name,card_no)').eq('copy_id', cp.id).is('returned_at', null).maybeSingle();
+    if (l) {
+      box.innerHTML = `<div class="card flex flex-wrap items-center gap-3"><div class="text-3xl">📥</div><div class="flex-1"><b>${esc(cp.book?.title)}</b> · inv. ${esc(cp.inv_no)}<div class="text-xs text-slate-500">Kimda: ${esc(l.member?.full_name || l.reader_name)} ${esc(l.member?.card_no || '')} · muddat ${fmtDay(l.due_at)}</div></div>
+        <button class="btn btn-green" onclick="deskReturn(${l.id})">📥 Qaytarib olish</button></div>`;
+      return;
+    }
+  }
+  if (cp.status !== 'fond' && cp.status !== 'berilgan') { box.innerHTML = `<div class="card">${esc(cp.book?.title)} · inv. ${esc(cp.inv_no)} — <span class="badge ${CST[cp.status][1]}">${CST[cp.status][0]}</span></div>`; return; }
+  if (S.desk?.member) return deskIssue(cp.book_id, cp);
+  box.innerHTML = `<div class="card flex flex-wrap items-center gap-3"><div class="text-3xl">📗</div><div class="flex-1"><b>${esc(cp.book?.title)}</b> · inv. ${esc(cp.inv_no)}<div class="text-xs text-slate-500">Fondda${cp.book?.shelf ? ' · 🗄 ' + esc(cp.book.shelf) : ''}</div></div>
+    <button class="btn btn-gold" onclick="issueLoan(${cp.book_id}, null, '${esc(cp.inv_no)}')">📤 Berish</button></div>`;
+}
+window.deskIssueBook = async (bookId, resId) => {
+  if (!S.desk?.member) return issueLoan(bookId);
+  const { data: cps } = await sb.from('ka_copies').select('id,inv_no').eq('book_id', bookId).eq('status', 'fond').order('inv_no').limit(1);
+  return deskIssue(bookId, cps?.[0] || null, resId);
+};
+async function deskIssue(bookId, cp, resId) {
+  const m = S.desk.member;
+  const days = Number(S.settings.library?.loanDays) || 14;
+  const { error } = await sb.from('ka_loans').insert({ book_id: bookId, member_id: m.id, copy_id: cp?.id || null, inv_no: cp?.inv_no || null, due_at: new Date(Date.now() + days * 864e5).toISOString() });
+  if (!chk(error, `📤 Berildi: ${days} kunga`)) return;
+  if (resId) await sb.from('ka_reservations').update({ status: 'done', closed_at: new Date().toISOString() }).eq('id', resId);
+  else await sb.from('ka_reservations').update({ status: 'done', closed_at: new Date().toISOString() }).eq('member_id', m.id).eq('book_id', bookId).in('status', ['new', 'ready']);
+  $('desk-res').innerHTML = ''; $('desk-q').value = '';
+  deskShowMember(m.id);
+}
+window.deskReturn = async id => {
+  const { error } = await sb.from('ka_loans').update({ returned_at: new Date().toISOString() }).eq('id', id);
+  if (!chk(error, '📥 Qaytarib olindi')) return;
+  $('desk-res').innerHTML = '';
+  if (S.desk?.member) deskShowMember(S.desk.member.id);
+};
+window.deskExtend = async (id, due) => {
+  const { error } = await sb.from('ka_loans').update({ due_at: new Date(Math.max(Date.now(), new Date(due).getTime()) + 7 * 864e5).toISOString(), reminded_at: null }).eq('id', id);
+  if (chk(error, 'Muddat +7 kun')) deskShowMember(S.desk.member.id);
+};
+window.quickReturn = () => modal(`<h2 class="font-serif text-2xl font-black mb-2">📥 Kitobni qaytarish</h2><p class="text-sm text-slate-500 mb-4">Inventar raqamini yozing yoki kitobxon formulyarini toping.</p>
+  <div class="flex gap-2"><input id="qr-inv" class="inp" placeholder="Inventar № yoki F-00012" onkeydown="if(event.key==='Enter'){closeModal();deskFind(this.value)}"><button class="btn btn-gold" onclick="closeModal();deskFind($('qr-inv').value)">Topish</button></div>`) || setTimeout(() => $('qr-inv')?.focus(), 50);
+
+// ---------- 📷 Kamera skaneri (QR + shtrix-kod) ----------
+window.deskScan = async () => {
+  if (!('BarcodeDetector' in window)) return toast('Bu brauzer kamerani skaner qilolmaydi — Chrome (Android) yoki USB-skanerdan foydalaning. USB-skaner qidiruv maydoniga avtomatik yozadi.', false);
+  modal(`<h2 class="font-serif text-2xl font-black mb-3">📷 Skaner</h2><div class="relative rounded-2xl overflow-hidden bg-black"><video id="scan-v" playsinline muted class="w-full"></video><div class="scan-frame"></div></div><p class="text-xs text-slate-500 mt-2">Formulyar kartasidagi QR, kitob yorlig‘idagi QR yoki ISBN shtrix-kodini kameraga tuting.</p>`);
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); } catch (e) { closeModal(); return toast('Kameraga ruxsat berilmadi', false); }
+  const v = $('scan-v'); v.srcObject = stream; await v.play();
+  const det = new BarcodeDetector({ formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39'] });
+  const stop = () => stream.getTracks().forEach(t => t.stop());
+  const loop = async () => {
+    if ($('modal').classList.contains('hidden') || !$('scan-v')) return stop();
+    try {
+      const r = await det.detect(v);
+      if (r.length) { stop(); closeModal(); navigator.vibrate?.(80); const val = r[0].rawValue; $('desk-q').value = val; return deskFind(val); }
+    } catch (e) { /* */ }
+    requestAnimationFrame(loop);
+  };
+  loop();
+};
+
+// ---------- 📌 Bron ----------
+async function libRes() {
+  const { data } = await sb.from('ka_reservations').select('*, book:ka_books(id,title,author,shelf,copies), member:ka_members(full_name,card_no,phone)').order('id', { ascending: false }).limit(200);
+  const R = data || [];
+  const ST = { new: ['🆕 Yangi', 'bg-rose-100 text-rose-700'], ready: ['✅ Tayyor — kutmoqda', 'bg-sky-100 text-sky-700'], done: ['📤 Berildi', 'bg-emerald-100 text-emerald-700'], cancelled: ['✖ Bekor', 'bg-slate-100 text-slate-500'] };
+  $('lib-body').innerHTML = `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">${stat('🆕', 'Yangi', R.filter(r => r.status === 'new').length, 'text-rose-600')}${stat('✅', 'Tayyor', R.filter(r => r.status === 'ready').length)}${stat('📤', 'Berildi', R.filter(r => r.status === 'done').length)}${stat('📌', 'Jami', R.length)}</div>
+    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>Kitob</th><th>Kitobxon</th><th>Sana</th><th>Holat</th><th></th></tr></thead><tbody>
+    ${R.map(r => `<tr><td><b>${esc(r.book?.title)}</b><div class="text-[11px] text-slate-500">${esc(r.book?.author || '')}${r.book?.shelf ? ' · 🗄 ' + esc(r.book.shelf) : ''}</div></td>
+      <td>${esc(r.member?.full_name)}<div class="text-[11px] text-slate-500">${esc(r.member?.card_no || '')} · ${esc(r.member?.phone || '')}</div></td><td class="text-xs">${fmt(r.created_at)}</td>
+      <td><span class="badge ${ST[r.status][1]}">${ST[r.status][0]}</span></td>
+      <td class="whitespace-nowrap text-right">${r.status === 'new' ? `<button class="btn btn-green btn-sm" onclick="resAct(${r.id},'ready')">✅ Tayyor (botga xabar)</button>` : ''}
+        ${['new', 'ready'].includes(r.status) ? `<button class="btn btn-soft btn-sm" onclick="S.libTab='desk';S.desk={member:{id:${r.member_id}}};render()">📤 Berish</button><button class="btn btn-soft btn-sm" onclick="resAct(${r.id},'cancelled')">✖</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="text-center text-slate-400 py-8">Hali bron yo‘q. Kitobxonlar botda kitob qidirib «📌 Band qilish» tugmasini bosadi.</td></tr>'}
+    </tbody></table></div>`;
+}
+window.resAct = async (id, status) => {
+  const r = await fn('res_status', { id, status });
+  if (!r.ok) return toast(r.error, false);
+  toast(status === 'ready' ? '✅ Kitobxonga botda xabar yuborildi' : 'Bekor qilindi');
+  render();
+};
+
+// ---------- 🏷 Inventar daftari ----------
+async function libInv() {
+  const f = S.invF || {};
+  let q = sb.from('ka_copies').select('*, book:ka_books(title,author,udk,bbk)').order('id', { ascending: false }).limit(500);
+  if (f.st) q = q.eq('status', f.st);
+  const [{ data }, { data: stc }] = await Promise.all([q, sb.from('ka_copies').select('status,price')]);
+  let C = data || [];
+  if (f.q) { const t = f.q.toLowerCase(); C = C.filter(c => c.inv_no.toLowerCase().includes(t) || (c.book?.title || '').toLowerCase().includes(t)); }
+  const all = stc || [], cnt = s => all.filter(c => c.status === s).length;
+  const sum = all.filter(c => ['fond', 'berilgan'].includes(c.status)).reduce((s, c) => s + Number(c.price || 0), 0);
+  S.cache.copies = C;
+  $('lib-body').innerHTML = `
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-4">${stat('🏷', 'Inventardagi nusxalar', cnt('fond') + cnt('berilgan'))}${stat('📗', 'Fondda', cnt('fond'))}${stat('📤', 'Berilgan', cnt('berilgan'))}${stat('❓', 'Yo‘qolgan', cnt('yoqolgan'), cnt('yoqolgan') ? 'text-rose-600' : '')}${stat('💰', 'Fond qiymati', sum.toLocaleString('uz-UZ') + ' so‘m')}</div>
+    <div class="card mb-4 flex flex-wrap gap-2 items-center">
+      <input class="inp w-64" placeholder="🔎 Inv. № yoki nom" value="${esc(f.q || '')}" onchange="S.invF={...S.invF,q:this.value};render()">
+      <select class="inp w-44" onchange="S.invF={...S.invF,st:this.value};render()"><option value="">Barcha holat</option>${Object.entries(CST).map(([k, [l]]) => `<option value="${k}" ${f.st === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <div class="ml-auto flex gap-2 flex-wrap"><button class="btn btn-gold" onclick="addCopies()">＋ Kirim (nusxa qo‘shish)</button><button class="btn btn-soft" onclick="printLabels()">🖨 Yorliqlar (QR)</button><button class="btn btn-soft" onclick="exportInv()">⬇️ Inventar daftari (Excel)</button></div>
+    </div>
+    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th><input type="checkbox" onchange="document.querySelectorAll('.cp-sel').forEach(x=>x.checked=this.checked)"></th><th>Inv. №</th><th>Kitob</th><th>Kirim</th><th>Manba · akt</th><th>Narx</th><th>Holat</th><th></th></tr></thead><tbody>
+    ${C.map(c => `<tr><td><input type="checkbox" class="cp-sel" value="${c.id}"></td><td class="font-mono font-black">${esc(c.inv_no)}</td><td><b>${esc(c.book?.title)}</b><div class="text-[11px] text-slate-500">${esc(c.book?.author || '')}</div></td>
+      <td class="text-xs">${fmtDay(c.acquired_at)}</td><td class="text-xs">${CSRC[c.source] || esc(c.source)}${c.act_no ? ' · №' + esc(c.act_no) : ''}</td><td class="text-xs">${c.price ? Number(c.price).toLocaleString('uz-UZ') : '—'}</td>
+      <td><span class="badge ${CST[c.status][1]}">${CST[c.status][0]}</span>${c.written_off_at ? `<div class="text-[10px] text-slate-400">${fmtDay(c.written_off_at)}</div>` : ''}</td>
+      <td class="whitespace-nowrap">${c.status === 'fond' ? `<button class="btn btn-soft btn-sm" onclick="copyStatus(${c.id},'yoqolgan')" title="Yo‘qolgan">❓</button><button class="btn btn-soft btn-sm" onclick="copyStatus(${c.id},'chiqarilgan')" title="Hisobdan chiqarish">🗑</button>` : c.status === 'yoqolgan' || c.status === 'chiqarilgan' ? `<button class="btn btn-soft btn-sm" onclick="copyStatus(${c.id},'fond')" title="Fondga qaytarish">↩️</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="text-center text-slate-400 py-8">Inventar bo‘sh. «＋ Kirim» bilan kitob nusxalarini kiriting — inventar raqamlari avtomatik beriladi.</td></tr>'}
+    </tbody></table></div>`;
+}
+window.addCopies = async bookId => {
+  const [{ data: books }, { data: next }] = await Promise.all([sb.from('ka_books').select('id,title,author').order('title'), sb.rpc('ka_next_inv')]);
+  S.cache.lb = books || [];
+  modal(`<h2 class="font-serif text-2xl font-black mb-1">🏷 Kitob kirimi</h2><p class="text-sm text-slate-500 mb-4">Har bir nusxaga inventar raqami beriladi va yorliq (QR) chop etiladi.</p>
+    <div class="grid gap-3">
+      <label class="f">Kitob *<input id="ac-book" class="inp" list="ac-books" placeholder="Nomini yozing…" value="${bookId ? esc(S.cache.lb.find(b => b.id === bookId)?.title || '') : ''}"><datalist id="ac-books">${S.cache.lb.map(b => `<option value="${esc(b.title)}">${esc(b.author || '')}</option>`).join('')}</datalist></label>
+      <div class="text-[11px] text-slate-500 -mt-2">Kitob ro‘yxatda bo‘lmasa — avval «Kitoblar» bo‘limida qo‘shing yoki «Fond → Excel’dan import».</div>
+      <div class="grid grid-cols-3 gap-2"><label class="f">Nusxa soni<input id="ac-n" type="number" min="1" max="200" value="1" class="inp"></label><label class="f">Birinchi inv. №<input id="ac-from" class="inp" value="${next || 1}"></label><label class="f">Narxi (1 dona)<input id="ac-price" type="number" min="0" class="inp" placeholder="so‘m"></label></div>
+      <div class="grid grid-cols-3 gap-2"><label class="f">Manba<select id="ac-src" class="inp">${Object.entries(CSRC).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label><label class="f">Akt / yuk xati №<input id="ac-act" class="inp"></label><label class="f">Sana<input id="ac-date" type="date" class="inp" value="${isoDay()}"></label></div>
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="ac-print" checked> Saqlangach yorliqlarni chop etish</label>
+      <button class="btn btn-gold" onclick="saveCopies()">💾 Inventarga kiritish</button>
+    </div>`);
+};
+window.saveCopies = async () => {
+  const b = S.cache.lb.find(x => x.title === $('ac-book').value.trim());
+  if (!b) return toast('Kitobni ro‘yxatdan tanlang', false);
+  const n = Math.max(1, Math.min(200, Number($('ac-n').value) || 1)), from = $('ac-from').value.trim();
+  const num = /^\d+$/.test(from);
+  const rows = Array.from({ length: n }, (_, i) => ({ book_id: b.id, inv_no: num ? String(Number(from) + i) : (n > 1 ? `${from}-${i + 1}` : from), source: $('ac-src').value, act_no: $('ac-act').value.trim() || null, price: Number($('ac-price').value) || null, acquired_at: $('ac-date').value || isoDay() }));
+  const { data, error } = await sb.from('ka_copies').insert(rows).select('id');
+  if (!chk(error, `🏷 ${n} ta nusxa inventarga kiritildi`)) return;
+  closeModal();
+  if ($('ac-print')?.checked !== false) printLabels((data || []).map(x => x.id));
+  render();
+};
+window.copyStatus = async (id, status) => {
+  if (status !== 'fond' && !confirm(status === 'yoqolgan' ? 'Nusxa yo‘qolgan deb belgilansinmi?' : 'Nusxa hisobdan chiqarilsinmi (eskirgan/yaroqsiz)?')) return;
+  const { error } = await sb.from('ka_copies').update({ status, written_off_at: status === 'chiqarilgan' ? isoDay() : null }).eq('id', id);
+  if (chk(error, 'Saqlandi')) render();
+};
+window.printLabels = async ids => {
+  ids = ids || [...document.querySelectorAll('.cp-sel:checked')].map(x => Number(x.value));
+  if (!ids.length) return toast('Yorliq uchun nusxalarni belgilang', false);
+  await loadQr();
+  const { data } = await sb.from('ka_copies').select('inv_no,book:ka_books(title,author,shelf,udk,bbk)').in('id', ids).order('inv_no');
+  const lib = S.settings.library?.name || 'Kitobxonlik Akademiyasi';
+  printHtml('Yorliqlar', `<div class="labels">${(data || []).map(c => `<div class="label">${qrSvg(c.inv_no, 2)}<div><div class="lt">${esc(lib)}</div><b>${esc(c.book?.title || '')}</b><div>${esc(c.book?.author || '')}</div><div class="inv">inv. № ${esc(c.inv_no)}</div><div class="sm">${esc([c.book?.bbk, c.book?.udk, c.book?.shelf].filter(Boolean).join(' · '))}</div></div></div>`).join('')}</div>`);
+};
+window.exportInv = async () => {
+  await loadXlsx();
+  const { data } = await sb.from('ka_copies').select('*, book:ka_books(title,author,publisher,pub_year,isbn,udk,bbk)').order('id');
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((data || []).map((c, i) => ({ '№': i + 1, 'Kirim sanasi': fmtDay(c.acquired_at), 'Inv. №': c.inv_no, 'Muallif': c.book?.author || '', 'Nomi': c.book?.title || '', 'Nashriyot, yil': [c.book?.publisher, c.book?.pub_year].filter(Boolean).join(', '), ISBN: c.book?.isbn || '', 'UDK': c.book?.udk || '', 'BBK': c.book?.bbk || '', 'Manba': CSRC[c.source] || c.source, 'Akt №': c.act_no || '', 'Narxi': c.price || '', 'Holat': CST[c.status][0], 'Chiqarilgan': c.written_off_at ? fmtDay(c.written_off_at) : '' }))), 'Inventar daftari');
+  XLSX.writeFile(wb, `Inventar_daftari_${isoDay()}.xlsx`);
+};
+
+// ---------- 📚 Fond: Excel'dan import ----------
+window.importBooks = () => modal(`<h2 class="font-serif text-2xl font-black mb-1">📥 Excel’dan fond importi</h2>
+  <p class="text-sm text-slate-500 mb-3">Ustunlar (1-qator sarlavha): <b>Nomi</b>, Muallif, ISBN, UDK, BBK, Nashriyot, Yil, Javon, Nusxa, Inv (birinchi inv. №), Narx, Bo‘lim. Faqat «Nomi» majburiy.</p>
+  <div class="flex gap-2 mb-3"><input type="file" id="imp-f" accept=".xlsx,.xls,.csv" class="inp"><button class="btn btn-soft" onclick="importTemplate()">⬇️ Namuna</button></div>
+  <div id="imp-prev" class="text-sm text-slate-500"></div>
+  <button class="btn btn-gold mt-3 hidden" id="imp-go" onclick="importRun()">📥 Import qilish</button>`) || setTimeout(() => { const f = $('imp-f'); if (f) f.onchange = importParse; }, 30);
+window.importTemplate = async () => {
+  await loadXlsx();
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([{ Nomi: 'O‘tkan kunlar', Muallif: 'Abdulla Qodiriy', ISBN: '978-9943-00-000-0', UDK: '821.512.133', BBK: '84(5O‘)', Nashriyot: 'Sharq', Yil: 2021, Javon: 'A-3', Nusxa: 3, Inv: '', Narx: 45000, 'Bo‘lim': 'yosh:15-19' }]), 'Fond');
+  XLSX.writeFile(wb, 'Fond_namuna.xlsx');
+};
+async function importParse(e) {
+  await loadXlsx();
+  const f = e.target.files[0]; if (!f) return;
+  const wb = XLSX.read(await f.arrayBuffer());
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+  const k = (r, ...names) => { for (const n of names) for (const key of Object.keys(r)) if (key.toLowerCase().replace(/[^a-zа-я]/gi, '').startsWith(n)) return String(r[key]).trim(); return ''; };
+  S.cache.imp = rows.map(r => ({ title: k(r, 'nom', 'title', 'назв'), author: k(r, 'muall', 'author', 'автор'), isbn: k(r, 'isbn'), udk: k(r, 'udk', 'удк'), bbk: k(r, 'bbk', 'ббк'), publisher: k(r, 'nashr', 'publ', 'изд'), pub_year: Number(k(r, 'yil', 'year', 'год')) || null, shelf: k(r, 'javon', 'shelf', 'полк'), copies: Number(k(r, 'nusx', 'cop', 'экз')) || 0, inv: k(r, 'inv'), price: Number(k(r, 'narx', 'price', 'цен')) || null, sec: k(r, 'bol', 'bo', 'sect') })).filter(r => r.title);
+  $('imp-prev').innerHTML = `<b>${S.cache.imp.length}</b> ta kitob topildi, jami <b>${S.cache.imp.reduce((s, r) => s + r.copies, 0)}</b> nusxa.<div class="max-h-48 overflow-auto mt-2 text-xs">${S.cache.imp.slice(0, 30).map(r => `<div>• ${esc(r.title)}${r.author ? ' — ' + esc(r.author) : ''} ${r.copies ? `(${r.copies})` : ''}</div>`).join('')}</div>`;
+  $('imp-go').classList.remove('hidden');
+}
+window.importRun = async () => {
+  const L = S.cache.imp || []; if (!L.length) return;
+  $('imp-go').disabled = true;
+  const { data: ex } = await sb.from('ka_books').select('id,title,author');
+  const key = (t, a) => `${(t || '').toLowerCase().trim()}|${(a || '').toLowerCase().trim()}`;
+  const map = new Map((ex || []).map(b => [key(b.title, b.author), b.id]));
+  let next = Number((await sb.rpc('ka_next_inv')).data) || 1, added = 0, cps = 0;
+  for (const r of L) {
+    let id = map.get(key(r.title, r.author));
+    if (!id) {
+      const { data, error } = await sb.from('ka_books').insert({ title: r.title, author: r.author || null, isbn: r.isbn || null, udk: r.udk || null, bbk: r.bbk || null, publisher: r.publisher || null, pub_year: r.pub_year, shelf: r.shelf || null, sections: r.sec ? r.sec.split(/[,;]\s*/).filter(Boolean) : [], active: true }).select('id').single();
+      if (error) { toast(`${r.title}: ${error.message}`, false); continue; }
+      id = data.id; map.set(key(r.title, r.author), id); added++;
+    }
+    if (r.copies > 0) {
+      let start = /^\d+$/.test(r.inv) ? Number(r.inv) : next;
+      const rows = Array.from({ length: Math.min(200, r.copies) }, (_, i) => ({ book_id: id, inv_no: String(start + i), price: r.price, source: 'sotib olish' }));
+      const { error } = await sb.from('ka_copies').insert(rows);
+      if (error) toast(`${r.title}: ${error.message}`, false); else { cps += rows.length; next = Math.max(next, start + rows.length); }
+    }
+    $('imp-prev').innerHTML = `⏳ ${added} ta yangi kitob, ${cps} ta nusxa…`;
+  }
+  closeModal(); toast(`📥 Import: ${added} ta yangi kitob, ${cps} ta nusxa inventarga kiritildi`); render();
+};
+
+// ---------- 🎪 Tadbirlar jurnali ----------
+async function libEvents() {
+  const { data } = await sb.from('ka_events').select('*').order('held_at', { ascending: false }).limit(200);
+  const E = data || [];
+  S.cache.events = E;
+  const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+  const thisM = E.filter(e => new Date(e.held_at) >= m0);
+  const pub = p => sb.storage.from('ka-covers').getPublicUrl(p).data.publicUrl;
+  $('lib-body').innerHTML = `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">${stat('🎪', 'Shu oy tadbirlar', thisM.length)}${stat('👥', 'Shu oy qatnashchilar', thisM.reduce((s, e) => s + e.audience, 0))}${stat('📅', 'Jami tadbirlar', E.length)}${stat('👥', 'Jami qamrov', E.reduce((s, e) => s + e.audience, 0))}</div>
+    <div class="flex justify-end mb-3"><button class="btn btn-gold" onclick="editEvent()">＋ Tadbir yozish</button></div>
+    <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+    ${E.map(e => `<div class="card event-card">${e.photo_paths?.length ? `<div class="event-ph" style="background-image:url('${esc(pub(e.photo_paths[0]))}')">${e.photo_paths.length > 1 ? `<span>📷 ${e.photo_paths.length}</span>` : ''}</div>` : `<div class="event-ph event-ph-empty">${(EKIND[e.kind] || '✨').split(' ')[0]}</div>`}
+      <div class="text-[11px] font-bold text-indigo-500 mt-3">${EKIND[e.kind] || ''}</div><div class="font-black text-lg leading-tight">${esc(e.title)}</div>
+      <div class="text-xs text-slate-500 mt-1">📅 ${fmt(e.held_at)}${e.place ? ' · 📍 ' + esc(e.place) : ''}</div>
+      <div class="flex items-center justify-between mt-3"><span class="badge bg-amber-100 text-amber-700">👥 ${e.audience} qatnashchi</span><div><button class="btn btn-soft btn-sm" onclick="editEvent(${e.id})">✏️</button><button class="btn btn-soft btn-sm" onclick="delEvent(${e.id})">🗑</button></div></div></div>`).join('') || '<div class="card text-slate-400 md:col-span-2 xl:col-span-3 text-center py-10">Hali tadbir yozilmagan. Kitob taqdimoti, uchrashuv, davra suhbati — barchasini shu yerga yozing, oylik hisobotga avtomatik tushadi.</div>'}
+    </div>`;
+}
+window.editEvent = id => {
+  const e = (S.cache.events || []).find(x => x.id === id) || {};
+  const dt = e.held_at ? new Date(new Date(e.held_at).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  modal(`<h2 class="font-serif text-2xl font-black mb-4">🎪 ${id ? 'Tadbirni tahrirlash' : 'Yangi tadbir'}</h2>
+    <div class="grid gap-3">
+      <label class="f">Nomi *<input id="ev-t" class="inp" value="${esc(e.title || '')}" placeholder="«O‘tkan kunlar» romani muhokamasi"></label>
+      <div class="grid grid-cols-2 gap-2"><label class="f">Turi<select id="ev-k" class="inp">${Object.entries(EKIND).map(([k, l]) => `<option value="${k}" ${e.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="f">Sana va vaqt<input id="ev-d" type="datetime-local" class="inp" value="${dt}"></label></div>
+      <div class="grid grid-cols-2 gap-2"><label class="f">Joy<input id="ev-p" class="inp" value="${esc(e.place || '')}" placeholder="O‘qish zali"></label><label class="f">Qatnashchilar soni<input id="ev-a" type="number" min="0" class="inp" value="${e.audience ?? ''}"></label></div>
+      <label class="f">Hamkor (maktab, tashkilot)<input id="ev-pt" class="inp" value="${esc(e.partner || '')}"></label>
+      <label class="f">Qisqacha mazmuni<textarea id="ev-ds" class="inp" rows="3">${esc(e.description || '')}</textarea></label>
+      <label class="f">Rasmlar (fotohisobot)<input id="ev-ph" type="file" accept="image/*" multiple class="inp"></label>
+      ${e.photo_paths?.length ? `<div class="text-xs text-slate-500">Mavjud rasmlar: ${e.photo_paths.length} ta (yangilari qo‘shiladi)</div>` : ''}
+      <button class="btn btn-gold" id="ev-save" onclick="saveEvent(${id || 0})">💾 Saqlash</button>
+    </div>`);
+};
+window.saveEvent = async id => {
+  const title = $('ev-t').value.trim(); if (!title) return toast('Nomini yozing', false);
+  $('ev-save').disabled = true;
+  const old = (S.cache.events || []).find(x => x.id === id);
+  const photos = [...(old?.photo_paths || [])];
+  try { for (const f of [...$('ev-ph').files].slice(0, 10)) photos.push(await upload('ka-covers', f, 'events')); } catch (err) { $('ev-save').disabled = false; return toast('Rasm yuklanmadi: ' + err.message, false); }
+  const row = { title, kind: $('ev-k').value, held_at: new Date($('ev-d').value).toISOString(), place: $('ev-p').value.trim() || null, audience: Number($('ev-a').value) || 0, partner: $('ev-pt').value.trim() || null, description: $('ev-ds').value.trim() || null, photo_paths: photos };
+  const { error } = id ? await sb.from('ka_events').update(row).eq('id', id) : await sb.from('ka_events').insert(row);
+  if (chk(error, 'Tadbir saqlandi')) { closeModal(); render(); } else $('ev-save').disabled = false;
+};
+window.delEvent = async id => { if (!confirm('Tadbir o‘chirilsinmi?')) return; const { error } = await sb.from('ka_events').delete().eq('id', id); if (chk(error, 'O‘chirildi')) render(); };
+
+// ---------- 🪪 Formulyarlar ----------
+async function libCards() {
+  const q = S.cardQ || '';
+  let qb = sb.from('ka_members').select('id,full_name,phone,card_no,age,grade,school,created_at,chat_id').order('id', { ascending: false }).limit(300);
+  if (q) qb = qb.or(`full_name.ilike.%${q.replace(/[%,()]/g, ' ')}%,card_no.ilike.%${q.replace(/[%,()]/g, ' ')}%,phone.ilike.%${q.replace(/[%,()]/g, ' ')}%`);
+  const [{ data }, { data: open }] = await Promise.all([qb, sb.from('ka_loans').select('member_id,due_at').is('returned_at', null).not('member_id', 'is', null)]);
+  const M = data || [], oh = {}, late = {};
+  (open || []).forEach(l => { oh[l.member_id] = (oh[l.member_id] || 0) + 1; if (new Date(l.due_at) < new Date()) late[l.member_id] = 1; });
+  $('lib-body').innerHTML = `
+    <div class="card mb-4 flex flex-wrap gap-2 items-center"><input class="inp w-72" placeholder="🔎 Ism, telefon yoki F-00012" value="${esc(q)}" onchange="S.cardQ=this.value;render()">
+      <div class="ml-auto flex gap-2"><button class="btn btn-gold" onclick="newReader()">＋ Yangi kitobxon</button><button class="btn btn-soft" onclick="printCards([...document.querySelectorAll('.mc-sel:checked')].map(x=>Number(x.value)))">🖨 Kartalarni chop etish</button></div></div>
+    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th><input type="checkbox" onchange="document.querySelectorAll('.mc-sel').forEach(x=>x.checked=this.checked)"></th><th>Formulyar</th><th>Kitobxon</th><th>Toifa</th><th>Qo‘lida</th><th></th></tr></thead><tbody>
+    ${M.map(m => `<tr><td><input type="checkbox" class="mc-sel" value="${m.id}"></td><td class="font-mono font-black">${esc(m.card_no || '—')}</td>
+      <td><b>${esc(m.full_name)}</b><div class="text-[11px] text-slate-500">${esc(m.phone || '')}${m.chat_id ? ' · ✈️ bot' : ''}</div></td><td class="text-xs">${m.grade ? `${m.grade}-sinf` : m.age ? `${m.age} yosh` : '—'}${m.school ? '<div class="text-[11px] text-slate-500">' + esc(m.school) + '</div>' : ''}</td>
+      <td>${oh[m.id] ? `<span class="badge ${late[m.id] ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}">${oh[m.id]}</span>` : '—'}</td>
+      <td class="whitespace-nowrap"><button class="btn btn-soft btn-sm" onclick="S.libTab='desk';S.desk={member:{id:${m.id}}};render()">🏠 Kafedra</button><button class="btn btn-soft btn-sm" onclick="printCards([${m.id}])">🖨</button></td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+window.newReader = (pref = '') => modal(`<h2 class="font-serif text-2xl font-black mb-1">🪪 Yangi kitobxon formulyari</h2><p class="text-sm text-slate-500 mb-4">Botda ro‘yxatdan o‘tmagan kitobxon uchun. Keyin botga kirsa — telefon orqali bog‘lanadi.</p>
+  <div class="grid gap-3"><label class="f">F.I.Sh. *<input id="nr-n" class="inp" value="${/\d/.test(pref) ? '' : esc(pref)}"></label>
+  <div class="grid grid-cols-2 gap-2"><label class="f">Telefon *<input id="nr-p" class="inp" value="${/\d/.test(pref) ? esc(pref) : ''}" placeholder="+998"></label><label class="f">Yosh<input id="nr-a" type="number" min="3" max="100" class="inp"></label></div>
+  <div class="grid grid-cols-2 gap-2"><label class="f">Sinf (o‘quvchi bo‘lsa)<input id="nr-g" type="number" min="1" max="11" class="inp"></label><label class="f">Maktab / ish joyi<input id="nr-s" class="inp"></label></div>
+  <button class="btn btn-gold" onclick="saveReader()">💾 Formulyar ochish</button></div>`);
+window.saveReader = async () => {
+  const r = await fn('reader_create', { full_name: $('nr-n').value.trim(), phone: $('nr-p').value.trim(), age: Number($('nr-a').value) || null, grade: Number($('nr-g').value) || null, school: $('nr-s').value.trim() || null });
+  if (!r.ok) return toast(r.error, false);
+  closeModal(); toast(`🪪 Formulyar ochildi: ${r.card_no}`);
+  S.libTab = 'desk'; S.desk = { member: { id: r.id } }; render();
+};
+window.printCards = async ids => {
+  if (!ids?.length) return toast('Kartalar uchun kitobxonlarni belgilang', false);
+  await loadQr();
+  const { data } = await sb.from('ka_members').select('id,full_name,card_no,grade,age,school,created_at').in('id', ids);
+  for (const m of data || []) if (!m.card_no) { m.card_no = cardNo(m.id); await sb.from('ka_members').update({ card_no: m.card_no }).eq('id', m.id); }
+  const lib = S.settings.library || {};
+  printHtml('Formulyar kartalari', `<div class="cards">${(data || []).map(m => `<div class="rcard"><div class="rc-top"><div class="rc-lib">📚 ${esc(lib.name || 'Kitobxonlik Akademiyasi')}</div><div class="rc-t">KITOBXON FORMULYARI</div></div>
+    <div class="rc-body"><div class="rc-qr">${qrSvg(m.card_no, 3)}</div><div><div class="rc-no">${esc(m.card_no)}</div><div class="rc-name">${esc(m.full_name)}</div><div class="rc-sm">${m.grade ? m.grade + '-sinf' : m.age ? m.age + ' yosh' : ''}${m.school ? ' · ' + esc(m.school) : ''}</div><div class="rc-sm">Berilgan: ${fmtDay(m.created_at)}</div></div></div>
+    <div class="rc-foot">${esc([lib.address, lib.phone].filter(Boolean).join(' · ') || 'Kitob — eng yaqin do‘st')}</div></div>`).join('')}</div>`);
+};
+function printHtml(title, body) {
+  const w = window.open('', '_blank'); if (!w) return toast('Brauzer yangi oynani blokladi', false);
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+    body{font-family:Inter,Arial,sans-serif;margin:10mm;color:#1e1b3a} svg{display:block}
+    .labels{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm}.label{border:1px dashed #999;border-radius:3mm;padding:3mm;display:flex;gap:3mm;align-items:center;font-size:9pt;break-inside:avoid}.label svg{width:22mm;height:22mm;flex:none}.label .lt{font-size:7pt;color:#6b6889;text-transform:uppercase;letter-spacing:.05em}.label .inv{font-weight:900;font-size:11pt;margin-top:1mm}.label .sm{font-size:7pt;color:#555}
+    .cards{display:grid;grid-template-columns:repeat(2,86mm);gap:6mm}.rcard{width:86mm;height:54mm;border-radius:4mm;overflow:hidden;border:1px solid #ddd;display:flex;flex-direction:column;break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .rc-top{background:linear-gradient(135deg,#4c1d95,#7c3aed 60%,#f97316);color:#fff;padding:3mm 4mm}.rc-lib{font-size:7pt;opacity:.9}.rc-t{font-weight:900;letter-spacing:.12em;font-size:9pt}
+    .rc-body{flex:1;display:flex;gap:4mm;align-items:center;padding:3mm 4mm}.rc-qr svg{width:24mm;height:24mm}.rc-no{font-family:monospace;font-weight:900;font-size:14pt;color:#4c1d95}.rc-name{font-weight:800;font-size:11pt;margin-top:1mm}.rc-sm{font-size:7.5pt;color:#555;margin-top:.5mm}
+    .rc-foot{background:#f5f3ff;font-size:7pt;color:#6b6889;padding:1.5mm 4mm}
+    @media print{body{margin:6mm}}</style></head><body>${body}<script>setTimeout(()=>print(),400)<\/script></body></html>`);
+  w.document.close();
+}
+
+// ---------- ⚙️ Kutubxona ma'lumoti ----------
+window.libInfo = () => {
+  const l = S.settings.library || {};
+  modal(`<h2 class="font-serif text-2xl font-black mb-4">⚙️ Kutubxona ma’lumoti</h2><div class="grid gap-3">
+    <label class="f">Nomi<input id="li-n" class="inp" value="${esc(l.name || '')}" placeholder="O‘zbekiston Milliy kutubxonasi Navoiy filiali"></label>
+    <label class="f">Manzil<input id="li-a" class="inp" value="${esc(l.address || '')}"></label>
+    <div class="grid grid-cols-2 gap-2"><label class="f">Ish vaqti<input id="li-h" class="inp" value="${esc(l.hours || '')}" placeholder="Du–Sha 9:00–18:00"></label><label class="f">Telefon<input id="li-p" class="inp" value="${esc(l.phone || '')}"></label></div>
+    <label class="f">Kitob berish muddati (kun)<input id="li-d" type="number" min="1" max="120" class="inp" value="${l.loanDays || 14}"></label>
+    <div class="text-xs text-slate-500">Bu ma’lumot botdagi «🏛 Kutubxona» bo‘limida, formulyar kartalari va yorliqlarda chiqadi.</div>
+    <button class="btn btn-gold" onclick="saveLibInfo()">💾 Saqlash</button></div>`);
+};
+window.saveLibInfo = async () => {
+  const err = await putSetting('library', { name: $('li-n').value.trim(), address: $('li-a').value.trim(), hours: $('li-h').value.trim(), phone: $('li-p').value.trim(), loanDays: Math.max(1, Math.min(120, Number($('li-d').value) || 14)) });
+  if (chk(err, 'Saqlandi')) { closeModal(); render(); }
 };
 
 // =========================================================

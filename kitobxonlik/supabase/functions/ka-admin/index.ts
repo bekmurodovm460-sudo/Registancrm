@@ -13,7 +13,7 @@ import { battleDeadlines, battleFinish, fcFinish, fcStart, loanReminders, pledge
 
 const ROLES: Record<string, string[]> = {
   setup: ['admin'], status: ['admin'], tour_start: ['admin', 'moderator'], tour_announce: ['admin', 'moderator'], battle_close: ['admin', 'moderator'],
-  fc_start: ['admin', 'moderator'], fc_finish: ['admin', 'moderator'], fc_announce: ['admin', 'moderator'], fc_pay: ['admin', 'kassir'], loan_remind: ['admin', 'moderator', 'kassir'], fc_fund: ['admin', 'moderator', 'kassir'], admins: ['admin'], admin_code_rotate: ['admin'], admin_remove: ['admin'], broadcast: ['admin'], resend_cert: ['admin', 'moderator'],
+  fc_start: ['admin', 'moderator'], fc_finish: ['admin', 'moderator'], fc_announce: ['admin', 'moderator'], fc_pay: ['admin', 'kassir'], loan_remind: ['admin', 'moderator', 'kassir'], res_status: ['admin', 'moderator', 'kassir'], reader_create: ['admin', 'moderator', 'kassir'], fc_fund: ['admin', 'moderator', 'kassir'], admins: ['admin'], admin_code_rotate: ['admin'], admin_remove: ['admin'], broadcast: ['admin'], resend_cert: ['admin', 'moderator'],
   media: ['admin', 'moderator', 'kassir'], grade_review: ['admin', 'moderator'], contest_publish: ['admin', 'moderator'],
   payment_decide: ['admin', 'kassir'],
   video_announce: ['admin', 'moderator'], sim_create: ['admin', 'moderator'], sim_announce: ['admin', 'moderator'], sim_start: ['admin', 'moderator'], sim_open: ['admin', 'moderator'],
@@ -301,6 +301,38 @@ Deno.serve(async req => {
         await send(chat, `📕 <b>Kutubxonadan eslatma</b>\n«${esc((l!.book as any)?.title)}» kitobini ${over ? 'qaytarish muddati o‘tdi' : `${fmtDate(l!.due_at)} gacha qaytarish kerak`}. Rahmat! 🙏`);
         await admin.from('ka_loans').update({ reminded_at: new Date().toISOString() }).eq('id', l!.id);
         return json({ ok: true });
+      }
+      case 'res_status': {
+        const st = String(body.status);
+        if (!['ready', 'cancelled'].includes(st)) return json({ ok: false, error: 'Holat noto‘g‘ri' });
+        const { data: r } = await admin.from('ka_reservations').update({ status: st, ...(st === 'ready' ? { ready_at: new Date().toISOString() } : { closed_at: new Date().toISOString() }) })
+          .eq('id', Number(body.id)).in('status', ['new', 'ready']).select('id,book:ka_books(title,shelf),member:ka_members(chat_id)').maybeSingle();
+        if (!r) return json({ ok: false, error: 'Bron topilmadi' });
+        const chat = (r.member as any)?.chat_id;
+        const lib = await getSetting<{ name?: string; address?: string; hours?: string }>('library', {});
+        if (chat) await send(chat, st === 'ready'
+          ? `📌 <b>Kitobingiz tayyor!</b>\n\n📖 «${esc((r.book as any)?.title)}» siz uchun ajratib qo‘yildi.\n🏛 ${esc(lib.name || 'Kutubxona')}${lib.address ? `\n📍 ${esc(lib.address)}` : ''}${lib.hours ? `\n🕘 ${esc(lib.hours)}` : ''}\n\n3 kun ichida olib keting. Formulyaringizni (🏛 Kutubxona bo‘limida) ko‘rsating.`
+          : `📌 «${esc((r.book as any)?.title)}» kitobi bo‘yicha broningiz bekor qilindi.`).catch(() => {});
+        return json({ ok: true, notified: !!chat });
+      }
+      case 'reader_create': {
+        const name = String(body.full_name || '').trim().slice(0, 120), phone = String(body.phone || '').trim().slice(0, 30);
+        if (name.length < 3) return json({ ok: false, error: 'F.I.Sh. ni to‘liq yozing' });
+        if (phone.replace(/\D/g, '').length < 9) return json({ ok: false, error: 'Telefon raqamini yozing' });
+        const tail = phone.replace(/\D/g, '').slice(-9);
+        const { data: same } = await admin.from('ka_members').select('id,full_name,card_no,phone').not('phone', 'is', null).limit(10000);
+        const dup = (same || []).find(m => String(m.phone).replace(/\D/g, '').slice(-9) === tail);
+        if (dup) {
+          const card = dup.card_no || `F-${String(dup.id).padStart(5, '0')}`;
+          if (!dup.card_no) await admin.from('ka_members').update({ card_no: card }).eq('id', dup.id);
+          return json({ ok: true, id: dup.id, card_no: card, existed: true });
+        }
+        const age = Number(body.age) || null, grade = Number(body.grade) || null;
+        const { data: m, error } = await admin.from('ka_members').insert({ full_name: name, phone, age: age && age >= 5 && age <= 120 ? age : null, grade: grade && grade >= 1 && grade <= 11 ? grade : null, school: body.school ? String(body.school).slice(0, 120) : null, note: 'Kutubxonada ochilgan formulyar' }).select('id').single();
+        if (error) return json({ ok: false, error: error.message });
+        const card = `F-${String(m.id).padStart(5, '0')}`;
+        await admin.from('ka_members').update({ card_no: card }).eq('id', m.id);
+        return json({ ok: true, id: m.id, card_no: card });
       }
       case 'media': {
         // Faqat bazada mavjud fayllar (taqriz ovozi yoki to'lov cheki) — bot tokeni brauzerga chiqmaydi

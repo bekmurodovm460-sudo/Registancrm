@@ -100,6 +100,16 @@ async function startRegistration(chatId: number, extra: Record<string, any> = {}
 }
 
 async function finishRegistration(chatId: number, m: any, s: Session, phone: string) {
+  // Kutubxonada oldindan formulyar ochilgan bo'lsa (telefon bo'yicha) — o'sha yozuvni botga bog'laymiz
+  const tail = String(phone).replace(/\D/g, '').slice(-9);
+  if (tail.length === 9) {
+    const { data: offline } = await admin.from('ka_members').select('id,phone').is('tg_user_id', null).not('phone', 'is', null).limit(10000);
+    const hit = (offline || []).find(x => String(x.phone).replace(/\D/g, '').slice(-9) === tail);
+    if (hit) {
+      const { data: had } = await admin.from('ka_members').select('id').eq('tg_user_id', m.from.id).maybeSingle();
+      if (!had) await admin.from('ka_members').update({ tg_user_id: m.from.id }).eq('id', hit.id).is('tg_user_id', null);
+    }
+  }
   const { data: mem, error } = await admin.from('ka_members').upsert({
     tg_user_id: m.from.id, chat_id: chatId, tg_username: m.from.username || null,
     full_name: s.data.name, age: s.data.age || null, birth_year: s.data.birthYear || null, grade: s.data.grade || null, city: s.data.city || null, phone
@@ -1397,12 +1407,16 @@ async function showLibrary(chatId: number, member: any) {
   const lib = await getSetting<LibInfo>('library', { name: '', address: '', hours: '', phone: '' });
   const { data: loans } = await admin.from('ka_loans').select('id,issued_at,due_at,returned_at,book:ka_books(title)').eq('member_id', member.id).order('id', { ascending: false }).limit(30);
   const onHand = (loans || []).filter(l => !l.returned_at);
+  if (!member.card_no) { member.card_no = `F-${String(member.id).padStart(5, '0')}`; await admin.from('ka_members').update({ card_no: member.card_no }).eq('id', member.id); }
+  const { data: resv } = await admin.from('ka_reservations').select('id,status,book:ka_books(title)').eq('member_id', member.id).in('status', ['new', 'ready']);
   const now = Date.now();
   const text = `🏛 <b>${esc(lib.name || 'Kutubxona')}</b>${lib.address ? `\n📍 ${esc(lib.address)}` : ''}${lib.hours ? `\n🕘 ${esc(lib.hours)}` : ''}${lib.phone ? `\n☎️ ${esc(lib.phone)}` : ''}\n\n` +
     `🪪 <b>Kitobxon formulyari</b>${member.card_no ? ` № <b>${esc(member.card_no)}</b>` : ''}\n👤 ${esc(member.full_name)}\n📚 Jami olingan: <b>${(loans || []).length}</b> · qo‘lingizda: <b>${onHand.length}</b>` +
     (onHand.length ? '\n\n' + onHand.map(l => `${new Date(l.due_at).getTime() < now ? '🔴' : '🟢'} «${esc((l.book as any)?.title)}» — ${fmtDate(l.due_at).slice(0, 10)} gacha`).join('\n') : '') +
-    `\n\n<i>Bosma kitobni kutubxonachi beradi; qaytarish muddatini bot eslatib turadi.</i>`;
-  await send(chatId, text, { reply_markup: { inline_keyboard: [[{ text: '🔎 Fonddan kitob qidirish', callback_data: 'ls' }], [{ text: '🗂 Elektron katalog', callback_data: 'cg' }]] } });
+    ((resv || []).length ? '\n\n📌 <b>Bronlarim</b>\n' + resv!.map(r => `${r.status === 'ready' ? '✅ tayyor — olib keting' : '⏳ tayyorlanmoqda'}: «${esc((r.book as any)?.title)}»`).join('\n') : '') +
+    `\n\n<i>Kutubxonada formulyar raqamingizni ayting — kitob bir zumda beriladi. Qaytarish muddatini bot eslatib turadi.</i>`;
+  await send(chatId, text, { reply_markup: { inline_keyboard: [[{ text: '🔎 Fonddan qidirish va band qilish', callback_data: 'ls' }], [{ text: '🗂 Elektron katalog', callback_data: 'cg' }],
+    ...(resv || []).map(r => [{ text: `✖ Bronni bekor qilish: ${(r.book as any)?.title || ''}`.slice(0, 60), callback_data: `rc:${r.id}` }])] } });
 }
 async function libSearch(chatId: number, q: string) {
   const term = q.replace(/[%,()]/g, ' ').trim().slice(0, 60);
@@ -1419,7 +1433,24 @@ async function libSearch(chatId: number, q: string) {
     const e = [b.pdf_path || b.pdf_file_id ? '📄' : '', b.audio_path || b.audio_file_id ? '🎧' : ''].join('');
     return `📖 <b>${esc(b.title)}</b>${b.author ? ` — ${esc(b.author)}` : ''}\n   ${b.copies ? (free ? `🟢 Mavjud: ${free}/${b.copies}` : '🔴 Hozir hammasi berilgan') : '⚪ Bosma nusxa yo‘q'}${b.shelf ? ` · 🗄 ${esc(b.shelf)}` : ''}${e ? ` · elektron: ${e}` : ''}`;
   });
-  await send(chatId, `🔎 <b>Natijalar</b>\n\n${lines.join('\n\n')}`, { reply_markup: { inline_keyboard: books.slice(0, 8).map(b => [{ text: `📖 ${b.title}`.slice(0, 50), callback_data: `bk:${b.id}` }]) } });
+  await send(chatId, `🔎 <b>Natijalar</b>\n\n${lines.join('\n\n')}\n\n<i>📌 «Band qilish» — kutubxonachi kitobni siz uchun ajratib qo‘yadi va botga xabar beradi.</i>`, {
+    reply_markup: { inline_keyboard: books.slice(0, 8).map(b => [
+      { text: `📖 ${b.title}`.slice(0, 34), callback_data: `bk:${b.id}` },
+      ...(b.copies ? [{ text: '📌 Band qilish', callback_data: `rv:${b.id}` }] : [])
+    ]) }
+  });
+}
+
+async function reserveBook(chatId: number, member: any, bookId: number) {
+  const { data: b } = await admin.from('ka_books').select('id,title,copies').eq('id', bookId).maybeSingle();
+  if (!b || !b.copies) return void send(chatId, 'Bu kitobning bosma nusxasi yo‘q.');
+  const { count } = await admin.from('ka_reservations').select('id', { count: 'exact', head: true }).eq('member_id', member.id).in('status', ['new', 'ready']);
+  if ((count || 0) >= 3) return void send(chatId, '📌 Bir vaqtda ko‘pi bilan 3 ta kitob band qilish mumkin.');
+  const { error } = await admin.from('ka_reservations').insert({ book_id: b.id, member_id: member.id });
+  if (error) return void send(chatId, error.code === '23505' ? '📌 Bu kitob allaqachon siz uchun band qilingan.' : '⚠️ Band qilib bo‘lmadi, keyinroq urinib ko‘ring.');
+  if (!member.card_no) await admin.from('ka_members').update({ card_no: `F-${String(member.id).padStart(5, '0')}` }).eq('id', member.id);
+  await send(chatId, `📌 <b>«${esc(b.title)}» band qilindi!</b>\nKutubxonachi kitobni tayyorlagach, shu yerga xabar keladi.`);
+  await notifyStaff(`📌 <b>Yangi bron</b>: «${esc(b.title)}»\n👤 ${esc(member.full_name)} · ${esc(member.phone || '')}\nCRM → Kutubxona → Kafedra`, ['admin', 'moderator', 'kassir']);
 }
 
 // =========================================================
@@ -1930,6 +1961,12 @@ async function onCallback(q: any) {
   if (data.startsWith('cg:')) return showCatalogSec(chatId, data.slice(3), msgId);
   if (data.startsWith('cl:')) { const parts = data.slice(3).split(':'); const pg = Number(parts.pop()); return showCatalogList(chatId, parts.join(':'), pg, msgId); }
   // 🏛 Kutubxona
+  if (data.startsWith('rv:')) return reserveBook(chatId, member, Number(data.slice(3)));
+  if (data.startsWith('rc:')) {
+    await admin.from('ka_reservations').update({ status: 'cancelled', closed_at: new Date().toISOString() }).eq('id', Number(data.slice(3))).eq('member_id', member.id).in('status', ['new', 'ready']);
+    await send(chatId, '✖ Bron bekor qilindi.');
+    return showLibrary(chatId, member);
+  }
   if (data === 'ls') { await setSession(chatId, 'lib_search', {}); return void send(chatId, '🔎 Kitob nomi yoki muallifini yozing:', { reply_markup: CANCEL_KB }); }
   // 👨‍👩‍👧 1+3
   if (data === 'ra') {

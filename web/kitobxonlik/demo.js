@@ -78,6 +78,23 @@
       { id: 4, title: 'Bolalik', author: 'Oybek', category: 'Badiiy', pages: 260, audio_file_id: 'x', pdf_file_id: 'x', active: true, sort: 0, sections: ['jadid', 'milliy:9-11'], copies: 2, shelf: 'B-1' },
       { id: 5, title: 'Matematika: attestatsiya to‘plami', author: 'Metodik qo‘llanma', category: 'O‘quv', pages: 320, pdf_file_id: 'x', active: true, sort: 1, sections: ['attest:matematika'], copies: 6, shelf: 'D-4' }
     ],
+    ka_visits: [{ kind: 'maktab', purpose: 'kitob', cnt: 18 }, { kind: 'talaba', purpose: 'oqish_zali', cnt: 7 }, { kind: 'kattalar', purpose: 'kitob', cnt: 9 }, { kind: 'bola', purpose: 'tadbir', cnt: 4 }],
+    ka_events: [
+      { id: 1, title: '«O‘tkan kunlar» romani muhokamasi', kind: 'davra', held_at: new Date().toISOString(), place: 'O‘qish zali', audience: 34, photo_paths: [] },
+      { id: 2, title: 'Yosh shoirlar bilan ijodiy uchrashuv', kind: 'uchrashuv', held_at: new Date(Date.now() - 3 * 864e5).toISOString(), place: 'Konferens zal', audience: 58, photo_paths: [] },
+      { id: 3, title: 'Yangi kitoblar ko‘rgazmasi', kind: 'korgazma', held_at: new Date(Date.now() - 8 * 864e5).toISOString(), place: 'Foye', audience: 120, photo_paths: [] }
+    ],
+    ka_copies: [
+      { id: 1, book_id: 1, inv_no: '1001', status: 'berilgan', source: 'sotib olish', price: 45000, act_no: '12', acquired_at: '2026-09-02', book: { title: 'O‘tkan kunlar', author: 'Abdulla Qodiriy' } },
+      { id: 2, book_id: 1, inv_no: '1002', status: 'fond', source: 'sotib olish', price: 45000, act_no: '12', acquired_at: '2026-09-02', book: { title: 'O‘tkan kunlar', author: 'Abdulla Qodiriy' } },
+      { id: 3, book_id: 2, inv_no: '1003', status: 'fond', source: 'sovga', price: null, acquired_at: '2026-10-14', book: { title: 'Shum bola', author: 'G‘afur G‘ulom' } },
+      { id: 4, book_id: 3, inv_no: '1004', status: 'yoqolgan', source: 'homiylik', price: 38000, acquired_at: '2026-10-14', book: { title: 'Bolalik', author: 'Oybek' } },
+      { id: 5, book_id: 3, inv_no: '1005', status: 'fond', source: 'homiylik', price: 38000, acquired_at: '2026-11-20', book: { title: 'Bolalik', author: 'Oybek' } }
+    ],
+    ka_reservations: [
+      { id: 1, book_id: 2, member_id: 5, status: 'new', created_at: new Date(Date.now() - 2 * 3600e3).toISOString(), book: { id: 2, title: 'Shum bola', author: 'G‘afur G‘ulom', shelf: 'B-2' }, member: { full_name: 'Nazarova Shahzoda', card_no: 'F-00005', phone: '+998 99 000 00 05' } },
+      { id: 2, book_id: 3, member_id: 4, status: 'ready', created_at: new Date(Date.now() - 26 * 3600e3).toISOString(), book: { id: 3, title: 'Bolalik', author: 'Oybek', shelf: 'A-1' }, member: { full_name: 'Aliyev Sardor', card_no: 'F-00004', phone: '+998 97 000 00 04' } }
+    ],
     ka_loans: [
       { id: 1, book_id: 1, member_id: 1, issued_at: iso(now - 10 * D), due_at: iso(now + 4 * D), book: { title: 'O‘tkan kunlar', author: 'Abdulla Qodiriy' }, member: { full_name: 'Karimova Dilnoza', phone: '+998 90 000 00 01', card_no: 'F-00001' } },
       { id: 2, book_id: 2, member_id: null, reader_name: 'Ergasheva Malika', reader_phone: '+998 94 111 22 33', inv_no: '1024', issued_at: iso(now - 20 * D), due_at: iso(now - 6 * D), book: { title: 'Shum bola', author: 'G‘afur G‘ulom' } },
@@ -170,7 +187,11 @@
     ],
     ka_jaas_webhook_url: '— demo —',
     ka_library_report: { issued: 24, returned: 19, on_hand: 7, overdue: 2, readers: 17, new_members: 12, active_members: 41, opens: 136, completions: 9, fund_titles: 5, fund_copies: 20, e_titles: 5, parents: 2,
-      top_books: [{ title: 'O‘tkan kunlar', n: 31 }, { title: 'Kichkina shahzoda', n: 22 }, { title: 'Shum bola', n: 14 }], by_section: { yosh: 3, milliy: 3, oila: 2, jadid: 1, attest: 1 } }
+      top_books: [{ title: 'O‘tkan kunlar', n: 31 }, { title: 'Kichkina shahzoda', n: 22 }, { title: 'Shum bola', n: 14 }], by_section: { yosh: 3, milliy: 3, oila: 2, jadid: 1, attest: 1 },
+      visits: 486, visits_by_kind: { maktab: 214, talaba: 96, kattalar: 131, bola: 33, boshqa: 12 }, visits_by_purpose: { kitob: 260, oqish_zali: 118, tadbir: 74, internet: 26, maslahat: 8 },
+      events: 7, events_audience: 312, events_by_kind: { taqdimot: 2, uchrashuv: 2, davra: 1, kitobxonlik_soati: 2 }, reservations: 11, acquired: 48, acquired_sum: 2160000, written_off: 3, lost: 1, inventory: 20,
+      top_readers: [{ name: 'Nazarova Shahzoda', n: 6 }, { name: 'Rahimov Jasur', n: 5 }, { name: 'Tursunova Madina', n: 4 }] },
+    ka_next_inv: 1021
   };
   const json = (body, status = 200, extra = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...extra } });
   const { SUPABASE_URL } = window.KA_CONFIG || {};
