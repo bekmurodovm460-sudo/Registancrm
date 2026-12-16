@@ -7,7 +7,7 @@ export const admin: SupabaseClient = createClient(SUPABASE_URL, SERVICE_KEY, { a
 /** Sessiya o'rnatadigan auth amallari (verifyOtp) uchun alohida mijoz — umumiy `admin` mijozning service huquqi buzilmasin */
 export const authClient = () => createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 
-export const ACADEMY = 'Laylo Pardayeva Kitobxonlik Akademiyasi';
+export const ACADEMY = 'Kitobxonlik Akademiyasi';
 
 export const cors = {
   'Access-Control-Allow-Origin': '*',

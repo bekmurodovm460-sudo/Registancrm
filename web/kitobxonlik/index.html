@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Akademiya">
-  <meta name="description" content="Laylo Pardayeva Kitobxonlik Akademiyasi — boshqaruv paneli">
+  <meta name="description" content="Kitobxonlik Akademiyasi — boshqaruv paneli">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com/3.4.16"></script>
@@ -115,6 +115,22 @@
     .tabbar button.on { background: linear-gradient(135deg, #f59e0b, #f97316); color: #fff; }
     @media (min-width: 1024px) { .tabbar { display: none; } }
     @media (max-width: 1023px) { main { padding-bottom: 110px !important; } }
+    /* Segment, chip, turnir setkasi, sovrinlar */
+    .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(255,255,255,.7); border: 1px solid var(--line); flex-wrap: wrap; }
+    .seg button { padding: .45rem .95rem; border-radius: 999px; font-weight: 800; font-size: .8rem; color: var(--muted); }
+    .seg button.on { background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; box-shadow: 0 6px 14px rgba(79,70,229,.28); }
+    .chip { display: inline-flex; align-items: center; gap: .35rem; padding: .35rem .75rem; border-radius: 999px; background: #fff; border: 1.5px solid #e4e0f5; font-size: .78rem; font-weight: 700; cursor: pointer; }
+    .chip.on, .chip:has(input:checked) { border-color: #a78bfa; background: #f3f0ff; color: #5b21b6; }
+    .bracket { display: flex; gap: 18px; overflow-x: auto; padding-bottom: 6px; }
+    .bracket-col { min-width: 210px; display: flex; flex-direction: column; }
+    .bracket-h { font-size: 11px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: #7c3aed; margin-bottom: 8px; text-align: center; }
+    .bracket-games { display: flex; flex-direction: column; justify-content: space-around; gap: 12px; flex: 1; }
+    .bracket-card { background: #fff; border: 1.5px solid #ebe7fb; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
+    .bracket-card.live { border-color: #fb7185; box-shadow: 0 0 0 4px rgba(251,113,133,.15); animation: pulse-live 1.6s infinite; }
+    @keyframes pulse-live { 50% { box-shadow: 0 0 0 7px rgba(251,113,133,.05); } }
+    .champion { padding: .8rem 1rem; border-radius: 16px; background: linear-gradient(135deg, #fde68a, #fbbf24); color: #78350f; font-size: .95rem; box-shadow: 0 10px 24px rgba(251,191,36,.3); }
+    .prize { min-width: 108px; text-align: center; padding: .7rem .9rem; border-radius: 18px; color: #3b2f00; }
+    .prize.p1 { background: linear-gradient(135deg, #fde68a, #f59e0b); } .prize.p2 { background: linear-gradient(135deg, #f1f5f9, #cbd5e1); } .prize.p3 { background: linear-gradient(135deg, #fed7aa, #fb923c); }
   </style>
 </head>
 <body class="font-sans">
@@ -123,7 +139,7 @@
     <div class="card w-full max-w-sm" style="box-shadow: var(--shadow-lg); padding: 1.75rem">
       <div class="text-center mb-5">
         <img src="icon-192.png" alt="" class="w-20 h-20 rounded-3xl mx-auto mb-3 float shadow-xl">
-        <div class="text-[11px] tracking-[0.22em] font-extrabold text-orange-500">LAYLO PARDAYEVA</div>
+        <div class="text-[11px] tracking-[0.22em] font-extrabold text-orange-500">KITOB · BILIM · OILA</div>
         <h1 class="font-serif text-3xl font-black mt-1 leading-tight">Kitobxonlik Akademiyasi</h1>
         <p class="text-xs text-slate-500 mt-1">Video-darslar · kurslar · kitobxonlik CRM</p>
       </div>
@@ -156,7 +172,7 @@
         <div class="flex items-center gap-3">
           <img src="icon-192.png" alt="" class="w-11 h-11 rounded-2xl shadow-lg ring-2 ring-white/10">
           <div>
-            <div class="text-[10px] tracking-[0.18em] font-extrabold text-amber-300">LAYLO PARDAYEVA</div>
+            <div class="text-[10px] tracking-[0.18em] font-extrabold text-amber-300">KITOB · BILIM · OILA</div>
             <div class="font-serif text-lg font-black leading-tight">Kitobxonlik Akademiyasi</div>
           </div>
         </div>

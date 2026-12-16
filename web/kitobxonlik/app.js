@@ -1,5 +1,5 @@
 // =========================================================
-// LAYLO PARDAYEVA KITOBXONLIK AKADEMIYASI — CRM
+// KITOBXONLIK AKADEMIYASI — CRM
 // Rollar: admin (hammasi) · moderator (kitob, test, taqriz, guruh) · kassir (a'zolar, kassa)
 // =========================================================
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
@@ -152,6 +152,12 @@ const NAV = [
   { id: 'groups', icon: '👥', label: 'Guruhlar va chat', roles: ['admin', 'moderator'] },
   { id: 'contests', icon: '🏆', label: 'Tanlovlar', roles: ['admin', 'moderator'] },
   { id: 'sim', icon: '🏁', label: 'Sinov tanlovi', roles: ['admin', 'moderator'] },
+  { id: 'battle', icon: '⚔️', label: 'Jang turnirlari', roles: ['admin', 'moderator'] },
+  { id: 'fcontest', icon: '👨‍👩‍👧', label: 'Oilaviy tanlov', roles: ['admin', 'moderator', 'kassir'] },
+  { sep: 'KUTUBXONA', roles: ['admin', 'moderator', 'kassir'] },
+  { id: 'library', icon: '🏛', label: 'Kutubxona fondi', roles: ['admin', 'moderator', 'kassir'] },
+  { id: 'family', icon: '💞', label: '«1+3» ota-onalar', roles: ['admin', 'moderator'] },
+  { id: 'finance', icon: '💰', label: 'Moliya', roles: ['admin', 'kassir'] },
   { id: 'kassa', icon: '💳', label: 'Kassa', roles: ['admin', 'kassir'], badge: 'payments_pending' },
   { id: 'broadcast', icon: '📢', label: 'Xabar yuborish', roles: ['admin'] },
   { id: 'settings', icon: '⚙️', label: 'Sozlamalar', roles: ['admin'] },
@@ -192,6 +198,7 @@ window.go = v => {
   if (window.innerWidth < 1024) { $('nav').classList.add('hidden'); $('side-foot').classList.add('hidden'); scrollTo({ top: 0 }); }
   document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('on', (b.getAttribute('onclick') || '').includes(`'${v}'`)));
   if (chatSub && v !== 'groups') { sb.removeChannel(chatSub); chatSub = null; }
+  if (liveSub && v !== 'battle') { sb.removeChannel(liveSub); liveSub = null; }
   render();
 };
 function render() { (VIEWS[S.view] || VIEWS.dashboard)(); }
@@ -341,7 +348,7 @@ window.deleteMember = async id => { if (!confirm('A’zo va uning barcha natijal
 window.resendCert = async id => { toast('Yuborilmoqda…'); const r = await fn('resend_cert', { id }); r.ok ? toast('Sertifikat botga yuborildi') : toast(r.error, false); };
 
 // =========================================================
-// 🎓 Laylo Pardayeva kitobxonlik tayyorlov kurslari — arizalar
+// 🎓 Kitobxonlik Akademiyasi tayyorlov kurslari — arizalar
 // =========================================================
 const COURSE_ST = ['Yangi', 'Bog‘lanildi', 'Qabul qilindi', 'Bekor'];
 F.crs = 'all';
@@ -351,7 +358,7 @@ VIEWS.courses = async () => {
   const { data: rows } = await q;
   S.cache.courseRegs = rows || [];
   const badge = st => ({ 'Yangi': 'bg-amber-100 text-amber-800', 'Bog‘lanildi': 'bg-sky-100 text-sky-700', 'Qabul qilindi': 'bg-emerald-100 text-emerald-700', 'Bekor': 'bg-slate-100 text-slate-500' }[st] || '');
-  $('view').innerHTML = page('Kurs arizalari', 'Laylo Pardayeva kitobxonlik tayyorlov kurslari — botdagi “🎓 Tayyorlov kurslari” orqali (20–30 yosh)', `
+  $('view').innerHTML = page('Kurs arizalari', 'Kitobxonlik Akademiyasi tayyorlov kurslari — botdagi “🎓 Tayyorlov kurslari” orqali (20–30 yosh)', `
     <select class="inp w-44" onchange="setFilter('crs', this.value)"><option value="all">Hammasi</option>${COURSE_ST.map(x => `<option ${x === F.crs ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <button class="btn btn-soft" onclick="exportCourses()">📥 Excel</button>`) + `
     <div class="sm:hidden space-y-3">${S.cache.courseRegs.map(r => `
@@ -396,11 +403,15 @@ VIEWS.books = async () => {
     sb.from('ka_book_opens').select('book_id')
   ]);
   S.cache.books = books || [];
+  const fsec = S.bookSec || '';
+  const shown = fsec ? S.cache.books.filter(b => (b.sections || []).some(k => k === fsec || k.startsWith(fsec + ':'))) : S.cache.books;
   const cnt = {};
   (opens || []).forEach(o => { cnt[o.book_id] = (cnt[o.book_id] || 0) + 1; });
   $('view').innerHTML = page('Kitoblar', 'PDF, audio, qo‘llanma, savol-javob va test PDF. Katta fayllarni botga /yukla orqali biriktirish mumkin.', '<button class="btn btn-gold" onclick="editBook()">＋ Kitob qo‘shish</button>') + `
+    <div class="flex gap-2 flex-wrap mb-4"><button class="chip ${!fsec ? 'on' : ''}" onclick="S.bookSec='';render()">📚 Hammasi (${S.cache.books.length})</button>
+      ${CATALOG.map(c => `<button class="chip ${fsec === c.key ? 'on' : ''}" onclick="S.bookSec='${c.key}';render()">${c.icon} ${c.name} (${S.cache.books.filter(b => (b.sections || []).some(k => k === c.key || k.startsWith(c.key + ':'))).length})</button>`).join('')}</div>
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-    ${S.cache.books.map(b => `
+    ${shown.map(b => `
       <div class="card flex gap-4 ${b.active ? '' : 'opacity-60'}">
         <div class="w-20 h-28 rounded-lg bg-gold-50 flex-shrink-0 overflow-hidden flex items-center justify-center text-3xl">${b.cover_url ? `<img src="${esc(b.cover_url)}" class="w-full h-full object-cover">` : '📖'}</div>
         <div class="flex-1 min-w-0">
@@ -416,7 +427,8 @@ VIEWS.books = async () => {
             ${b.premium ? '<span class="badge bg-gold-100 text-gold-700">🔒 pullik</span>' : ''}
             ${b.active ? '' : '<span class="badge bg-slate-200">yashirin</span>'}
           </div>
-          <div class="text-[11px] text-slate-400 mt-1">⬇️ ${cnt[b.id] || 0} marta olingan</div>
+          ${(b.sections || []).length ? `<div class="flex flex-wrap gap-1 mt-1">${b.sections.map(k => `<span class="badge bg-indigo-50 text-indigo-700 text-[10px]">${esc(catLabel(k))}</span>`).join('')}</div>` : ''}
+          <div class="text-[11px] text-slate-400 mt-1">⬇️ ${cnt[b.id] || 0} marta olingan${b.copies ? ` · 📗 ${b.copies} bosma nusxa${b.shelf ? ' · 🗄 ' + esc(b.shelf) : ''}` : ''}</div>
           <div class="flex gap-1 mt-2"><button class="btn btn-soft btn-sm" onclick="editBook(${b.id})">✏️ Tahrirlash</button><button class="btn btn-soft btn-sm" onclick="go('tests');setTimeout(()=>editTest(null, ${b.id}),300)">📝 Test</button>${b.trailer_path || b.trailer_url || b.trailer_file_id ? `<button class="btn btn-soft btn-sm" onclick="playTrailer(${b.id})">🎬</button>` : ''}</div>
         </div>
       </div>`).join('') || '<div class="card text-slate-400">Hali kitob yo‘q.</div>'}
@@ -438,7 +450,19 @@ window.editBook = id => {
       <label class="f">Janr / toifa<input id="b-category" class="inp" value="${esc(b.category || '')}" placeholder="Badiiy, ilmiy-ommabop…"></label>
       <label class="f">Sahifalar<input id="b-pages" type="number" class="inp" value="${b.pages || ''}"></label>
       <label class="f">Tartib (kichik — yuqorida)<input id="b-sort" type="number" class="inp" value="${b.sort || 0}"></label>
-      <label class="f sm:col-span-2">Tavsif<textarea id="b-desc" rows="3" class="inp">${esc(b.description || '')}</textarea></label>
+      <label class="f sm:col-span-2">Annotatsiya (ota-onaga ham yuboriladi)<textarea id="b-desc" rows="3" class="inp">${esc(b.description || '')}</textarea></label>
+      <label class="f sm:col-span-2">🖋 Taqriz (kitob tugatilganda ota-onaga yuboriladi)<textarea id="b-review" rows="3" class="inp">${esc(b.review_text || '')}</textarea></label>
+      <div class="sm:col-span-2">${sectionsPicker(b.sections || [])}</div>
+      <div class="sm:col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-emerald-50/60">
+        <div class="col-span-2 sm:col-span-4 font-bold text-sm">🏛 Kutubxona fondi</div>
+        <label class="f">ISBN<input id="b-isbn" class="inp" value="${esc(b.isbn || '')}"></label>
+        <label class="f">UDK<input id="b-udk" class="inp" value="${esc(b.udk || '')}"></label>
+        <label class="f">BBK<input id="b-bbk" class="inp" value="${esc(b.bbk || '')}"></label>
+        <label class="f">Javon / joy<input id="b-shelf" class="inp" value="${esc(b.shelf || '')}" placeholder="A-12"></label>
+        <label class="f col-span-2">Nashriyot<input id="b-pub" class="inp" value="${esc(b.publisher || '')}"></label>
+        <label class="f">Yil<input id="b-year" type="number" class="inp" value="${b.pub_year || ''}"></label>
+        <label class="f">Bosma nusxa<input id="b-copies" type="number" min="0" class="inp" value="${b.copies || 0}"></label>
+      </div>
       <label class="f sm:col-span-2">📘 Qo‘llanma (asosiy g‘oyalar, qahramonlar, muhokama savollari)<textarea id="b-guide" rows="7" class="inp font-mono text-xs" placeholder="📌 Asosiy g‘oya: …&#10;👤 Qahramonlar: …&#10;❓ Muhokama savollari:&#10;1. …">${esc(b.guide || '')}</textarea></label>
     </div>
     <div class="mt-3 space-y-2 p-3 rounded-xl bg-gold-50">
@@ -475,7 +499,10 @@ window.saveBook = async id => {
   const row = {
     title: v('b-title'), author: v('b-author') || null, category: v('b-category') || null, pages: Number(v('b-pages')) || null,
     sort: Number(v('b-sort')) || 0, description: v('b-desc') || null, guide: v('b-guide') || null,
-    premium: $('b-premium').checked, active: $('b-active').checked, trailer_url: v('b-trailer-url') || null
+    premium: $('b-premium').checked, active: $('b-active').checked, trailer_url: v('b-trailer-url') || null,
+    review_text: v('b-review') || null, sections: [...document.querySelectorAll('.b-sec:checked')].map(x => x.value),
+    isbn: v('b-isbn') || null, udk: v('b-udk') || null, bbk: v('b-bbk') || null, shelf: v('b-shelf') || null, publisher: v('b-pub') || null,
+    pub_year: Number(v('b-year')) || null, copies: Math.max(0, Number(v('b-copies')) || 0)
   };
   if (row.trailer_url && !/^https?:\/\//i.test(row.trailer_url)) return toast('Treyler havolasi https:// bilan boshlansin', false);
   $('b-save').disabled = true;
@@ -1757,6 +1784,389 @@ window.newLinkCode = async () => {
   if (!chk(error)) return;
   const bot = S.settings.botUsername;
   $('link-code').innerHTML = `<div class="p-3 rounded-xl bg-gold-50">Botga yozing: <code class="font-black text-lg">/ulash ${esc(data)}</code>${bot ? `<div class="mt-1"><a class="text-sky-600" target="_blank" href="https://t.me/${esc(bot)}">@${esc(bot)} ni ochish</a></div>` : ''}</div>`;
+};
+
+// =========================================================
+// 🗂 Katalog bo'limlari (bot bilan bir xil — _shared/family.ts)
+// =========================================================
+const CATALOG = [
+  { key: 'milliy', icon: '🇺🇿', name: 'Milliy kitobxonlik harakati', subs: [['1-4', '1–4-sinf'], ['5-8', '5–8-sinf'], ['9-11', '9–11-sinf']] },
+  { key: 'yosh', icon: '🏆', name: 'Yosh kitobxon tanlovi', subs: [['10-14', '10–14 yosh'], ['15-19', '15–19 yosh'], ['20-30', '20–30 yosh']] },
+  { key: 'jadid', icon: '📜', name: 'Jadidlar izidan tanlovi' },
+  { key: 'oila', icon: '👨‍👩‍👧', name: 'Yosh kitobxon oila tanlovi' },
+  { key: 'sertifikat', icon: '🎓', name: 'Milliy sertifikat kitoblari' },
+  { key: 'attest', icon: '👩‍🏫', name: 'Attestatsiyaga tayyorgarlik', subs: [['matematika', 'Matematika'], ['ingliz', 'Ingliz tili'], ['ona-tili', 'Ona tili va adabiyot'], ['tarix', 'Tarix'], ['pedagogika', 'Pedagogika tarixi'], ['psixologiya', 'Psixologiya'], ['boshqa', 'Boshqa fanlar']] }
+];
+const catKeys = () => CATALOG.flatMap(c => (c.subs ? c.subs.map(([k, l]) => [`${c.key}:${k}`, `${c.icon} ${l}`, c.name]) : [[c.key, `${c.icon} ${c.name}`, c.name]]));
+const catLabel = key => { const x = catKeys().find(k => k[0] === key); return x ? (x[0].includes(':') ? `${x[2]} · ${x[1]}` : x[1]) : key; };
+function sectionsPicker(sel = []) {
+  return `<div class="p-3 rounded-xl bg-indigo-50/60 space-y-2">
+    <div class="font-bold text-sm">🗂 Katalog bo‘limlari <span class="text-xs font-normal text-slate-500">(bot menyusida shu bo‘limlarda chiqadi)</span></div>
+    ${CATALOG.map(c => `<div class="text-xs"><div class="font-bold text-slate-600 mb-1">${c.icon} ${c.name}</div><div class="flex flex-wrap gap-1.5">
+      ${(c.subs || [[null, 'Shu bo‘lim']]).map(([k, l]) => { const key = k ? `${c.key}:${k}` : c.key; return `<label class="chip"><input type="checkbox" class="b-sec" value="${key}" ${sel.includes(key) ? 'checked' : ''}> ${l}</label>`; }).join('')}
+    </div></div>`).join('')}
+  </div>`;
+}
+
+// =========================================================
+// 🏛 Kutubxona: fond, kitob berish/qaytarish, hisobot
+// =========================================================
+S.libTab = 'loans';
+let liveSub = null;
+VIEWS.library = async () => {
+  const tab = S.libTab;
+  const tabs = [['loans', '📤 Berish / qaytarish'], ['fond', '📚 Fond'], ['report', '📊 Hisobot']];
+  $('view').innerHTML = page('Kutubxona', 'Bosma fond, kitobxon formulyari, qarzdorlar va oylik hisobot', `<button class="btn btn-gold" onclick="issueLoan()">＋ Kitob berish</button>`) +
+    `<div class="seg mb-4">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="S.libTab='${k}';render()">${l}</button>`).join('')}</div><div id="lib-body"><div class="text-slate-400">⏳</div></div>`;
+  if (tab === 'loans') return libLoans();
+  if (tab === 'fond') return libFond();
+  return libReport();
+};
+async function libLoans() {
+  const { data: loans } = await sb.from('ka_loans').select('*, book:ka_books(title,author), member:ka_members(full_name,phone,card_no)').order('returned_at', { ascending: true, nullsFirst: true }).order('due_at').limit(300);
+  S.cache.loans = loans || [];
+  const now = Date.now();
+  const open = S.cache.loans.filter(l => !l.returned_at), over = open.filter(l => new Date(l.due_at).getTime() < now);
+  const row = l => {
+    const late = !l.returned_at && new Date(l.due_at).getTime() < now;
+    return `<tr class="${late ? 'bg-rose-50' : ''}"><td><b>${esc(l.book?.title)}</b><div class="text-[11px] text-slate-500">${esc(l.book?.author || '')}${l.inv_no ? ' · inv. ' + esc(l.inv_no) : ''}</div></td>
+      <td>${esc(l.member?.full_name || l.reader_name)}<div class="text-[11px] text-slate-500">${l.member?.card_no ? '🪪 ' + esc(l.member.card_no) + ' · ' : ''}${esc(l.member?.phone || l.reader_phone || '')}${l.member_id ? ' · ✈️ bot' : ''}</div></td>
+      <td class="text-xs">${fmtDay(l.issued_at)}</td><td class="text-xs ${late ? 'text-rose-600 font-black' : ''}">${fmtDay(l.due_at)}${late ? ` · ${Math.ceil((now - new Date(l.due_at)) / 864e5)} kun` : ''}</td>
+      <td class="text-right whitespace-nowrap">${l.returned_at ? `<span class="badge bg-emerald-100 text-emerald-700">✅ ${fmtDay(l.returned_at)}</span>` : `
+        <button class="btn btn-soft btn-sm" onclick="returnLoan(${l.id})">✅ Qaytdi</button>
+        <button class="btn btn-soft btn-sm" title="+7 kun" onclick="extendLoan(${l.id})">⏩</button>
+        ${l.member_id ? `<button class="btn btn-soft btn-sm" title="Botda eslatish" onclick="remindLoan(${l.id})">🔔</button>` : ''}`}</td></tr>`;
+  };
+  $('lib-body').innerHTML = `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+      ${stat('📤', 'Qo‘lda', open.length)}${stat('🔴', 'Muddati o‘tgan', over.length, over.length ? 'text-rose-600' : '')}
+      ${stat('📚', 'Jami berilgan', S.cache.loans.length)}${stat('👥', 'Kitobxonlar', new Set(S.cache.loans.map(l => l.member_id || l.reader_name)).size)}
+    </div>
+    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>Kitob</th><th>Kitobxon</th><th>Berildi</th><th>Muddat</th><th></th></tr></thead><tbody>
+      ${S.cache.loans.map(row).join('') || '<tr><td colspan="5" class="text-center text-slate-400 py-8">Hali kitob berilmagan. «＋ Kitob berish» tugmasini bosing.</td></tr>'}
+    </tbody></table></div>`;
+}
+const stat = (icon, label, val, cls = '') => `<div class="card"><div class="text-xs font-bold text-slate-500">${icon} ${label}</div><div class="text-3xl font-black mt-1 ${cls}">${val}</div></div>`;
+window.issueLoan = async bookId => {
+  const [{ data: books }, { data: members }] = await Promise.all([
+    sb.from('ka_books').select('id,title,author,copies').order('title'),
+    sb.from('ka_members').select('id,full_name,phone,card_no').order('full_name').limit(2000)
+  ]);
+  S.cache.lb = books || []; S.cache.lm = members || [];
+  modal(`<h2 class="font-serif text-2xl font-black mb-4">📤 Kitob berish</h2>
+    <div class="grid gap-3">
+      <label class="f">Kitob *<input id="l-book" class="inp" list="l-books" placeholder="Nomini yozing…" value="${bookId ? esc(S.cache.lb.find(b => b.id === bookId)?.title || '') : ''}">
+        <datalist id="l-books">${S.cache.lb.map(b => `<option value="${esc(b.title)}">${esc(b.author || '')}${b.copies ? ` · ${b.copies} nusxa` : ''}</option>`).join('')}</datalist></label>
+      <label class="f">Kitobxon (bot a’zosi) — ism, telefon yoki formulyar №<input id="l-mem" class="inp" list="l-mems" placeholder="Qidirish…">
+        <datalist id="l-mems">${S.cache.lm.map(m => `<option value="${esc(m.full_name)} · ${esc(m.phone || '')}${m.card_no ? ' · ' + esc(m.card_no) : ''}"></option>`).join('')}</datalist></label>
+      <div class="text-xs text-slate-500 -mt-1">Bot a’zosi bo‘lmasa — quyiga ism va telefon yozing:</div>
+      <div class="grid grid-cols-2 gap-2"><input id="l-name" class="inp" placeholder="F.I.Sh."><input id="l-phone" class="inp" placeholder="Telefon"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="f">Inventar №<input id="l-inv" class="inp"></label>
+        <label class="f">Muddat (kun)<input id="l-days" type="number" class="inp" value="14" min="1" max="120"></label>
+      </div>
+      <button class="btn btn-gold" onclick="saveLoan()">📤 Berish</button>
+    </div>`);
+};
+window.saveLoan = async () => {
+  const b = S.cache.lb.find(x => x.title === $('l-book').value.trim());
+  if (!b) return toast('Kitobni ro‘yxatdan tanlang', false);
+  const mv = $('l-mem').value.trim();
+  const m = mv ? S.cache.lm.find(x => mv.startsWith(`${x.full_name} · ${x.phone || ''}`)) : null;
+  if (mv && !m) return toast('Kitobxonni ro‘yxatdan tanlang', false);
+  const name = $('l-name').value.trim(), phone = $('l-phone').value.trim();
+  if (!m && !name) return toast('Kitobxonni tanlang yoki ismini yozing', false);
+  const days = Math.min(120, Math.max(1, Number($('l-days').value) || 14));
+  if (m && !m.card_no) await sb.from('ka_members').update({ card_no: `F-${String(m.id).padStart(5, '0')}` }).eq('id', m.id);
+  const { error } = await sb.from('ka_loans').insert({ book_id: b.id, member_id: m?.id || null, reader_name: m ? null : name, reader_phone: m ? null : phone || null, inv_no: $('l-inv').value.trim() || null, due_at: new Date(Date.now() + days * 864e5).toISOString() });
+  if (chk(error, 'Kitob berildi')) { closeModal(); S.libTab = 'loans'; render(); }
+};
+window.returnLoan = async id => { const { error } = await sb.from('ka_loans').update({ returned_at: new Date().toISOString() }).eq('id', id); if (chk(error, 'Qaytarildi')) render(); };
+window.extendLoan = async id => { const l = S.cache.loans.find(x => x.id === id); const { error } = await sb.from('ka_loans').update({ due_at: new Date(Math.max(Date.now(), new Date(l.due_at).getTime()) + 7 * 864e5).toISOString(), reminded_at: null }).eq('id', id); if (chk(error, 'Muddat 7 kunga uzaytirildi')) render(); };
+window.remindLoan = async id => { const r = await fn('loan_remind', { id }); r.ok ? toast('Eslatma yuborildi') : toast(r.error, false); };
+
+async function libFond() {
+  const [{ data: books }, { data: open }] = await Promise.all([
+    sb.from('ka_books').select('id,title,author,isbn,udk,bbk,shelf,copies,publisher,pub_year,sections,pdf_path,pdf_file_id,audio_path,audio_file_id').order('title'),
+    sb.from('ka_loans').select('book_id').is('returned_at', null)
+  ]);
+  const busy = {}; (open || []).forEach(l => { busy[l.book_id] = (busy[l.book_id] || 0) + 1; });
+  const copies = (books || []).reduce((s, b) => s + (b.copies || 0), 0);
+  $('lib-body').innerHTML = `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+      ${stat('📚', 'Nomlar', (books || []).length)}${stat('📗', 'Bosma nusxalar', copies)}
+      ${stat('📤', 'Qo‘lda', Object.values(busy).reduce((a, b) => a + b, 0))}${stat('💻', 'Elektron (PDF/audio)', (books || []).filter(b => b.pdf_path || b.pdf_file_id || b.audio_path || b.audio_file_id).length)}
+    </div>
+    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>Kitob</th><th>ISBN · UDK · BBK</th><th>Javon</th><th>Nusxa</th><th>Bo‘sh</th><th></th></tr></thead><tbody>
+    ${(books || []).map(b => { const free = Math.max(0, (b.copies || 0) - (busy[b.id] || 0)); return `<tr>
+      <td><b>${esc(b.title)}</b><div class="text-[11px] text-slate-500">${esc(b.author || '')}${b.publisher ? ' · ' + esc(b.publisher) : ''}${b.pub_year ? ', ' + b.pub_year : ''}</div>
+        <div class="flex flex-wrap gap-1 mt-1">${(b.sections || []).map(k => `<span class="badge bg-indigo-50 text-indigo-700 text-[10px]">${esc(catLabel(k))}</span>`).join('')}</div></td>
+      <td class="text-xs font-mono">${esc([b.isbn, b.udk, b.bbk].filter(Boolean).join(' · ') || '—')}</td><td class="text-xs">${esc(b.shelf || '—')}</td>
+      <td><div class="flex items-center gap-1"><button class="btn btn-soft btn-sm" onclick="setCopies(${b.id}, ${(b.copies || 0) - 1})">−</button><b class="w-6 text-center">${b.copies || 0}</b><button class="btn btn-soft btn-sm" onclick="setCopies(${b.id}, ${(b.copies || 0) + 1})">＋</button></div></td>
+      <td>${b.copies ? `<span class="badge ${free ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${free}</span>` : '—'}</td>
+      <td class="whitespace-nowrap"><button class="btn btn-soft btn-sm" onclick="issueLoan(${b.id})">📤</button><button class="btn btn-soft btn-sm" onclick="go('books');setTimeout(()=>editBook(${b.id}),400)">✏️</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="text-center text-slate-400 py-6">Fond bo‘sh</td></tr>'}
+    </tbody></table></div>`;
+}
+window.setCopies = async (id, n) => { if (n < 0) return; const { error } = await sb.from('ka_books').update({ copies: n }).eq('id', id); if (chk(error)) render(); };
+
+async function libReport() {
+  const m = S.libMonth || new Date().toISOString().slice(0, 7);
+  const from = new Date(m + '-01T00:00:00'), to = new Date(from); to.setMonth(to.getMonth() + 1);
+  const { data: r, error } = await sb.rpc('ka_library_report', { p_from: from.toISOString(), p_to: to.toISOString() });
+  if (error) { $('lib-body').innerHTML = `<div class="card text-rose-600">${esc(error.message)}</div>`; return; }
+  S.cache.libReport = { m, r };
+  const secName = { milliy: '🇺🇿 Milliy harakat', yosh: '🏆 Yosh kitobxon', jadid: '📜 Jadidlar izidan', oila: '👨‍👩‍👧 Oila tanlovi', sertifikat: '🎓 Milliy sertifikat', attest: '👩‍🏫 Attestatsiya' };
+  $('lib-body').innerHTML = `
+    <div class="flex gap-2 items-center mb-4"><input type="month" class="inp w-44" value="${m}" onchange="S.libMonth=this.value;render()"><button class="btn btn-soft" onclick="exportLibReport()">⬇️ Excel</button><button class="btn btn-soft" onclick="print()">🖨 Chop etish</button></div>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      ${stat('📤', 'Berilgan kitoblar', r.issued)}${stat('📥', 'Qaytarilgan', r.returned)}${stat('👥', 'Kitobxonlar (bosma)', r.readers)}${stat('🔴', 'Qarzdorlar (hozir)', r.overdue, r.overdue ? 'text-rose-600' : '')}
+      ${stat('🆕', 'Yangi a’zolar', r.new_members)}${stat('⚡', 'Faol a’zolar', r.active_members)}${stat('💻', 'Elektron yuklab olish', r.opens)}${stat('🎓', 'Yakunlangan kitoblar', r.completions)}
+      ${stat('📚', 'Fond: nomlar', r.fund_titles)}${stat('📗', 'Fond: nusxalar', r.fund_copies)}${stat('💾', 'Elektron nomlar', r.e_titles)}${stat('👨‍👩‍👧', '1+3: ulangan ota-onalar', r.parents)}
+    </div>
+    <div class="grid lg:grid-cols-2 gap-4 mt-4">
+      <div class="card"><h3 class="font-black mb-3">🔥 Eng ko‘p o‘qilganlar</h3>${(r.top_books || []).map((b, i) => `<div class="flex justify-between text-sm py-1 border-b border-slate-100"><span>${i + 1}. ${esc(b.title)}</span><b>${b.n}</b></div>`).join('') || '<div class="text-slate-400 text-sm">Ma’lumot yo‘q</div>'}</div>
+      <div class="card"><h3 class="font-black mb-3">🗂 Katalog bo‘yicha fond</h3>${Object.entries(r.by_section || {}).map(([k, n]) => `<div class="flex justify-between text-sm py-1 border-b border-slate-100"><span>${secName[k] || esc(k)}</span><b>${n}</b></div>`).join('') || '<div class="text-slate-400 text-sm">Kitoblarga bo‘lim belgilanmagan</div>'}</div>
+    </div>`;
+}
+window.exportLibReport = async () => {
+  await loadXlsx();
+  const { m, r } = S.cache.libReport;
+  const L = { issued: 'Berilgan kitoblar', returned: 'Qaytarilgan', readers: 'Kitobxonlar (bosma)', overdue: 'Qarzdorlar', new_members: 'Yangi a’zolar', active_members: 'Faol a’zolar', opens: 'Elektron yuklab olish', completions: 'Yakunlangan kitoblar', fund_titles: 'Fond: nomlar', fund_copies: 'Fond: nusxalar', e_titles: 'Elektron nomlar', parents: '1+3 ota-onalar', on_hand: 'Qo‘ldagi kitoblar' };
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.entries(L).map(([k, l]) => ({ "Ko‘rsatkich": l, Qiymat: r[k] }))), 'Hisobot');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((r.top_books || []).map(b => ({ Kitob: b.title, Soni: b.n }))), 'Top kitoblar');
+  if (S.cache.loans?.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(S.cache.loans.map(l => ({ Kitob: l.book?.title, Kitobxon: l.member?.full_name || l.reader_name, Formulyar: l.member?.card_no || '', Berildi: fmtDay(l.issued_at), Muddat: fmtDay(l.due_at), Qaytdi: l.returned_at ? fmtDay(l.returned_at) : '' }))), 'Formulyar');
+  XLSX.writeFile(wb, `Kutubxona_hisoboti_${m}.xlsx`);
+};
+
+// =========================================================
+// 👨‍👩‍👧 «1+3» loyihasi: qarindoshlar, va'dalar, ota-onaga xabarlar
+// =========================================================
+VIEWS.family = async () => {
+  $('view').innerHTML = page('«1+3» loyihasi', '1 kitobxon + 3 yaqin inson: ota-onalar bazasi, trigger xabarlar va ota-onalik va’dalari') + '<div class="text-slate-400">⏳</div>';
+  const [{ data: rels }, { data: pls }, { data: notes }] = await Promise.all([
+    sb.from('ka_relatives').select('*, child:ka_members(full_name,age,grade)').order('id', { ascending: false }),
+    sb.from('ka_pledges').select('*, child:ka_members(full_name), rel:ka_relatives(relation,full_name)').order('id', { ascending: false }),
+    sb.from('ka_parent_notes').select('id,kind,created_at,member:ka_members(full_name),rel:ka_relatives(relation,full_name),book:ka_books(title)').order('id', { ascending: false }).limit(40)
+  ]);
+  const R = rels || [], P = pls || [];
+  const K = { start: '📖 Boshladi', finish: '🌟 Tashakkurnoma', motivation: '💐 Tavsiya + audio', pledge_due: '🎯 Va’da vaqti', pledge_remind: '⏰ Eslatma' };
+  const ST = { active: ['⏳ G‘alabani kutmoqda', 'bg-slate-100 text-slate-600'], due: ['🎯 Bajarilishi kerak', 'bg-amber-100 text-amber-700'], fulfilled: ['✅ Bajarildi', 'bg-emerald-100 text-emerald-700'], cancelled: ['Bekor', 'bg-slate-100'] };
+  S.cache.pledges = P;
+  $('view').innerHTML = page('«1+3» loyihasi', '1 kitobxon + 3 yaqin inson: ota-onalar bazasi, trigger xabarlar va ota-onalik va’dalari', `<button class="btn btn-soft" onclick="exportFamily()">⬇️ Ota-onalar bazasi (Excel)</button>`) + `
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      ${stat('👨‍👩‍👧', 'Qarindoshlar', R.length)}${stat('✅', 'Botga ulangan', R.filter(r => r.linked_at).length)}
+      ${stat('🤝', 'Va’dalar', P.length)}${stat('🎯', 'Bajarilishi kutilmoqda', P.filter(p => p.status === 'due').length)}${stat('🎁', 'Bajarildi', P.filter(p => p.status === 'fulfilled').length)}
+    </div>
+    <div class="card mt-4"><h3 class="font-black mb-1">⚙️ Avtomatik ssenariy</h3>
+      <div class="grid md:grid-cols-3 gap-3 text-sm mt-2">
+        <div class="p-3 rounded-xl bg-sky-50"><b>1. Kitobni boshladi</b><br><span class="text-slate-600">Ota-onaga xabar + annotatsiya</span></div>
+        <div class="p-3 rounded-xl bg-amber-50"><b>2. Kitobni tugatdi</b><br><span class="text-slate-600">Tashakkurnoma + annotatsiya + taqriz (kitob kartochkasidagi «Taqriz»)</span></div>
+        <div class="p-3 rounded-xl bg-emerald-50"><b>3. Har 4 kitobda</b><br><span class="text-slate-600">Motivatsion xabar + yoshiga mos kitob va audiokitob tavsiyasi</span></div>
+      </div></div>
+    <div class="grid lg:grid-cols-2 gap-4 mt-4">
+      <div class="card overflow-x-auto"><h3 class="font-black mb-2">🤝 Ota-onalik va’dalari</h3><table class="tbl"><thead><tr><th>Kitobxon</th><th>Kim</th><th>Va’da</th><th>Holat</th></tr></thead><tbody>
+        ${P.map(p => `<tr><td class="font-semibold">${esc(p.child?.full_name)}</td><td class="text-xs">${esc(p.rel?.relation || '')}<div class="text-slate-400">${esc(p.rel?.full_name || '')}</div></td>
+          <td class="text-sm">${{ kitob: '📚', sovga: '🎁', safar: '✈️', boshqa: '✍️' }[p.kind] || ''} ${esc(p.text)}${p.due_reason ? `<div class="text-[11px] text-amber-700">🏆 ${esc(p.due_reason)}</div>` : ''}</td>
+          <td><span class="badge ${ST[p.status][1]}">${ST[p.status][0]}</span>${p.report_file_id ? `<button class="text-xs text-sky-600 block mt-1" onclick="viewPhoto('${esc(p.report_file_id)}')">📸 hisobot</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="text-center text-slate-400 py-6">Hali va’da yo‘q</td></tr>'}
+      </tbody></table></div>
+      <div class="card"><h3 class="font-black mb-2">📨 Ota-onalarga yuborilgan xabarlar</h3><div class="space-y-1.5 max-h-[420px] overflow-auto">
+        ${(notes || []).map(n => `<div class="flex gap-2 text-sm"><span class="badge bg-slate-100 whitespace-nowrap">${K[n.kind] || n.kind}</span><div class="flex-1 min-w-0"><b>${esc(n.rel?.relation)}</b> ← ${esc(n.member?.full_name)}${n.book?.title ? ` · «${esc(n.book.title)}»` : ''}</div><span class="text-[11px] text-slate-400 whitespace-nowrap">${fmt(n.created_at)}</span></div>`).join('') || '<div class="text-slate-400 text-sm">Hali xabar yo‘q</div>'}
+      </div></div>
+    </div>
+    <div class="card mt-4 overflow-x-auto"><h3 class="font-black mb-2">👨‍👩‍👧 Ota-onalar bazasi</h3><table class="tbl"><thead><tr><th>Kitobxon</th><th>Qarindosh</th><th>F.I.Sh.</th><th>Telefon</th><th>Telegram</th><th>Bot</th></tr></thead><tbody>
+      ${R.map(r => `<tr><td class="font-semibold">${esc(r.child?.full_name)}${r.child?.grade ? ` <span class="text-xs text-slate-400">${r.child.grade}-sinf</span>` : ''}</td><td>${esc(r.relation)}</td><td>${esc(r.full_name || '')}</td><td class="text-xs">${esc(r.phone || '')}</td><td class="text-xs">${r.tg_username ? '@' + esc(r.tg_username) : ''}</td><td>${r.linked_at ? '<span class="badge bg-emerald-100 text-emerald-700">✅ ulangan</span>' : '<span class="badge bg-slate-100 text-slate-500">⏳ havola</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="text-center text-slate-400 py-6">Kitobxonlar botdagi «👨‍👩‍👧 1+3 Oila» bo‘limida yaqinlarini qo‘shadi</td></tr>'}
+    </tbody></table></div>`;
+  S.cache.rels = R;
+};
+window.viewPhoto = async fid => { try { const u = await mediaUrl(fid); modal(`<img src="${u}" class="w-full rounded-xl">`); } catch (e) { toast(e.message, false); } };
+window.exportFamily = async () => {
+  await loadXlsx();
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(S.cache.rels.map(r => ({ Kitobxon: r.child?.full_name, Qarindoshlik: r.relation, 'F.I.Sh.': r.full_name, Telefon: r.phone, Telegram: r.tg_username ? '@' + r.tg_username : '', Botga_ulangan: r.linked_at ? 'ha' : 'yo‘q' }))), 'Ota-onalar');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(S.cache.pledges.map(p => ({ Kitobxon: p.child?.full_name, Kim: p.rel?.relation, "Va’da": p.text, Holat: p.status, Sabab: p.due_reason || '' }))), 'Va’dalar');
+  XLSX.writeFile(wb, '1+3_ota-onalar.xlsx');
+};
+
+// =========================================================
+// ⚔️ Jang: turnirlar va setka (jonli)
+// =========================================================
+VIEWS.battle = async () => {
+  const [{ data: tours }, { data: free }] = await Promise.all([
+    sb.from('ka_tournaments').select('*').order('id', { ascending: false }),
+    sb.from('ka_battles').select('id,status,a_score,b_score,winner_id,created_at,a:ka_members!ka_battles_a_id_fkey(full_name),b:ka_members!ka_battles_b_id_fkey(full_name)').is('tournament_id', null).order('id', { ascending: false }).limit(15)
+  ]);
+  S.cache.tours = tours || [];
+  const cur = S.tourId && S.cache.tours.find(t => t.id === S.tourId) || S.cache.tours[0];
+  $('view').innerHTML = page('Jang turnirlari', '1v1 savollar jangi · chorak final → yarim final → final · tablo jonli yangilanadi', is('admin', 'moderator') ? '<button class="btn btn-gold" onclick="newTour()">＋ Turnir</button>' : '') + `
+    ${S.cache.tours.length ? `<div class="flex gap-2 flex-wrap mb-4">${S.cache.tours.map(t => `<button class="chip ${cur?.id === t.id ? 'on' : ''}" onclick="S.tourId=${t.id};render()">${t.status === 'running' ? '🟢' : t.status === 'finished' ? '🏁' : '📝'} ${esc(t.title)}</button>`).join('')}</div>` : ''}
+    <div id="tour-box">${cur ? '⏳' : '<div class="card text-slate-400">Hali turnir yo‘q. «＋ Turnir» bilan yarating, so‘ng a’zolarga e’lon qiling.</div>'}</div>
+    <div class="card mt-4 overflow-x-auto"><h3 class="font-black mb-2">⚔️ Erkin janglar (do‘stlar o‘rtasida)</h3><table class="tbl"><tbody>
+      ${(free || []).map(b => `<tr><td>${esc(b.a?.full_name || '—')} <b class="text-indigo-600">${Number(b.a_score)}</b></td><td class="text-center text-xs text-slate-400">vs</td><td><b class="text-rose-600">${Number(b.b_score)}</b> ${esc(b.b?.full_name || '⏳ kutilmoqda')}</td><td class="text-xs">${{ waiting: '⏳', active: '🟢 jonli', done: '🏁', cancelled: '✖' }[b.status]}</td><td class="text-[11px] text-slate-400">${fmt(b.created_at)}</td></tr>`).join('') || '<tr><td class="text-slate-400 text-center py-4">Kitobxonlar botdagi «⚔️ Jang» tugmasi orqali o‘ynaydi</td></tr>'}
+    </tbody></table></div>`;
+  if (cur) await drawTour(cur);
+  if (liveSub) sb.removeChannel(liveSub);
+  liveSub = sb.channel('ka-battles').on('postgres_changes', { event: '*', schema: 'public', table: 'ka_battles' }, () => { clearTimeout(window._bt); window._bt = setTimeout(() => { const t = S.cache.tours.find(x => x.id === (S.tourId || S.cache.tours[0]?.id)); if (S.view === 'battle' && t) drawTour(t, true); }, 500); }).subscribe();
+};
+const roundTitle = (r, total) => { const left = total - r; return left === 0 ? '🏆 FINAL' : left === 1 ? 'Yarim final' : left === 2 ? 'Chorak final' : `1/${2 ** left} final`; };
+async function drawTour(t, refresh = false) {
+  const [{ data: t2 }, { data: es }, { data: bs }] = await Promise.all([
+    sb.from('ka_tournaments').select('*').eq('id', t.id).single(),
+    sb.from('ka_tour_entries').select('member_id,place,out_round,member:ka_members(full_name,city)').eq('tournament_id', t.id),
+    sb.from('ka_battles').select('*').eq('tournament_id', t.id).order('round').order('slot')
+  ]);
+  t = t2 || t;
+  const name = id => (es || []).find(e => e.member_id === id)?.member?.full_name || '—';
+  const total = Math.log2(t.size);
+  const rounds = Array.from({ length: total }, (_, i) => i + 1);
+  const n = (t2?.q_count || 7);
+  const card = b => {
+    const done = b.status === 'done', live = b.status === 'active';
+    const side = (id, sc, ans, cur) => `<div class="flex items-center gap-2 px-2.5 py-1.5 ${done && b.winner_id === id ? 'bg-emerald-50 font-black' : ''} ${done && id && b.winner_id !== id ? 'opacity-50' : ''}">
+      <span class="flex-1 truncate text-sm">${id ? esc(name(id)) : '<i class="text-slate-400">bye</i>'}</span>
+      ${b.b_id ? `<span class="text-[10px] text-slate-400">${(ans || []).length}/${n}</span><b class="w-8 text-right">${Number(sc)}</b>` : ''}</div>`;
+    return `<div class="bracket-card ${live ? 'live' : ''}">${side(b.a_id, b.a_score, b.a_ans)}<div class="h-px bg-slate-100"></div>${side(b.b_id, b.b_score, b.b_ans)}
+      ${live ? `<div class="flex items-center justify-between px-2.5 py-1 text-[10px] bg-rose-50 text-rose-600"><span>● JONLI</span>${is('admin', 'moderator') ? `<button onclick="closeBattle(${b.id})" class="underline">yakunlash</button>` : ''}</div>` : ''}</div>`;
+  };
+  const champ = (es || []).find(e => e.place === 1);
+  const box = $('tour-box'); if (!box) return;
+  box.innerHTML = `<div class="card">
+    <div class="flex flex-wrap items-center gap-2 justify-between mb-3">
+      <div><div class="font-black text-lg">${esc(t.title)}</div><div class="text-xs text-slate-500">${esc(t.age_group || '')} · ${(es || []).length}/${t.size} ishtirokchi · ${n} savol · tur muddati ${t.hours_per_round} soat</div></div>
+      <div class="flex gap-2">${is('admin', 'moderator') && t.status === 'registration' ? `<button class="btn btn-soft" onclick="tourAct('tour_announce', ${t.id})">📢 E’lon qilish</button><button class="btn btn-gold" onclick="tourAct('tour_start', ${t.id})">▶️ Setkani tuzib boshlash</button>` : ''}
+      ${t.status === 'running' ? `<span class="badge bg-emerald-100 text-emerald-700">🟢 ${roundTitle(t.round, total)}</span>` : ''}</div>
+    </div>
+    ${champ ? `<div class="champion mb-4">🏆 Chempion: <b>${esc(champ.member?.full_name)}</b> ${[2, 3].map(p => (es || []).filter(e => e.place === p).map(e => `· ${p === 2 ? '🥈' : '🥉'} ${esc(e.member?.full_name)}`).join(' ')).join(' ')}</div>` : ''}
+    ${t.status === 'registration' ? `<div class="flex flex-wrap gap-2">${(es || []).map(e => `<span class="chip">👤 ${esc(e.member?.full_name)}</span>`).join('') || '<span class="text-slate-400 text-sm">Hali hech kim yozilmagan — «📢 E’lon qilish» tugmasini bosing.</span>'}</div>` : `
+    <div class="bracket">${rounds.map(r => `<div class="bracket-col"><div class="bracket-h">${roundTitle(r, total)}</div><div class="bracket-games">${(bs || []).filter(b => b.round === r).map(card).join('') || Array.from({ length: t.size / 2 ** r }, () => '<div class="bracket-card opacity-40"><div class="px-2.5 py-1.5 text-sm text-slate-400">…</div><div class="h-px bg-slate-100"></div><div class="px-2.5 py-1.5 text-sm text-slate-400">…</div></div>').join('')}</div></div>`).join('')}</div>`}
+  </div>`;
+}
+window.newTour = () => modal(`<h2 class="font-serif text-2xl font-black mb-4">⚔️ Yangi turnir</h2><div class="grid gap-3">
+  <label class="f">Nomi<input id="t-title" class="inp" value="Kitobxonlar jangi — ${OY[new Date().getMonth()]}"></label>
+  <label class="f">Yosh toifasi<select id="t-age" class="inp"><option>10–14 yosh</option><option>15–19 yosh</option><option>20–30 yosh</option><option>1–4-sinf</option><option>5–8-sinf</option><option>9–11-sinf</option><option value="">Hamma uchun</option></select></label>
+  <div class="grid grid-cols-3 gap-2"><label class="f">O‘rinlar<select id="t-size" class="inp"><option>4</option><option selected>8</option><option>16</option><option>32</option></select></label>
+  <label class="f">Savollar<input id="t-q" type="number" class="inp" value="7" min="3" max="20"></label><label class="f">Tur muddati (soat)<input id="t-h" type="number" class="inp" value="24" min="1" max="168"></label></div>
+  <p class="text-xs text-slate-500">Savollar kitob testlari va namuna bazasidan tasodifiy olinadi. Har savolga 20 soniya, tez javob — bonus ball.</p>
+  <button class="btn btn-gold" onclick="saveTour()">💾 Yaratish</button></div>`);
+window.saveTour = async () => {
+  const { data, error } = await sb.from('ka_tournaments').insert({ title: $('t-title').value.trim() || 'Turnir', age_group: $('t-age').value || null, size: Number($('t-size').value), q_count: Number($('t-q').value) || 7, hours_per_round: Number($('t-h').value) || 24 }).select('id').single();
+  if (chk(error, 'Turnir yaratildi')) { S.tourId = data.id; closeModal(); render(); }
+};
+window.tourAct = async (action, id) => {
+  if (action === 'tour_start' && !confirm('Ro‘yxat yopiladi va setka tuziladi. Boshlaymizmi?')) return;
+  const r = await fn(action, { id });
+  r.ok ? toast(action === 'tour_start' ? `Setka tuzildi: ${r.players} ishtirokchi` : `E’lon ${r.sent} kishiga yuborildi`) : toast(r.error, false);
+  render();
+};
+window.closeBattle = async id => { if (!confirm('Jangni hozirgi hisob bilan yakunlaymizmi?')) return; const r = await fn('battle_close', { id }); r.ok ? toast('Yakunlandi') : toast(r.error, false); };
+
+// =========================================================
+// 👨‍👩‍👧 Oilaviy tanlov + 💰 sovrin jamg'armasi
+// =========================================================
+const fund = (c, es) => {
+  const collected = es.filter(e => e.pay_status === 'Tasdiqlandi').reduce((s, e) => s + Number(e.amount || 0), 0);
+  const org = Math.round(collected * Number(c.org_pct || 0) / 100), f = collected - org;
+  return { collected, org, fund: f, prizes: (c.split || [50, 30, 20]).map(p => Math.floor(f * p / 100)) };
+};
+VIEWS.fcontest = async () => {
+  const { data: cs } = await sb.from('ka_fcontests').select('*').order('id', { ascending: false });
+  S.cache.fcs = cs || [];
+  const cur = S.fcId && S.cache.fcs.find(c => c.id === S.fcId) || S.cache.fcs[0];
+  $('view').innerHTML = page('Oilaviy tanlov', 'Butun oila qatnashadigan onlayn quiz · badal → sovrin jamg‘armasi → 1–3-o‘rinlarga avtomatik taqsimot', is('admin', 'moderator') ? '<button class="btn btn-gold" onclick="editFc()">＋ Tanlov</button>' : '') + `
+    ${S.cache.fcs.length ? `<div class="flex gap-2 flex-wrap mb-4">${S.cache.fcs.map(c => `<button class="chip ${cur?.id === c.id ? 'on' : ''}" onclick="S.fcId=${c.id};render()">${c.status === 'running' ? '🟢' : c.status === 'finished' ? '🏁' : '📝'} ${esc(c.title)}</button>`).join('')}</div>` : ''}
+    <div id="fc-box">${cur ? '⏳' : '<div class="card text-slate-400">Hali oilaviy tanlov yo‘q.</div>'}</div>`;
+  if (!cur) return;
+  const { data: es } = await sb.from('ka_fentries').select('*, member:ka_members(full_name,phone)').eq('contest_id', cur.id).order('place', { ascending: true, nullsFirst: false }).order('id');
+  S.cache.fes = es || [];
+  const f = fund(cur, S.cache.fes), n = (cur.questions || []).length;
+  const PS = { Kutilmoqda: 'bg-amber-100 text-amber-700', Tasdiqlandi: 'bg-emerald-100 text-emerald-700', 'Rad etildi': 'bg-rose-100 text-rose-700' };
+  $('fc-box').innerHTML = `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      ${stat('👨‍👩‍👧', 'Oilalar', S.cache.fes.length)}${stat('💳', 'Yig‘ilgan badal', money(f.collected))}${stat('🏛', `Tashkiliy (${cur.org_pct}%)`, money(f.org))}${stat('💰', 'Sovrin jamg‘armasi', money(f.fund), 'text-emerald-600')}
+    </div>
+    <div class="card mt-4"><div class="flex flex-wrap gap-3 items-center justify-between">
+      <div class="flex gap-3">${f.prizes.map((p, i) => `<div class="prize p${i + 1}"><div class="text-2xl">${['🥇', '🥈', '🥉'][i]}</div><div class="font-black">${money(p)}</div><div class="text-[11px] opacity-70">${(cur.split || [])[i]}%</div></div>`).join('')}</div>
+      <div class="flex gap-2 flex-wrap">${is('admin', 'moderator') ? `
+        <button class="btn btn-soft" onclick="editFc(${cur.id})">✏️ Savollar va sozlamalar</button>
+        ${cur.status === 'registration' ? `<button class="btn btn-soft" onclick="fcAct('fc_announce', ${cur.id})">📢 E’lon</button><button class="btn btn-gold" onclick="fcAct('fc_start', ${cur.id})">▶️ Boshlash</button>` : ''}
+        ${cur.status === 'running' ? `<button class="btn btn-gold" onclick="fcAct('fc_finish', ${cur.id})">🏁 Yakunlash va sovrinlarni taqsimlash</button>` : ''}` : ''}</div>
+    </div><div class="text-xs text-slate-500 mt-2">💳 Badal: <b>${money(cur.fee)}</b> · ${n} savol · ⏳ ${cur.time_limit_min} daq. · holat: <b>${{ registration: 'ro‘yxat', running: 'davom etmoqda', finished: 'yakunlangan' }[cur.status]}</b></div></div>
+    <div class="card mt-4 overflow-x-auto"><table class="tbl"><thead><tr><th>#</th><th>Oila</th><th>Badal</th><th>Natija</th><th>Sovrin</th><th></th></tr></thead><tbody>
+    ${S.cache.fes.map(e => `<tr><td class="font-black">${e.place ? (['🥇', '🥈', '🥉'][e.place - 1] || e.place) : '—'}</td>
+      <td><b>${esc(e.family_name)}</b><div class="text-[11px] text-slate-500">${esc(e.member?.full_name)} · ${e.family_size} kishi · ${esc(e.member?.phone || '')}</div></td>
+      <td><span class="badge ${PS[e.pay_status]}">${e.pay_status}</span> <span class="text-xs">${money(e.amount)}</span>${e.receipt_file_id ? `<button class="text-xs text-sky-600 ml-1" onclick="viewPhoto('${esc(e.receipt_file_id)}')">🧾</button>` : ''}
+        ${is('admin', 'kassir') && e.pay_status === 'Kutilmoqda' ? `<div class="flex gap-1 mt-1"><button class="btn btn-soft btn-sm" onclick="fcPay(${e.id}, true)">✅</button><button class="btn btn-soft btn-sm" onclick="fcPay(${e.id}, false)">✖</button></div>` : ''}</td>
+      <td class="text-sm">${e.status === 'registered' ? '<span class="text-slate-400">—</span>' : `${e.correct}/${n}${e.duration_sec ? ` · ${Math.floor(e.duration_sec / 60)}:${String(e.duration_sec % 60).padStart(2, '0')}` : ''}${e.status === 'in_progress' ? ' <span class="badge bg-sky-100 text-sky-700">jarayonda</span>' : ''}`}</td>
+      <td>${Number(e.prize) ? `<b>${money(e.prize)}</b><label class="flex items-center gap-1 text-xs mt-1"><input type="checkbox" ${e.prize_paid ? 'checked' : ''} ${is('admin', 'kassir') ? '' : 'disabled'} onchange="prizePaid(${e.id}, this.checked)"> to‘landi</label>` : '—'}</td><td></td></tr>`).join('') || '<tr><td colspan="6" class="text-center text-slate-400 py-6">Oilalar botdagi «🏆 Tanlovlar» bo‘limidan yoziladi</td></tr>'}
+    </tbody></table></div>`;
+};
+window.editFc = id => {
+  const c = S.cache.fcs.find(x => x.id === id) || { title: 'Oilaviy kitobxonlik quizi', description: '', fee: 50000, org_pct: 0, split: [50, 30, 20], time_limit_min: 20, questions: [], card: '' };
+  modal(`<h2 class="font-serif text-2xl font-black mb-4">${id ? 'Tanlovni tahrirlash' : '👨‍👩‍👧 Yangi oilaviy tanlov'}</h2><div class="grid gap-3">
+    <label class="f">Nomi<input id="fc-title" class="inp" value="${esc(c.title)}"></label>
+    <label class="f">Tavsif<textarea id="fc-desc" class="inp" rows="2">${esc(c.description || '')}</textarea></label>
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <label class="f">Badal (so‘m)<input id="fc-fee" type="number" class="inp" value="${c.fee}"></label>
+      <label class="f">Tashkiliy %<input id="fc-org" type="number" class="inp" value="${c.org_pct}" min="0" max="100"></label>
+      <label class="f">Ulush 1/2/3 (%)<input id="fc-split" class="inp" value="${(c.split || []).join('/')}"></label>
+      <label class="f">Vaqt (daq.)<input id="fc-time" type="number" class="inp" value="${c.time_limit_min}"></label>
+    </div>
+    <label class="f">Badal uchun karta (bo‘sh — a’zolik kartasi)<input id="fc-card" class="inp" value="${esc(c.card || '')}"></label>
+    <label class="f">Savollar <span class="text-xs font-normal text-slate-500">(1. Savol / A) variant / *B) to‘g‘ri)</span><textarea id="fc-q" rows="10" class="inp font-mono text-xs">${esc(questionsToText(c.questions))}</textarea></label>
+    <div class="flex gap-2"><button class="btn btn-gold" onclick="saveFc(${id || 'null'})">💾 Saqlash</button>${c.status && c.status !== 'registration' ? '<span class="text-xs text-amber-600 self-center">Tanlov boshlangan — savollarni o‘zgartirmang</span>' : ''}</div></div>`);
+};
+window.saveFc = async id => {
+  const { qs, bad } = parseQuestions($('fc-q').value);
+  if (bad >= 0) return toast(`${bad + 1}-savolda variant yoki to‘g‘ri javob (*) yo‘q`, false);
+  const split = $('fc-split').value.split(/[\/,\s]+/).map(Number).filter(x => x >= 0);
+  if (split.reduce((a, b) => a + b, 0) !== 100) return toast('Ulushlar yig‘indisi 100% bo‘lsin (masalan 50/30/20)', false);
+  const row = { title: $('fc-title').value.trim(), description: $('fc-desc').value.trim() || null, fee: Number($('fc-fee').value) || 0, org_pct: Number($('fc-org').value) || 0, split, time_limit_min: Number($('fc-time').value) || 20, card: $('fc-card').value.trim() || null, questions: qs };
+  const { data, error } = id ? await sb.from('ka_fcontests').update(row).eq('id', id).select('id').single() : await sb.from('ka_fcontests').insert(row).select('id').single();
+  if (chk(error, 'Saqlandi')) { S.fcId = data.id; closeModal(); render(); }
+};
+window.fcAct = async (action, id) => {
+  if (action === 'fc_finish' && !confirm('Tanlov yakunlanadi: o‘rinlar aniqlanadi, sovrin jamg‘armasi 1–3-o‘rinlarga taqsimlanadi va hammaga xabar boradi. Davom etamizmi?')) return;
+  if (action === 'fc_start' && !confirm('Tasdiqlangan oilalarga «Boshlash» tugmasi yuboriladi. Davom etamizmi?')) return;
+  const r = await fn(action, { id });
+  r.ok ? toast(action === 'fc_finish' ? `Yakunlandi: ${r.participants} oila, jamg‘arma ${money(r.fund)}` : `Yuborildi: ${r.sent}`) : toast(r.error, false);
+  render();
+};
+window.fcPay = async (id, ok) => { const r = await fn('fc_pay', { id, ok }); r.ok ? toast(ok ? 'Tasdiqlandi' : 'Rad etildi') : toast(r.error, false); render(); };
+window.prizePaid = async (id, v) => { const { error } = await sb.from('ka_fentries').update({ prize_paid: v, prize_paid_at: v ? new Date().toISOString() : null }).eq('id', id); chk(error, v ? 'Sovrin to‘landi deb belgilandi' : 'Belgi olindi'); };
+
+// =========================================================
+// 💰 Moliya: badallar, sovrin taqsimoti, a'zolik to'lovlari
+// =========================================================
+VIEWS.finance = async () => {
+  $('view').innerHTML = page('Moliya', 'Badal to‘lovlari, sovrin jamg‘armalari va taqsimot — real vaqtda') + '<div class="text-slate-400">⏳</div>';
+  const [{ data: cs }, { data: es }, { data: pays }] = await Promise.all([
+    sb.from('ka_fcontests').select('*').order('id', { ascending: false }),
+    sb.from('ka_fentries').select('contest_id,amount,pay_status,prize,prize_paid,place,family_name'),
+    sb.from('ka_payments').select('amount,status,created_at').eq('status', 'Tasdiqlandi')
+  ]);
+  const rows = (cs || []).map(c => { const e = (es || []).filter(x => x.contest_id === c.id); const f = fund(c, e); const paid = e.filter(x => x.prize_paid).reduce((s, x) => s + Number(x.prize), 0); const due = e.reduce((s, x) => s + Number(x.prize || 0), 0); return { c, e, f, paid, due }; });
+  const sum = k => rows.reduce((s, r) => s + (typeof k === 'function' ? k(r) : r.f[k]), 0);
+  const memb = (pays || []).reduce((s, p) => s + Number(p.amount), 0);
+  const pending = (es || []).filter(x => x.pay_status === 'Kutilmoqda').length;
+  S.cache.fin = rows;
+  $('view').innerHTML = page('Moliya', 'Badal to‘lovlari, sovrin jamg‘armalari va taqsimot — real vaqtda', '<button class="btn btn-soft" onclick="exportFin()">⬇️ Excel</button>') + `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      ${stat('💳', 'Tanlov badallari', money(sum('collected')))}${stat('💰', 'Sovrin jamg‘armalari', money(sum('fund')), 'text-emerald-600')}
+      ${stat('🏛', 'Tashkiliy ulush', money(sum('org')))}${stat('🎓', 'A’zolik to‘lovlari', money(memb))}
+      ${stat('🏆', 'Taqsimlangan sovrinlar', money(sum(r => r.due)))}${stat('✅', 'To‘langan sovrinlar', money(sum(r => r.paid)))}
+      ${stat('⏳', 'To‘lanishi kerak', money(sum(r => r.due - r.paid)), sum(r => r.due - r.paid) ? 'text-amber-600' : '')}${stat('🧾', 'Tekshiriladigan cheklar', pending, pending ? 'text-amber-600' : '')}
+    </div>
+    <div class="card mt-4 overflow-x-auto"><h3 class="font-black mb-2">👨‍👩‍👧 Tanlovlar bo‘yicha</h3><table class="tbl"><thead><tr><th>Tanlov</th><th>Oilalar</th><th>Yig‘ildi</th><th>Jamg‘arma</th><th>🥇 / 🥈 / 🥉</th><th>To‘langan</th></tr></thead><tbody>
+      ${rows.map(r => `<tr class="cursor-pointer" onclick="S.fcId=${r.c.id};go('fcontest')"><td><b>${esc(r.c.title)}</b><div class="text-[11px] text-slate-500">${{ registration: '📝 ro‘yxat', running: '🟢 davom etmoqda', finished: '🏁 yakunlangan' }[r.c.status]}</div></td>
+        <td>${r.e.filter(x => x.pay_status === 'Tasdiqlandi').length}/${r.e.length}</td><td>${money(r.f.collected)}</td><td class="font-black text-emerald-700">${money(r.f.fund)}</td>
+        <td class="text-xs">${r.f.prizes.map(money).join(' / ')}</td><td class="text-xs">${money(r.paid)} / ${money(r.due)}</td></tr>`).join('') || '<tr><td colspan="6" class="text-center text-slate-400 py-6">Hali tanlov yo‘q</td></tr>'}
+    </tbody></table></div>`;
+};
+window.exportFin = async () => {
+  await loadXlsx();
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(S.cache.fin.map(r => ({ Tanlov: r.c.title, Holat: r.c.status, Oilalar: r.e.length, "Yig‘ildi": r.f.collected, Tashkiliy: r.f.org, "Jamg‘arma": r.f.fund, '1-o‘rin': r.f.prizes[0], '2-o‘rin': r.f.prizes[1], '3-o‘rin': r.f.prizes[2], "To‘langan": r.paid }))), 'Moliya');
+  XLSX.writeFile(wb, 'Moliya_hisoboti.xlsx');
 };
 
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') location.reload(); });

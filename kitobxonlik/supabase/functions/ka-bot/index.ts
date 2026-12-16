@@ -1,5 +1,5 @@
 // =========================================================
-// LAYLO PARDAYEVA KITOBXONLIK AKADEMIYASI — Telegram bot (webhook)
+// KITOBXONLIK AKADEMIYASI — Telegram bot (webhook)
 //  👤 Ro'yxat (ism, yosh, shahar, telefon)
 //  📚 Kitoblar: PDF · audio · qo'llanma → 📝 kitob testi → 🎙 2 daqiqalik audio taqriz → 🎓 sertifikat
 //  🏆 Yakuniy yopiq tanlov (vaqtli)  · 👥 Guruhlar: Mini App chati, Jitsi uchrashuvlari
@@ -934,13 +934,13 @@ async function showFiles(chatId: number, member: any, kind: 'audio' | 'pdf', pag
 }
 
 // =========================================================
-// 🎓 Laylo Pardayeva kitobxonlik tayyorlov kurslari — ro'yxat
+// 🎓 Kitobxonlik Akademiyasi tayyorlov kurslari — ro'yxat
 // =========================================================
 const FORMATS = ['Onlayn', 'Oflayn'];
 const SLOTS = ['Ertalab', 'Tushdan keyin', 'Kechqurun'];
 
 async function startCourse(chatId: number, member: any) {
-  const info = await getSetting<{ text: string }>('courseInfo', { text: '🎓 <b>Laylo Pardayeva kitobxonlik tayyorlov kurslari</b>' });
+  const info = await getSetting<{ text: string }>('courseInfo', { text: '🎓 <b>Kitobxonlik Akademiyasi tayyorlov kurslari</b>' });
   const { data: last } = await admin.from('ka_course_regs').select('id,status,format,time_slot,created_at').eq('member_id', member.id).neq('status', 'Bekor').order('id', { ascending: false }).limit(1).maybeSingle();
   if (last) {
     return void send(chatId, `${info.text}\n\n✅ Siz allaqachon ro‘yxatdan o‘tgansiz (№ ${last.id}, ${fmtDate(last.created_at)}).\n📌 ${esc(last.format || '')} · ${esc(last.time_slot || '')}\n📍 Holat: <b>${esc(last.status)}</b>\n\nAdministrator siz bilan bog‘lanadi.`, {
@@ -1022,7 +1022,7 @@ async function onCourseCallback(chatId: number, member: any, rest: string, q: an
     // A'zo profilini ham yangilab qo'yamiz
     await admin.from('ka_members').update({ full_name: d.name, birth_year: d.year, phone: d.phone, city: d.city, age: ageOf(Number(d.year)) }).eq('id', member.id);
     await setSession(chatId, null);
-    await send(chatId, `🎉 <b>Arizangiz qabul qilindi!</b> № ${reg.id}\n\n👤 ${esc(d.name)} · ${d.year}\n📱 ${esc(d.phone)} · 🏙 ${esc(d.city)}\n💻 ${esc(d.format)} · 🕒 ${esc(slot)}\n\nLaylo Pardayeva kitobxonlik tayyorlov kurslari administratori tez orada siz bilan bog‘lanadi.`, { reply_markup: await menu() });
+    await send(chatId, `🎉 <b>Arizangiz qabul qilindi!</b> № ${reg.id}\n\n👤 ${esc(d.name)} · ${d.year}\n📱 ${esc(d.phone)} · 🏙 ${esc(d.city)}\n💻 ${esc(d.format)} · 🕒 ${esc(slot)}\n\nKitobxonlik Akademiyasi tayyorlov kurslari administratori tez orada siz bilan bog‘lanadi.`, { reply_markup: await menu() });
     await notifyStaff(`🎓 <b>Yangi kurs arizasi № ${reg.id}</b>\n👤 ${esc(d.name)} (${d.year}, ${ageOf(Number(d.year))} yosh)\n📱 ${esc(d.phone)}\n🏙 ${esc(d.city)}\n💻 ${esc(d.format)} · 🕒 ${esc(slot)}${q.from.username ? `\n✈️ @${esc(q.from.username)}` : ''}`, ['admin', 'moderator', 'kassir'], {
       reply_markup: { inline_keyboard: [[{ text: '📞 Bog‘lanildi', callback_data: `cr:${reg.id}:b` }, { text: '✅ Qabul', callback_data: `cr:${reg.id}:q` }, { text: '❌ Bekor', callback_data: `cr:${reg.id}:x` }]] }
     });
@@ -1268,7 +1268,7 @@ async function adminSetRegStatus(chatId: number, id: number, code: string, messa
   if (!r) return;
   await send(chatId, `✔️ № ${id} — ${esc(r.full_name)}: <b>${status}</b>`);
   const chat = (r.member as any)?.chat_id || r.tg_user_id;
-  if (chat && code === 'q') await send(chat, `🎓 Tabriklaymiz! Laylo Pardayeva kitobxonlik tayyorlov kurslariga arizangiz (№ ${id}) <b>qabul qilindi</b>. Administrator dars jadvalini yuboradi.`).catch(() => {});
+  if (chat && code === 'q') await send(chat, `🎓 Tabriklaymiz! Kitobxonlik Akademiyasi tayyorlov kurslariga arizangiz (№ ${id}) <b>qabul qilindi</b>. Administrator dars jadvalini yuboradi.`).catch(() => {});
 }
 
 async function adminCourseRegs(chatId: number) {

@@ -72,10 +72,48 @@
       { id: 1, member_id: 1, full_name: 'Karimova Dilnoza', birth_year: 2002, phone: '+998 90 000 00 01', city: 'Qarshi', format: 'Onlayn', time_slot: 'Kechqurun', status: 'Qabul qilindi', created_at: iso(now - 4 * D) }
     ],
     ka_books: [
-      { id: 1, title: 'O‘tkan kunlar', author: 'Abdulla Qodiriy', category: 'Badiiy', pages: 400, audio_file_id: 'x', pdf_file_id: 'x', guide: 'Asosiy g‘oya…', active: true, sort: 0 },
-      { id: 2, title: 'Shum bola', author: 'G‘afur G‘ulom', category: 'Badiiy', pages: 180, pdf_file_id: 'x', active: true, sort: 0 },
-      { id: 3, title: 'Kichkina shahzoda', author: 'Antuan de Sent-Ekzyuperi', category: 'Badiiy', pages: 100, audio_file_id: 'x', trailer_url: 'https://youtu.be/dQw4w9WgXcQ', active: true, sort: 0 },
-      { id: 4, title: 'Bolalik', author: 'Oybek', category: 'Badiiy', pages: 260, audio_file_id: 'x', pdf_file_id: 'x', active: true, sort: 0 }
+      { id: 1, title: 'O‘tkan kunlar', author: 'Abdulla Qodiriy', category: 'Badiiy', pages: 400, audio_file_id: 'x', pdf_file_id: 'x', guide: 'Asosiy g‘oya…', active: true, sort: 0, sections: ['yosh:15-19', 'yosh:20-30', 'oila'], copies: 5, shelf: 'B-3', isbn: '978-9943-01-234-5', udk: '821.512.133', bbk: '84(5O‘)' },
+      { id: 2, title: 'Shum bola', author: 'G‘afur G‘ulom', category: 'Badiiy', pages: 180, pdf_file_id: 'x', active: true, sort: 0, sections: ['milliy:5-8', 'yosh:10-14'], copies: 3, shelf: 'A-1' },
+      { id: 3, title: 'Kichkina shahzoda', author: 'Antuan de Sent-Ekzyuperi', category: 'Badiiy', pages: 100, audio_file_id: 'x', trailer_url: 'https://youtu.be/dQw4w9WgXcQ', active: true, sort: 0, sections: ['milliy:5-8', 'oila'], copies: 4, shelf: 'C-2' },
+      { id: 4, title: 'Bolalik', author: 'Oybek', category: 'Badiiy', pages: 260, audio_file_id: 'x', pdf_file_id: 'x', active: true, sort: 0, sections: ['jadid', 'milliy:9-11'], copies: 2, shelf: 'B-1' },
+      { id: 5, title: 'Matematika: attestatsiya to‘plami', author: 'Metodik qo‘llanma', category: 'O‘quv', pages: 320, pdf_file_id: 'x', active: true, sort: 1, sections: ['attest:matematika'], copies: 6, shelf: 'D-4' }
+    ],
+    ka_loans: [
+      { id: 1, book_id: 1, member_id: 1, issued_at: iso(now - 10 * D), due_at: iso(now + 4 * D), book: { title: 'O‘tkan kunlar', author: 'Abdulla Qodiriy' }, member: { full_name: 'Karimova Dilnoza', phone: '+998 90 000 00 01', card_no: 'F-00001' } },
+      { id: 2, book_id: 2, member_id: null, reader_name: 'Ergasheva Malika', reader_phone: '+998 94 111 22 33', inv_no: '1024', issued_at: iso(now - 20 * D), due_at: iso(now - 6 * D), book: { title: 'Shum bola', author: 'G‘afur G‘ulom' } },
+      { id: 3, book_id: 4, member_id: 2, issued_at: iso(now - 25 * D), due_at: iso(now - 11 * D), returned_at: iso(now - 12 * D), book: { title: 'Bolalik', author: 'Oybek' }, member: { full_name: 'Rahimov Jasur', phone: '+998 93 000 00 02', card_no: 'F-00002' } }
+    ],
+    ka_relatives: [
+      { id: 1, member_id: 5, relation: 'Ona', full_name: 'Nazarova Gulnora', phone: '+998 90 555 11 22', tg_username: 'gulnora_n', linked_at: iso(now - 2 * D), child: { full_name: 'Nazarova Shahzoda', grade: 9 } },
+      { id: 2, member_id: 5, relation: 'Ota', full_name: 'Nazarov Bahodir', phone: '+998 91 555 33 44', child: { full_name: 'Nazarova Shahzoda', grade: 9 } },
+      { id: 3, member_id: 3, relation: 'Buvi', full_name: 'Tursunova Saodat', phone: '+998 97 222 11 00', linked_at: iso(now - 4 * D), child: { full_name: 'Tursunova Madina' } }
+    ],
+    ka_pledges: [
+      { id: 1, member_id: 5, kind: 'safar', text: 'Samarqandga oilaviy sayohat', status: 'active', child: { full_name: 'Nazarova Shahzoda' }, rel: { relation: 'Ona', full_name: 'Nazarova Gulnora' } },
+      { id: 2, member_id: 3, kind: 'kitob', text: '«Alpomish» sovg‘a nashri', status: 'due', due_reason: '«Kitobxonlar jangi» turnirida 1-o‘rinni egalladi', child: { full_name: 'Tursunova Madina' }, rel: { relation: 'Buvi', full_name: 'Tursunova Saodat' } }
+    ],
+    ka_parent_notes: [
+      { id: 1, kind: 'finish', created_at: iso(now - 1 * D), member: { full_name: 'Nazarova Shahzoda' }, rel: { relation: 'Ona' }, book: { title: 'Kichkina shahzoda' } },
+      { id: 2, kind: 'start', created_at: iso(now - 3 * D), member: { full_name: 'Nazarova Shahzoda' }, rel: { relation: 'Ona' }, book: { title: 'Kichkina shahzoda' } },
+      { id: 3, kind: 'pledge_due', created_at: iso(now - 0.2 * D), member: { full_name: 'Tursunova Madina' }, rel: { relation: 'Buvi' } }
+    ],
+    ka_tournaments: [{ id: 1, title: 'Kitobxonlar jangi — dekabr', age_group: '15–19 yosh', size: 8, q_count: 7, status: 'running', round: 2, hours_per_round: 24 }],
+    ka_tour_entries: [1, 2, 3, 4, 5].map(i => ({ tournament_id: 1, member_id: i, member: { full_name: members.find(m => m.id === i).full_name } })),
+    ka_battles: [
+      { id: 1, tournament_id: 1, round: 1, slot: 0, a_id: 3, b_id: null, status: 'done', winner_id: 3, a_score: 0, b_score: 0, a_ans: [], b_ans: [] },
+      { id: 2, tournament_id: 1, round: 1, slot: 1, a_id: 1, b_id: null, status: 'done', winner_id: 1, a_score: 0, b_score: 0, a_ans: [], b_ans: [] },
+      { id: 3, tournament_id: 1, round: 1, slot: 2, a_id: 5, b_id: null, status: 'done', winner_id: 5, a_score: 0, b_score: 0, a_ans: [], b_ans: [] },
+      { id: 4, tournament_id: 1, round: 1, slot: 3, a_id: 2, b_id: 4, status: 'done', winner_id: 2, a_score: 112, b_score: 87, a_ans: [1, 1, 1, 1, 1, 1, 1], b_ans: [1, 1, 1, 1, 1, 1, 1] },
+      { id: 5, tournament_id: 1, round: 2, slot: 0, a_id: 3, b_id: 1, status: 'active', a_score: 64, b_score: 51, a_ans: [1, 1, 1, 1], b_ans: [1, 1, 1] },
+      { id: 6, tournament_id: 1, round: 2, slot: 1, a_id: 5, b_id: 2, status: 'done', winner_id: 5, a_score: 98, b_score: 90, a_ans: [1, 1, 1, 1, 1, 1, 1], b_ans: [1, 1, 1, 1, 1, 1, 1] },
+      { id: 7, tournament_id: null, a_id: 4, b_id: 1, status: 'done', winner_id: 4, a_score: 104, b_score: 77, created_at: '2026-12-15T15:20:00Z', a: { full_name: 'Aliyev Sardor' }, b: { full_name: 'Tursunova Madina' } },
+      { id: 8, tournament_id: null, a_id: 2, b_id: null, status: 'waiting', a_score: 0, b_score: 0, created_at: '2026-12-16T09:05:00Z', a: { full_name: 'Karimova Dilnoza' } }
+    ],
+    ka_fcontests: [{ id: 1, title: 'Oilaviy kitobxonlik quizi — qish', description: 'Yagona kitoblar ro‘yxati bo‘yicha', fee: 50000, org_pct: 10, split: [50, 30, 20], time_limit_min: 20, status: 'registration', questions: [{ q: 'Savol', o: ['A', 'B'], a: 0 }] }],
+    ka_fentries: [
+      { id: 1, contest_id: 1, member_id: 5, family_name: 'Nazarovlar oilasi', family_size: 4, amount: 50000, pay_status: 'Tasdiqlandi', status: 'registered', correct: 0, prize: 0, member: { full_name: 'Nazarova Shahzoda', phone: '+998 99 000 00 05' } },
+      { id: 2, contest_id: 1, member_id: 3, family_name: 'Tursunovlar oilasi', family_size: 3, amount: 50000, pay_status: 'Tasdiqlandi', status: 'registered', correct: 0, prize: 0, member: { full_name: 'Tursunova Madina', phone: '+998 97 000 00 03' } },
+      { id: 3, contest_id: 1, member_id: 1, family_name: 'Karimovlar oilasi', family_size: 5, amount: 50000, pay_status: 'Kutilmoqda', receipt_file_id: 'r1', status: 'registered', correct: 0, prize: 0, member: { full_name: 'Karimova Dilnoza', phone: '+998 90 000 00 01' } }
     ],
     ka_book_opens: [{ book_id: 1 }, { book_id: 1 }, { book_id: 3 }, { book_id: 4 }],
     ka_tests: [{ id: 1, kind: 'book', book_id: 1, title: '«O‘tkan kunlar» testi', questions: [{ q: 'Asar muallifi kim?', o: ['Oybek', 'Abdulla Qodiriy', 'Cho‘lpon', 'Hamza'], a: 1 }], pass_pct: 70, max_attempts: 3, active: true }],
@@ -130,7 +168,9 @@
       { rank: 1, member_id: 3, full_name: 'Tursunova Madina', city: 'Qarshi', points: 18, books: 1, contests: 0 },
       { rank: 2, member_id: 2, full_name: 'Rahimov Jasur', city: 'Shahrisabz', points: 17, books: 1, contests: 0 }
     ],
-    ka_jaas_webhook_url: '— demo —'
+    ka_jaas_webhook_url: '— demo —',
+    ka_library_report: { issued: 24, returned: 19, on_hand: 7, overdue: 2, readers: 17, new_members: 12, active_members: 41, opens: 136, completions: 9, fund_titles: 5, fund_copies: 20, e_titles: 5, parents: 2,
+      top_books: [{ title: 'O‘tkan kunlar', n: 31 }, { title: 'Kichkina shahzoda', n: 22 }, { title: 'Shum bola', n: 14 }], by_section: { yosh: 3, milliy: 3, oila: 2, jadid: 1, attest: 1 } }
   };
   const json = (body, status = 200, extra = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...extra } });
   const { SUPABASE_URL } = window.KA_CONFIG || {};
@@ -162,6 +202,7 @@
         if (['select', 'order', 'limit', 'offset'].includes(k)) continue;
         const m = /^eq\.(.*)$/.exec(v);
         if (m) rows = rows.filter(r => r[k] === undefined || String(r[k]) === m[1]);
+        if (v === 'is.null') rows = rows.filter(r => r[k] == null);
       }
       const single = (headers.get('Accept') || '').includes('vnd.pgrst.object');
       return json(single ? rows[0] ?? null : rows, 200, { 'Content-Range': `0-${Math.max(0, rows.length - 1)}/${rows.length}` });

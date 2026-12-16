@@ -6,73 +6,149 @@
   <title>Kitobxonlik Akademiyasi</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="config.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: var(--tg-theme-bg-color, #fbf8f1);
-      --bg2: var(--tg-theme-secondary-bg-color, #f3ecdd);
-      --text: var(--tg-theme-text-color, #1f2a37);
-      --hint: var(--tg-theme-hint-color, #7b8491);
-      --link: var(--tg-theme-link-color, #9c6f1e);
-      --btn: var(--tg-theme-button-color, #b8892d);
-      --btn-text: var(--tg-theme-button-text-color, #ffffff);
-      --gold: #b8892d;
-      --radius: 16px;
+      --bg: #fbf7ff; --bg2: #ffffff; --soft: #f3eefe; --text: #1e1b3a; --hint: #7a7698; --line: rgba(99, 88, 160, .14);
+      --a1: #6d28d9; --a2: #db2777; --a3: #f59e0b; --mint: #10b981; --sky: #0ea5e9;
+      --grad: linear-gradient(135deg, #6d28d9 0%, #a21caf 45%, #f97316 100%);
+      --shadow: 0 1px 2px rgba(30, 27, 58, .05), 0 10px 28px rgba(76, 29, 149, .10);
+      --r: 20px;
     }
+    [data-theme=dark] { --bg: #120f24; --bg2: #1c1836; --soft: #241f45; --text: #f3f0ff; --hint: #a5a0c8; --line: rgba(255,255,255,.08); --shadow: 0 10px 28px rgba(0,0,0,.35); }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    html, body { margin: 0; height: 100%; }
-    body { background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    .app { max-width: 640px; margin: 0 auto; min-height: 100%; display: flex; flex-direction: column; }
-    header { padding: 16px 16px 8px; }
-    .brand { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); font-weight: 800; }
-    h1 { margin: 4px 0 0; font-size: 20px; }
-    .tabs { display: flex; gap: 6px; padding: 8px 16px; position: sticky; top: 0; background: var(--bg); z-index: 5; }
-    .tabs button { flex: 1; border: 0; padding: 9px 6px; border-radius: 12px; background: var(--bg2); color: var(--text); font-weight: 700; font-size: 13px; }
-    .tabs button.on { background: var(--btn); color: var(--btn-text); }
-    main { flex: 1; padding: 8px 16px 24px; }
-    .card { background: var(--bg2); border-radius: var(--radius); padding: 14px; margin-bottom: 10px; }
-    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    .stat { background: var(--bg2); border-radius: 14px; padding: 12px 8px; text-align: center; }
-    .stat b { display: block; font-size: 22px; }
-    .stat span { font-size: 12px; color: var(--hint); }
+    html, body { margin: 0; min-height: 100%; }
+    body { background: var(--bg); color: var(--text); font: 15px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow-x: hidden; }
+    .app { max-width: 640px; margin: 0 auto; padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+    /* Hero */
+    .hero { position: relative; padding: 20px 18px 64px; color: #fff; background: var(--grad); border-radius: 0 0 32px 32px; overflow: hidden; }
+    .hero::before, .hero::after { content: ''; position: absolute; border-radius: 50%; background: rgba(255,255,255,.12); }
+    .hero::before { width: 220px; height: 220px; right: -60px; top: -70px; }
+    .hero::after { width: 140px; height: 140px; left: -40px; bottom: -60px; }
+    .brand { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; font-weight: 800; opacity: .85; }
+    .hello { font-family: 'Playfair Display', serif; font-size: 28px; font-weight: 900; margin: 6px 0 2px; line-height: 1.1; }
+    .lvl { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.2); padding: 5px 11px; border-radius: 999px; font-weight: 800; font-size: 13px; backdrop-filter: blur(6px); }
+    .bar { height: 9px; border-radius: 99px; background: rgba(255,255,255,.25); overflow: hidden; margin-top: 12px; }
+    .bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #fde68a, #fff); box-shadow: 0 0 12px rgba(255,255,255,.7); transition: width 1.2s cubic-bezier(.2,.8,.2,1); }
+    .bar-t { display: flex; justify-content: space-between; font-size: 11px; opacity: .9; margin-top: 5px; font-weight: 600; }
+    .float-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: -46px 14px 0; position: relative; z-index: 2; }
+    .fs { background: var(--bg2); border-radius: 18px; padding: 12px 4px; text-align: center; box-shadow: var(--shadow); }
+    .fs b { display: block; font-size: 21px; font-weight: 900; }
+    .fs span { font-size: 11px; color: var(--hint); font-weight: 600; }
+    main { padding: 4px 14px 10px; }
+    .h { display: flex; align-items: center; justify-content: space-between; margin: 22px 2px 10px; }
+    .h b { font-size: 17px; font-weight: 900; }
+    .h a { font-size: 13px; color: var(--a1); font-weight: 700; text-decoration: none; }
+    .card { background: var(--bg2); border-radius: var(--r); padding: 14px; box-shadow: var(--shadow); margin-bottom: 10px; }
     .muted { color: var(--hint); font-size: 13px; }
-    .row { display: flex; align-items: center; gap: 10px; }
+    .row { display: flex; align-items: center; gap: 12px; }
     .grow { flex: 1; min-width: 0; }
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 12px; padding: 10px 14px; background: var(--btn); color: var(--btn-text); font-weight: 700; font-size: 14px; }
-    .btn.ghost { background: transparent; color: var(--link); padding: 6px 8px; }
     .title { font-weight: 800; }
-    .pill { display: inline-block; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(184,137,45,.15); color: var(--gold); }
-    .section { font-size: 13px; font-weight: 800; color: var(--hint); text-transform: uppercase; letter-spacing: .06em; margin: 16px 0 8px; }
-    input { width: 100%; border: 1px solid rgba(127,127,127,.3); background: var(--bg); color: var(--text); border-radius: 12px; padding: 11px 12px; font-size: 15px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 14px; padding: 11px 15px; background: var(--grad); color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; box-shadow: 0 8px 18px rgba(162, 28, 175, .25); }
+    .btn.soft { background: var(--soft); color: var(--a1); box-shadow: none; }
+    .btn.ghost { background: transparent; color: var(--a1); box-shadow: none; padding: 6px 8px; }
+    .btn:active, .tile:active, .book:active { transform: scale(.97); }
+    /* Tezkor plitkalar */
+    .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    .tile { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; color: var(--text); font: 600 11.5px Inter, sans-serif; cursor: pointer; transition: transform .12s; padding: 0; }
+    .tile i { width: 56px; height: 56px; border-radius: 19px; display: grid; place-items: center; font-style: normal; font-size: 26px; box-shadow: var(--shadow); }
+    .t1 { background: linear-gradient(135deg, #fee2e2, #fecaca); } .t2 { background: linear-gradient(135deg, #ede9fe, #ddd6fe); } .t3 { background: linear-gradient(135deg, #dcfce7, #bbf7d0); } .t4 { background: linear-gradient(135deg, #fef3c7, #fde68a); }
+    .t5 { background: linear-gradient(135deg, #e0f2fe, #bae6fd); } .t6 { background: linear-gradient(135deg, #fce7f3, #fbcfe8); } .t7 { background: linear-gradient(135deg, #ffedd5, #fed7aa); } .t8 { background: linear-gradient(135deg, #f1f5f9, #e2e8f0); }
+    [data-theme=dark] .tile i { filter: saturate(.8) brightness(.9); }
+    /* Banner */
+    .banner { position: relative; border-radius: 22px; padding: 16px; color: #fff; overflow: hidden; margin-bottom: 10px; box-shadow: var(--shadow); cursor: pointer; }
+    .banner.b1 { background: linear-gradient(135deg, #be123c, #f97316); } .banner.b2 { background: linear-gradient(135deg, #0f766e, #22c55e); } .banner.b3 { background: linear-gradient(135deg, #1d4ed8, #7c3aed); }
+    .banner .big { position: absolute; right: 10px; bottom: -8px; font-size: 64px; opacity: .9; transform: rotate(-8deg); }
+    .banner b { font-size: 17px; font-weight: 900; display: block; } .banner span { font-size: 13px; opacity: .92; display: block; max-width: 72%; margin-top: 3px; }
+    /* Kitoblar */
+    .chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: none; }
+    .chips::-webkit-scrollbar { display: none; }
+    .chip { flex: none; border: 1.5px solid var(--line); background: var(--bg2); color: var(--text); border-radius: 999px; padding: 8px 13px; font: 700 13px Inter, sans-serif; cursor: pointer; white-space: nowrap; }
+    .chip.on { background: var(--grad); border-color: transparent; color: #fff; box-shadow: 0 6px 14px rgba(162, 28, 175, .25); }
+    .books { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .shelf { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; } .shelf .book { width: 108px; flex: none; }
+    .book { cursor: pointer; transition: transform .12s; }
+    .cover { position: relative; aspect-ratio: 2/3; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 22px rgba(30, 27, 58, .18); background: var(--grad); display: grid; place-items: center; }
+    .cover img { width: 100%; height: 100%; object-fit: cover; }
+    .cover .ph { color: #fff; text-align: center; padding: 10px; font-family: 'Playfair Display', serif; font-weight: 700; font-size: 13px; line-height: 1.2; }
+    .cover .ph::before { content: '📖'; display: block; font-size: 26px; margin-bottom: 6px; }
+    .cover .badge { position: absolute; top: 6px; left: 6px; font-size: 10px; font-weight: 800; background: rgba(255,255,255,.92); color: #1e1b3a; padding: 2px 7px; border-radius: 99px; }
+    .cover .done { position: absolute; inset: auto 6px 6px auto; background: #10b981; color: #fff; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; box-shadow: 0 0 0 3px rgba(255,255,255,.8); }
+    .book .bt { font-weight: 800; font-size: 12.5px; margin-top: 7px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .book .ba { font-size: 11px; color: var(--hint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .search { display: flex; gap: 8px; margin-bottom: 10px; }
+    input { width: 100%; border: 1.5px solid var(--line); background: var(--bg2); color: var(--text); border-radius: 14px; padding: 11px 13px; font: 15px Inter, sans-serif; }
+    input:focus { outline: none; border-color: #a78bfa; }
+    /* Sheet */
+    .sheet-bg { position: fixed; inset: 0; background: rgba(12, 8, 30, .5); opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 30; }
+    .sheet { position: fixed; left: 0; right: 0; bottom: 0; max-width: 640px; margin: 0 auto; background: var(--bg); border-radius: 28px 28px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom)); transform: translateY(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1); z-index: 31; max-height: 88vh; overflow-y: auto; }
+    .sheet.on { transform: none; } .sheet-bg.on { opacity: 1; pointer-events: auto; }
+    .grab { width: 42px; height: 5px; border-radius: 9px; background: var(--line); margin: 0 auto 14px; }
+    .sheet .cover { width: 120px; flex: none; }
+    .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+    /* Reyting */
+    .podium { display: grid; grid-template-columns: 1fr 1.15fr 1fr; align-items: end; gap: 8px; margin: 6px 0 14px; }
+    .pod { text-align: center; }
+    .pod .av { width: 54px; height: 54px; border-radius: 50%; margin: 0 auto 6px; display: grid; place-items: center; font-weight: 900; color: #fff; font-size: 20px; box-shadow: var(--shadow); }
+    .pod .st { border-radius: 16px 16px 0 0; padding: 10px 4px; color: #fff; font-weight: 900; }
+    .pod.p1 .av { width: 66px; height: 66px; background: linear-gradient(135deg, #fbbf24, #f59e0b); } .pod.p1 .st { height: 92px; background: linear-gradient(180deg, #f59e0b, #d97706); }
+    .pod.p2 .av { background: linear-gradient(135deg, #cbd5e1, #94a3b8); } .pod.p2 .st { height: 66px; background: linear-gradient(180deg, #94a3b8, #64748b); }
+    .pod.p3 .av { background: linear-gradient(135deg, #fdba74, #f97316); } .pod.p3 .st { height: 50px; background: linear-gradient(180deg, #fb923c, #ea580c); }
+    .pod .nm { font-size: 12px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lb { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 16px; background: var(--bg2); margin-bottom: 6px; box-shadow: var(--shadow); }
+    .lb.me { outline: 2px solid #a78bfa; }
+    .lb .n { width: 26px; text-align: center; font-weight: 900; color: var(--hint); }
+    .seg { display: flex; background: var(--soft); border-radius: 14px; padding: 4px; gap: 4px; margin-bottom: 12px; }
+    .seg button { flex: 1; border: 0; background: none; padding: 8px; border-radius: 11px; font: 700 13px Inter, sans-serif; color: var(--hint); }
+    .seg button.on { background: var(--bg2); color: var(--text); box-shadow: var(--shadow); }
+    .pill { display: inline-block; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--a1); }
+    .empty { text-align: center; padding: 34px 10px; color: var(--hint); }
+    .quote { font-family: 'Playfair Display', serif; font-style: italic; font-size: 15px; }
+    /* Pastki menyu */
+    .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center; padding: 0 12px calc(10px + env(safe-area-inset-bottom)); pointer-events: none; }
+    .tabbar nav { pointer-events: auto; display: flex; gap: 4px; background: rgba(255,255,255,.82); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-radius: 24px; padding: 6px; box-shadow: 0 12px 30px rgba(30, 27, 58, .18); border: 1px solid var(--line); width: 100%; max-width: 520px; }
+    [data-theme=dark] .tabbar nav { background: rgba(28, 24, 54, .85); }
+    .tabbar button { flex: 1; border: 0; background: none; border-radius: 18px; padding: 7px 2px; display: flex; flex-direction: column; align-items: center; gap: 1px; color: var(--hint); font: 700 10.5px Inter, sans-serif; }
+    .tabbar button span { font-size: 20px; line-height: 1.2; transition: transform .2s; }
+    .tabbar button.on { background: var(--grad); color: #fff; box-shadow: 0 6px 16px rgba(162, 28, 175, .3); }
+    .tabbar button.on span { transform: translateY(-1px) scale(1.08); }
+    .fade { animation: fade .35s ease both; } @keyframes fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    .shimmer { background: linear-gradient(90deg, var(--soft) 25%, var(--bg2) 50%, var(--soft) 75%); background-size: 200% 100%; animation: sh 1.2s infinite; border-radius: 14px; } @keyframes sh { to { background-position: -200% 0; } }
     /* Chat */
     .chat { position: fixed; inset: 0; background: var(--bg); display: none; flex-direction: column; z-index: 20; }
     .chat.on { display: flex; }
-    .chat-head { padding: 12px 16px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid rgba(127,127,127,.15); }
+    .chat-head { padding: 12px 16px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); background: var(--bg2); }
     .msgs { flex: 1; overflow-y: auto; padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 6px; }
-    .msg { max-width: 82%; padding: 8px 11px; border-radius: 14px; background: var(--bg2); align-self: flex-start; word-wrap: break-word; white-space: pre-wrap; }
-    .msg.mine { align-self: flex-end; background: var(--btn); color: var(--btn-text); }
-    .msg .who { font-size: 12px; font-weight: 800; color: var(--gold); margin-bottom: 2px; }
+    .msg { max-width: 82%; padding: 8px 12px; border-radius: 18px; background: var(--bg2); align-self: flex-start; word-wrap: break-word; white-space: pre-wrap; box-shadow: var(--shadow); }
+    .msg.mine { align-self: flex-end; background: var(--grad); color: #fff; }
+    .msg .who { font-size: 12px; font-weight: 800; color: var(--a1); margin-bottom: 2px; }
     .msg.mine .who { display: none; }
     .msg .t { font-size: 10px; opacity: .65; text-align: right; margin-top: 2px; }
     .msg.del { font-style: italic; opacity: .6; }
-    .composer { display: flex; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid rgba(127,127,127,.15); }
+    .composer { display: flex; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg2); }
     .composer input { flex: 1; }
-    .empty { text-align: center; padding: 30px 10px; color: var(--hint); }
-    .day { align-self: center; font-size: 11px; color: var(--hint); background: var(--bg2); padding: 2px 10px; border-radius: 999px; margin: 6px 0; }
+    .day { align-self: center; font-size: 11px; color: var(--hint); background: var(--soft); padding: 2px 10px; border-radius: 999px; margin: 6px 0; }
   </style>
 </head>
 <body>
-<div class="app">
-  <header>
-    <div class="brand">Laylo Pardayeva · Kitobxonlik Akademiyasi</div>
-    <h1 id="hello">Yuklanmoqda…</h1>
-  </header>
-  <nav class="tabs">
-    <button data-tab="home" class="on">🏠 Bosh</button>
-    <button data-tab="groups">👥 Guruhlar</button>
-    <button data-tab="meet">🎥 Uchrashuvlar</button>
-  </nav>
-  <main id="main"><div class="empty">⏳</div></main>
+<div class="app" id="app">
+  <div class="hero" id="hero">
+    <div class="brand">📚 Kitobxonlik Akademiyasi</div>
+    <div class="hello" id="hello">Xush kelibsiz!</div>
+    <div id="hero-sub" style="position:relative;z-index:1"><div class="shimmer" style="height:28px;width:60%;opacity:.4"></div></div>
+  </div>
+  <div id="float"></div>
+  <main id="main"><div class="shimmer" style="height:140px;margin-top:20px"></div></main>
 </div>
+<div class="tabbar"><nav id="tabs">
+  <button data-tab="home" class="on"><span>🏠</span>Bosh</button>
+  <button data-tab="books"><span>📚</span>Kitoblar</button>
+  <button data-tab="top"><span>🏆</span>Reyting</button>
+  <button data-tab="groups"><span>👥</span>Guruhlar</button>
+</nav></div>
+<div class="sheet-bg" id="sheet-bg" onclick="closeSheet()"></div>
+<div class="sheet" id="sheet"></div>
 
 <div class="chat" id="chat">
   <div class="chat-head">
@@ -89,11 +165,15 @@
 <script>
   const tgApp = window.Telegram?.WebApp;
   tgApp?.ready(); tgApp?.expand();
+  try { tgApp?.setHeaderColor?.('#6d28d9'); tgApp?.setBackgroundColor?.(tgApp?.colorScheme === 'dark' ? '#120f24' : '#fbf7ff'); } catch (e) { /* */ }
+  if (tgApp?.colorScheme === 'dark') document.documentElement.dataset.theme = 'dark';
   const API = `${window.KA_CONFIG.SUPABASE_URL}/functions/v1/ka-miniapp`;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = d => new Date(d).toLocaleString('uz-UZ', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const time = d => new Date(d).toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' });
-  let state = null, tab = 'home', chat = null, poll = null;
+  const haptic = (t = 'light') => { try { tgApp?.HapticFeedback?.impactOccurred(t); } catch (e) { /* */ } };
+  let state = null, tab = 'home', chat = null, poll = null, books = {}, sec = '', topPeriod = 'month';
+  const QUOTES = ['Kitob — eng sodiq do‘st. — Alisher Navoiy', 'Bilim — eng katta boylik.', 'Bir kitob — bir hayot.', 'Kitob o‘qigan xalq yengilmasdir. — Abdulla Avloniy', 'O‘qigan sari dunyo kengayadi.'];
 
   async function api(action, extra = {}) {
     const res = await fetch(API, {
@@ -103,100 +183,60 @@
     });
     return res.json().catch(() => ({ ok: false, error: 'Tarmoq xatosi' }));
   }
+  function alertMsg(t) { if (tgApp?.showAlert) tgApp.showAlert(t); else alert(t); }
 
   async function load() {
     const r = await api('me');
     const main = document.getElementById('main');
     if (!r.ok) {
-      document.getElementById('hello').textContent = 'Kitobxonlik Akademiyasi';
+      document.getElementById('hero-sub').innerHTML = '';
       main.innerHTML = r.error === 'not_registered'
-        ? '<div class="card">👋 Avval botda ro‘yxatdan o‘ting: botga qaytib <b>/start</b> bosing.</div>'
-        : `<div class="card">⚠️ ${esc(r.error)}</div>`;
+        ? '<div class="card fade" style="margin-top:20px">👋 Avval botda ro‘yxatdan o‘ting: botga qaytib <b>/start</b> bosing.</div>'
+        : `<div class="card fade" style="margin-top:20px">⚠️ ${esc(r.error)}</div>`;
       return;
     }
     state = r;
-    document.getElementById('hello').textContent = `Salom, ${r.member.full_name.split(' ')[0]}!`;
+    hero();
     render();
     const g = new URLSearchParams(location.search).get('g') || tgApp?.initDataUnsafe?.start_param?.replace(/^g/, '');
     if (g && state.groups.some(x => String(x.id) === String(g))) openChat(Number(g));
   }
-
-  function meetingCard(m) {
-    const g = state.groups.find(x => x.id === m.group_id);
-    const start = new Date(m.starts_at).getTime();
-    const live = m.status === 'live' || Date.now() >= start - 15 * 60000;
-    return `<div class="card">
-      <div class="row"><div class="grow">
-        <div class="title">🎥 ${esc(m.title)}</div>
-        <div class="muted">${esc(g?.name || '')} · ${fmt(m.starts_at)} · ${m.duration_min} daq.</div>
-        ${m.notes ? `<div class="muted" style="margin-top:4px">${esc(m.notes)}</div>` : ''}
-      </div></div>
-      <div style="margin-top:10px">${m.inApp
-        ? (live ? `<button class="btn" onclick="location.href='${esc(m.url)}'">${m.status === 'live' ? '🔴 Dars ketmoqda — kirish' : '🎥 Darsga kirish'}</button>` : `<span class="muted">⏳ Kirish dars boshlanishidan 15 daqiqa oldin ochiladi</span>`)
-        : `<button class="btn" onclick="openMeet('${esc(m.url)}')">${live ? '🟢 Kirish' : '🔗 Havola'}</button>`}</div>
-    </div>`;
+  function hero() {
+    const L = state.level, p = state.stats.points;
+    const pct = L.next ? Math.min(100, Math.round((p - L.from) / (L.next - L.from) * 100)) : 100;
+    document.getElementById('hello').textContent = `Salom, ${state.member.full_name.split(' ').slice(-1)[0] || state.member.full_name}! 👋`;
+    document.getElementById('hero-sub').innerHTML = `
+      <span class="lvl">${esc(L.name)}</span>${state.rank ? ` <span class="lvl">🏆 ${state.rank}-o‘rin</span>` : ''}
+      <div class="bar"><i id="lvl-bar" style="width:0"></i></div>
+      <div class="bar-t"><span>${p} ball</span><span>${L.next ? `${esc(L.nextName)} — yana ${L.next - p} ball` : 'Eng yuqori daraja! 👑'}</span></div>`;
+    setTimeout(() => { const b = document.getElementById('lvl-bar'); if (b) b.style.width = pct + '%'; }, 80);
+    document.getElementById('float').innerHTML = `<div class="float-stats fade">
+      <div class="fs"><b>${state.stats.books}</b><span>kitob</span></div>
+      <div class="fs"><b>${state.stats.points}</b><span>ball</span></div>
+      <div class="fs"><b>${state.battles.wins}</b><span>g‘alaba</span></div>
+      <div class="fs"><b>${state.stats.contests}</b><span>diplom</span></div></div>`;
+  }
+  async function go(to, label) {
+    haptic('medium');
+    const r = await api('go', { to });
+    if (!r.ok) return alertMsg('Botga ulanib bo‘lmadi, qayta urinib ko‘ring');
+    if (tgApp?.close) { tgApp.showPopup ? tgApp.showPopup({ title: label || 'Tayyor', message: 'Bot chatida ochildi ✨', buttons: [{ type: 'ok' }] }, () => tgApp.close()) : tgApp.close(); }
   }
 
-  function render() {
+  function bookCard(b) {
+    return `<div class="book fade" onclick="openBook(${b.id})">
+      <div class="cover">${b.cover ? `<img src="${esc(b.cover)}" loading="lazy" alt="">` : `<div class="ph">${esc(b.title)}</div>`}
+        ${b.audio ? '<span class="badge">🎧 audio</span>' : b.premium ? '<span class="badge">🔒</span>' : ''}${b.done ? '<span class="done">✓</span>' : ''}</div>
+      <div class="bt">${esc(b.title)}</div><div class="ba">${esc(b.author || '')}</div></div>`;
+  }
+  async function loadBooks(key) {
+    if (!books[key]) { const r = await api('books', key.startsWith('q:') ? { q: key.slice(2) } : { sec: key }); books[key] = r.ok ? r.books : []; }
+    return books[key];
+  }
+
+  async function render() {
     const main = document.getElementById('main');
-    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-    if (tab === 'home') {
-      const ms = state.membership;
-      main.innerHTML = `
-        <div class="stats">
-          <div class="stat"><b>${state.stats.points}</b><span>ball</span></div>
-          <div class="stat"><b>${state.stats.books}</b><span>kitob</span></div>
-          <div class="stat"><b>${state.stats.contests}</b><span>tanlov</span></div>
-        </div>
-        ${ms.enabled ? `<div class="card" style="margin-top:10px">💳 A’zolik: ${ms.paid ? `<b>faol</b> · ${fmt(state.member.paid_until)} gacha` : '<b>faol emas</b> — botda /azolik'}</div>` : ''}
-        <div class="section">Yaqin uchrashuvlar</div>
-        ${state.meetings.slice(0, 2).map(meetingCard).join('') || '<div class="card muted">Rejalashtirilgan uchrashuv yo‘q.</div>'}
-        <div class="section">Guruhlarim</div>
-        ${groupList()}
-        <div class="card muted">📚 Kitoblar, testlar, audio taqriz va sertifikatlar — botning o‘zida.</div>`;
-    } else if (tab === 'groups') {
-      main.innerHTML = `
-        <div class="section">Guruhlarim</div>${groupList()}
-        <div class="section">Kod bilan qo‘shilish</div>
-        <div class="card"><form class="row" onsubmit="joinCode(event)"><input id="code" placeholder="Masalan: A1B2C3" maxlength="12" style="text-transform:uppercase"><button class="btn">Qo‘shilish</button></form></div>
-        ${state.openGroups.length ? `<div class="section">Ochiq guruhlar</div>${state.openGroups.map(g => `
-          <div class="card row"><div class="grow"><div class="title">${g.premium ? '🔒 ' : ''}${esc(g.name)}</div><div class="muted">${esc(g.book?.title ? '📖 ' + g.book.title : g.description || '')}</div></div>
-          <button class="btn" onclick="joinOpen(${g.id})">＋</button></div>`).join('')}` : ''}`;
-    } else {
-      main.innerHTML = state.meetings.map(meetingCard).join('') || '<div class="empty">📅 Hozircha uchrashuv rejalashtirilmagan.<br>Guruh ustozi uchrashuv belgilasa, bot eslatadi.</div>';
-    }
-  }
-
-  function groupList() {
-    if (!state.groups.length) return '<div class="card muted">Hali guruhda emassiz. “👥 Guruhlar” bo‘limidan qo‘shiling.</div>';
-    return state.groups.map(g => `
-      <div class="card row" onclick="${g.locked ? '' : `openChat(${g.id})`}">
-        <div class="grow"><div class="title">${esc(g.name)} ${g.locked ? '<span class="pill">🔒 pullik</span>' : ''}</div>
-        <div class="muted">${g.book?.title ? `📖 ${esc(g.book.title)}` : esc(g.description || '')}</div></div>
-        ${g.locked ? '' : '<span class="btn ghost">💬 Chat ›</span>'}
-      </div>`).join('');
-  }
-
-  function openMeet(url) {
-    if (tgApp?.openLink) tgApp.openLink(url); else window.open(url, '_blank');
-  }
-
-  async function joinCode(e) {
-    e.preventDefault();
-    const code = document.getElementById('code').value.trim();
-    if (!code) return;
-    const r = await api('join', { code });
-    if (!r.ok) return alertMsg(r.error);
-    await load(); tab = 'groups'; render(); openChat(r.groupId);
-  }
-  async function joinOpen(id) {
-    const r = await api('join', { groupId: id });
-    if (!r.ok) return alertMsg(r.error);
-    await load(); openChat(r.groupId);
-  }
-  function alertMsg(t) { if (tgApp?.showAlert) tgApp.showAlert(t); else alert(t); }
-
-  // ---------------- Chat ----------------
+    // ---------------- Chat ----------------
   async function openChat(id) {
     const g = state.groups.find(x => x.id === id);
     chat = { id, last: 0, lastDay: '' };
@@ -249,7 +289,129 @@
     const box = document.getElementById('msgs'); box.scrollTop = box.scrollHeight;
   }
 
-  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    if (tab === 'home') {
+      const ms = state.membership;
+      const mine = state.mySections?.[0] || '';
+      main.innerHTML = `
+        <div class="h"><b>Bo‘limlar</b></div>
+        <div class="tiles fade">
+          <button class="tile" onclick="tab='books';render()"><i class="t2">🗂</i>Katalog</button>
+          <button class="tile" onclick="go('battle','⚔️ Jang')"><i class="t1">⚔️</i>Jang</button>
+          <button class="tile" onclick="go('family','👨‍👩‍👧 1+3')"><i class="t6">👨‍👩‍👧</i>1+3 Oila</button>
+          <button class="tile" onclick="go('contests','🏆 Tanlovlar')"><i class="t4">🏆</i>Tanlovlar</button>
+          <button class="tile" onclick="go('tests','📝 Testlar')"><i class="t3">📝</i>Testlar</button>
+          <button class="tile" onclick="go('sim','🏁 Sinov tanlovi')"><i class="t7">🏁</i>Sinov</button>
+          <button class="tile" onclick="go('video','🎬 Video')"><i class="t5">🎬</i>Video</button>
+          <button class="tile" onclick="go('library','🏛 Kutubxona')"><i class="t8">🏛</i>Kutubxona</button>
+        </div>
+        <div class="h"><b>Siz uchun</b></div>
+        <div class="banner b1 fade" onclick="go('battle','⚔️ Jang')"><b>⚔️ Do‘stingizni jangga chaqiring!</b><span>1v1 savollar jangi — tablo jonli. ${state.battles.played ? `Siz ${state.battles.played} ta jangda ${state.battles.wins} marta yutgansiz.` : 'Birinchi g‘alabangizni qo‘lga kiriting!'}</span><div class="big">⚔️</div></div>
+        ${state.family < 3 ? `<div class="banner b2 fade" onclick="go('family','👨‍👩‍👧 1+3')"><b>👨‍👩‍👧 «1+3»: oilangizni ulang</b><span>Ota-onangiz har bir o‘qigan kitobingiz uchun faxrlanib xabar oladi. G‘alaba qozonsangiz — va’da qilingan sovg‘a! 🎁</span><div class="big">💞</div></div>` : ''}
+        <div class="h"><b>${mine ? 'Yoshingizga mos' : 'Yangi kitoblar'}</b><a href="#" onclick="tab='books';sec='${mine}';render();return false">Barchasi ›</a></div>
+        <div class="shelf" id="shelf"><div class="shimmer" style="width:108px;height:162px;flex:none"></div><div class="shimmer" style="width:108px;height:162px;flex:none"></div><div class="shimmer" style="width:108px;height:162px;flex:none"></div></div>
+        ${state.recent.length ? `<div class="h"><b>So‘nggi yutuqlarim</b><a href="#" onclick="go('results','🏅 Natijalarim');return false">Sertifikatlar ›</a></div>
+          ${state.recent.slice(0, 3).map(c => `<div class="card row fade"><div style="font-size:26px">${c.kind === 'book' ? '🎓' : '🏆'}</div><div class="grow"><div class="title">${esc(c.title)}</div><div class="muted">${fmt(c.at)}</div></div><span class="pill">+${c.points}</span></div>`).join('')}` : ''}
+        <div class="h"><b>Yaqin uchrashuvlar</b></div>
+        ${state.meetings.slice(0, 2).map(meetingCard).join('') || '<div class="card muted fade">📅 Rejalashtirilgan uchrashuv yo‘q.</div>'}
+        ${ms.enabled ? `<div class="card fade">💳 A’zolik: ${ms.paid ? `<b>faol</b> · ${fmt(state.member.paid_until)} gacha` : '<b>faol emas</b> — botda /azolik'}</div>` : ''}
+        <div class="card fade" style="text-align:center;background:var(--soft)"><div class="quote">«${esc(QUOTES[new Date().getDate() % QUOTES.length])}»</div></div>`;
+      const list = (await loadBooks(mine)).slice(0, 12);
+      const shelf = document.getElementById('shelf');
+      if (shelf) shelf.innerHTML = list.map(bookCard).join('') || '<div class="muted">Hali kitob qo‘shilmagan.</div>';
+    } else if (tab === 'books') {
+      const cat = state.catalog || [];
+      const cur = cat.find(c => sec === c.key || sec.startsWith(c.key + ':'));
+      main.innerHTML = `<div style="height:12px"></div>
+        <form class="search" onsubmit="event.preventDefault();const v=document.getElementById('bq').value.trim();if(v){sec='q:'+v;render()}"><input id="bq" placeholder="🔎 Kitob yoki muallif…" value="${sec.startsWith('q:') ? esc(sec.slice(2)) : ''}"></form>
+        <div class="chips"><button class="chip ${!sec ? 'on' : ''}" onclick="sec='';render()">✨ Hammasi</button>${cat.map(c => `<button class="chip ${cur?.key === c.key ? 'on' : ''}" onclick="sec='${c.key}';render()">${c.icon} ${esc(c.name)}</button>`).join('')}</div>
+        ${cur?.subs ? `<div class="chips">${cur.subs.map(([k, l]) => `<button class="chip ${sec === cur.key + ':' + k ? 'on' : ''}" onclick="sec='${cur.key}:${k}';render()">${esc(l)}</button>`).join('')}</div>` : ''}
+        <div class="books" id="grid">${'<div class="shimmer" style="aspect-ratio:2/3"></div>'.repeat(6)}</div>`;
+      const list = await loadBooks(sec);
+      const grid = document.getElementById('grid');
+      if (grid) grid.innerHTML = list.map(bookCard).join('') || '<div class="empty" style="grid-column:1/-1">📭 Bu bo‘limga hali kitob qo‘shilmagan.<br>Tez orada!</div>';
+    } else if (tab === 'top') {
+      main.innerHTML = `<div style="height:14px"></div><div class="seg">${[['week', 'Hafta'], ['month', 'Oy'], ['all', 'Umumiy']].map(([k, l]) => `<button class="${topPeriod === k ? 'on' : ''}" onclick="topPeriod='${k}';render()">${l}</button>`).join('')}</div><div id="lbx"><div class="shimmer" style="height:200px"></div></div>`;
+      const r = await api('top', { period: topPeriod });
+      const rows = r.rows || [];
+      const ini = n => esc(String(n || '?').split(' ').map(x => x[0]).slice(0, 2).join(''));
+      const pod = i => rows[i] ? `<div class="pod p${i + 1}"><div class="av">${ini(rows[i].name)}</div><div class="nm">${esc(rows[i].name)}</div><div class="muted" style="font-size:11px">${rows[i].points} ball</div><div class="st">${['🥇', '🥈', '🥉'][i]}</div></div>` : '<div></div>';
+      document.getElementById('lbx').innerHTML = rows.length ? `<div class="podium fade">${pod(1)}${pod(0)}${pod(2)}</div>
+        ${rows.slice(3).map(x => `<div class="lb fade ${x.me ? 'me' : ''}"><div class="n">${x.rank}</div><div class="grow"><div class="title">${esc(x.name)}${x.me ? ' <span class="pill">siz</span>' : ''}</div><div class="muted">${esc(x.city || '')} · 📚 ${x.books}</div></div><b>${x.points}</b></div>`).join('')}`
+        : '<div class="empty">🏆 Hali natijalar yo‘q — birinchi bo‘ling!<br><br><button class="btn" onclick="go(\'tests\',\'📝 Testlar\')">📝 Test topshirish</button></div>';
+    } else {
+      main.innerHTML = `<div class="h"><b>Guruhlarim</b></div>${groupList()}
+        <div class="h"><b>Uchrashuvlar</b></div>${state.meetings.map(meetingCard).join('') || '<div class="card muted">📅 Hozircha uchrashuv yo‘q.</div>'}
+        <div class="h"><b>Kod bilan qo‘shilish</b></div>
+        <div class="card"><form class="row" onsubmit="joinCode(event)"><input id="code" placeholder="Masalan: A1B2C3" maxlength="12" style="text-transform:uppercase"><button class="btn">＋</button></form></div>
+        ${state.openGroups.length ? `<div class="h"><b>Ochiq guruhlar</b></div>${state.openGroups.map(g => `
+          <div class="card row"><div class="grow"><div class="title">${g.premium ? '🔒 ' : ''}${esc(g.name)}</div><div class="muted">${esc(g.book?.title ? '📖 ' + g.book.title : g.description || '')}</div></div>
+          <button class="btn" onclick="joinOpen(${g.id})">＋</button></div>`).join('')}` : ''}`;
+    }
+  }
+
+  function openBook(id) {
+    haptic();
+    const b = Object.values(books).flat().find(x => x.id === id);
+    if (!b) return;
+    document.getElementById('sheet').innerHTML = `<div class="grab"></div>
+      <div class="row" style="align-items:flex-start"><div class="cover">${b.cover ? `<img src="${esc(b.cover)}" alt="">` : `<div class="ph">${esc(b.title)}</div>`}</div>
+        <div class="grow"><div style="font-family:'Playfair Display',serif;font-size:22px;font-weight:900;line-height:1.15">${esc(b.title)}</div>
+        <div class="muted" style="margin-top:4px">${esc(b.author || '')}${b.pages ? ` · ${b.pages} bet` : ''}</div>
+        <div style="margin-top:8px;display:flex;gap:5px;flex-wrap:wrap">${b.done ? '<span class="pill" style="background:#d1fae5;color:#047857">✅ O‘qilgan</span>' : ''}${b.audio ? '<span class="pill">🎧 Audio</span>' : ''}${b.pdf ? '<span class="pill">📄 PDF</span>' : ''}${b.test ? '<span class="pill">📝 Test</span>' : ''}</div></div></div>
+      ${b.description ? `<p style="margin:14px 0 0;line-height:1.55">${esc(b.description)}</p>` : ''}
+      ${b.premium ? '<div class="card" style="margin-top:12px">🔒 Pullik a’zolar uchun — botda /azolik</div>' : `<div class="acts">
+        ${b.pdf ? `<button class="btn" onclick="go('pdf:${b.id}','📄 PDF')">📄 O‘qish (PDF)</button>` : ''}
+        ${b.audio ? `<button class="btn" onclick="go('audio:${b.id}','🎧 Audio')">🎧 Tinglash</button>` : ''}
+        ${b.test && !b.done ? `<button class="btn soft" onclick="go('test:${b.id}','📝 Test')">📝 Testni boshlash</button>` : ''}
+        <button class="btn soft" onclick="go('book:${b.id}','📖 Kitob')">📖 Botda ochish</button>
+        ${b.trailer ? `<button class="btn soft" onclick="tgApp?.openLink ? tgApp.openLink('${esc(b.trailer)}') : open('${esc(b.trailer)}')">🎬 Treyler</button>` : ''}</div>`}
+      <div class="muted" style="margin-top:12px;text-align:center">O‘qing → test → 🎙 taqriz → 🎓 sertifikat</div>`;
+    document.getElementById('sheet').classList.add('on'); document.getElementById('sheet-bg').classList.add('on');
+  }
+  function closeSheet() { document.getElementById('sheet').classList.remove('on'); document.getElementById('sheet-bg').classList.remove('on'); }
+
+  function meetingCard(m) {
+    const g = state.groups.find(x => x.id === m.group_id);
+    const start = new Date(m.starts_at).getTime();
+    const live = m.status === 'live' || Date.now() >= start - 15 * 60000;
+    return `<div class="card fade">
+      <div class="row"><div style="font-size:26px">${m.status === 'live' ? '🔴' : '🎥'}</div><div class="grow">
+        <div class="title">${esc(m.title)}</div>
+        <div class="muted">${esc(g?.name || '')} · ${fmt(m.starts_at)} · ${m.duration_min} daq.</div>
+        ${m.notes ? `<div class="muted" style="margin-top:4px">${esc(m.notes)}</div>` : ''}
+      </div></div>
+      <div style="margin-top:10px">${m.inApp
+        ? (live ? `<button class="btn" onclick="location.href='${esc(m.url)}'">${m.status === 'live' ? '🔴 Dars ketmoqda — kirish' : '🎥 Darsga kirish'}</button>` : `<span class="muted">⏳ Kirish dars boshlanishidan 15 daqiqa oldin ochiladi</span>`)
+        : `<button class="btn" onclick="openMeet('${esc(m.url)}')">${live ? '🟢 Kirish' : '🔗 Havola'}</button>`}</div>
+    </div>`;
+  }
+  function groupList() {
+    if (!state.groups.length) return '<div class="card muted">Hali guruhda emassiz — quyidagi ochiq guruhlardan biriga qo‘shiling.</div>';
+    return state.groups.map(g => `
+      <div class="card row fade" onclick="${g.locked ? '' : `openChat(${g.id})`}">
+        <div style="font-size:26px">👥</div>
+        <div class="grow"><div class="title">${esc(g.name)} ${g.locked ? '<span class="pill">🔒 pullik</span>' : ''}</div>
+        <div class="muted">${g.book?.title ? `📖 ${esc(g.book.title)}` : esc(g.description || '')}</div></div>
+        ${g.locked ? '' : '<span class="btn ghost">💬 ›</span>'}
+      </div>`).join('');
+  }
+  function openMeet(url) { if (tgApp?.openLink) tgApp.openLink(url); else window.open(url, '_blank'); }
+  async function joinCode(e) {
+    e.preventDefault();
+    const code = document.getElementById('code').value.trim();
+    if (!code) return;
+    const r = await api('join', { code });
+    if (!r.ok) return alertMsg(r.error);
+    await load(); tab = 'groups'; render(); openChat(r.groupId);
+  }
+  async function joinOpen(id) {
+    const r = await api('join', { groupId: id });
+    if (!r.ok) return alertMsg(r.error);
+    await load(); openChat(r.groupId);
+  }
+
+  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { haptic(); tab = b.dataset.tab; scrollTo({ top: 0 }); render(); });
   load();
 </script>
 </body>

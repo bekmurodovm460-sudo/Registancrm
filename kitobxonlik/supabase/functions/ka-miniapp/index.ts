@@ -2,7 +2,21 @@
 // Mini App backend: guruh chati, uchrashuvlar (Jitsi), profil
 // Har bir so'rov Telegram initData HMAC imzosi bilan tekshiriladi (bot tokeni).
 // =========================================================
-import { admin, botToken, cors, DEFAULT_MEMBERSHIP, getSecret, getSetting, isPaid, json, jitsiUrl, Membership } from '../_shared/common.ts';
+import { admin, botToken, cors, DEFAULT_MEMBERSHIP, getSecret, getSetting, isPaid, json, jitsiUrl, Membership, SUPABASE_URL, webhookSecret } from '../_shared/common.ts';
+import { CATALOG, memberSections } from '../_shared/family.ts';
+
+// Daraja tizimi (ball bo'yicha)
+const LEVELS: [number, string][] = [[0, '🌱 Yangi kitobxon'], [20, '📖 Havaskor kitobxon'], [60, '🔥 Faol kitobxon'], [120, '⭐ Kitob ishqibozi'], [250, '🏅 Kitobxon ustasi'], [500, '👑 Akademik']];
+function level(points: number) {
+  let i = 0; while (i + 1 < LEVELS.length && points >= LEVELS[i + 1][0]) i++;
+  const next = LEVELS[i + 1];
+  return { name: LEVELS[i][1], from: LEVELS[i][0], next: next ? next[0] : null, nextName: next ? next[1] : null };
+}
+// Mini App tugmalari → botdagi bo'limlar (foydalanuvchi nomidan bot webhook'iga)
+const GO_MENU: Record<string, string> = {
+  battle: '⚔️ Jang', family: '👨‍👩‍👧 1+3 Oila', library: '🏛 Kutubxona', catalog: '🗂 Katalog', tests: '📝 Testlar', results: '🏅 Natijalarim',
+  contests: '🏆 Tanlovlar', sim: '🏁 Sinov tanlovi', video: '🎬 Video darslar', audio: '🎧 Audio kitoblar', pdf: '📄 PDF kitoblar'
+};
 
 const enc = new TextEncoder();
 async function hmac(key: Uint8Array, msg: string) {
@@ -61,19 +75,72 @@ Deno.serve(async req => {
         ? await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status').in('group_id', groups.map(g => g.id))
           .gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30)
         : { data: [] };
-      const { data: comps } = await admin.from('ka_completions').select('kind,points').eq('member_id', member.id);
+      const { data: comps } = await admin.from('ka_completions').select('kind,points,title,created_at,book:ka_books(title,cover_url)').eq('member_id', member.id).order('id', { ascending: false });
+      const [{ data: lb }, { data: bt }, { count: rels }, { count: loans }] = await Promise.all([
+        admin.rpc('ka_leaderboard', { p_period: 'all', p_limit: 200 }),
+        admin.from('ka_battles').select('winner_id,b_id').eq('status', 'done').or(`a_id.eq.${member.id},b_id.eq.${member.id}`).not('b_id', 'is', null),
+        admin.from('ka_relatives').select('id', { count: 'exact', head: true }).eq('member_id', member.id),
+        admin.from('ka_loans').select('id', { count: 'exact', head: true }).eq('member_id', member.id).is('returned_at', null)
+      ]);
+      const pts = (comps || []).reduce((s, c) => s + Number(c.points || 0), 0);
+      const myRank = (lb || []).find((r: any) => r.member_id === member.id)?.rank || null;
       const { data: openGroups } = await admin.from('ka_groups').select('id,name,description,premium,book:ka_books(title)').eq('active', true).eq('is_open', true).order('id');
       const joined = new Set(groups.map(g => g.id));
       return json({
         ok: true,
         member: { id: member.id, full_name: member.full_name, city: member.city, paid_until: member.paid_until },
         membership: { enabled: ms.enabled, paid, price: ms.price, days: ms.days },
-        stats: { points: (comps || []).reduce((s, c) => s + Number(c.points || 0), 0), books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
+        level: level(pts), rank: myRank, total: (lb || []).length,
+        battles: { played: (bt || []).length, wins: (bt || []).filter(b => b.winner_id === member.id).length },
+        family: rels || 0, loans: loans || 0,
+        recent: (comps || []).slice(0, 6).map(c => ({ kind: c.kind, title: (c.book as any)?.title || c.title, cover: (c.book as any)?.cover_url || null, at: c.created_at, points: c.points })),
+        catalog: CATALOG.map(c => ({ key: c.key, icon: c.icon, name: c.name, subs: c.subs || null })),
+        mySections: memberSections(member),
+        stats: { points: pts, books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
         openGroups: (openGroups || []).filter(g => !joined.has(g.id)),
         meetings: (meets || []).filter(x => new Date(x.starts_at).getTime() + x.duration_min * 60000 > Date.now())
           .map(x => ({ ...x, url: `meet.html?m=${x.id}`, inApp: true, jaas: !!jaas, room: undefined }))
       });
+    }
+    case 'books': {
+      const sec = String(body.sec || '').slice(0, 40);
+      const q = String(body.q || '').replace(/[%,()]/g, ' ').trim().slice(0, 60);
+      let qb = admin.from('ka_books').select('id,title,author,category,description,cover_url,pages,premium,sections,pdf_path,pdf_file_id,audio_path,audio_file_id,trailer_url').eq('active', true);
+      if (sec) qb = sec.includes(':') ? qb.contains('sections', [sec]) : qb.overlaps('sections', [sec, ...(CATALOG.find(c => c.key === sec)?.subs || []).map(([k]) => `${sec}:${k}`)]);
+      if (q) qb = qb.or(`title.ilike.%${q}%,author.ilike.%${q}%`);
+      const [{ data: books }, { data: done }, { data: tests }] = await Promise.all([
+        qb.order('sort').order('id', { ascending: false }).limit(60),
+        admin.from('ka_completions').select('book_id').eq('member_id', member.id).eq('kind', 'book'),
+        admin.from('ka_tests').select('book_id').eq('kind', 'book').eq('active', true)
+      ]);
+      const d = new Set((done || []).map(x => x.book_id)), t = new Set((tests || []).map(x => x.book_id));
+      return json({ ok: true, books: (books || []).map(b => ({
+        id: b.id, title: b.title, author: b.author, category: b.category, description: b.description, cover: b.cover_url, pages: b.pages, premium: b.premium && !paid,
+        sections: b.sections, pdf: !!(b.pdf_path || b.pdf_file_id), audio: !!(b.audio_path || b.audio_file_id), trailer: b.trailer_url || null, test: t.has(b.id), done: d.has(b.id)
+      })) });
+    }
+    case 'top': {
+      const period = ['week', 'month', 'all'].includes(body.period) ? body.period : 'month';
+      const { data } = await admin.rpc('ka_leaderboard', { p_period: period, p_limit: 30 });
+      return json({ ok: true, rows: (data || []).map((r: any) => ({ rank: r.rank, name: r.full_name, city: r.city, points: r.points, books: r.books, me: r.member_id === member.id })) });
+    }
+    case 'go': {
+      // Botdagi bo'limni shu foydalanuvchi nomidan ochish (bot o'zi javob yozadi)
+      const to = String(body.to || '');
+      const chatId = member.chat_id || user.id;
+      const from = { id: user.id, is_bot: false, first_name: user.first_name || '', username: user.username };
+      let update: any = null;
+      if (GO_MENU[to]) update = { update_id: 0, message: { message_id: 0, date: Math.floor(Date.now() / 1000), chat: { id: chatId, type: 'private' }, from, text: GO_MENU[to] } };
+      else {
+        const m = to.match(/^(book|test|pdf|audio):(\d+)$/);
+        if (!m) return json({ ok: false, error: 'Noma’lum bo‘lim' }, 400);
+        const data = m[1] === 'book' ? `bk:${m[2]}` : m[1] === 'test' ? `tb:${m[2]}` : `f:${m[2]}:${m[1]}`;
+        update = { update_id: 0, callback_query: { id: '0', from, data, message: { message_id: 0, date: Math.floor(Date.now() / 1000), chat: { id: chatId, type: 'private' } } } };
+      }
+      const token = await botToken();
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/ka-bot`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': await webhookSecret(token) }, body: JSON.stringify(update) });
+      return json({ ok: r.ok });
     }
     case 'messages': {
       const g = await myGroup(Number(body.groupId));
