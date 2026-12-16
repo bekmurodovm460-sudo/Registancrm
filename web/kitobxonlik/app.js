@@ -563,6 +563,20 @@ function parseQuestions(text) {
   const bad = qs.findIndex(q => q.o.length < 2 || q.a < 0);
   return { qs, bad };
 }
+const isBank = t => !!(t?.draw_mcq || t?.draw_text);
+const bankToText = qs => (qs || []).map((q, i) => `${i + 1}. ${q.q}\n= ${q.ans}`).join('\n\n');
+function parseBank(txt) {
+  const qs = []; let cur = null;
+  String(txt || '').split('\n').forEach(l => {
+    l = l.trim(); if (!l) return;
+    const a = /^=\s*(.+)$/.exec(l);
+    if (a && cur) { cur.ans = a[1].trim(); return; }
+    const q = /^\d+[.)]\s*(.+)$/.exec(l);
+    cur = { q: q ? q[1] : l, ans: '' }; qs.push(cur);
+  });
+  qs.forEach(x => { const t = x.ans.trim(); x.w = t.length <= 40 && t.split(/\s+/).length <= 4; });
+  return { qs, bad: qs.findIndex(x => !x.ans) };
+}
 const questionsToText = qs => (qs || []).map((q, i) => `${i + 1}. ${q.q}\n${q.o.map((o, j) => `${j === q.a ? '*' : ''}${LETTERS[j]}) ${o}`).join('\n')}`).join('\n\n');
 
 VIEWS.tests = async () => {
@@ -580,7 +594,7 @@ VIEWS.tests = async () => {
   $('view').innerHTML = page('Kitob testlari', 'Kitobni o‘qigan a’zo botda test topshiradi; o‘tsa — audio taqriz yuboradi.', '<button class="btn btn-gold" onclick="editTest()">＋ Test qo‘shish</button>') + `
     <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>Test</th><th>Kitob</th><th>Savollar</th><th>O‘tish</th><th>Urinish</th><th>Topshirgan / o‘tgan</th><th>Holat</th><th></th></tr></thead><tbody>
     ${S.cache.tests.map(t => `<tr>
-      <td class="font-bold">${esc(t.title)}</td><td>${esc(bname(t.book_id))}</td><td>${(t.questions || []).length}</td><td>${t.pass_pct}%</td><td>${t.max_attempts}</td>
+      <td class="font-bold">${esc(t.title)}</td><td>${esc(bname(t.book_id))}</td><td>${isBank(t) ? `<b>${t.draw_mcq || 0}🔘 + ${t.draw_text || 0}✍️</b><div class="text-xs text-slate-500">bazada ${(t.questions || []).length}</div>` : (t.questions || []).length}</td><td>${t.pass_pct}%</td><td>${t.max_attempts}</td>
       <td>${st[t.id] ? `${st[t.id].n} / <b class="text-emerald-700">${st[t.id].p}</b>` : '0'}</td>
       <td>${t.active ? '<span class="badge bg-emerald-100 text-emerald-700">faol</span>' : '<span class="badge bg-slate-100">o‘chiq</span>'}</td>
       <td><button class="btn btn-soft btn-sm" onclick="editTest(${t.id})">✏️</button></td>
@@ -608,8 +622,16 @@ window.editTest = async (id, bookId, kind = 'book') => {
         <label class="f sm:col-span-2">Kitob *<select id="t-book" class="inp">${S.cache.bookList.map(b => `<option value="${b.id}" ${b.id === t.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
         <label class="f">O‘tish chegarasi (%)<input id="t-pass" type="number" class="inp" value="${t.pass_pct}"></label>
         <label class="f">Urinishlar soni<input id="t-max" type="number" class="inp" value="${t.max_attempts}"></label>`}
-      <label class="f sm:col-span-2">Savollar <span class="font-normal text-slate-400">— har savoldan keyin variantlar; to‘g‘ri javob oldiga <b>*</b> qo‘ying</span>
-        <textarea id="t-qs" rows="14" class="inp font-mono text-xs" placeholder="1. Asar muallifi kim?&#10;A) Oybek&#10;*B) Abdulla Qodiriy&#10;C) Cho‘lpon&#10;D) Hamza">${esc(questionsToText(t.questions))}</textarea></label>
+      ${contest ? '' : `<label class="f sm:col-span-2">Turi<select id="t-mode" class="inp" onchange="testMode(this.value)">
+        <option value="fixed" ${isBank(t) ? '' : 'selected'}>Oddiy test — savollar va variantlarni o‘zingiz yozasiz</option>
+        <option value="bank" ${isBank(t) ? 'selected' : ''}>🎲 Savollar bazasi — har safar tasodifiy savollar, variantlar avtomatik</option></select></label>
+      <div id="t-bankf" class="sm:col-span-2 grid grid-cols-2 gap-3 ${isBank(t) ? '' : 'hidden'}">
+        <label class="f">🔘 Variantli savollar<input id="t-dm" type="number" class="inp" value="${t.draw_mcq ?? 20}"></label>
+        <label class="f">✍️ Yozma savollar<input id="t-dt" type="number" class="inp" value="${t.draw_text ?? 10}"></label>
+        <div class="col-span-2 text-xs rounded-xl bg-violet-50 text-violet-800 p-3">Har urinishda bazadan shuncha savol tasodifiy tanlanadi. 4 variantli savollarda noto‘g‘ri variantlar shu kitobning boshqa javoblaridan olinadi. Yozma savollar faqat qisqa javobli (≤ 4 so‘z) savollardan tanlanadi; tekshirishda katta-kichik harf, tutuq belgisi va kichik imlo xatolari kechiriladi.</div>
+      </div>`}
+      <label class="f sm:col-span-2"><span id="t-qlab">${isBank(t) ? 'Savollar bazasi <span class="font-normal text-slate-400">— savol, keyingi qatorda <b>=</b> bilan javob</span>' : 'Savollar <span class="font-normal text-slate-400">— har savoldan keyin variantlar; to‘g‘ri javob oldiga <b>*</b> qo‘ying</span>'}</span>
+        <textarea id="t-qs" rows="14" class="inp font-mono text-xs" placeholder="${isBank(t) ? '1. Sizif qayerini jarohatlab oldi?&#10;= Oyog‘ini' : '1. Asar muallifi kim?&#10;A) Oybek&#10;*B) Abdulla Qodiriy&#10;C) Cho‘lpon&#10;D) Hamza'}">${esc(isBank(t) ? bankToText(t.questions) : questionsToText(t.questions))}</textarea></label>
     </div>
     <div class="flex gap-4 mt-3 text-sm">
       <label class="flex items-center gap-2"><input type="checkbox" id="t-active" ${t.active ? 'checked' : ''}> Faol</label>
@@ -622,7 +644,19 @@ window.editTest = async (id, bookId, kind = 'book') => {
       ${id && is('admin') ? `<button class="btn btn-red" onclick="deleteTest(${id})">🗑</button>` : ''}
     </div>`);
 };
+window.testMode = v => {
+  const b = v === 'bank';
+  $('t-bankf').classList.toggle('hidden', !b);
+  $('t-qlab').innerHTML = b ? 'Savollar bazasi <span class="font-normal text-slate-400">— savol, keyingi qatorda <b>=</b> bilan javob</span>' : 'Savollar <span class="font-normal text-slate-400">— har savoldan keyin variantlar; to‘g‘ri javob oldiga <b>*</b> qo‘ying</span>';
+};
+const bankMode = () => $('t-mode')?.value === 'bank';
 window.checkQs = () => {
+  if (bankMode()) {
+    const { qs, bad } = parseBank($('t-qs').value);
+    const w = qs.filter(x => x.w).length;
+    $('t-check').innerHTML = bad >= 0 ? `<span class="text-rose-600 font-bold">⚠️ ${bad + 1}-savolda javob (= bilan boshlanadigan qator) yo‘q.</span>` : `<span class="text-emerald-700 font-bold">✅ Bazada ${qs.length} ta savol, shundan ${w} tasi yozma javobga mos.</span>`;
+    return bad < 0 && qs.length >= 4 ? qs : null;
+  }
   const { qs, bad } = parseQuestions($('t-qs').value);
   $('t-check').innerHTML = bad >= 0 ? `<span class="text-rose-600 font-bold">⚠️ ${bad + 1}-savolda kamida 2 variant va bitta * belgili to‘g‘ri javob bo‘lishi kerak.</span>` : `<span class="text-emerald-700 font-bold">✅ ${qs.length} ta savol to‘g‘ri.</span>`;
   return bad < 0 && qs.length ? qs : null;
@@ -630,7 +664,7 @@ window.checkQs = () => {
 window.saveTest = async (id, kind) => {
   const qs = checkQs();
   if (!qs) return toast('Savollarni tekshiring', false);
-  if (qs.some(q => q.o.length > 6)) return toast('Ko‘pi bilan 6 ta variant', false);
+  if (!bankMode() && qs.some(q => q.o.length > 6)) return toast('Ko‘pi bilan 6 ta variant', false);
   const title = $('t-title').value.trim();
   if (!title) return toast('Nomini kiriting', false);
   const row = { kind, title, questions: qs, active: $('t-active').checked, premium: $('t-premium').checked, book_id: Number($('t-book').value) || null };
@@ -645,6 +679,10 @@ window.saveTest = async (id, kind) => {
   } else {
     if (!row.book_id) return toast('Kitobni tanlang', false);
     Object.assign(row, { pass_pct: Number($('t-pass').value) || 70, max_attempts: Number($('t-max').value) || 3 });
+    if (bankMode()) {
+      Object.assign(row, { draw_mcq: Math.max(0, Number($('t-dm').value) || 0), draw_text: Math.max(0, Number($('t-dt').value) || 0) });
+      if (!row.draw_mcq && !row.draw_text) return toast('Savollar sonini kiriting', false);
+    } else Object.assign(row, { draw_mcq: null, draw_text: null });
   }
   const { error } = id ? await sb.from('ka_tests').update(row).eq('id', id) : await sb.from('ka_tests').insert(row);
   if (chk(error, 'Saqlandi')) { closeModal(); render(); }

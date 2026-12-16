@@ -12,6 +12,7 @@ import {
 } from '../_shared/common.ts';
 import { orgJoin, orgPremium } from '../_shared/corp.ts';
 import { dmIncoming, isDmReply } from '../_shared/chat.ts';
+import { attemptQs, drawAttempt, isBankTest, scoreAttempt, testSize, checkText } from '../_shared/quiz.ts';
 import { BOOK_FILE_LABEL, BookFileKind, sendBookFile, sendCertificate, sendStored } from '../_shared/academy.ts';
 import { isJuryKind, kindLabel, passText, Q, roundMax, simFinishResult, Stage, VQ } from '../_shared/sim.ts';
 import {
@@ -147,7 +148,7 @@ async function showBook(chatId: number, member: any, bookId: number) {
   const { data: b } = await admin.from('ka_books').select('*').eq('id', bookId).eq('active', true).maybeSingle();
   if (!b) return void send(chatId, 'Kitob topilmadi.');
   const [{ data: test }, { data: comp }] = await Promise.all([
-    admin.from('ka_tests').select('id,questions').eq('book_id', bookId).eq('kind', 'book').eq('active', true).order('id', { ascending: false }).limit(1).maybeSingle(),
+    admin.from('ka_tests').select('id,questions,draw_mcq,draw_text').eq('book_id', bookId).eq('kind', 'book').eq('active', true).order('id', { ascending: false }).limit(1).maybeSingle(),
     admin.from('ka_completions').select('id').eq('member_id', member.id).eq('book_id', bookId).eq('kind', 'book').maybeSingle()
   ]);
   const rows: any[] = [];
@@ -161,7 +162,7 @@ async function showBook(chatId: number, member: any, bookId: number) {
   const extra = extraFileButtons(b);
   if (extra.length) rows.push(extra);
   if (comp) rows.push([{ text: '🎓 Sertifikatni olish', callback_data: `ct:${comp.id}` }]);
-  else if (test && (test.questions as any[])?.length) rows.push([{ text: `📝 Testni boshlash (${(test.questions as any[]).length} savol)`, callback_data: `tb:${b.id}` }]);
+  else if (test && (test.questions as any[])?.length) rows.push([{ text: `📝 Testni boshlash (${testSize(test)} savol)`, callback_data: `tb:${b.id}` }]);
   rows.push([{ text: '⬅️ Kitoblar', callback_data: 'bp:0' }]);
   const text = `📖 <b>${esc(b.title)}</b>${b.author ? `\n✍️ ${esc(b.author)}` : ''}${b.category ? `\n🏷 ${esc(b.category)}` : ''}${b.pages ? ` · ${b.pages} bet` : ''}` +
     `${b.premium ? '\n🔒 Pullik a’zolar uchun' : ''}${b.description ? `\n\n${esc(b.description).slice(0, 700)}` : ''}` +
@@ -259,9 +260,13 @@ async function startBookTest(chatId: number, member: any, bookId: number) {
   const doneCount = (atts || []).filter(a => a.status === 'done').length;
   const maxA = test.max_attempts || rules.maxAttempts;
   if (doneCount >= maxA) return void send(chatId, `⛔ Urinishlar tugadi (${maxA} ta). Ustozingizga murojaat qiling.`);
-  const { data: at, error } = await admin.from('ka_attempts').insert({ test_id: test.id, member_id: member.id, total: (test.questions as any[]).length }).select('id').single();
+  const qset = isBankTest(test) ? drawAttempt(test) : null;
+  const total = qset ? qset.length : (test.questions as any[]).length;
+  const { data: at, error } = await admin.from('ka_attempts').insert({ test_id: test.id, member_id: member.id, total, qset }).select('id').single();
   if (error) return void send(chatId, '⚠️ Testni boshlab bo‘lmadi.');
-  await send(chatId, `📝 <b>${esc(test.title)}</b>\n${(test.questions as any[]).length} ta savol · o‘tish chegarasi <b>${test.pass_pct}%</b> · urinish ${doneCount + 1}/${maxA}\n\nJavobni tugma bilan tanlang 👇`);
+  const nText = (qset || []).filter((q: any) => q.t === 1).length;
+  const how = nText ? `🔘 <b>${total - nText}</b> ta savolda javobni tugma bilan tanlaysiz\n✍️ <b>${nText}</b> ta savolga javobni o‘zingiz yozib yuborasiz (qisqa: ism, joy, raqam…)` : 'Javobni tugma bilan tanlang 👇';
+  await send(chatId, `📝 <b>${esc(test.title)}</b>\n${total} ta savol · o‘tish chegarasi <b>${test.pass_pct}%</b> · urinish ${doneCount + 1}/${maxA}${qset ? '\n🎲 Savollar har safar bazadan tasodifiy tanlanadi' : ''}\n\n${how}`);
   await sendQuestion(chatId, at.id);
 }
 
@@ -282,26 +287,32 @@ async function startContest(chatId: number, member: any, testId: number) {
   await sendQuestion(chatId, at!.id);
 }
 
-function questionText(t: any, at: any, q: any, idx: number) {
+function questionText(t: any, at: any, q: any, idx: number, n = (t.questions as any[]).length) {
   let timer = '';
   if (t.kind === 'contest' && t.time_limit_min) {
     const left = Math.max(0, Math.round((new Date(at.started_at).getTime() + t.time_limit_min * 60000 - Date.now()) / 60000));
     timer = ` · ⏱ ~${left} daq. qoldi`;
   }
-  return `${t.kind === 'contest' ? '🏆' : '📝'} <b>${esc(t.title)}</b>\nSavol <b>${idx + 1}/${(t.questions as any[]).length}</b>${timer}\n\n<b>${esc(q.q)}</b>\n\n` +
-    (q.o as string[]).map((o, i) => `${LETTERS[i]}) ${esc(o)}`).join('\n');
+  return `${t.kind === 'contest' ? '🏆' : '📝'} <b>${esc(t.title)}</b>\nSavol <b>${idx + 1}/${n}</b>${timer}\n\n<b>${esc(q.q)}</b>\n\n` +
+    (q.t === 1 ? '✍️ <i>Javobni yozib yuboring</i> (bir necha so‘z yetarli)' : (q.o as string[]).map((o, i) => `${LETTERS[i]}) ${esc(o)}`).join('\n'));
 }
 
 async function sendQuestion(chatId: number, attemptId: number, messageId?: number) {
   const { data: at } = await admin.from('ka_attempts').select('*, test:ka_tests(*)').eq('id', attemptId).maybeSingle();
   if (!at || at.status !== 'in_progress') return;
   const t = at.test;
-  const qs = t.questions as any[];
+  const qs = attemptQs(at);
   if (at.current >= qs.length) return finishAttempt(chatId, at, messageId);
   const q = qs[at.current];
+  if (q.t === 1) {
+    // ✍️ Yozma savol: keyingi matnli xabar shu savolga javob hisoblanadi
+    if (messageId) await tg('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+    await setSession(chatId, 'test_text', { attemptId: at.id, idx: at.current });
+    return void send(chatId, questionText(t, at, q, at.current, qs.length), { reply_markup: { inline_keyboard: [[{ text: '⏭ Bilmayman — keyingisi', callback_data: `ts:${at.id}:${at.current}` }]] } });
+  }
   const buttons = (q.o as string[]).map((_, i) => ({ text: LETTERS[i], callback_data: `an:${at.id}:${at.current}:${i}` }));
   const markup = { inline_keyboard: [buttons] };
-  const text = questionText(t, at, q, at.current);
+  const text = questionText(t, at, q, at.current, qs.length);
   if (messageId) {
     const r = await tg('editMessageText', { chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML', reply_markup: markup });
     if (r.ok) return;
@@ -317,6 +328,7 @@ async function onAnswer(chatId: number, member: any, attemptId: number, qIdx: nu
   const deadline = t.kind === 'contest' && t.time_limit_min ? new Date(at.started_at).getTime() + t.time_limit_min * 60000 : Infinity;
   const closes = t.closes_at ? new Date(t.closes_at).getTime() : Infinity;
   if (Date.now() > Math.min(deadline, closes + 60000)) return finishAttempt(chatId, at, messageId, true);
+  if (attemptQs(at)[qIdx]?.t === 1) return;
   const answers = [...(at.answers as number[])];
   answers[qIdx] = opt;
   const { data: upd } = await admin.from('ka_attempts').update({ answers, current: qIdx + 1 })
@@ -325,12 +337,25 @@ async function onAnswer(chatId: number, member: any, attemptId: number, qIdx: nu
   await sendQuestion(chatId, at.id, messageId);
 }
 
+// ✍️ Yozma javob (yoki «Bilmayman» — bo'sh javob)
+async function onTextAnswer(chatId: number, member: any, attemptId: number, qIdx: number, text: string, messageId?: number) {
+  const { data: at } = await admin.from('ka_attempts').select('*, test:ka_tests(*)').eq('id', attemptId).eq('member_id', member.id).maybeSingle();
+  if (!at || at.status !== 'in_progress' || at.current !== qIdx) return;
+  if (attemptQs(at)[qIdx]?.t !== 1) return;
+  const answers = [...((at.answers as any[]) || [])];
+  answers[qIdx] = String(text || '').slice(0, 200);
+  const { data: upd } = await admin.from('ka_attempts').update({ answers, current: qIdx + 1 }).eq('id', at.id).eq('current', qIdx).select('id');
+  if (!upd?.length) return;
+  await setSession(chatId, null);
+  if (messageId) await tg('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+  await sendQuestion(chatId, at.id);
+}
+
 async function finishAttempt(chatId: number, at: any, messageId?: number, timeout = false) {
   const t = at.test;
-  const qs = t.questions as any[];
-  const answers = at.answers as number[];
-  let correct = 0;
-  qs.forEach((q, i) => { if (answers[i] === q.a) correct++; });
+  const qs = attemptQs(at);
+  const answers = (at.answers as any[]) || [];
+  const correct = scoreAttempt(qs, answers);
   const pct = qs.length ? Math.round((correct / qs.length) * 100) : 0;
   const passed = t.kind === 'book' && pct >= (t.pass_pct ?? 70);
   const finished = new Date();
@@ -343,6 +368,16 @@ async function finishAttempt(chatId: number, at: any, messageId?: number, timeou
 
   if (t.kind === 'contest') {
     return void send(chatId, `${timeout ? '⏱ Vaqt tugadi. ' : ''}✅ <b>Javoblaringiz qabul qilindi!</b>\n\n🏆 ${esc(t.title)}\nJavob berilgan savollar: ${answers.filter(a => a !== null && a !== undefined).length}/${qs.length}\n\n🔒 Natijalar va g‘oliblar tanlov yakunida e’lon qilinadi, sertifikatingiz shu yerga keladi.`, { reply_markup: await menu() });
+  }
+  // Yozma javoblar tahlili
+  const wr = qs.map((q, i) => ({ q, i })).filter(x => x.q.t === 1);
+  if (wr.length) {
+    const lines = wr.map(({ q, i }) => {
+      const a = String(answers[i] || '');
+      const ok = !!a && checkText(q.ans, a);
+      return `${ok ? '✅' : '❌'} ${esc(q.q.slice(0, 90))}\n    ${a ? `Siz: <i>${esc(a.slice(0, 60))}</i>` : '<i>javob yo‘q</i>'}${ok ? '' : ` · To‘g‘ri: <b>${esc(String(q.ans).slice(0, 80))}</b>`}`;
+    });
+    await send(chatId, `✍️ <b>Yozma savollar</b> — ${wr.filter(({ q, i }) => answers[i] && checkText(q.ans, String(answers[i]))).length}/${wr.length}\n\n${lines.join('\n')}`);
   }
   if (passed) {
     await send(chatId, `🎉 <b>Testdan o‘tdingiz!</b>\nNatija: <b>${correct}/${qs.length}</b> (${pct}%)`);
@@ -1917,6 +1952,9 @@ async function onMessage(m: any) {
 
   switch (s.step) {
     case 'review_voice': return onReviewVoice(chatId, member, s, m);
+    case 'test_text':
+      if (!raw) return void send(chatId, '✍️ Javobni matn ko‘rinishida yozing yoki «⏭ Bilmayman» tugmasini bosing.');
+      return onTextAnswer(chatId, member, Number(s.data?.attemptId), Number(s.data?.idx), raw);
     case 'sim_voice': return onSimVoice(chatId, member, s, m);
     case 'sim_vqa': return onSimVQ(chatId, member, s, m);
     case 'pay_receipt': return onReceipt(chatId, member, m);
@@ -2015,6 +2053,7 @@ async function onCallback(q: any) {
   if (data.startsWith('gd:')) return showGuide(chatId, member, Number(data.slice(3)));
   if (data.startsWith('tb:')) return startBookTest(chatId, member, Number(data.slice(3)));
   if (data.startsWith('ts:')) return startContest(chatId, member, Number(data.slice(3)));
+  if (data.startsWith('ts:')) { const [, a, qi] = data.split(':').map(Number); return onTextAnswer(chatId, member, a, qi, '', msgId); }
   if (data.startsWith('an:')) { const [, a, qi, o] = data.split(':').map(Number); return onAnswer(chatId, member, a, qi, o, msgId); }
   if (data === 'sv') return showSim(chatId, member);
   // 🗂 Katalog
