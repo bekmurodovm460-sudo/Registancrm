@@ -6,6 +6,8 @@
   <title>Kitobxonlik Akademiyasi</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="config.js"></script>
+  <script src="mascot.js"></script>
+  <script src="motion.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700&display=swap" rel="stylesheet">
   <style>
@@ -23,6 +25,8 @@
     .app { max-width: 640px; margin: 0 auto; padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
     /* Hero */
     .hero { position: relative; padding: 20px 18px 64px; color: #fff; background: var(--grad); border-radius: 0 0 32px 32px; overflow: hidden; }
+    .hero-m { position: absolute; right: 4px; top: 6px; z-index: 1; filter: drop-shadow(0 6px 10px rgba(0,0,0,.18)); } .hero .hello { margin-right: 84px; }
+    .hwc .e, .mixc .e { opacity: 1 !important; font-size: 0 !important; transform: none !important; right: -4px !important; top: -10px !important; } .hwc .e, .mixc .e { top: 8px !important; right: 6px !important; } .hwc > p, .mixc > p { margin-right: 64px; }
     .hero::before, .hero::after { content: ''; position: absolute; border-radius: 50%; background: rgba(255,255,255,.12); }
     .hero::before { width: 220px; height: 220px; right: -60px; top: -70px; }
     .hero::after { width: 140px; height: 140px; left: -40px; bottom: -60px; }
@@ -290,6 +294,7 @@
 <div class="app" id="app">
   <div class="hero" id="hero">
     <div class="brand">📚 Kitobxonlik Akademiyasi</div>
+    <div class="hero-m" id="hero-m"></div>
     <div class="hello" id="hello">Xush kelibsiz!</div>
     <div id="hero-sub" style="position:relative;z-index:1"><div class="shimmer" style="height:28px;width:60%;opacity:.4"></div></div>
   </div>
@@ -394,6 +399,7 @@
   function hero() {
     const L = state.level, p = state.stats.points;
     const pct = L.next ? Math.min(100, Math.round((p - L.from) / (L.next - L.from) * 100)) : 100;
+    document.getElementById('hero-m').innerHTML = mascot('wave', 84);
     document.getElementById('hello').textContent = `Salom, ${state.member.full_name.split(' ').slice(-1)[0] || state.member.full_name}! 👋`;
     document.getElementById('hero-sub').innerHTML = `
       <span class="lvl">${esc(L.name)}</span>${state.rank ? ` <span class="lvl">🏆 ${state.rank}-o‘rin</span>` : ''}
@@ -454,7 +460,7 @@
     if (!chat || chat.id !== id) return;
     const box = document.getElementById('msgs');
     if (!r.ok) { box.innerHTML = `<div class="empty">⚠️ ${esc(r.error)}</div>`; return; }
-    if (first) box.innerHTML = r.messages.length ? '' : '<div class="empty" id="no-msg">Hali xabar yo‘q. Birinchi bo‘lib yozing! ✍️</div>';
+    if (first) box.innerHTML = r.messages.length ? '' : '<div class="empty" id="no-msg">' + mascot('wave', 110) + '<br>Hali xabar yo‘q. Birinchi bo‘lib yozing! ✍️</div>';
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     r.messages.forEach(m => addMsg(m));
     if (r.messages.length && (first || atBottom)) box.scrollTop = box.scrollHeight;
@@ -501,7 +507,7 @@
     if (tab === 'home') {
       const ms = state.membership;
       const mine = state.mySections?.[0] || '';
-      main.innerHTML = `<div id="hw-slot">${hwCard()}</div>${streakCard()}${hubRow()}${contCard()}<div id="mix-slot">${mixCard()}</div>${state.org ? orgBanner() : ''}
+      main.innerHTML = `${homeSay()}<div id="hw-slot">${hwCard()}</div>${streakCard()}${hubRow()}${contCard()}<div id="mix-slot">${mixCard()}</div>${state.org ? orgBanner() : ''}
         <div class="h"><b>Bo‘limlar</b></div>
         <div class="tiles fade">
           <button class="tile" onclick="tab='books';render()"><i class="t2">🗂</i>Katalog</button>
@@ -537,27 +543,27 @@
       const segB = `<div style="height:12px"></div><div class="seg"><button class="${sec !== 'shelf' ? 'on' : ''}" onclick="sec='';render()">📚 Katalog</button><button class="${sec === 'shelf' ? 'on' : ''}" onclick="sec='shelf';render()">🔖 Javonim</button></div>`;
       if (sec === 'shelf') { main.innerHTML = segB + shelfView(); return; }
       const colm = sec.startsWith('col:') ? (state.collections || []).find(c => 'col:' + c.id === sec) : null;
-      main.innerHTML = `${segB}${colm ? `<div class="col" style="width:auto;margin-bottom:12px;background:linear-gradient(135deg, ${esc(colm.color || '#7c3aed')}, #1e1b4b)"><b style="font-size:18px">${esc(colm.emoji || '📚')} ${esc(colm.title)}</b><span>${esc(colm.description || '')}</span><div class="e">${esc(colm.emoji || '📚')}</div></div>` : ''}
+      main.innerHTML = `${segB}${!sec ? mascotSay('read', 'Qaysi kitobni o‘qiymiz?', 'O‘qing → test → 🎙 taqriz → 🎓 sertifikat. Har kitob — yangi dunyo!', 80) : ''}${colm ? `<div class="col" style="width:auto;margin-bottom:12px;background:linear-gradient(135deg, ${esc(colm.color || '#7c3aed')}, #1e1b4b)"><b style="font-size:18px">${esc(colm.emoji || '📚')} ${esc(colm.title)}</b><span>${esc(colm.description || '')}</span><div class="e">${esc(colm.emoji || '📚')}</div></div>` : ''}
         <form class="search" onsubmit="event.preventDefault();const v=document.getElementById('bq').value.trim();if(v){sec='q:'+v;render()}"><input id="bq" placeholder="🔎 Kitob yoki muallif…" value="${sec.startsWith('q:') ? esc(sec.slice(2)) : ''}"></form>
         <div class="chips"><button class="chip ${!sec ? 'on' : ''}" onclick="sec='';render()">✨ Hammasi</button>${cat.map(c => `<button class="chip ${cur?.key === c.key ? 'on' : ''}" onclick="sec='${c.key}';render()">${c.icon} ${esc(c.name)}</button>`).join('')}</div>
         ${cur?.subs ? `<div class="chips">${cur.subs.map(([k, l]) => `<button class="chip ${sec === cur.key + ':' + k ? 'on' : ''}" onclick="sec='${cur.key}:${k}';render()">${esc(l)}</button>`).join('')}</div>` : ''}
         <div class="books" id="grid">${'<div class="shimmer" style="aspect-ratio:2/3"></div>'.repeat(6)}</div>`;
       const list = await loadBooks(sec);
       const grid = document.getElementById('grid');
-      if (grid) grid.innerHTML = list.map(bookCard).join('') || '<div class="empty" style="grid-column:1/-1">📭 Bu bo‘limga hali kitob qo‘shilmagan.<br>Tez orada!</div>';
+      if (grid) grid.innerHTML = list.map(bookCard).join('') || `<div style="grid-column:1/-1">${mascotEmpty('sleep', 'Bu bo‘limga hali kitob qo‘shilmagan.<br>Tez orada!')}</div>`;
     } else if (tab === 'top') {
       if (topPeriod === 'league') return leagueTab(main);
-      main.innerHTML = `<div style="height:14px"></div><div class="seg">${[['league', '🏅 Liga'], ['week', 'Hafta'], ['month', 'Oy'], ['all', 'Umumiy']].map(([k, l]) => `<button class="${topPeriod === k ? 'on' : ''}" onclick="topPeriod='${k}';render()">${l}</button>`).join('')}</div><div id="lbx"><div class="shimmer" style="height:200px"></div></div>`;
+      main.innerHTML = `<div style="height:14px"></div><div class="seg">${[['league', '🏅 Liga'], ['week', 'Hafta'], ['month', 'Oy'], ['all', 'Umumiy']].map(([k, l]) => `<button class="${topPeriod === k ? 'on' : ''}" onclick="topPeriod='${k}';render()">${l}</button>`).join('')}</div>${mascotSay('trophy', 'Kim eng ko‘p o‘qiydi?', 'Kitob va testlar uchun ball to‘plang — podiumga chiqing! 🏆', 80)}<div id="lbx"><div class="shimmer" style="height:200px"></div></div>`;
       const r = await api('top', { period: topPeriod });
       const rows = r.rows || [];
       const ini = n => esc(String(n || '?').split(' ').map(x => x[0]).slice(0, 2).join(''));
       const pod = i => rows[i] ? `<div class="pod p${i + 1}"><div class="av">${ini(rows[i].name)}</div><div class="nm">${esc(rows[i].name)}</div><div class="muted" style="font-size:11px">${rows[i].points} ball</div><div class="st">${['🥇', '🥈', '🥉'][i]}</div></div>` : '<div></div>';
       document.getElementById('lbx').innerHTML = rows.length ? `<div class="podium fade">${pod(1)}${pod(0)}${pod(2)}</div>
         ${rows.slice(3).map(x => `<div class="lb fade ${x.me ? 'me' : ''}"><div class="n">${x.rank}</div><div class="grow"><div class="title">${esc(x.name)}${x.me ? ' <span class="pill">siz</span>' : ''}</div><div class="muted">${esc(x.city || '')} · 📚 ${x.books}</div></div><b>${x.points}</b></div>`).join('')}`
-        : '<div class="empty">🏆 Hali natijalar yo‘q — birinchi bo‘ling!<br><br><button class="btn" onclick="go(\'tests\',\'📝 Testlar\')">📝 Test topshirish</button></div>';
+        : mascotEmpty('think', '') + '<div class="empty" style="padding-top:0">🏆 Hali natijalar yo‘q — birinchi bo‘ling!<br><br><button class="btn" onclick="go(\'tests\',\'📝 Testlar\')">📝 Test topshirish</button></div>';
     } else {
-      main.innerHTML = `<div class="h"><b>Guruhlarim</b></div>${groupList()}
-        <div class="h"><b>Uchrashuvlar</b></div>${state.meetings.map(meetingCard).join('') || '<div class="card muted">📅 Hozircha uchrashuv yo‘q.</div>'}
+      main.innerHTML = `${mascotSay('wave', 'Birga o‘qish qiziqroq!', 'Guruhda muhokama qiling, onlayn darslarga qo‘shiling. 👥', 80)}<div class="h"><b>Guruhlarim</b></div>${groupList()}
+        <div class="h"><b>Uchrashuvlar</b></div>${state.meetings.map(meetingCard).join('') || mascotEmpty('sleep', '📅 Hozircha uchrashuv yo‘q.', 100)}
         <div class="h"><b>Kod bilan qo‘shilish</b></div>
         <div class="card"><form class="row" onsubmit="joinCode(event)"><input id="code" placeholder="Masalan: A1B2C3" maxlength="12" style="text-transform:uppercase"><button class="btn">＋</button></form></div>
         ${state.openGroups.length ? `<div class="h"><b>Ochiq guruhlar</b></div>${state.openGroups.map(g => `
@@ -796,6 +802,17 @@
   // =========================================================
   // 📚 KITOBXON MARKAZI
   // =========================================================
+  // 🐛 Qahramonning kunlik gapi (bosh sahifa)
+  function homeSay() {
+    const rd = state.reading, nm = esc((state.member.full_name || '').split(' ').slice(-1)[0] || '');
+    if (!rd) return mascotSay('read', `Salom, ${nm}!`, 'Bugun qaysi kitobni o‘qiymiz? 📚');
+    if (rd.doneToday) return mascotSay('party', 'Bugungi maqsad bajarildi! 🎉', `Barakalla, ${nm}! ${rd.streak} kunlik seriya — ertaga ham kutaman.`);
+    const left = Math.max(0, rd.goal - rd.todayMin);
+    if (rd.streak >= 2) return mascotSay('fire', `🔥 ${rd.streak} kunlik seriya!`, `Olovni o‘chirmaylik — bugun yana <b>${left} daqiqa</b> o‘qing.`);
+    const h = new Date().getHours();
+    if (h >= 22 || h < 6) return mascotSay('sleep', 'Kech bo‘ldi…', `Uxlashdan oldin ${left} daqiqa kitob — eng yaxshi tush! 🌙`);
+    return mascotSay('read', `Salom, ${nm}!`, `Bugun <b>${left} daqiqa</b> o‘qiymizmi? Men tayyorman! 📖`);
+  }
   function hubRow() {
     const L = state.league || { tier: 0 }, T = [['🥉', 'Bronza'], ['🥈', 'Kumush'], ['🥇', 'Oltin'], ['💚', 'Zumrad'], ['💎', 'Olmos']][L.tier] || ['🥉', 'Bronza'];
     return `<div class="hub fade">
@@ -866,7 +883,7 @@
     clearInterval(SS.tick);
     if (SS.phase === 'setup') {
       const shelf = (state.reading?.shelf || []).filter(x => x.status !== 'finished').slice(0, 8);
-      el.innerHTML = `<div style="text-align:center"><div style="font:900 24px 'Playfair Display',serif">⏱ O‘qish seansi</div><div style="opacity:.75;font-size:13px;margin-top:4px">Qog‘oz yoki elektron kitob — taymerni yoqing, tinchgina o‘qing. Har daqiqa seriya va ligaga yoziladi.</div></div>
+      el.innerHTML = `<div style="text-align:center">${mascot('read', 120)}<div style="font:900 24px 'Playfair Display',serif">⏱ O‘qish seansi</div><div style="opacity:.75;font-size:13px;margin-top:4px">Qog‘oz yoki elektron kitob — taymerni yoqing, tinchgina o‘qing. Har daqiqa seriya va ligaga yoziladi.</div></div>
         <div class="lbl">📖 Qaysi kitob?</div>
         ${shelf.map(x => `<div class="ss-book ${SS.bookId === x.id ? 'on' : ''}" onclick="SS.bookId=${x.id};SS.startPage='${x.page || ''}';ssRender()">${x.cover ? `<img src="${esc(x.cover)}" alt="">` : '<div class="ph">📖</div>'}<div class="grow"><b>${esc(x.title)}</b><div style="font-size:12px;opacity:.7">${esc(x.author || '')}${x.pct ? ` · ${x.pct}%` : ''}</div></div></div>`).join('')}
         <div class="ss-book ${!SS.bookId ? 'on' : ''}" onclick="SS.bookId=null;ssRender()"><div class="ph">✨</div><div class="grow"><b>Boshqa kitob / erkin o‘qish</b><div style="font-size:12px;opacity:.7">Kitobni katalogdan tanlasangiz — sahifa va tezlik hisoblanadi</div></div></div>
@@ -879,6 +896,7 @@
     if (SS.phase === 'run') {
       const goal = state.reading?.goal || 15;
       el.innerHTML = `<div style="text-align:center;opacity:.85;font-weight:800">${B ? esc(B.title) : '✨ Erkin o‘qish'}</div>
+        <div style="display:flex;justify-content:center;margin:-4px 0 -18px">${mascot(SS.paused ? 'sleep' : 'read', 92)}</div>
         <div class="ss-ring" id="ss-ring"><div><b id="ss-t">0:00</b><span id="ss-sub"></span></div></div>
         <div class="snd">${SOUNDS.map(([k, l]) => `<button class="${SS.sound === k ? 'on' : ''}" onclick="SS.sound='${k}';sndPlay('${k}');ssSave();ssRender()">${l}</button>`).join('')}</div>
         <div class="ss-ctl"><button onclick="ssPause()">${SS.paused ? '▶ Davom' : '⏸ Pauza'}</button><button class="big" onclick="ssFinish()">⏹ Tugatish</button></div>
@@ -890,14 +908,15 @@
       return;
     }
     if (SS.phase === 'finish') {
-      el.innerHTML = `<div style="text-align:center"><div style="font-size:54px">📖</div><div style="font:900 22px 'Playfair Display',serif">${tfmt(ssSec())} o‘qidingiz!</div></div>
+      el.innerHTML = `<div style="text-align:center">${mascot('think', 110)}<div style="font:900 22px 'Playfair Display',serif">${tfmt(ssSec())} o‘qidingiz!</div></div>
         ${SS.bookId ? `<div class="lbl">📄 Qaysi sahifada to‘xtadingiz?</div><input class="ss-in" id="ss-to" type="number" inputmode="numeric" min="0" placeholder="masalan 72"><div style="font-size:12px;opacity:.7;text-align:center">Boshlagan sahifa: ${esc(SS.startPage || '—')}</div>` : ''}
         <div class="ss-ctl"><button onclick="SS.phase='run';SS.paused=false;SS.runFrom=Date.now();ssSave();ssRender()">↩ Davom etish</button><button class="big" id="ss-save" onclick="ssSubmit()">✅ Saqlash</button></div>`;
       return;
     }
     if (SS.phase === 'done' && SS.res) {
       const r = SS.res, hh = r.leftMin != null ? (r.leftMin >= 60 ? `${Math.floor(r.leftMin / 60)} soat ${r.leftMin % 60} daq` : `${r.leftMin} daq`) : null;
-      el.innerHTML = `<div style="text-align:center"><div style="font-size:60px">🎉</div><div style="font:900 24px 'Playfair Display',serif">Ajoyib seans!</div><div style="opacity:.8">+${r.xp} XP · bugun ${r.todayMin}/${r.goal} daqiqa ${r.todayMin >= r.goal ? '✅' : ''}</div></div>
+      setTimeout(() => KAMotion.confetti(50), 250);
+      el.innerHTML = `<div style="text-align:center">${mascot('party', 130)}<div style="font:900 24px 'Playfair Display',serif">Ajoyib seans!</div><div style="opacity:.8">+${r.xp} XP · bugun ${r.todayMin}/${r.goal} daqiqa ${r.todayMin >= r.goal ? '✅' : ''}</div></div>
         <div class="ss-stats"><div><b>${r.minutes}</b><span>daqiqa</span></div><div><b>${r.pages || '—'}</b><span>sahifa</span></div>
           <div><b>${r.speed || '—'}</b><span>sahifa/soat</span></div><div><b>${r.total && r.pageTo != null ? Math.min(100, Math.round(r.pageTo / r.total * 100)) + '%' : '—'}</b><span>kitob</span></div></div>
         ${hh ? `<div class="card" style="background:rgba(251,191,36,.15);color:#fff;border:0;text-align:center">🔮 Shu tezlikda kitobni yana <b>${hh}</b> da tugatasiz${r.goal ? ` — kuniga ${r.goal} daqiqadan <b>${Math.max(1, Math.ceil(r.leftMin / r.goal))} kun</b>` : ''}</div>` : ''}
@@ -981,7 +1000,7 @@
         <div class="row2"><input id="jr-pg" type="number" inputmode="numeric" placeholder="bet"><div class="grow"></div><button class="btn" onclick="jrAdd()">＋ Qo‘shish</button></div></div>
       <div class="chips"><button class="chip ${jrFilter === 'all' ? 'on' : ''}" onclick="jrFilter='all';jrRender()">Hammasi</button>${Object.entries(NK).map(([k, [i, l]]) => `<button class="chip ${jrFilter === k ? 'on' : ''}" onclick="jrFilter='${k}';jrRender()">${i} ${l} ${r.notes.filter(n => n.kind === k).length || ''}</button>`).join('')}</div>
       ${notes.map(n => `<div class="note nt-${n.kind}"><div class="k">${n.pinned ? '📌' : NK[n.kind][0]}</div><div class="grow"><div class="tx">${n.kind === 'quote' ? '«' + esc(n.text) + '»' : esc(n.text)}</div>
-        <div class="meta"><span>${n.page ? n.page + '-bet · ' : ''}${fmt(n.created_at)}</span><a onclick="jrPin(${n.id},${!n.pinned})">${n.pinned ? 'Bo‘shatish' : '📌'}</a><a onclick="jrDel(${n.id})">🗑</a></div></div></div>`).join('') || '<div class="muted" style="text-align:center;padding:16px">Hali yozuv yo‘q. O‘qiyotib fikr va iqtiboslarni yozib boring — har biri +2 XP.</div>'}`;
+        <div class="meta"><span>${n.page ? n.page + '-bet · ' : ''}${fmt(n.created_at)}</span><a onclick="jrPin(${n.id},${!n.pinned})">${n.pinned ? 'Bo‘shatish' : '📌'}</a><a onclick="jrDel(${n.id})">🗑</a></div></div></div>`).join('') || mascotEmpty('write', '', 100) + '<div class="muted" style="text-align:center;padding:0 16px 16px">Hali yozuv yo‘q. O‘qiyotib fikr va iqtiboslarni yozib boring — har biri +2 XP.</div>'}`;
     document.querySelectorAll('#jr-body textarea[data-k]').forEach(t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; });
   }
   let jrT = null, jrDirty = {};
@@ -1007,7 +1026,7 @@
       <div class="h"><b>📚 Kitoblar sahifalari</b></div>
       ${r.pages.map(p => `<div class="cont fade" onclick="hideOvl('jrl');openJr(${p.id})"><div class="cv">${p.cover ? `<img src="${esc(p.cover)}" alt="">` : esc(p.title)}</div>
         <div class="grow"><div class="title">${esc(p.title)}</div><div class="muted" style="font-size:12px">${esc(p.author || '')}</div>
-        <div class="pbar"><i style="width:${Math.round(p.filled / p.of * 100)}%"></i></div><div class="muted" style="font-size:11px">📝 tahlil ${p.filled}/${p.of} · 🗒 ${p.notes} yozuv${p.rating ? ' · ' + '⭐'.repeat(p.rating) : ''}</div></div></div>`).join('') || '<div class="card muted">Hali kundalik yo‘q. Kitob oching yoki ⏱ seans boshlang.</div>'}
+        <div class="pbar"><i style="width:${Math.round(p.filled / p.of * 100)}%"></i></div><div class="muted" style="font-size:11px">📝 tahlil ${p.filled}/${p.of} · 🗒 ${p.notes} yozuv${p.rating ? ' · ' + '⭐'.repeat(p.rating) : ''}</div></div></div>`).join('') || mascotEmpty('write', 'Hali kundalik yo‘q. Kitob oching yoki ⏱ seans boshlang.')}
       ${r.recent.length ? `<div class="h"><b>🕘 So‘nggi yozuvlar</b></div>${r.recent.map(n => `<div class="note nt-${n.kind}"><div class="k">${NK[n.kind][0]}</div><div class="grow"><div class="tx">${n.kind === 'quote' ? '«' + esc(n.text) + '»' : esc(n.text)}</div><div class="meta"><span>${esc(n.book || '')}${n.page ? ' · ' + n.page + '-bet' : ''} · ${fmt(n.created_at)}</span></div></div></div>`).join('')}` : ''}`;
   }
 
@@ -1029,6 +1048,10 @@
     const lastTxt = r.last?.result ? `<div class="card" style="text-align:center">${r.last.result === 'up' ? '🎉 O‘tgan hafta ko‘tarildingiz!' : r.last.result === 'down' ? '📉 O‘tgan hafta pastga tushdingiz — qaytib chiqing!' : '🏅 O‘tgan hafta ligada qoldingiz'} (${r.last.final_rank}-o‘rin)</div>` : '';
     el.innerHTML = `<div class="lg-head t${r.tier} fade"><div class="lg-tiers">${r.tiers.map((t, i) => `<span class="${i === r.tier ? 'on' : ''}">${t.icon}</span>`).join('')}</div><b>${r.tierIcon} ${esc(r.tierName)} ligasi</b>
       <div style="opacity:.9;font-size:13px;margin-top:4px">⏳ Hafta tugashiga ${dd} kun ${hh} soat${r.up ? ` · TOP-${r.up} keyingi ligaga chiqadi` : ' · eng yuqori liga!'}</div></div>
+      ${(() => { const i = r.list.findIndex(x => x.me); const zone = i < 0 ? '' : r.up && i < r.up ? 'up' : r.down && n > r.down * 2 && i >= n - r.down ? 'down' : '';
+        return zone === 'up' ? mascotSay('party', 'Ko‘tarilish zonasidasiz! 🚀', 'Shu holatda qolsangiz, keyingi haftada yuqori ligaga chiqasiz.', 80)
+          : zone === 'down' ? mascotSay('sad', 'Tushish zonasidasiz…', 'Bugun 20 daqiqa o‘qisangiz, zonadan chiqasiz. Qani, boshladik! 💪', 80)
+          : mascotSay('trophy', 'Haftalik liga', `Har daqiqa o‘qish — XP. TOP-${r.up || 5} keyingi ligaga chiqadi!`, 80); })()}
       ${lastTxt}${rows}
       <div class="card muted" style="font-size:12px;margin-top:10px">⚡ ${esc(r.rules)}</div>
       <button class="btn" style="width:100%;margin-top:6px" onclick="openSess()">⏱ XP to‘plash — o‘qishni boshlash</button>`;
@@ -1039,13 +1062,13 @@
   function hwCard() {
     if (!HW) { if (HW === null) { HW = false; hwLoad(); } return ''; }
     const st = HW.streak || 0, fire = st >= 10 ? '🏆' : st >= 5 ? '🥇' : st >= 3 ? '🔥' : '⭐';
-    if (HW.pending.length) return HW.pending.map(h => `<div class="hwc fade"><div class="e">📚</div><b>📚 Uyga vazifa kutyapti!</b>
+    if (HW.pending.length) return HW.pending.map(h => `<div class="hwc fade"><div class="e">${mascot('write', 78)}</div><b>📚 Uyga vazifa kutyapti!</b>
       <p>${esc(h.task.length > 220 ? h.task.slice(0, 220) + '…' : h.task)}</p>
       <div class="row2"><span class="tag">🎁 +${HW.points} ball</span>${Date.now() - new Date(h.at).getTime() < 864e5 ? `<span class="tag">⚡ hozir topshirsangiz yana +${HW.early}</span>` : ''}<span class="tag">🔒 bajarilmasa darsga kirish yopiq</span>
       <button class="btn go" onclick="hwOpen(${h.id})">✍️ Bajarish</button></div></div>`).join('');
     if (!HW.done.length) return '';
     const last = HW.done[0];
-    return `<div class="hwc ok fade"><div class="e">✅</div><b>${fire} Vazifalar seriyasi: ${st}</b>
+    return `<div class="hwc ok fade"><div class="e">${mascot(st >= 3 ? 'fire' : 'party', 74)}</div><b>${fire} Vazifalar seriyasi: ${st}</b>
       <p>Barcha uyga vazifalar topshirilgan — zo‘r! ${last.score ? `Oxirgi baho: ${'⭐'.repeat(last.score)} ${last.score}/5` : 'Oxirgi javobingiz ustozda — baholanishini kuting.'}${last.comment ? `\n💬 ${esc(last.comment)}` : ''}</p>
       <div class="row2">${HW.done.slice(0, 5).map(d => `<span class="tag">${d.score ? '⭐' + d.score : '⏳'}</span>`).join('')}</div></div>`;
   }
@@ -1067,8 +1090,8 @@
     const r = await api('hw_submit', { homeworkId: id, text: t });
     if (!r.ok) { document.getElementById('hw-err').textContent = '⚠️ ' + (r.error || 'Xato'); b.disabled = false; b.textContent = '✅ Topshirish'; return; }
     try { localStorage.removeItem('ka-hw-' + id); } catch (e) { /* */ }
-    haptic('heavy');
-    document.getElementById('sheet').innerHTML = `<div class="grab"></div><div style="text-align:center;padding:10px 0 4px"><div style="font-size:64px">${r.again ? '♻️' : '🎉'}</div>
+    haptic('heavy'); if (!r.again) KAMotion.confetti();
+    document.getElementById('sheet').innerHTML = `<div class="grab"></div><div style="text-align:center;padding:10px 0 4px">${mascot(r.again ? 'write' : 'party', 130)}
       <div style="font-family:'Playfair Display',serif;font-size:24px;font-weight:900;margin:6px 0">${r.again ? 'Javob yangilandi' : `+${r.points} ball!`}</div>
       <div class="muted" style="margin-bottom:6px">${r.again ? 'Ustoz yangi javobingizni ko‘radi.' : `${r.early ? '⚡ Tez topshirganingiz uchun bonus ham qo‘shildi! ' : ''}🔥 Ketma-ket vazifalar: <b>${r.streak}</b>`}</div>
       <div class="muted">🔓 Keyingi darsga kirish ochiq</div>
@@ -1079,7 +1102,7 @@
   let MIX = null, Q = null;
   function mixCard() {
     if (!MIX) { if (MIX === null) { MIX = false; api('mix_list').then(r => { MIX = r.ok ? r.tests : []; const el = document.getElementById('mix-slot'); if (el) el.innerHTML = mixCard(); }); } return ''; }
-    return MIX.map(t => `<div class="mixc fade"><div class="e">🎲</div><b>${esc(t.title)}</b>
+    return MIX.map(t => `<div class="mixc fade"><div class="e">${mascot('think', 78)}</div><b>${esc(t.title)}</b>
       <p>${t.n} ta savol: ${t.mcq} ta variantli + ${t.text} ta yozma${t.minutes ? `, ⏱ ${t.minutes} daqiqa` : ''}. Har safar yangi savollar — ishlaganlaringiz qaytib tushmaydi.</p>
       <div class="row2"><span class="tag">${t.used}/${t.max} urinish</span>${t.best ? `<span class="tag">🏅 eng yaxshi: ${t.best}%</span>` : ''}${t.passed ? '<span class="tag">✅ o‘tgan</span>' : `<span class="tag">+10 ball</span>`}
       <button class="btn go" onclick="openMix(${t.id})">${t.open ? '▶ Davom etish' : t.used >= t.max ? '🔒 Tugagan' : '▶ Boshlash'}</button></div></div>`).join('');
@@ -1102,7 +1125,7 @@
   // Serverdan kelgan joriy savol va unga qolgan vaqt
   function qzSetQ(r) { if (r.q !== undefined) Q.q = r.q; Q.qsec = r.qsec || null; Q.qEnd = r.qLeft != null ? Date.now() + r.qLeft : null; Q.keys = 0; Q.pastes = 0; }
   function qzRules() {
-    document.getElementById('qz-body').innerHTML = `<div class="qg-rules fade"><div style="font-size:54px">🛡</div><h3>Halol test qoidalari</h3>
+    document.getElementById('qz-body').innerHTML = `<div class="qg-rules fade">${mascot('think', 120)}<h3>Halol test qoidalari</h3>
       <div class="qg-r"><b>⏳</b><span>Har bir savolga vaqt beriladi: variantli — <b>${Q.qsec && Q.q?.t !== 1 ? Q.qsec : 30} soniya</b>, yozma — ko‘proq. Vaqt tugasa savol o‘tib ketadi.</span></div>
       <div class="qg-r"><b>📵</b><span>Test paytida ilovadan chiqmang. 1-marta — ogohlantirish, keyingi har chiqishda <b>joriy savol xato</b> hisoblanadi.</span></div>
       <div class="qg-r"><b>✍️</b><span>Javobni o‘zingiz yozing — nusxa olish va qo‘yish o‘chirilgan.</span></div>
@@ -1249,7 +1272,8 @@
     const r = await api('mix_finish', { attemptId: Q.at });
     if (!r.ok) { body.innerHTML = `<div class="rd-msg">⚠️ ${esc(r.error)}</div>`; return; }
     MIX = null; haptic(r.passed ? 'heavy' : 'light');
-    body.innerHTML = `<div class="qz-res fade"><div class="qz-ring" style="--p:${r.pct};--c:${r.passed ? '#10b981' : '#f43f5e'}"><span>${r.pct}%</span></div>
+    if (r.passed) setTimeout(() => KAMotion.confetti(), 300);
+    body.innerHTML = `<div class="qz-res fade">${mascot(r.passed ? 'party' : 'sad', 120)}<div class="qz-ring" style="--p:${r.pct};--c:${r.passed ? '#10b981' : '#f43f5e'}"><span>${r.pct}%</span></div>
       <div style="font:900 22px 'Playfair Display',serif">${r.passed ? '🎉 Testdan o‘tdingiz!' : '😔 Bu safar o‘tmadi'}</div>
       ${r.timeout ? '<div style="font-weight:800;color:#e11d48;margin-top:4px">⏱ Vaqt tugadi — test avtomatik yakunlandi</div>' : ''}
       <div class="muted" style="margin:6px 0 4px">${r.correct}/${r.total} to‘g‘ri · chegara ${r.pass}%</div>
@@ -1301,7 +1325,7 @@
       <div class="cv">${it.cover ? `<img src="${esc(it.cover)}" alt="">` : esc(it.title)}</div><div class="grow"><div class="title">${esc(it.title)}</div><div class="muted" style="font-size:12px">${esc(it.author || '')}${it.min ? ` · ⏱ ${it.min} daq` : ''}</div>
       ${st !== 'want' ? `<div class="pbar"><i style="width:${it.pct}%"></i></div><div class="muted" style="font-size:11px">${it.pct}%</div>` : ''}</div>
       ${st === 'reading' ? `<button class="btn" onclick="event.stopPropagation();${it.audio && !it.pdf ? `openPlayer(${it.id})` : `openReader(${it.id})`}">${it.audio && !it.pdf ? '🎧' : '📖'}</button>` : ''}</div>`).join('')}` : ''; };
-    return (grp('reading', '📖 O‘qiyapman') + grp('want', '🔖 O‘qimoqchiman') + grp('finished', '✅ O‘qiganlarim')) || '<div class="empty">🔖 Javoningiz hozircha bo‘sh.<br>Kitobni oching va «🔖 O‘qimoqchiman» yoki «📖 O‘qish» tugmasini bosing.</div>';
+    return (grp('reading', '📖 O‘qiyapman') + grp('want', '🔖 O‘qimoqchiman') + grp('finished', '✅ O‘qiganlarim')) || mascotEmpty('think', '') + '<div class="empty" style="padding-top:0">🔖 Javoningiz hozircha bo‘sh.<br>Kitobni oching va «🔖 O‘qimoqchiman» yoki «📖 O‘qish» tugmasini bosing.</div>';
   }
   async function openBookById(id) {
     if (!Object.values(books).flat().some(x => x.id === id)) { const r = await api('books', { ids: [id] }); if (r.ok) books['id:' + id] = r.books; }
@@ -1375,6 +1399,7 @@
       <div style="text-align:center;margin:18px 0"><button class="btn soft" onclick="orgLeaveAsk()">Jamoadan chiqish</button></div>`;
   }
 
+  try { KAMotion.init({ tabOf: () => tab }); } catch (e) { /* */ }
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { haptic(); tab = b.dataset.tab; scrollTo({ top: 0 }); render(); });
   load();
 </script>
