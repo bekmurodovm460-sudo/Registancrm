@@ -480,6 +480,16 @@ Deno.serve(async req => {
     // ---- Xodim (CRM / PWA)
     if (staff && ['admin', 'moderator'].includes(staff.role)) {
       if (action === 'instant') {
+        // Ikki marta bosilsa yoki ikki qurilmadan — yangi xona ochilmaydi, 3 daqiqa ichidagi o'sha darsga ulanadi
+        let dq = admin.from('ka_meetings').select('*').eq('created_by', staff.id).neq('status', 'ended')
+          .gte('starts_at', new Date(Date.now() - 3 * 60000).toISOString()).order('id', { ascending: false }).limit(1);
+        dq = body.groupId ? dq.eq('group_id', Number(body.groupId)) : dq.is('group_id', null);
+        const { data: dup } = await dq.maybeSingle();
+        if (dup) {
+          const live = dup.status === 'live' ? dup : await startMeeting(dup, staff.id);
+          if (!cfg) return fallback(live, staff.full_name || 'Ustoz', { m: live.id, st: staff.id, n: staff.full_name || 'Ustoz' }, true);
+          return tokenResponse(cfg, live, { id: staff.id, name: staff.full_name || 'Ustoz', moderator: true }, { m: live.id, st: staff.id, n: staff.full_name || 'Ustoz' });
+        }
         const { data: mt, error } = await admin.from('ka_meetings').insert({
           group_id: body.groupId ? Number(body.groupId) : null, title: String(body.title || 'Tezkor dars').slice(0, 120),
           starts_at: new Date().toISOString(), duration_min: Number(body.duration) || 60, lobby: body.lobby !== false, record: !!body.record,

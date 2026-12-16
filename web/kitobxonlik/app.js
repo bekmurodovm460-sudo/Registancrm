@@ -879,7 +879,10 @@ function openRoom(join, w) {
   try { localStorage.setItem('ka-meet-join', JSON.stringify(join)); } catch (e) { /* */ }
   if (w) w.location.href = 'meet.html'; else location.href = 'meet.html';
 }
+let lessonBusy = false; // dars tugmalari ikki marta bosilmasin
 window.startLesson = async id => {
+  if (lessonBusy) return;
+  lessonBusy = true; setTimeout(() => { lessonBusy = false; }, 5000);
   const w = preOpen();
   toast('Dars xonasi ochilmoqda…');
   const r = await meetFn('token', { meetingId: id });
@@ -901,10 +904,13 @@ window.newLesson = () => {
   if (!groups.length) sb.from('ka_groups').select('id,name').eq('active', true).order('id').then(({ data }) => { S.cache.groups = data || []; const sel = $('nl-group'); if (sel) sel.innerHTML += (data || []).map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join(''); });
 };
 window.instantLesson = async () => {
+  if (lessonBusy) return; // ikki marta bosilsa ikkita xona ochilmasin
+  lessonBusy = true; setTimeout(() => { lessonBusy = false; }, 8000);
+  document.querySelectorAll('[onclick="instantLesson()"]').forEach(b => { b.disabled = true; b.textContent = '⏳ Dars ochilmoqda…'; });
   const groupId = Number($('nl-group').value) || null;
   const w = preOpen();
   const r = await meetFn('instant', { title: $('nl-title').value.trim(), groupId, lobby: $('nl-lobby').checked, record: $('nl-record').checked });
-  if (!r.ok) { w?.close(); return toast(r.error, false); }
+  if (!r.ok) { lessonBusy = false; document.querySelectorAll('[onclick="instantLesson()"]').forEach(b => { b.disabled = false; b.textContent = '🎥 Darsni boshlash'; }); w?.close(); return toast(r.error, false); }
   closeModal();
   if (groupId) fn('meeting_notify', { id: r.meeting.id });
   openRoom(r, w);
