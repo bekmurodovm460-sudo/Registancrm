@@ -9,7 +9,7 @@
 //  ?hook=<maxfiy> — JaaS webhook: yozuv tayyor (RECORDING_UPLOADED), xona yopildi (ROOM_DESTROYED)
 // Shaxsiy kalit faqat serverda (ka_secrets) — brauzerga hech qachon chiqmaydi.
 // =========================================================
-import { admin, botToken, callerStaff, cors, esc, fmtDate, getSecret, getSetting, json, jitsiUrl, meetButton, notifyStaff, send } from '../_shared/common.ts';
+import { admin, botToken, callerStaff, cors, esc, fmtDate, getSecret, getSetting, guestCode, json, jitsiUrl, meetButton, notifyStaff, send, siteBase } from '../_shared/common.ts';
 
 const enc = new TextEncoder();
 const b64u = (b: Uint8Array | string) => {
@@ -89,7 +89,7 @@ async function jaasJwt(cfg: Jaas, room: string, user: { id: string; name: string
 }
 
 // ---------------- Davomat tokeni ----------------
-type Att = { m: number; mb?: number; st?: string; n: string; e: number };
+type Att = { m: number; mb?: number; st?: string; g?: string; n: string; e: number };
 async function attendToken(a: Att) {
   const body = b64u(JSON.stringify(a));
   return `${body}.${b64u(await hmac(enc.encode(await getSecret('meet_secret')), body))}`;
@@ -186,7 +186,7 @@ async function notifyLive(mt: any) {
 // 🎓 Interaktiv sinf: reja, e'lon, taymer, savol-javob, so'rovnoma/viktorina,
 // qo'l ko'tarish, baholash. Kirish — davomat tokeni (ustoz tokenida `st` bo'ladi).
 // =========================================================
-const voterOf = (a: Att) => a.st ? `s${a.st}` : `m${a.mb}`;
+const voterOf = (a: Att) => a.st ? `s${a.st}` : a.g ? `g${a.g}` : `m${a.mb}`;
 const clip = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
 
 async function lessonState(a: Att, host: boolean) {
@@ -450,6 +450,36 @@ Deno.serve(async req => {
       const ev = ['join', 'ping', 'leave'].includes(body.event) ? body.event : 'ping';
       await admin.rpc('ka_attend', { p_meeting: a.m, p_member: a.mb ?? null, p_staff: a.st ?? null, p_name: a.n, p_event: ev });
       return json({ ok: true });
+    }
+
+    // 🔗 Taklif havolasi (faqat ustoz): istalgan odam — ro'yxatdan o'tmagan bo'lsa ham — bir bosishda kiradi
+    if (action === 'invite') {
+      const a = await readAttend(body.t);
+      if (!a?.st) return json({ ok: false, error: 'Faqat ustoz uchun' }, 403);
+      const [base, bot] = await Promise.all([siteBase(), getSetting<string>('botUsername', '')]);
+      return json({ ok: true, link: `${base}meet.html?g=${await guestCode(a.m)}`, tg: bot ? `https://t.me/${bot}?start=ls_${a.m}` : null });
+    }
+    if (action === 'guest_info' || action === 'guest') {
+      const [idS, sig] = String(body.g || '').split('.');
+      const id = Number(idS);
+      if (!id || !sig || (await guestCode(id)) !== `${id}.${sig}`) return json({ ok: false, error: 'Havola noto‘g‘ri' }, 403);
+      await admin.rpc('ka_close_stale_meetings').then(() => {}, () => {});
+      const { data: mt } = await admin.from('ka_meetings').select('*').eq('id', id).maybeSingle();
+      if (!mt) return json({ ok: false, error: 'Dars topilmadi' }, 404);
+      if (mt.invite_member_id) return json({ ok: false, error: 'Bu shaxsiy qo‘ng‘iroq' }, 403);
+      if (!joinWindowOk(mt)) return json({ ok: false, error: mt.status === 'ended' ? 'Dars yakunlangan' : `Dars ${fmtDate(mt.starts_at)} da boshlanadi — 15 daqiqa oldin kirish ochiladi` });
+      if (action === 'guest_info') return json({ ok: true, title: mt.title, live: mt.status === 'live' });
+      const name = String(body.name || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (name.length < 2) return json({ ok: false, error: 'Ismingizni yozing' });
+      const gid = crypto.randomUUID().slice(0, 8);
+      const cfg = await jaasConfig();
+      if (!cfg) {
+        const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
+        return json({ ok: true, fallback: true, moderator: false, attendName: name, url: jitsiUrl(jitsi.domain, mt.room, name),
+          attend: await attendToken({ m: mt.id, g: gid, n: `${name} (mehmon)`, e: Math.floor(Date.now() / 1000) + 12 * 3600 }),
+          meeting: { id: mt.id, title: mt.title, status: mt.status, starts_at: mt.starts_at, duration_min: mt.duration_min } });
+      }
+      return tokenResponse(cfg, mt, { id: `g${gid}`, name, moderator: false }, { m: mt.id, g: gid, n: `${name} (mehmon)` });
     }
 
     if (action === 'diag') {

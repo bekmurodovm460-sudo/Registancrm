@@ -7,8 +7,8 @@
 //  Xodimlar: /ulash KOD — botni CRM hisobiga bog'lash, /yukla — kitob faylini biriktirish
 // =========================================================
 import {
-  admin, ACADEMY, botToken, DEFAULT_MEMBERSHIP, DEFAULT_RULES, esc, fmtDate, getSecret, getSetting, isPaid, meetButton,
-  Membership, money, notifyStaff, Rules, send, sha256Hex, tg, webhookSecret
+  admin, ACADEMY, botToken, DEFAULT_MEMBERSHIP, DEFAULT_RULES, esc, fmtDate, getSecret, getSetting, guestCode, isPaid, meetButton,
+  Membership, money, notifyStaff, Rules, send, sha256Hex, siteBase, tg, webhookSecret
 } from '../_shared/common.ts';
 import { orgJoin, orgPremium } from '../_shared/corp.ts';
 import { dmIncoming, isDmReply } from '../_shared/chat.ts';
@@ -1582,6 +1582,25 @@ async function reserveBook(chatId: number, member: any, bookId: number) {
 // =========================================================
 // 👨‍👩‍👧 «1+3» — farzand + 3 yaqin qarindosh
 // =========================================================
+// deno-lint-ignore no-explicit-any
+async function lessonInvite(chatId: number, member: any, id: number) {
+  const { data: mt } = await admin.from('ka_meetings').select('id,title,status,room,group_id,invite_member_id,starts_at').eq('id', id).maybeSingle();
+  if (!mt || mt.status === 'ended' || mt.invite_member_id) return void send(chatId, '📅 Bu dars yakunlangan yoki topilmadi. Keyingi darslar haqida bot xabar beradi.');
+  if (member?.status === 'blocked') return void send(chatId, '⛔ Hisobingiz vaqtincha cheklangan.');
+  let inGroup = !mt.group_id;
+  if (member && mt.group_id) {
+    const { data } = await admin.from('ka_group_members').select('member_id').eq('group_id', mt.group_id).eq('member_id', member.id).maybeSingle();
+    inGroup = !!data;
+  }
+  const btn = member?.status === 'active' && inGroup
+    ? await meetButton('🎥 Darsga kirish', mt.id, mt.room)
+    : { text: '🎥 Darsga kirish', web_app: { url: `${await siteBase()}meet.html?g=${await guestCode(mt.id)}` } };
+  const when = mt.status === 'live' ? '🔴 Dars hozir jonli efirda!' : `🕒 Boshlanishi: ${fmtDate(mt.starts_at)}`;
+  // deno-lint-ignore no-explicit-any
+  const rows: any[][] = [[btn]];
+  if (!member) rows.push([{ text: '✍️ Akademiyaga a’zo bo‘lish', callback_data: 'rg' }]);
+  return void send(chatId, `🎥 <b>${esc(mt.title)}</b>\n${when}\n\n👇 Bosing — dars shu yerda, Telegram ichida ochiladi.`, { reply_markup: { inline_keyboard: rows } });
+}
 const botLink = async (payload: string) => `https://t.me/${await getSetting<string>('botUsername', '')}?start=${payload}`;
 async function showFamily(chatId: number, member: any) {
   const { data: rels } = await admin.from('ka_relatives').select('*').eq('member_id', member.id).order('id');
@@ -1909,6 +1928,9 @@ async function onMessage(m: any) {
   if (!member && (cmd === '/start' || cmd === '/ota' || !s.step) && !arg && await parentPanel(chatId, m.from.id)) {
     return void send(chatId, '📚 O‘zingiz ham kitobxon bo‘lmoqchimisiz?', { reply_markup: { inline_keyboard: [[{ text: '✍️ Kitobxon sifatida ro‘yxatdan o‘tish', callback_data: 'rg' }]] } });
   }
+
+  // 🔗 Dars taklif havolasi (t.me/bot?start=ls_ID) — a'zo ham, mehmon ham bir bosishda kiradi
+  if (cmd === '/start' && arg.startsWith('ls_')) { await setSession(chatId, null); return lessonInvite(chatId, member, Number(arg.slice(3)) || 0); }
 
   // Ro'yxatdan o'tish
   if (!member) {

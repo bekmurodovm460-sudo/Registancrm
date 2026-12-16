@@ -161,6 +161,7 @@
     <div class="ttl"><b id="m-title">Dars xonasi</b><span id="m-sub">⏱ <span id="timer">00:00</span></span></div>
     <button class="hbtn ico hide-m" id="sideBtn" title="Panel" onclick="toggleSide()">☰</button>
     <button class="hbtn ico" id="ecoBtn" title="Tejamkor rejim (sekin internet)" onclick="toggleEco()">📶</button>
+    <button class="hbtn" id="inv-btn" style="display:none;background:var(--grad)" onclick="invite()" title="Odamlarni taklif qilish">🔗<span class="hide-m"> Taklif qilish</span></button>
     <button class="hbtn red" id="end-btn" style="display:none" onclick="endForAll()" title="Darsni hamma uchun yakunlash">⏹<span class="hide-m"> Yakunlash</span></button>
     <button class="hbtn" onclick="leave()" title="Chiqish">🚪<span class="hide-m"> Chiqish</span></button>
   </header>
@@ -223,11 +224,64 @@
     for (const st of [localStorage, sessionStorage]) {
       try { const s = st.getItem('ka-meet-join'); if (s) { st.removeItem('ka-meet-join'); return JSON.parse(s); } } catch (e) { /* */ }
     }
+    const g = new URLSearchParams(location.search).get('g');
+    if (g) return guestJoin(g);
     const id = new URLSearchParams(location.search).get('m');
     if (!id) return { ok: false, error: 'Dars tanlanmagan' };
     if (tgApp?.initData) return call({ action: 'token', meetingId: Number(id), initData: tgApp.initData });
     return call({ action: 'token', meetingId: Number(id) }, true);
   }
+  // 🔗 Mehmon: havola orqali — faqat ism yozadi va kiradi
+  async function guestJoin(g) {
+    const info = await call({ action: 'guest_info', g });
+    if (!info.ok) return info;
+    let saved = ''; try { saved = localStorage.getItem('ka-guest-name') || ''; } catch (e) { /* */ }
+    const tu = tgApp?.initDataUnsafe?.user;
+    const def = saved || (tu ? [tu.first_name, tu.last_name].filter(Boolean).join(' ') : '');
+    return new Promise(res => {
+      overlay(`<div style="font-size:54px">🎥</div><div style="font-weight:900;font-size:20px;max-width:440px">${h(info.title)}</div>
+        <div class="muted">${info.live ? '🔴 Dars hozir jonli efirda' : '🕒 Dars tez orada boshlanadi'} · Laylo Pardayeva Kitobxonlik Akademiyasi</div>
+        <div style="width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px;margin-top:6px">
+          <input id="gName" class="inp" maxlength="40" placeholder="Ismingiz (masalan: Aziza)" value="${h(def)}" autocomplete="name" style="text-align:center;font-size:17px">
+          <button class="btn g w" id="gGo" style="font-size:17px;padding:14px">🎥 Darsga kirish</button>
+          <div class="muted" id="gErr"></div></div>`);
+      const go = async () => {
+        const name = $('gName').value.trim();
+        if (name.length < 2) { $('gErr').textContent = '✍️ Ismingizni yozing'; $('gName').focus(); return; }
+        $('gGo').disabled = true; $('gGo').textContent = '⏳ Kirilmoqda…';
+        try { localStorage.setItem('ka-guest-name', name); } catch (e) { /* */ }
+        const r = await call({ action: 'guest', g, name });
+        if (!r.ok) { $('gErr').textContent = '⚠️ ' + (r.error || 'Xato'); $('gGo').disabled = false; $('gGo').textContent = '🎥 Darsga kirish'; return; }
+        res(r);
+      };
+      $('gGo').onclick = go; $('gName').onkeydown = e => { if (e.key === 'Enter') go(); };
+      if (!def) setTimeout(() => $('gName').focus(), 200);
+    });
+  }
+  // 🔗 Ustoz: taklif havolasi — nusxa, ulashish, Telegram, QR
+  window.invite = async () => {
+    $('dlgBox').innerHTML = '<div class="empty"><div class="spinner" style="margin:0 auto"></div></div>'; $('dlg').classList.add('on');
+    const r = await call({ action: 'invite', t: J.attend });
+    if (!r.ok) { $('dlgBox').innerHTML = `<div class="card">⚠️ ${h(r.error)}</div>`; return; }
+    const main = r.tg || r.link, text = `🎥 «${J.meeting.title}» darsiga taklif — bosing va qo‘shiling:`;
+    window.__inv = { main, web: r.link, text };
+    $('dlgBox').innerHTML = `<div class="h3">🔗 Darsga taklif qilish <button class="btn sm" onclick="closeDlg()">✕</button></div>
+      <div class="muted" style="margin-bottom:12px">Havolani yuboring — odam bir bosishda kiradi. Ro‘yxatdan o‘tmaganlar ham <b>mehmon</b> sifatida faqat ismini yozib kiradi.</div>
+      <div style="display:flex;justify-content:center;margin-bottom:12px"><div id="qr" style="background:#fff;padding:10px;border-radius:14px;width:200px;height:200px"></div></div>
+      <div class="grid2" style="margin-bottom:8px">
+        <button class="btn g" onclick="invTg()">✈️ Telegram’da yuborish</button>
+        <button class="btn" onclick="invShare()">📤 Ulashish</button>
+      </div>
+      <div class="card" style="margin-bottom:8px"><div class="muted">Telegram havolasi (a’zolar davomatga yoziladi)</div><div class="row"><div class="grow" style="word-break:break-all;font-weight:700;font-size:13px">${h(main)}</div><button class="btn sm" onclick="invCopy('${h(main)}')">📋</button></div></div>
+      ${r.tg ? `<div class="card"><div class="muted">Telegram’siz — brauzer uchun havola</div><div class="row"><div class="grow" style="word-break:break-all;font-size:12px">${h(r.link)}</div><button class="btn sm" onclick="invCopy('${h(r.link)}')">📋</button></div></div>` : ''}`;
+    try {
+      if (!window.QRCode) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js');
+      new window.QRCode($('qr'), { text: main, width: 200, height: 200, correctLevel: window.QRCode.CorrectLevel.M });
+    } catch (e) { $('qr').style.display = 'none'; }
+  };
+  window.invCopy = async t => { try { await navigator.clipboard.writeText(t); toast('📋 Nusxalandi'); } catch (e) { prompt('Nusxa oling:', t); } };
+  window.invTg = () => { const v = window.__inv, u = `https://t.me/share/url?url=${encodeURIComponent(v.main)}&text=${encodeURIComponent(v.text)}`; if (tgApp?.openTelegramLink && tgApp.initData) tgApp.openTelegramLink(u); else window.open(u, '_blank'); };
+  window.invShare = async () => { const v = window.__inv; try { if (navigator.share) await navigator.share({ title: J.meeting.title, text: v.text, url: v.main }); else invCopy(v.main); } catch (e) { /* bekor qilindi */ } };
   const loadScript = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Video modul yuklanmadi — internetni tekshiring')); document.head.appendChild(s); });
   const mmss = s => `${s >= 3600 ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   function tick() {
@@ -258,7 +312,7 @@
     document.title = `${m.title} — Dars`;
     $('m-title').textContent = m.title;
     $('m-sub').innerHTML = `${J.moderator ? '🎓 Ustoz' : '👤 O‘quvchi'}${m.group ? ' · ' + h(m.group) : ''} · ⏱ <span id="timer">00:00</span> · 👥 <span id="pcount">1</span>`;
-    if (J.moderator) { $('end-btn').style.display = ''; $('handBtn').style.display = 'none'; }
+    if (J.moderator) { $('end-btn').style.display = ''; $('inv-btn').style.display = ''; $('handBtn').style.display = 'none'; }
     setInterval(tick, 1000);
     keepAwake();
     startClassroom();
@@ -274,7 +328,7 @@
       roomName: J.roomName, jwt: J.jwt, parentNode: $('jitsi'), lang: 'uz',
       userInfo: { displayName: J.attendName || undefined },
       configOverwrite: {
-        prejoinConfig: { enabled: true }, disableDeepLinking: true,
+        prejoinConfig: { enabled: false }, disableDeepLinking: true, disableInitialGUM: false,
         // 2 kishilik suhbatda ham video serverdan (JVB) o'tsin: telefon-telefon (P2P) ulanish
         // uyali tarmoqlarda ko'pincha o'tmaydi — ishtirokchilar bir-birini ko'rmay qoladi
         p2p: { enabled: false }, enableLayerSuspension: true,
@@ -533,6 +587,7 @@
         <button class="qa" onclick="jx('toggleTileView',null)"><span>🔲</span>Plitka ko‘rinish</button>
         <button class="qa" onclick="shareScreen()"><span>🖥</span>Ekran ulashish</button>
         <button class="qa" onclick="lobbyT()"><span>🚪</span>Kutish xonasi</button>` : ''}
+        <button class="qa" onclick="invite()"><span>🔗</span>Taklif qilish</button>
         <button class="qa" onclick="wbOpenAll()"><span>🖍</span>Doska</button>
         <button class="qa" onclick="wbOpenAll();$('wbFile').click()"><span>📄</span>PDF / rasm ko‘rsatish</button>
         <button class="qa" onclick="setTab('test');setPk('quiz')"><span>✅</span>Viktorina</button>
