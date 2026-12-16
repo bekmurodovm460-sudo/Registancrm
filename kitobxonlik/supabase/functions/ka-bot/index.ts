@@ -11,6 +11,7 @@ import {
   Membership, money, notifyStaff, Rules, send, sha256Hex, tg, webhookSecret
 } from '../_shared/common.ts';
 import { orgJoin, orgPremium } from '../_shared/corp.ts';
+import { dmIncoming, isDmReply } from '../_shared/chat.ts';
 import { BOOK_FILE_LABEL, BookFileKind, sendBookFile, sendCertificate, sendStored } from '../_shared/academy.ts';
 import { isJuryKind, kindLabel, passText, Q, roundMax, simFinishResult, Stage, VQ } from '../_shared/sim.ts';
 import {
@@ -789,10 +790,10 @@ async function showLessons(chatId: number, member: any) {
   const { data: gm } = await admin.from('ka_group_members').select('group_id').eq('member_id', member.id);
   const gids = (gm || []).map(x => x.group_id);
   const orf = gids.length ? `group_id.is.null,group_id.in.(${gids.join(',')})` : 'group_id.is.null';
-  const { data: meets } = await admin.from('ka_meetings').select('id,title,starts_at,duration_min,room,status,group:ka_groups(name)')
+  const { data: meets } = await admin.from('ka_meetings').select('id,title,starts_at,duration_min,room,status,invite_member_id,group:ka_groups(name)')
     .or(orf).neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString())
     .lte('starts_at', new Date(Date.now() + 14 * 86400_000).toISOString()).order('starts_at').limit(10);
-  const list = (meets || []).filter(x => new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now());
+  const list = (meets || []).filter(x => (!x.invite_member_id || x.invite_member_id === member.id) && new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now());
   const app = await miniAppUrl();
   if (!list.length) {
     return void send(chatId, '🎥 <b>Onlayn dars</b>\n\nHozircha jonli yoki rejalashtirilgan dars yo‘q.\nDars boshlanishi bilan sizga shu yerga <b>«🎥 Darsga kirish»</b> tugmasi keladi.', {
@@ -1903,6 +1904,17 @@ async function onMessage(m: any) {
   if (raw === B_HELP || cmd === '/yordam' || cmd === '/help') return void send(chatId, HELP, { reply_markup: await menu() });
   if (cmd === '/guruh' && arg) return joinByCode(chatId, member, arg);
 
+  // 💬 Ustoz bilan shaxsiy yozishma (ilovadagi messenger)
+  if (s.step === 'dm_reply') {
+    await dmIncoming(chatId, member, m, !!s.data?.sent);
+    if (!s.data?.sent) await setSession(chatId, 'dm_reply', { sent: 1 });
+    return;
+  }
+  if (m.reply_to_message?.message_id && !cmd && await isDmReply(member.id, m.reply_to_message.message_id)) {
+    await dmIncoming(chatId, member, m, false);
+    return void setSession(chatId, 'dm_reply', { sent: 1 });
+  }
+
   switch (s.step) {
     case 'review_voice': return onReviewVoice(chatId, member, s, m);
     case 'sim_voice': return onSimVoice(chatId, member, s, m);
@@ -1916,7 +1928,11 @@ async function onMessage(m: any) {
       if (!raw) return void send(chatId, 'Guruh kodini yozing.');
       return joinByCode(chatId, member, raw);
   }
-  if (m.voice) return void send(chatId, '🎙 Taqriz yuborish uchun avval kitob testidan o‘ting (📝 Testlar).', { reply_markup: await menu() });
+  // Erkin matn, rasm, ovoz yoki fayl — ustozga shaxsiy xabar sifatida (ilovadagi «Chatlar»ga tushadi)
+  if (!cmd && (raw || m.photo || m.voice || m.audio || m.document || m.video || m.video_note)) {
+    await dmIncoming(chatId, member, m, false);
+    return void setSession(chatId, 'dm_reply', { sent: 1 });
+  }
   await send(chatId, 'Bo‘limni tanlang 👇', { reply_markup: await menu() });
 }
 
@@ -1980,6 +1996,10 @@ async function onCallback(q: any) {
   if (!member) return startRegistration(chatId);
   if (member.status === 'blocked') return;
 
+  if (data === 'dmr') {
+    await setSession(chatId, 'dm_reply', {});
+    return void send(chatId, '✍️ Javobingizni yozing — matn, rasm, fayl yoki ovozli xabar. Ustozga darhol yetkaziladi.', { reply_markup: { keyboard: [[{ text: B_CANCEL }]], resize_keyboard: true } });
+  }
   if (data.startsWith('oj:')) {
     const [, oid, i] = data.split(':').map(Number);
     const { data: o } = await admin.from('ka_orgs').select('join_code,departments').eq('id', oid).maybeSingle();

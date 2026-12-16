@@ -483,7 +483,13 @@ Deno.serve(async req => {
         // Ikki marta bosilsa yoki ikki qurilmadan — yangi xona ochilmaydi, 3 daqiqa ichidagi o'sha darsga ulanadi
         let dq = admin.from('ka_meetings').select('*').eq('created_by', staff.id).neq('status', 'ended')
           .gte('starts_at', new Date(Date.now() - 3 * 60000).toISOString()).order('id', { ascending: false }).limit(1);
+        const inviteId = body.memberId ? Number(body.memberId) : null;
+        if (inviteId) {
+          const { data: im } = await admin.from('ka_members').select('id').eq('id', inviteId).maybeSingle();
+          if (!im) return json({ ok: false, error: 'Kitobxon topilmadi' }, 404);
+        }
         dq = body.groupId ? dq.eq('group_id', Number(body.groupId)) : dq.is('group_id', null);
+        dq = inviteId ? dq.eq('invite_member_id', inviteId) : dq.is('invite_member_id', null);
         const { data: dup } = await dq.maybeSingle();
         if (dup) {
           const live = dup.status === 'live' ? dup : await startMeeting(dup, staff.id);
@@ -493,7 +499,7 @@ Deno.serve(async req => {
         const { data: mt, error } = await admin.from('ka_meetings').insert({
           group_id: body.groupId ? Number(body.groupId) : null, title: String(body.title || 'Tezkor dars').slice(0, 120),
           starts_at: new Date().toISOString(), duration_min: Number(body.duration) || 60, lobby: body.lobby !== false, record: !!body.record,
-          created_by: staff.id, reminded: true
+          created_by: staff.id, reminded: true, invite_member_id: body.groupId ? null : inviteId
         }).select('*').single();
         if (error) return json({ ok: false, error: error.message });
         const live = await startMeeting(mt, staff.id);
@@ -529,6 +535,8 @@ Deno.serve(async req => {
         const { data: gm } = await admin.from('ka_group_members').select('member_id').eq('group_id', mt.group_id).eq('member_id', member.id).maybeSingle();
         if (!gm) return json({ ok: false, error: 'Siz bu dars guruhida emassiz' }, 403);
       }
+      // Shaxsiy video qo'ng'iroq — faqat taklif qilingan kitobxon
+      if (mt.invite_member_id && mt.invite_member_id !== member.id) return json({ ok: false, error: 'Bu shaxsiy qo‘ng‘iroq sizga emas' }, 403);
       if (!joinWindowOk(mt)) {
         return json({ ok: false, error: mt.status === 'ended' ? 'Dars yakunlangan' : `Dars ${fmtDate(mt.starts_at)} da boshlanadi — 15 daqiqa oldin kirish ochiladi` });
       }

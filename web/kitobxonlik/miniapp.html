@@ -127,6 +127,10 @@
     .msg.mine .who { display: none; }
     .msg .t { font-size: 10px; opacity: .65; text-align: right; margin-top: 2px; }
     .msg.del { font-style: italic; opacity: .6; }
+    .msg .mimg { display: block; max-width: 100%; max-height: 260px; border-radius: 12px; margin: 2px 0 4px; }
+    .msg .maud { width: 220px; max-width: 100%; height: 36px; margin: 2px 0; }
+    .msg .mfile { display: inline-block; padding: 6px 10px; border-radius: 10px; background: rgba(124,58,237,.12); color: inherit; font-weight: 700; text-decoration: none; }
+    .msg .mcall { display: block; margin-top: 6px; width: 100%; }
     .composer { display: flex; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg2); }
     .composer input { flex: 1; }
     .day { align-self: center; font-size: 11px; color: var(--hint); background: var(--soft); padding: 2px 10px; border-radius: 999px; margin: 6px 0; }
@@ -362,8 +366,19 @@
     const day = new Date(m.at).toLocaleDateString('uz-UZ');
     if (day !== chat.lastDay) { box.insertAdjacentHTML('beforeend', `<div class="day">${day}</div>`); chat.lastDay = day; }
     box.insertAdjacentHTML('beforeend', `<div class="msg ${m.mine ? 'mine' : ''} ${m.text === null ? 'del' : ''}" id="m${m.id}">
-      <div class="who">${m.staff ? '🎓 ' : ''}${esc(m.author)}</div>${m.text === null ? 'Xabar o‘chirildi' : esc(m.text)}<div class="t">${time(m.at)}</div></div>`);
+      <div class="who">${m.staff ? '🎓 ' : ''}${esc(m.author)}</div>${m.text === null ? 'Xabar o‘chirildi' : msgBody(m)}<div class="t">${time(m.at)}</div></div>`);
     chat.last = Math.max(chat.last, m.id);
+  }
+  // Ilovadagi messenger yuborgan rasm, ovoz, fayl va video qo'ng'iroq xabarlari
+  const safeUrl = u => /^https:\/\/[^\s"'<>]+$/.test(u || '') ? u : '';
+  function msgBody(m) {
+    const t = m.text ? esc(m.text) : '';
+    const u = safeUrl(m.file);
+    if (m.kind === 'image' && u) return `<img class="mimg" src="${esc(u)}" alt="" loading="lazy" onclick="openMeet('${esc(u)}')">${t ? '<div>' + t + '</div>' : ''}`;
+    if (m.kind === 'voice' && u) return `<audio class="maud" controls preload="none" src="${esc(u)}"></audio>${t ? '<div>' + t + '</div>' : ''}`;
+    if (m.kind === 'file' && u) return `<a class="mfile" href="${esc(u)}" onclick="event.preventDefault();openMeet('${esc(u)}')">📎 ${esc(m.fileName || 'Fayl')}</a>${t ? '<div>' + t + '</div>' : ''}`;
+    if (m.kind === 'call' && m.meeting) return `📹 <b>${t || 'Video dars boshlandi'}</b><button class="btn mcall" onclick="location.href='meet.html?m=${Number(m.meeting)}'">Qo‘shilish</button>`;
+    return t;
   }
   async function sendMsg(e) {
     e.preventDefault();

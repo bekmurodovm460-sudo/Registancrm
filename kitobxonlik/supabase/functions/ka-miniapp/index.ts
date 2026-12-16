@@ -75,7 +75,7 @@ Deno.serve(async req => {
       const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
       const jaas = await getSecret('jaas_app_id');
       // Guruh darslari + ochiq (tezkor) darslar — hamma a'zolar uchun
-      const { data: meets } = await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status')
+      const { data: meets } = await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status,invite_member_id')
         .or(groups.length ? `group_id.is.null,group_id.in.(${groups.map(g => g.id).join(',')})` : 'group_id.is.null')
         .neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30);
       const { data: comps } = await admin.from('ka_completions').select('kind,points,title,created_at,book:ka_books(title,cover_url)').eq('member_id', member.id).order('id', { ascending: false });
@@ -105,8 +105,8 @@ Deno.serve(async req => {
         stats: { points: pts, books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
         openGroups: (openGroups || []).filter(g => !joined.has(g.id)),
-        meetings: (meets || []).filter(x => new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now())
-          .map(x => ({ ...x, url: `meet.html?m=${x.id}`, inApp: true, jaas: !!jaas, room: undefined }))
+        meetings: (meets || []).filter(x => !x.invite_member_id || x.invite_member_id === member.id).filter(x => new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now())
+          .map(x => ({ ...x, url: `meet.html?m=${x.id}`, inApp: true, jaas: !!jaas, room: undefined, invite_member_id: undefined }))
       });
     }
     // ---------- Ilova ichida o'qish / tinglash ----------
@@ -219,14 +219,15 @@ Deno.serve(async req => {
       const g = await myGroup(Number(body.groupId));
       if (!g) return json({ ok: false, error: 'Guruhga kirish huquqi yo‘q' }, 403);
       const after = Number(body.after || 0);
-      let q = admin.from('ka_messages').select('id,member_id,staff_id,author_name,text,deleted,created_at').eq('group_id', g.id);
+      let q = admin.from('ka_messages').select('id,member_id,staff_id,author_name,text,deleted,created_at,kind,file_url,file_name,duration_sec,reply_to,meeting_id').eq('group_id', g.id);
       q = after ? q.gt('id', after).order('id').limit(100) : q.order('id', { ascending: false }).limit(60);
       const { data } = await q;
       const rows = (after ? data : (data || []).reverse()) || [];
       return json({
         ok: true, me: member.id,
         group: { id: g.id, name: g.name },
-        messages: rows.map(r => ({ id: r.id, mine: r.member_id === member.id, staff: !!r.staff_id, author: r.author_name, text: r.deleted ? null : r.text, at: r.created_at }))
+        messages: rows.map(r => ({ id: r.id, mine: r.member_id === member.id, staff: !!r.staff_id, author: r.author_name, text: r.deleted ? null : r.text, at: r.created_at,
+          kind: r.deleted ? 'text' : (r.kind || 'text'), file: r.deleted ? null : r.file_url, fileName: r.file_name, dur: r.duration_sec, meeting: r.meeting_id }))
       });
     }
     case 'send': {
