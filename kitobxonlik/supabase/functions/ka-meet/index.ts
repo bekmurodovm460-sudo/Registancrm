@@ -141,6 +141,11 @@ async function startMeeting(mt: any, staffId: string) {
   const { data } = await admin.from('ka_meetings').update({ status: 'live', started_at: new Date().toISOString(), host_id: staffId, reminded: true })
     .eq('id', mt.id).neq('status', 'live').select('*').maybeSingle();
   if (!data) return mt;
+  // Bir ustozda bir vaqtda faqat bitta jonli dars: eski ochiq qolganlari yopiladi,
+  // aks holda o'quvchilar eski xonaga kirib, ustozni ko'rmay qoladi
+  const { data: old } = await admin.from('ka_meetings').update({ status: 'ended', ended_at: new Date().toISOString() })
+    .eq('status', 'live').neq('id', data.id).or(`host_id.eq.${staffId},created_by.eq.${staffId}`).select('id');
+  if (old?.length) await admin.from('ka_attendance').update({ left_at: new Date().toISOString() }).in('meeting_id', old.map(x => x.id)).is('left_at', null);
   // Dars boshlandi — o'quvchilarga botda «Darsga kirish» tugmasi (ilova ichida ochiladi)
   const job = notifyLive(data).catch(e => console.error('notifyLive', e));
   // deno-lint-ignore no-explicit-any
@@ -464,6 +469,7 @@ Deno.serve(async req => {
       return json({ ok: true, configured: true, appId: cfg.appId, kid: cfg.kid });
     }
 
+    if (['instant', 'token'].includes(action)) await admin.rpc('ka_close_stale_meetings').then(() => {}, () => {});
     const cfg = await jaasConfig();
     // JaaS kalitlari kiritilmaguncha — bepul meet.jit.si yangi oynada (davomat avtomatik yozilmaydi)
     // Bepul Jitsi (meet.jit.si): ilovaga joylab bo'lmaydi (5 daqiqa cheklovi) — alohida ochiladi,
@@ -528,8 +534,17 @@ Deno.serve(async req => {
       if (!user?.id) return json({ ok: false, error: 'Ilovani Telegram bot ichidan oching' }, 401);
       const { data: member } = await admin.from('ka_members').select('id,full_name,status').eq('tg_user_id', user.id).maybeSingle();
       if (!member || member.status !== 'active') return json({ ok: false, error: 'Avval botda ro‘yxatdan o‘ting' }, 403);
-      const { data: mt } = await admin.from('ka_meetings').select('*').eq('id', Number(body.meetingId)).maybeSingle();
+      let { data: mt } = await admin.from('ka_meetings').select('*').eq('id', Number(body.meetingId)).maybeSingle();
       if (!mt) return json({ ok: false, error: 'Dars topilmadi' }, 404);
+      // Eski (yakunlangan) dars havolasi bosilsa — hozir jonli ketayotgan darsga yo'naltiramiz
+      if (mt.status === 'ended' && !mt.invite_member_id) {
+        const { data: gm } = await admin.from('ka_group_members').select('group_id').eq('member_id', member.id);
+        const gids = (gm || []).map(x => x.group_id);
+        const { data: now } = await admin.from('ka_meetings').select('*').eq('status', 'live').is('invite_member_id', null)
+          .or(gids.length ? `group_id.is.null,group_id.in.(${gids.join(',')})` : 'group_id.is.null')
+          .order('started_at', { ascending: false }).limit(1).maybeSingle();
+        if (now) mt = now;
+      }
       // Guruh darsi — faqat guruh a'zolari; ochiq (tezkor) dars — barcha faol a'zolar
       if (mt.group_id) {
         const { data: gm } = await admin.from('ka_group_members').select('member_id').eq('group_id', mt.group_id).eq('member_id', member.id).maybeSingle();

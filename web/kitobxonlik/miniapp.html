@@ -443,7 +443,7 @@
           <button class="tile" onclick="go('library','🏛 Kutubxona')"><i class="t8">🏛</i>Kutubxona</button>
         </div>
         <div class="h"><b>Siz uchun</b></div>
-        ${state.meetings.filter(m => m.status === 'live').map(m => `<div class="banner b3 fade live-pulse" onclick="location.href='${esc(m.url)}'"><b>🔴 Dars jonli efirda!</b><span>${esc(m.title)} — bosing va darsga ilova ichida qo‘shiling.</span><div class="big">🎥</div></div>`).join('')}
+        ${state.meetings.filter(m => m.status === 'live').sort((a, b) => b.id - a.id).slice(0, 1).map(m => `<div class="banner b3 fade live-pulse" onclick="location.href='${esc(m.url)}'"><b>🔴 Dars jonli efirda!</b><span>${esc(m.title)} — bosing va darsga ilova ichida qo‘shiling.</span><div class="big">🎥</div></div>`).join('')}
         <div class="banner b1 fade" onclick="go('battle','⚔️ Jang')"><b>⚔️ Do‘stingizni jangga chaqiring!</b><span>1v1 savollar jangi — tablo jonli. ${state.battles.played ? `Siz ${state.battles.played} ta jangda ${state.battles.wins} marta yutgansiz.` : 'Birinchi g‘alabangizni qo‘lga kiriting!'}</span><div class="big">⚔️</div></div>
         ${state.family < 3 ? `<div class="banner b2 fade" onclick="go('family','👨‍👩‍👧 1+3')"><b>👨‍👩‍👧 «1+3»: oilangizni ulang</b><span>Ota-onangiz har bir o‘qigan kitobingiz uchun faxrlanib xabar oladi. G‘alaba qozonsangiz — va’da qilingan sovg‘a! 🎁</span><div class="big">💞</div></div>` : ''}
         ${colsRow()}

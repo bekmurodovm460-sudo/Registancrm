@@ -76,6 +76,7 @@ Deno.serve(async req => {
       const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
       const jaas = await getSecret('jaas_app_id');
       // Guruh darslari + ochiq (tezkor) darslar — hamma a'zolar uchun
+      await admin.rpc('ka_close_stale_meetings').then(() => {}, () => {});
       const { data: meets } = await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status,invite_member_id')
         .or(groups.length ? `group_id.is.null,group_id.in.(${groups.map(g => g.id).join(',')})` : 'group_id.is.null')
         .neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30);

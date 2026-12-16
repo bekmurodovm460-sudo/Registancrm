@@ -950,7 +950,7 @@ window.newLesson = () => {
     <div class="space-y-3">
       <label class="f">Mavzu<input id="nl-title" class="inp" value="Tezkor dars — ${new Date().toLocaleDateString('uz-UZ')}"></label>
       <label class="f">Guruh<select id="nl-group" class="inp"><option value="">🌍 Ochiq dars — barcha a’zolarga</option>${groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></label>
-      <div class="flex gap-4 text-sm"><label class="flex items-center gap-2"><input type="checkbox" id="nl-lobby" checked> 🚪 Kutish xonasi</label><label class="flex items-center gap-2"><input type="checkbox" id="nl-record"> ⏺ Yozib olish</label></div>
+      <div class="flex gap-4 text-sm"><label class="flex items-center gap-2"><input type="checkbox" id="nl-lobby"> 🚪 Kutish xonasi</label><label class="flex items-center gap-2"><input type="checkbox" id="nl-record"> ⏺ Yozib olish</label></div>
       <button class="btn btn-gold w-full justify-center py-3 text-base" onclick="instantLesson()">🎥 Darsni boshlash</button>
     </div>`);
   if (!groups.length) sb.from('ka_groups').select('id,name').eq('active', true).order('id').then(({ data }) => { S.cache.groups = data || []; const sel = $('nl-group'); if (sel) sel.innerHTML += (data || []).map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join(''); });
