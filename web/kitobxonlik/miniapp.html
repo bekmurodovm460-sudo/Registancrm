@@ -1115,7 +1115,7 @@
     haptic('medium'); openOvl('quiz');
     const body = document.getElementById('qz-body');
     body.innerHTML = '<div class="rd-msg">⏳ Savollar tayyorlanmoqda…</div>';
-    const r = await api('mix_start', { testId: id, platform: tgApp?.platform || 'unknown' });
+    const r = await api('mix_start', { testId: id, platform: tgApp?.platform || 'unknown', caps: ['pics'] });
     if (!r.ok) { body.innerHTML = `<div class="rd-msg">⚠️ ${esc(r.error)}</div>`; return; }
     Q = { id, at: r.attemptId, q: r.q, n: r.n, cur: r.current, title: r.title, busy: false, guard: r.guard, leaves: r.leaves || 0,
       end: r.deadline ? Date.now() + (r.deadline - r.now) : null };

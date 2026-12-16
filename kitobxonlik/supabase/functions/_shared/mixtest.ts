@@ -52,7 +52,7 @@ const qInfo = (t: any, at: any) => {
 };
 
 /** Testni boshlash yoki tugallanmagan urinishni davom ettirish. */
-export async function mixStart(member: any, testId: number, paid: boolean, platform = '') {
+export async function mixStart(member: any, testId: number, paid: boolean, platform = '', caps: string[] = []) {
   const { data: t } = await admin.from('ka_tests').select('*').eq('id', testId).eq('kind', 'mix').eq('active', true).maybeSingle();
   if (!t) return { ok: false, error: 'Test topilmadi' };
   if (t.premium && !paid) return { ok: false, error: '🔒 Bu test pullik a’zolar uchun — botda /azolik' };
@@ -66,7 +66,8 @@ export async function mixStart(member: any, testId: number, paid: boolean, platf
     if (done >= (t.max_attempts || 20)) return { ok: false, error: `Urinishlar tugadi (${t.max_attempts} ta)` };
     const { bank } = await mixBank();
     if (bank.length < 10) return { ok: false, error: 'Savollar bazasi hali tayyor emas' };
-    const qset = picturize(drawAttempt(t, seenKeys(atts || []), bank)); // 🖼 mos savollar rasmli bo'ladi
+    const drawn = drawAttempt(t, seenKeys(atts || []), bank);
+    const qset = caps.includes('pics') ? picturize(drawn) : drawn; // 🖼 rasm chiza oladigan ilovada mos savollar rasmli bo'ladi
     const { data: ins, error } = await admin.from('ka_attempts').insert({ test_id: t.id, member_id: member.id, total: qset.length, qset, q_at: new Date().toISOString(), flags: { platform, qi: 0 } }).select(sel).single();
     if (error || !ins) return { ok: false, error: 'Testni boshlab bo‘lmadi' };
     at = ins;

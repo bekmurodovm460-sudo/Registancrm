@@ -140,7 +140,7 @@ Deno.serve(async req => {
       return json(await hwSubmit(member.id, id, text));
     }
     case 'mix_list': return json({ ok: true, tests: await mixList(member) });
-    case 'mix_start': return json(await mixStart(member, Number(body.testId), paid, String(body.platform || '')));
+    case 'mix_start': return json(await mixStart(member, Number(body.testId), paid, String(body.platform || ''), Array.isArray(body.caps) ? body.caps.map(String) : []));
     case 'mix_answer': return json(await mixAnswer(member, Number(body.attemptId), Number(body.idx), body.value, body.meta || {}));
     case 'mix_event': return json(await mixEvent(member, Number(body.attemptId), String(body.kind || ''), Number(body.idx), Number(body.ms) || 0));
     case 'mix_finish': return json(await mixFinish(member, Number(body.attemptId)));
