@@ -156,8 +156,9 @@ const NAV = [
   { id: 'battle', icon: '⚔️', label: 'Jang turnirlari', roles: ['admin', 'moderator'] },
   { id: 'fcontest', icon: '👨‍👩‍👧', label: 'Oilaviy tanlov', roles: ['admin', 'moderator', 'kassir'] },
   { sep: 'KUTUBXONA', roles: ['admin', 'moderator', 'kassir'] },
-  { id: 'library', icon: '🏛', label: 'Kutubxona fondi', roles: ['admin', 'moderator', 'kassir'] },
+  { id: 'library', icon: '🏛', label: 'Kutubxona', roles: ['admin', 'moderator', 'kassir'] },
   { id: 'family', icon: '💞', label: '«1+3» ota-onalar', roles: ['admin', 'moderator'] },
+  { id: 'payroll', icon: '💼', label: 'Buxgalteriya (oylik)', roles: ['admin', 'kassir'] },
   { id: 'finance', icon: '💰', label: 'Moliya', roles: ['admin', 'kassir'] },
   { id: 'kassa', icon: '💳', label: 'Kassa', roles: ['admin', 'kassir'], badge: 'payments_pending' },
   { id: 'broadcast', icon: '📢', label: 'Xabar yuborish', roles: ['admin'] },
@@ -2464,6 +2465,284 @@ window.libInfo = () => {
 window.saveLibInfo = async () => {
   const err = await putSetting('library', { name: $('li-n').value.trim(), address: $('li-a').value.trim(), hours: $('li-h').value.trim(), phone: $('li-p').value.trim(), loanDays: Math.max(1, Math.min(120, Number($('li-d').value) || 14)) });
   if (chk(err, 'Saqlandi')) { closeModal(); render(); }
+};
+
+// =========================================================
+// 💼 Buxgalteriya: xodimlar, tabel, oylik hisoblash, qaydnomalar va soliq hisobotlari
+// =========================================================
+const PAY_DEF = { jshds: 12, inps: 0.1, social: 25, overtime: 200, orgName: '', orgInn: '', director: '', accountant: '' };
+const payCfg = () => ({ ...PAY_DEF, ...(S.settings.payroll || {}) });
+const sum0 = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const mFirst = m => `${m}-01`;
+const curMonth = () => isoDay().slice(0, 7);
+const monthName = m => { const n = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr']; return `${m.slice(0, 4)}-yil ${n[Number(m.slice(5, 7)) - 1]}`; };
+// Oyning ish kunlari (Du–Ju, 5 kunlik hafta) — tabel normasi uchun boshlang'ich qiymat
+const workDays = m => { const [y, mo] = m.split('-').map(Number); let n = 0; for (let d = 1; d <= new Date(y, mo, 0).getDate(); d++) { const w = new Date(y, mo - 1, d).getDay(); if (w && w !== 6) n++; } return n; };
+const PST = { draft: ['📝 Qoralama', 'bg-slate-100 text-slate-600'], approved: ['✅ Tasdiqlangan', 'bg-sky-100 text-sky-700'], paid: ['💸 To‘langan', 'bg-emerald-100 text-emerald-700'] };
+
+/** Bitta xodim uchun hisob-kitob (barcha qoidalar shu yerda — shaffof) */
+function calcPay(e, t, extra = {}, cfg = payCfg()) {
+  const norm = Number(t?.norm_days) || 22;
+  const full = Number(e.salary) * Number(e.rate || 1);                     // to'liq oylik (oklad × stavka)
+  const day = full / norm;
+  const worked = Math.min(Number(t?.worked_days ?? norm), norm);
+  const base = day * worked;                                                 // ishlangan kunlar uchun
+  const allowance = base * Number(e.allowance_pct || 0) / 100;              // doimiy ustama
+  const bonus = base * Number(e.bonus_pct || 0) / 100 + Number(extra.bonus || 0);
+  const hour = full * (1 + Number(e.allowance_pct || 0) / 100) / (norm * 8);
+  const overtime_pay = hour * Number(t?.overtime_hours || 0) * Number(cfg.overtime) / 100;
+  const avgDay = full * (1 + Number(e.allowance_pct || 0) / 100) / norm;    // o'rtacha kunlik ish haqi
+  const sick_pay = avgDay * Number(t?.sick_days || 0) * Number(e.sick_pct ?? 80) / 100;
+  const vacation_pay = avgDay * Number(t?.vacation_days || 0);
+  const other_accrual = Number(extra.other_accrual || 0);
+  const r2 = x => Math.round(x * 100) / 100;
+  const gross = r2(base + allowance + bonus + overtime_pay + sick_pay + vacation_pay + other_accrual);
+  const jshds = Math.round(gross * Number(cfg.jshds) / 100);
+  const inps = Math.round(gross * Number(cfg.inps) / 100);                  // JShDS tarkibidan shaxsiy jamg'arib boriladigan pensiya hisobvarag'iga
+  const advance = Number(extra.advance || 0), alimony = Number(extra.alimony || 0), other_deduction = Number(extra.other_deduction || 0);
+  const net = r2(gross - jshds - advance - alimony - other_deduction);
+  const social_tax = Math.round(gross * Number(cfg.social) / 100);
+  return { base: r2(base), allowance: r2(allowance), bonus: r2(bonus), overtime_pay: r2(overtime_pay), sick_pay: r2(sick_pay), vacation_pay: r2(vacation_pay), other_accrual, gross, jshds, inps, advance, alimony, other_deduction, net, social_tax,
+    details: { norm, worked, full: r2(full), day: r2(day), cfg: { jshds: cfg.jshds, inps: cfg.inps, social: cfg.social }, extraBonus: Number(extra.bonus || 0) } };
+}
+
+VIEWS.payroll = async () => {
+  const tab = S.payTab || 'run';
+  const tabs = [['run', '🧮 Oylik hisoblash'], ['tabel', '🗓 Tabel'], ['emp', '👥 Xodimlar'], ['rep', '📑 Hisobotlar'], ['cfg', '⚙️ Sozlamalar']];
+  S.payMonth = S.payMonth || curMonth();
+  $('view').innerHTML = page('Buxgalteriya', 'Xodimlar, ish vaqti tabeli, ish haqi hisoblash, JShDS va ijtimoiy soliq, qaydnomalar',
+    `<input type="month" class="inp w-44" value="${S.payMonth}" onchange="S.payMonth=this.value;render()">`) +
+    `<div class="seg mb-4">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="S.payTab='${k}';render()">${l}</button>`).join('')}</div><div id="pay-body"><div class="text-slate-400">⏳</div></div>`;
+  return ({ run: payRun, tabel: payTabel, emp: payEmp, rep: payRep, cfg: payCfgView }[tab] || payRun)();
+};
+
+// ---------- 👥 Xodimlar ----------
+async function payEmp() {
+  const { data } = await sb.from('ka_employees').select('*').order('active', { ascending: false }).order('full_name');
+  S.cache.emps = data || [];
+  const act = S.cache.emps.filter(e => e.active);
+  const fond = act.reduce((s, e) => s + Number(e.salary) * Number(e.rate) * (1 + Number(e.allowance_pct) / 100), 0);
+  $('pay-body').innerHTML = `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">${stat('👥', 'Faol xodimlar', act.length)}${stat('🪑', 'Shtat birliklari', act.reduce((s, e) => s + Number(e.rate), 0).toFixed(2))}${stat('💰', 'Oylik ish haqi fondi', sum0(fond))}${stat('🏛', 'Ish beruvchi soliq (taxm.)', sum0(fond * payCfg().social / 100))}</div>
+    <div class="flex justify-end gap-2 mb-3"><button class="btn btn-soft" onclick="exportEmps()">⬇️ Excel</button><button class="btn btn-gold" onclick="editEmp()">＋ Xodim qo‘shish</button></div>
+    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>Tabel №</th><th>F.I.Sh.</th><th>Lavozim · bo‘lim</th><th>Oklad</th><th>Stavka</th><th>Ustama</th><th>Ishga kirgan</th><th></th></tr></thead><tbody>
+    ${S.cache.emps.map(e => `<tr class="${e.active ? '' : 'opacity-50'}"><td class="font-mono">${esc(e.tabel_no || '—')}</td><td><b>${esc(e.full_name)}</b><div class="text-[11px] text-slate-500">${esc(e.phone || '')}${e.pinfl ? ' · JShShIR ' + esc(e.pinfl) : ''}</div></td>
+      <td class="text-sm">${esc(e.position || '—')}<div class="text-[11px] text-slate-500">${esc(e.department || '')}</div></td><td class="font-bold whitespace-nowrap">${sum0(e.salary)}</td><td>${Number(e.rate)}</td>
+      <td class="text-xs">${Number(e.allowance_pct) ? `+${Number(e.allowance_pct)}%` : '—'}${Number(e.bonus_pct) ? ` · mukofot ${Number(e.bonus_pct)}%` : ''}</td><td class="text-xs">${fmtDay(e.hired_at)}${e.fired_at ? `<div class="text-rose-600">bo‘shagan ${fmtDay(e.fired_at)}</div>` : ''}</td>
+      <td><button class="btn btn-soft btn-sm" onclick="editEmp(${e.id})">✏️</button></td></tr>`).join('') || '<tr><td colspan="8" class="text-center text-slate-400 py-8">Xodimlar kiritilmagan. «＋ Xodim qo‘shish» tugmasini bosing.</td></tr>'}
+    </tbody></table></div>`;
+}
+window.editEmp = async id => {
+  if (!S.cache.emps) { const { data } = await sb.from('ka_employees').select('*'); S.cache.emps = data || []; }
+  const e = S.cache.emps.find(x => x.id === id) || { rate: 1, allowance_pct: 0, bonus_pct: 0, sick_pct: 80, active: true };
+  const f = (k, l, t = 'text', extra = '') => `<label class="f">${l}<input id="em-${k}" type="${t}" class="inp" value="${esc(e[k] ?? '')}" ${extra}></label>`;
+  modal(`<h2 class="font-serif text-2xl font-black mb-4">👤 ${id ? 'Xodim' : 'Yangi xodim'}</h2><div class="grid gap-3">
+    <div class="grid grid-cols-3 gap-2">${f('tabel_no', 'Tabel №')}<div class="col-span-2">${f('full_name', 'F.I.Sh. *')}</div></div>
+    <div class="grid grid-cols-2 gap-2">${f('position', 'Lavozim', 'text', 'placeholder="Kutubxonachi"')}${f('department', 'Bo‘lim', 'text', 'placeholder="Abonement"')}</div>
+    <div class="grid grid-cols-3 gap-2">${f('salary', 'Oklad (so‘m) *', 'number', 'min="0"')}${f('rate', 'Stavka', 'number', 'step="0.25" min="0.25" max="2"')}${f('allowance_pct', 'Ustama %', 'number', 'min="0" step="0.5"')}</div>
+    <div class="grid grid-cols-3 gap-2">${f('bonus_pct', 'Doimiy mukofot %', 'number', 'min="0" step="0.5"')}${f('sick_pct', 'Kasallik to‘lovi %', 'number', 'min="0" max="100"')}${f('hired_at', 'Ishga kirgan', 'date')}</div>
+    <div class="grid grid-cols-3 gap-2">${f('pinfl', 'JShShIR (PINFL)', 'text', 'maxlength="14"')}${f('inn', 'STIR (INN)', 'text', 'maxlength="9"')}${f('phone', 'Telefon')}</div>
+    <div class="grid grid-cols-2 gap-2">${f('card_number', 'Plastik karta / hisob raqam')}${f('fired_at', 'Ishdan bo‘shagan', 'date')}</div>
+    <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="em-active" ${e.active ? 'checked' : ''}> Faol (oylik hisoblanadi)</label>
+    <button class="btn btn-gold" onclick="saveEmp(${id || 0})">💾 Saqlash</button></div>`);
+};
+window.saveEmp = async id => {
+  const v = k => $('em-' + k).value.trim();
+  if (!v('full_name')) return toast('F.I.Sh. ni yozing', false);
+  const row = { tabel_no: v('tabel_no') || null, full_name: v('full_name'), position: v('position') || null, department: v('department') || null, salary: Number(v('salary')) || 0, rate: Number(v('rate')) || 1, allowance_pct: Number(v('allowance_pct')) || 0, bonus_pct: Number(v('bonus_pct')) || 0, sick_pct: Number(v('sick_pct')) || 0, hired_at: v('hired_at') || null, fired_at: v('fired_at') || null, pinfl: v('pinfl') || null, inn: v('inn') || null, phone: v('phone') || null, card_number: v('card_number') || null, active: $('em-active').checked };
+  const { error } = id ? await sb.from('ka_employees').update(row).eq('id', id) : await sb.from('ka_employees').insert(row);
+  if (chk(error, 'Saqlandi')) { closeModal(); S.cache.emps = null; render(); }
+};
+window.exportEmps = async () => {
+  await loadXlsx();
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((S.cache.emps || []).map(e => ({ 'Tabel №': e.tabel_no || '', 'F.I.Sh.': e.full_name, Lavozim: e.position || '', 'Bo‘lim': e.department || '', Oklad: Number(e.salary), Stavka: Number(e.rate), 'Ustama %': Number(e.allowance_pct), 'Mukofot %': Number(e.bonus_pct), JShShIR: e.pinfl || '', STIR: e.inn || '', Telefon: e.phone || '', Karta: e.card_number || '', 'Ishga kirgan': e.hired_at || '', Holat: e.active ? 'faol' : 'nofaol' }))), 'Xodimlar');
+  XLSX.writeFile(wb, 'Xodimlar.xlsx');
+};
+
+// ---------- 🗓 Tabel ----------
+async function payTabel() {
+  const m = S.payMonth, norm0 = workDays(m);
+  const [{ data: emps }, { data: ts }] = await Promise.all([
+    sb.from('ka_employees').select('id,full_name,position,tabel_no').eq('active', true).order('full_name'),
+    sb.from('ka_timesheets').select('*').eq('month', mFirst(m))
+  ]);
+  const T = Object.fromEntries((ts || []).map(t => [t.employee_id, t]));
+  S.cache.tabelEmps = emps || [];
+  const inp = (id, k, v, w = 'w-16') => `<input class="inp ${w} text-center py-1 tb" data-e="${id}" data-k="${k}" type="number" min="0" step="${k === 'worked_days' || k === 'overtime_hours' ? '0.5' : '1'}" value="${v}">`;
+  $('pay-body').innerHTML = `
+    <div class="card mb-4 flex flex-wrap items-center gap-3"><div class="text-sm">🗓 <b>${esc(monthName(m))}</b> · ish kunlari normasi (5 kunlik hafta): <b>${norm0}</b></div>
+      <div class="ml-auto flex gap-2"><button class="btn btn-soft" onclick="tabelFill()">⚡ Hammaga to‘liq oy</button><button class="btn btn-gold" onclick="saveTabel()">💾 Tabelni saqlash</button></div></div>
+    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>Xodim</th><th>Norma</th><th>Ishladi</th><th>Kasal</th><th>Ta’til</th><th>Sababsiz</th><th>Ortiqcha soat</th><th>Izoh</th></tr></thead><tbody>
+    ${(emps || []).map(e => { const t = T[e.id] || {}; return `<tr><td><b>${esc(e.full_name)}</b><div class="text-[11px] text-slate-500">${esc(e.tabel_no || '')} ${esc(e.position || '')}</div></td>
+      <td>${inp(e.id, 'norm_days', t.norm_days ?? norm0)}</td><td>${inp(e.id, 'worked_days', t.worked_days ?? norm0)}</td><td>${inp(e.id, 'sick_days', t.sick_days ?? 0)}</td><td>${inp(e.id, 'vacation_days', t.vacation_days ?? 0)}</td><td>${inp(e.id, 'absent_days', t.absent_days ?? 0)}</td><td>${inp(e.id, 'overtime_hours', t.overtime_hours ?? 0)}</td>
+      <td><input class="inp py-1 tb" data-e="${e.id}" data-k="note" value="${esc(t.note || '')}"></td></tr>`; }).join('') || '<tr><td colspan="8" class="text-center text-slate-400 py-8">Avval «Xodimlar» bo‘limida xodimlarni kiriting.</td></tr>'}
+    </tbody></table></div>
+    <p class="text-xs text-slate-500 mt-2">💡 «Ishladi» = haqiqatda ishlangan kunlar. Kasallik va ta’til kunlari alohida (o‘rtacha ish haqidan) hisoblanadi.</p>`;
+}
+window.tabelFill = () => document.querySelectorAll('.tb[data-k="worked_days"]').forEach(i => { i.value = document.querySelector(`.tb[data-e="${i.dataset.e}"][data-k="norm_days"]`).value; });
+window.saveTabel = async () => {
+  const rows = {};
+  document.querySelectorAll('.tb').forEach(i => { const e = Number(i.dataset.e); rows[e] = rows[e] || { employee_id: e, month: mFirst(S.payMonth) }; rows[e][i.dataset.k] = i.dataset.k === 'note' ? (i.value.trim() || null) : Number(i.value) || 0; });
+  const list = Object.values(rows);
+  for (const r of list) { r.norm_days = Math.max(1, Math.min(31, r.norm_days || 22)); if (r.worked_days + r.sick_days + r.vacation_days + r.absent_days > r.norm_days + 0.01) return toast(`${S.cache.tabelEmps.find(x => x.id === r.employee_id)?.full_name}: kunlar yig‘indisi normadan oshdi`, false); }
+  const { error } = await sb.from('ka_timesheets').upsert(list, { onConflict: 'employee_id,month' });
+  if (chk(error, '🗓 Tabel saqlandi')) render();
+};
+
+// ---------- 🧮 Oylik hisoblash ----------
+async function payRun() {
+  const m = S.payMonth;
+  const { data: P } = await sb.from('ka_payroll').select('*, emp:ka_employees(full_name,position,tabel_no,card_number)').eq('month', mFirst(m)).order('id');
+  const L = P || [];
+  S.cache.payrows = L;
+  const T = k => L.reduce((s, p) => s + Number(p[k] || 0), 0);
+  const st = L.length ? (L.every(p => p.status === 'paid') ? 'paid' : L.every(p => p.status !== 'draft') ? 'approved' : 'draft') : null;
+  $('pay-body').innerHTML = `
+    <div class="pay-hero mb-4"><div class="flex flex-wrap items-start justify-between gap-4 relative z-10">
+      <div><div class="text-xs font-black tracking-widest text-emerald-200 uppercase">Ish haqi qaydnomasi</div><div class="font-serif text-3xl font-black">${esc(monthName(m))}</div>
+        <div class="mt-2">${st ? `<span class="badge ${PST[st][1]}">${PST[st][0]}</span>` : '<span class="text-sm text-emerald-100">Hali hisoblanmagan</span>'}</div></div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+        ${[['Hisoblandi', T('gross')], ['JShDS', T('jshds')], ['Qo‘lga', T('net')], ['Ijtimoiy soliq', T('social_tax')]].map(([l, n]) => `<div class="hero-num"><div class="text-lg font-black">${sum0(n)}</div><div class="text-[11px] text-emerald-100">${l}</div></div>`).join('')}
+      </div></div>
+      <div class="flex flex-wrap gap-2 mt-4 relative z-10">
+        ${st !== 'paid' && st !== 'approved' ? `<button class="btn btn-gold" onclick="payCalc()">🧮 ${L.length ? 'Qayta hisoblash' : 'Oylikni hisoblash'}</button>` : ''}
+        ${st === 'draft' ? `<button class="btn btn-green" onclick="paySetStatus('approved')">✅ Tasdiqlash</button>` : ''}
+        ${st === 'approved' ? `<button class="btn btn-green" onclick="paySetStatus('paid')">💸 To‘landi deb belgilash</button><button class="btn btn-soft" onclick="paySetStatus('draft')">↩️ Qoralamaga</button>` : ''}
+        ${L.length ? `<button class="btn btn-soft" onclick="printVedomost()">🖨 Hisob-kitob qaydnomasi</button><button class="btn btn-soft" onclick="printSlips()">🧾 Hisob varaqalari</button><button class="btn btn-soft" onclick="exportBank()">🏦 Kartaga o‘tkazish ro‘yxati</button>` : ''}
+      </div></div>
+    <div class="card overflow-x-auto"><table class="tbl text-sm pay-tbl"><thead><tr><th>Xodim</th><th>Ishladi</th><th>Oklad bo‘yicha</th><th>Ustama</th><th>Mukofot</th><th>Kasal/ta’til</th><th>Hisoblandi</th><th>JShDS</th><th>Avans/ushlanma</th><th>Qo‘lga</th><th></th></tr></thead><tbody>
+    ${L.map(p => `<tr><td><b>${esc(p.emp?.full_name)}</b><div class="text-[11px] text-slate-500">${esc(p.emp?.position || '')}</div></td><td class="text-xs">${p.details?.worked ?? '—'}/${p.details?.norm ?? '—'}</td>
+      <td>${sum0(p.base)}</td><td>${sum0(p.allowance)}</td><td>${sum0(Number(p.bonus) + Number(p.overtime_pay) + Number(p.other_accrual))}</td><td>${sum0(Number(p.sick_pay) + Number(p.vacation_pay))}</td>
+      <td class="font-black">${sum0(p.gross)}</td><td class="text-rose-600">${sum0(p.jshds)}</td><td class="text-rose-600">${sum0(Number(p.advance) + Number(p.alimony) + Number(p.other_deduction))}</td><td class="font-black text-emerald-700">${sum0(p.net)}</td>
+      <td>${p.status === 'draft' ? `<button class="btn btn-soft btn-sm" onclick="payAdj(${p.id})">✏️</button>` : `<span class="badge ${PST[p.status][1]}">${PST[p.status][0].split(' ')[0]}</span>`}</td></tr>`).join('') || '<tr><td colspan="11" class="text-center text-slate-400 py-8">«🧮 Oylikni hisoblash» — tabel va xodim kartasi asosida avtomatik hisoblanadi.</td></tr>'}
+    ${L.length ? `<tr class="font-black bg-slate-50"><td>JAMI (${L.length})</td><td></td><td>${sum0(T('base'))}</td><td>${sum0(T('allowance'))}</td><td>${sum0(T('bonus') + T('overtime_pay') + T('other_accrual'))}</td><td>${sum0(T('sick_pay') + T('vacation_pay'))}</td><td>${sum0(T('gross'))}</td><td>${sum0(T('jshds'))}</td><td>${sum0(T('advance') + T('alimony') + T('other_deduction'))}</td><td>${sum0(T('net'))}</td><td></td></tr>` : ''}
+    </tbody></table></div>
+    <p class="text-xs text-slate-500 mt-2">Stavkalar: JShDS ${payCfg().jshds}% (shundan INPS ${payCfg().inps}%), ish beruvchi ijtimoiy solig‘i ${payCfg().social}%. O‘zgartirish — «⚙️ Sozlamalar».</p>`;
+}
+window.payCalc = async () => {
+  const m = S.payMonth, cfg = payCfg();
+  const [{ data: emps }, { data: ts }, { data: old }] = await Promise.all([
+    sb.from('ka_employees').select('*').eq('active', true),
+    sb.from('ka_timesheets').select('*').eq('month', mFirst(m)),
+    sb.from('ka_payroll').select('employee_id,status,bonus,advance,alimony,other_deduction,other_accrual,details').eq('month', mFirst(m))
+  ]);
+  if (!(emps || []).length) return toast('Avval xodimlarni kiriting', false);
+  if ((old || []).some(o => o.status !== 'draft')) return toast('Bu oy tasdiqlangan — avval qoralamaga qaytaring', false);
+  const T = Object.fromEntries((ts || []).map(t => [t.employee_id, t])), O = Object.fromEntries((old || []).map(o => [o.employee_id, o]));
+  const missing = emps.filter(e => !T[e.id]).length;
+  if (missing && !confirm(`${missing} ta xodimning tabeli kiritilmagan — to‘liq oy ishlagan deb hisoblansinmi?`)) return;
+  const rows = emps.map(e => {
+    const o = O[e.id] || {};
+    const t = T[e.id] || { norm_days: workDays(m), worked_days: workDays(m) };
+    return { month: mFirst(m), employee_id: e.id, status: 'draft', ...calcPay(e, t, { bonus: o.details?.extraBonus || 0, advance: o.advance, alimony: o.alimony, other_deduction: o.other_deduction, other_accrual: o.other_accrual }, cfg) };
+  });
+  const { error } = await sb.from('ka_payroll').upsert(rows, { onConflict: 'month,employee_id' });
+  if (chk(error, `🧮 ${rows.length} ta xodimga oylik hisoblandi`)) render();
+};
+window.payAdj = async id => {
+  const p = S.cache.payrows.find(x => x.id === id);
+  const n = (k, l, v) => `<label class="f">${l}<input id="pa-${k}" type="number" min="0" class="inp" value="${Number(v || 0)}"></label>`;
+  modal(`<h2 class="font-serif text-2xl font-black mb-1">✏️ ${esc(p.emp?.full_name)}</h2><p class="text-sm text-slate-500 mb-4">${esc(monthName(S.payMonth))} — qo‘shimcha hisob va ushlanmalar</p>
+    <div class="grid grid-cols-2 gap-3">${n('bonus', '🎁 Bir martalik mukofot', p.details?.extraBonus)}${n('other_accrual', '➕ Boshqa hisoblanma', p.other_accrual)}${n('advance', '💵 Avans (to‘langan)', p.advance)}${n('alimony', '⚖️ Aliment', p.alimony)}${n('other_deduction', '➖ Boshqa ushlanma', p.other_deduction)}</div>
+    <button class="btn btn-gold mt-4 w-full justify-center" onclick="payAdjSave(${id})">💾 Saqlash va qayta hisoblash</button>`);
+};
+window.payAdjSave = async id => {
+  const p = S.cache.payrows.find(x => x.id === id);
+  const [{ data: e }, { data: t }] = await Promise.all([sb.from('ka_employees').select('*').eq('id', p.employee_id).single(), sb.from('ka_timesheets').select('*').eq('employee_id', p.employee_id).eq('month', mFirst(S.payMonth)).maybeSingle()]);
+  const v = k => Number($('pa-' + k).value) || 0;
+  const r = calcPay(e, t || { norm_days: p.details?.norm, worked_days: p.details?.worked }, { bonus: v('bonus'), other_accrual: v('other_accrual'), advance: v('advance'), alimony: v('alimony'), other_deduction: v('other_deduction') });
+  if (r.net < 0) return toast('Ushlanmalar hisoblangan summadan oshib ketdi', false);
+  const { error } = await sb.from('ka_payroll').update(r).eq('id', id);
+  if (chk(error, 'Qayta hisoblandi')) { closeModal(); render(); }
+};
+window.paySetStatus = async status => {
+  if (status === 'approved' && !confirm('Oylik tasdiqlansinmi? Tasdiqlangach summalarni o‘zgartirib bo‘lmaydi.')) return;
+  const { error } = await sb.from('ka_payroll').update({ status, paid_at: status === 'paid' ? new Date().toISOString() : null }).eq('month', mFirst(S.payMonth));
+  if (chk(error, PST[status][0])) render();
+};
+const orgHead = () => { const c = payCfg(), lib = S.settings.library || {}; return `<div style="font-size:9pt;color:#555">${esc(c.orgName || lib.name || 'Tashkilot')}${c.orgInn ? ' · STIR ' + esc(c.orgInn) : ''}</div>`; };
+const signs = () => { const c = payCfg(); return `<div style="display:flex;justify-content:space-between;margin-top:12mm;font-size:10pt"><span>Rahbar: ________ ${esc(c.director || '')}</span><span>Bosh hisobchi: ________ ${esc(c.accountant || '')}</span></div>`; };
+window.printVedomost = () => {
+  const L = S.cache.payrows || [], T = k => L.reduce((s, p) => s + Number(p[k] || 0), 0);
+  printHtml('Hisob-kitob qaydnomasi', `<style>table{width:100%;border-collapse:collapse;font-size:8.5pt}td,th{border:1px solid #777;padding:1.2mm 1.6mm}th{background:#eee}td.n{text-align:right;white-space:nowrap}h1{font-size:13pt;text-align:center;margin:3mm 0 0}h2{font-size:10pt;text-align:center;font-weight:400;margin:1mm 0 4mm}@page{size:A4 landscape}</style>
+    ${orgHead()}<h1>ISH HAQI HISOB-KITOB QAYDNOMASI</h1><h2>${esc(monthName(S.payMonth))}</h2>
+    <table><tr><th>№</th><th>Tabel</th><th>F.I.Sh.</th><th>Lavozim</th><th>Kun</th><th>Oklad bo‘yicha</th><th>Ustama</th><th>Mukofot va b.</th><th>Kasallik</th><th>Ta’til</th><th>Jami hisoblandi</th><th>JShDS</th><th>sh.j. INPS</th><th>Avans</th><th>Boshqa ushl.</th><th>Qo‘lga</th><th>Imzo</th></tr>
+    ${L.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.emp?.tabel_no || '')}</td><td>${esc(p.emp?.full_name)}</td><td>${esc(p.emp?.position || '')}</td><td>${p.details?.worked ?? ''}</td><td class="n">${sum0(p.base)}</td><td class="n">${sum0(p.allowance)}</td><td class="n">${sum0(Number(p.bonus) + Number(p.overtime_pay) + Number(p.other_accrual))}</td><td class="n">${sum0(p.sick_pay)}</td><td class="n">${sum0(p.vacation_pay)}</td><td class="n"><b>${sum0(p.gross)}</b></td><td class="n">${sum0(p.jshds)}</td><td class="n">${sum0(p.inps)}</td><td class="n">${sum0(p.advance)}</td><td class="n">${sum0(Number(p.alimony) + Number(p.other_deduction))}</td><td class="n"><b>${sum0(p.net)}</b></td><td style="width:18mm"></td></tr>`).join('')}
+    <tr style="font-weight:800;background:#f3f0ff"><td colspan="5">JAMI</td><td class="n">${sum0(T('base'))}</td><td class="n">${sum0(T('allowance'))}</td><td class="n">${sum0(T('bonus') + T('overtime_pay') + T('other_accrual'))}</td><td class="n">${sum0(T('sick_pay'))}</td><td class="n">${sum0(T('vacation_pay'))}</td><td class="n">${sum0(T('gross'))}</td><td class="n">${sum0(T('jshds'))}</td><td class="n">${sum0(T('inps'))}</td><td class="n">${sum0(T('advance'))}</td><td class="n">${sum0(T('alimony') + T('other_deduction'))}</td><td class="n">${sum0(T('net'))}</td><td></td></tr></table>
+    <p style="font-size:9pt;margin-top:3mm">Ish beruvchi hisobidan ijtimoiy soliq (${payCfg().social}%): <b>${sum0(T('social_tax'))}</b> so‘m. JShDS byudjetga: <b>${sum0(T('jshds') - T('inps'))}</b>, INPS hisobvaraqlariga: <b>${sum0(T('inps'))}</b> so‘m.</p>${signs()}`);
+};
+window.printSlips = () => {
+  const L = S.cache.payrows || [];
+  const r = (l, v, b = '') => `<tr><td>${l}</td><td style="text-align:right;${b}">${sum0(v)}</td></tr>`;
+  printHtml('Hisob varaqalari', `<style>.slips{display:grid;grid-template-columns:1fr 1fr;gap:5mm}.slip{border:1px dashed #888;border-radius:3mm;padding:4mm;font-size:9pt;break-inside:avoid}.slip h3{margin:0 0 1mm;font-size:11pt}.slip table{width:100%;border-collapse:collapse}.slip td{padding:.6mm 0;border-bottom:1px dotted #ccc}.hd{background:linear-gradient(135deg,#065f46,#10b981);color:#fff;margin:-4mm -4mm 3mm;padding:3mm 4mm;border-radius:3mm 3mm 0 0;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style>
+    <div class="slips">${L.map(p => `<div class="slip"><div class="hd"><div style="font-size:7.5pt;opacity:.9">${esc(payCfg().orgName || S.settings.library?.name || '')}</div><b>HISOB VARAQASI · ${esc(monthName(S.payMonth))}</b></div>
+      <h3>${esc(p.emp?.full_name)}</h3><div style="color:#555;margin-bottom:2mm">${esc(p.emp?.position || '')} · tabel ${esc(p.emp?.tabel_no || '—')} · ishlangan kun: ${p.details?.worked ?? ''}/${p.details?.norm ?? ''}</div>
+      <table><tr><td colspan="2"><b>Hisoblandi</b></td></tr>${r('Oklad bo‘yicha', p.base)}${Number(p.allowance) ? r('Ustama', p.allowance) : ''}${Number(p.bonus) ? r('Mukofot', p.bonus) : ''}${Number(p.overtime_pay) ? r('Ortiqcha ish', p.overtime_pay) : ''}${Number(p.sick_pay) ? r('Kasallik varaqasi', p.sick_pay) : ''}${Number(p.vacation_pay) ? r('Ta’til puli', p.vacation_pay) : ''}${Number(p.other_accrual) ? r('Boshqa', p.other_accrual) : ''}${r('<b>Jami hisoblandi</b>', p.gross, 'font-weight:800')}
+      <tr><td colspan="2"><b>Ushlandi</b></td></tr>${r(`JShDS (${p.details?.cfg?.jshds ?? 12}%), sh.j. INPS ${sum0(p.inps)}`, p.jshds)}${Number(p.advance) ? r('Avans', p.advance) : ''}${Number(p.alimony) ? r('Aliment', p.alimony) : ''}${Number(p.other_deduction) ? r('Boshqa', p.other_deduction) : ''}
+      ${r('<b>QO‘LGA BERILADI</b>', p.net, 'font-weight:900;font-size:11pt')}</table></div>`).join('')}</div>`);
+};
+window.exportBank = async () => {
+  await loadXlsx();
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((S.cache.payrows || []).map((p, i) => ({ '№': i + 1, 'F.I.Sh.': p.emp?.full_name, 'Karta / hisob raqam': p.emp?.card_number || '', 'Summa': Number(p.net) }))), 'Kartaga');
+  XLSX.writeFile(wb, `Ish_haqi_kartaga_${S.payMonth}.xlsx`);
+};
+
+// ---------- 📑 Hisobotlar (soliq va yillik) ----------
+async function payRep() {
+  const y = (S.payMonth || curMonth()).slice(0, 4);
+  const { data } = await sb.from('ka_payroll').select('month,employee_id,gross,jshds,inps,social_tax,net,status,emp:ka_employees(full_name,pinfl,inn,position)').gte('month', `${y}-01-01`).lte('month', `${y}-12-01`).order('month');
+  const L = data || [];
+  S.cache.payYear = { y, L };
+  const months = [...Array(12)].map((_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
+  const agg = m => { const r = L.filter(p => p.month.slice(0, 7) === m); return { n: r.length, gross: r.reduce((s, p) => s + Number(p.gross), 0), jshds: r.reduce((s, p) => s + Number(p.jshds), 0), inps: r.reduce((s, p) => s + Number(p.inps), 0), social: r.reduce((s, p) => s + Number(p.social_tax), 0), net: r.reduce((s, p) => s + Number(p.net), 0) }; };
+  const Y = months.map(m => ({ m, ...agg(m) })), tot = k => Y.reduce((s, r) => s + r[k], 0);
+  const q = i => Y.slice(i * 3, i * 3 + 3);
+  $('pay-body').innerHTML = `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">${stat('💰', `${y}: ish haqi fondi`, sum0(tot('gross')))}${stat('🧾', 'JShDS (jami)', sum0(tot('jshds')))}${stat('🏛', 'Ijtimoiy soliq', sum0(tot('social')))}${stat('💸', 'Qo‘lga to‘langan', sum0(tot('net')))}</div>
+    <div class="flex flex-wrap gap-2 mb-3 justify-end"><button class="btn btn-soft" onclick="exportPayYear()">⬇️ Yillik svod (Excel)</button><button class="btn btn-soft" onclick="printIncomeCerts()">📄 Daromad ma’lumotnomalari</button></div>
+    <div class="grid lg:grid-cols-4 gap-3 mb-4">${[0, 1, 2, 3].map(i => `<div class="card"><div class="text-xs font-bold text-slate-500">${i + 1}-chorak</div><div class="text-xl font-black mt-1">${sum0(q(i).reduce((s, r) => s + r.gross, 0))}</div><div class="text-[11px] text-slate-500">JShDS ${sum0(q(i).reduce((s, r) => s + r.jshds, 0))} · ijt. ${sum0(q(i).reduce((s, r) => s + r.social, 0))}</div></div>`).join('')}</div>
+    <div class="card overflow-x-auto"><h3 class="font-black mb-2">📑 JShDS va ijtimoiy soliq hisob-kitobi uchun oylik svod</h3><table class="tbl text-sm"><thead><tr><th>Oy</th><th>Xodim</th><th>Ish haqi fondi</th><th>JShDS</th><th>sh.j. INPS</th><th>JShDS byudjetga</th><th>Ijtimoiy soliq</th><th>Qo‘lga</th></tr></thead><tbody>
+    ${Y.map(r => `<tr class="${r.n ? '' : 'text-slate-300'}"><td>${esc(monthName(r.m).split(' ')[1])}</td><td>${r.n}</td><td>${sum0(r.gross)}</td><td>${sum0(r.jshds)}</td><td>${sum0(r.inps)}</td><td>${sum0(r.jshds - r.inps)}</td><td>${sum0(r.social)}</td><td>${sum0(r.net)}</td></tr>`).join('')}
+    <tr class="font-black bg-slate-50"><td>JAMI</td><td></td><td>${sum0(tot('gross'))}</td><td>${sum0(tot('jshds'))}</td><td>${sum0(tot('inps'))}</td><td>${sum0(tot('jshds') - tot('inps'))}</td><td>${sum0(tot('social'))}</td><td>${sum0(tot('net'))}</td></tr></tbody></table>
+    <p class="text-xs text-slate-500 mt-2">Bu svod soliq.uz’da JShDS va ijtimoiy soliq hisob-kitoblarini to‘ldirish uchun tayyor raqamlar beradi. Rasmiy topshirish — soliq organi tizimi orqali.</p></div>`;
+}
+window.exportPayYear = async () => {
+  await loadXlsx();
+  const { y, L } = S.cache.payYear;
+  const by = {};
+  L.forEach(p => { const k = p.employee_id; by[k] = by[k] || { 'F.I.Sh.': p.emp?.full_name, JShShIR: p.emp?.pinfl || '', Lavozim: p.emp?.position || '' }; const mm = p.month.slice(5, 7); by[k][`${mm} hisoblandi`] = Number(p.gross); by[k].Jami = (by[k].Jami || 0) + Number(p.gross); by[k].JShDS = (by[k].JShDS || 0) + Number(p.jshds); by[k].INPS = (by[k].INPS || 0) + Number(p.inps); by[k]['Ijtimoiy soliq'] = (by[k]['Ijtimoiy soliq'] || 0) + Number(p.social_tax); });
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.values(by)), `Svod ${y}`);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(L.map(p => ({ Oy: p.month.slice(0, 7), 'F.I.Sh.': p.emp?.full_name, Hisoblandi: Number(p.gross), JShDS: Number(p.jshds), INPS: Number(p.inps), 'Ijtimoiy soliq': Number(p.social_tax), 'Qo‘lga': Number(p.net), Holat: p.status }))), 'Batafsil');
+  XLSX.writeFile(wb, `Ish_haqi_svod_${y}.xlsx`);
+};
+window.printIncomeCerts = () => {
+  const { y, L } = S.cache.payYear, by = {};
+  L.forEach(p => { (by[p.employee_id] = by[p.employee_id] || { emp: p.emp, rows: [] }).rows.push(p); });
+  printHtml('Daromad ma’lumotnomalari', `<style>.cert{break-after:page;font-size:10pt}table{width:100%;border-collapse:collapse;margin-top:3mm}td,th{border:1px solid #777;padding:1.2mm 2mm}td.n{text-align:right}h1{font-size:13pt;text-align:center}</style>
+    ${Object.values(by).map(({ emp, rows }) => `<div class="cert">${orgHead()}<h1>MA’LUMOTNOMA</h1><p><b>${esc(emp?.full_name)}</b>${emp?.pinfl ? ` (JShShIR ${esc(emp.pinfl)})` : ''}, ${esc(emp?.position || '')}, ${y}-yilda olgan daromadlari va ushlangan soliqlar to‘g‘risida:</p>
+      <table><tr><th>Oy</th><th>Hisoblangan daromad</th><th>JShDS</th><th>sh.j. INPS</th></tr>${rows.map(p => `<tr><td>${esc(monthName(p.month.slice(0, 7)))}</td><td class="n">${sum0(p.gross)}</td><td class="n">${sum0(p.jshds)}</td><td class="n">${sum0(p.inps)}</td></tr>`).join('')}
+      <tr style="font-weight:800"><td>Jami</td><td class="n">${sum0(rows.reduce((s, p) => s + Number(p.gross), 0))}</td><td class="n">${sum0(rows.reduce((s, p) => s + Number(p.jshds), 0))}</td><td class="n">${sum0(rows.reduce((s, p) => s + Number(p.inps), 0))}</td></tr></table>
+      <p>Ma’lumotnoma talab qilingan joyga taqdim etish uchun berildi.</p>${signs()}</div>`).join('') || '<p>Bu yil uchun hisoblangan oylik yo‘q.</p>'}`);
+};
+
+// ---------- ⚙️ Sozlamalar ----------
+function payCfgView() {
+  const c = payCfg();
+  const f = (k, l, t = 'number', ex = '') => `<label class="f">${l}<input id="pc-${k}" type="${t}" class="inp" value="${esc(c[k] ?? '')}" ${ex}></label>`;
+  $('pay-body').innerHTML = `<div class="card max-w-2xl"><h3 class="font-black mb-3">⚙️ Soliq stavkalari va rekvizitlar</h3><div class="grid gap-3">
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${f('jshds', 'JShDS %', 'number', 'step="0.1"')}${f('inps', 'sh.j. INPS %', 'number', 'step="0.1"')}${f('social', 'Ijtimoiy soliq %', 'number', 'step="0.5"')}${f('overtime', 'Ortiqcha ish %', 'number')}</div>
+    <div class="text-xs text-slate-500 -mt-1">Odatda: JShDS 12%, ijtimoiy soliq — byudjet tashkilotlari uchun 25%, boshqalar uchun 12%. Amaldagi stavkalarni hisobchingiz bilan tekshiring.</div>
+    <div class="grid grid-cols-2 gap-2">${f('orgName', 'Tashkilot nomi', 'text')}${f('orgInn', 'Tashkilot STIR', 'text')}</div>
+    <div class="grid grid-cols-2 gap-2">${f('director', 'Rahbar (F.I.Sh.)', 'text')}${f('accountant', 'Bosh hisobchi (F.I.Sh.)', 'text')}</div>
+    ${is('admin') ? '<button class="btn btn-gold" onclick="savePayCfg()">💾 Saqlash</button>' : '<div class="text-xs text-slate-500">Sozlamalarni faqat admin o‘zgartiradi.</div>'}</div></div>`;
+}
+window.savePayCfg = async () => {
+  const v = k => $('pc-' + k).value.trim();
+  const err = await putSetting('payroll', { jshds: Number(v('jshds')) || 0, inps: Number(v('inps')) || 0, social: Number(v('social')) || 0, overtime: Number(v('overtime')) || 200, orgName: v('orgName'), orgInn: v('orgInn'), director: v('director'), accountant: v('accountant') });
+  if (chk(err, 'Saqlandi')) render();
 };
 
 // =========================================================
