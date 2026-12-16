@@ -6,7 +6,7 @@ import { admin, botToken, cors, DEFAULT_MEMBERSHIP, getSecret, getSetting, isPai
 import { CATALOG, memberSections, parentsOnStart } from '../_shared/family.ts';
 import { readingSummary, tashDay } from '../_shared/reading.ts';
 import { orgJoin, orgLeave, orgPremium, orgSummary } from '../_shared/corp.ts';
-import { mixAnswer, mixFinish, mixList, mixStart } from '../_shared/mixtest.ts';
+import { mixAnswer, mixEvent, mixFinish, mixList, mixStart } from '../_shared/mixtest.ts';
 import { hwMy, hwSubmit } from '../_shared/homework.ts';
 import { freezeEarn, journalGet, journals, journalSave, leagueView, noteAdd, noteEdit, sessionEnd, sessionStart, sessionStats } from '../_shared/hub.ts';
 
@@ -140,8 +140,9 @@ Deno.serve(async req => {
       return json(await hwSubmit(member.id, id, text));
     }
     case 'mix_list': return json({ ok: true, tests: await mixList(member) });
-    case 'mix_start': return json(await mixStart(member, Number(body.testId), paid));
-    case 'mix_answer': return json(await mixAnswer(member, Number(body.attemptId), Number(body.idx), body.value));
+    case 'mix_start': return json(await mixStart(member, Number(body.testId), paid, String(body.platform || '')));
+    case 'mix_answer': return json(await mixAnswer(member, Number(body.attemptId), Number(body.idx), body.value, body.meta || {}));
+    case 'mix_event': return json(await mixEvent(member, Number(body.attemptId), String(body.kind || ''), Number(body.idx), Number(body.ms) || 0));
     case 'mix_finish': return json(await mixFinish(member, Number(body.attemptId)));
     case 'file': {
       // ❓ Savol-javob qo'llanmasi — o'qish statistikasiga yozilmaydi

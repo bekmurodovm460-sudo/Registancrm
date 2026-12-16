@@ -31,15 +31,34 @@ export async function mixBank() {
   return { bank, books: seen.size };
 }
 
-/** Savollarni mijozga javobsiz ko'rinishda berish. */
-const publicQs = (qs: any[]) => qs.map(q => (q.t === 1 ? { q: q.q, b: q.b, t: 1 } : { q: q.q, b: q.b, o: q.o }));
+/** Savolni mijozga javobsiz ko'rinishda berish (faqat joriy savol — butun test oldindan berilmaydi). */
+const publicQ = (q: any) => (!q ? null : q.t === 1 ? { q: q.q, b: q.b, t: 1 } : { q: q.q, b: q.b, o: q.o });
+
+// 🛡 Test himoyasi
+const WEB_PLATFORMS = new Set(['weba', 'webk', 'web', 'unknown', '']);
+const GRACE = 4000; // tarmoq kechikishi uchun
+const qLimit = (t: any, q: any) => (q?.t === 1 ? t?.q_sec_text : t?.q_sec_mcq) || null;
+/** Shubha darajasi (0-100): faqat ustozga ko'rsatiladi, avtomatik jazo emas. */
+export function suspicionOf(f: any) {
+  const n = (k: string) => Number(f?.[k] || 0);
+  return Math.min(100, n('leaves') * 15 + n('blurs') * 5 + n('pastes') * 10 + n('copies') * 5 + (f?.insert?.length || 0) * 15 + (f?.fast?.length || 0) * 10 + n('dom') * 25 + (f?.late?.length || 0) * 2);
+}
+const qInfo = (t: any, at: any) => {
+  const q = (at.qset as any[])[at.current || 0];
+  const lim = qLimit(t, q);
+  const since = at.q_at ? new Date(at.q_at).getTime() : Date.now();
+  return { q: publicQ(q), qsec: lim, qLeft: lim ? Math.max(0, since + lim * 1000 - Date.now()) : null };
+};
 
 /** Testni boshlash yoki tugallanmagan urinishni davom ettirish. */
-export async function mixStart(member: any, testId: number, paid: boolean) {
+export async function mixStart(member: any, testId: number, paid: boolean, platform = '') {
   const { data: t } = await admin.from('ka_tests').select('*').eq('id', testId).eq('kind', 'mix').eq('active', true).maybeSingle();
   if (!t) return { ok: false, error: 'Test topilmadi' };
   if (t.premium && !paid) return { ok: false, error: '🔒 Bu test pullik a’zolar uchun — botda /azolik' };
-  const { data: atts } = await admin.from('ka_attempts').select('id,status,qset,answers,current,started_at').eq('test_id', t.id).eq('member_id', member.id).order('id', { ascending: false });
+  if (t.guard !== false && WEB_PLATFORMS.has(String(platform || '').toLowerCase()))
+    return { ok: false, error: '🛡 Bu testni brauzerdagi Telegramda ishlab bo‘lmaydi. Telefondagi (yoki kompyuterga o‘rnatilgan) Telegram ilovasidan oching.' };
+  const sel = 'id,status,qset,answers,current,started_at,q_at,flags';
+  const { data: atts } = await admin.from('ka_attempts').select(sel).eq('test_id', t.id).eq('member_id', member.id).order('id', { ascending: false });
   let at = (atts || []).find(a => a.status === 'in_progress' && (a.qset as any[])?.length);
   if (!at) {
     const done = (atts || []).filter(a => a.status === 'done').length;
@@ -47,33 +66,90 @@ export async function mixStart(member: any, testId: number, paid: boolean) {
     const { bank } = await mixBank();
     if (bank.length < 10) return { ok: false, error: 'Savollar bazasi hali tayyor emas' };
     const qset = drawAttempt(t, seenKeys(atts || []), bank);
-    const { data: ins, error } = await admin.from('ka_attempts').insert({ test_id: t.id, member_id: member.id, total: qset.length, qset }).select('id,status,qset,answers,current,started_at').single();
+    const { data: ins, error } = await admin.from('ka_attempts').insert({ test_id: t.id, member_id: member.id, total: qset.length, qset, q_at: new Date().toISOString(), flags: { platform, qi: 0 } }).select(sel).single();
     if (error || !ins) return { ok: false, error: 'Testni boshlab bo‘lmadi' };
     at = ins;
+  } else {
+    const f: any = at.flags || {};
+    f.resumes = (f.resumes || 0) + 1;
+    const patch: any = { flags: f };
+    if (!at.q_at) { patch.q_at = new Date().toISOString(); at.q_at = patch.q_at; }
+    await admin.from('ka_attempts').update(patch).eq('id', at.id);
   }
   return {
-    ok: true, attemptId: at.id, title: t.title, pass: t.pass_pct, current: at.current || 0,
-    deadline: deadlineOf(t, at), now: Date.now(), minutes: t.time_limit_min || null,
-    answers: ((at.answers as any[]) || []).map(a => (a === null || a === undefined ? null : a)),
-    questions: publicQs(at.qset as any[])
+    ok: true, attemptId: at.id, title: t.title, pass: t.pass_pct, current: at.current || 0, n: (at.qset as any[]).length,
+    deadline: deadlineOf(t, at), now: Date.now(), minutes: t.time_limit_min || null, guard: t.guard !== false,
+    leaves: (at.flags as any)?.leaves || 0, ...qInfo(t, at)
   };
 }
 
 /** Bitta savolga javob (variant indeksi yoki yozma matn). Ketma-ket bo'lishi shart. */
-export async function mixAnswer(member: any, attemptId: number, idx: number, value: any) {
-  const { data: at } = await admin.from('ka_attempts').select('id,status,qset,answers,current,started_at,test:ka_tests(kind,time_limit_min)').eq('id', attemptId).eq('member_id', member.id).maybeSingle();
+export async function mixAnswer(member: any, attemptId: number, idx: number, value: any, meta: any = {}) {
+  const { data: at } = await admin.from('ka_attempts').select('id,status,qset,answers,current,started_at,q_at,flags,test:ka_tests(kind,time_limit_min,q_sec_mcq,q_sec_text,guard)').eq('id', attemptId).eq('member_id', member.id).maybeSingle();
   if (!at || at.status !== 'in_progress' || (at.test as any)?.kind !== 'mix') return { ok: false, error: 'Urinish topilmadi' };
-  const dl = deadlineOf(at.test, at);
+  const t: any = at.test;
+  const dl = deadlineOf(t, at);
   if (dl && Date.now() > dl + 5000) return { ok: true, current: at.current, expired: true };
-  if (at.current !== idx) return { ok: true, current: at.current, stale: true };
+  if (at.current !== idx) return { ok: true, current: at.current, stale: true, ...qInfo(t, at) };
   const q = (at.qset as any[])[idx];
   if (!q) return { ok: false, error: 'Savol topilmadi' };
-  const v = q.t === 1 ? String(value ?? '').slice(0, 200) : Number.isInteger(value) && value >= 0 && value < (q.o?.length || 0) ? value : null;
+  let v = q.t === 1 ? String(value ?? '').slice(0, 200) : Number.isInteger(value) && value >= 0 && value < (q.o?.length || 0) ? value : null;
+  const f: any = { ...((at.flags as any) || {}) };
+  const elapsed = Date.now() - (at.q_at ? new Date(at.q_at).getTime() : Date.now());
+  const lim = qLimit(t, q);
+  let late = false;
+  if (lim && elapsed > lim * 1000 + GRACE) { v = null; late = true; f.late = [...(f.late || []), idx]; }
+  f.qi = idx + 1;
+  f.times = [...(f.times || [])]; f.times[idx] = Math.round(elapsed / 100) / 10;
+  if (q.t === 1 && typeof v === 'string' && v.trim().length >= 20) {
+    const len = v.trim().length, keys = Number(meta?.keys || 0);
+    if (keys < len * 0.4) f.insert = [...(f.insert || []), idx]; // matn yozilmasdan qo'yilgan
+    if (len / Math.max(1, elapsed / 1000) > 6) f.fast = [...(f.fast || []), idx]; // odam bunday tez yozmaydi
+  }
+  if (meta?.pastes) f.pastes = (f.pastes || 0) + Math.min(20, Number(meta.pastes) || 0);
   const answers = [...((at.answers as any[]) || [])];
   answers[idx] = v;
-  const { data: upd } = await admin.from('ka_attempts').update({ answers, current: idx + 1 }).eq('id', at.id).eq('current', idx).select('id');
+  const nowIso = new Date().toISOString();
+  const { data: upd } = await admin.from('ka_attempts').update({ answers, current: idx + 1, q_at: nowIso, flags: f, suspicious: suspicionOf(f) }).eq('id', at.id).eq('current', idx).select('id');
   if (!upd?.length) return { ok: true, current: at.current, stale: true };
-  return { ok: true, current: idx + 1 };
+  return { ok: true, current: idx + 1, late, ...qInfo(t, { ...at, current: idx + 1, q_at: nowIso }) };
+}
+
+/** 🛡 Himoya hodisalari: ilovadan chiqish, oynadan chalg'ish, nusxa/qo'yish, begona kengaytma. */
+export async function mixEvent(member: any, attemptId: number, kind: string, idx: number, ms = 0) {
+  const { data: at } = await admin.from('ka_attempts').select('id,status,qset,answers,current,q_at,flags,test:ka_tests(kind,q_sec_mcq,q_sec_text,guard)').eq('id', attemptId).eq('member_id', member.id).maybeSingle();
+  if (!at || at.status !== 'in_progress' || (at.test as any)?.kind !== 'mix') return { ok: false, error: 'Urinish topilmadi' };
+  const t: any = at.test;
+  const f: any = { ...((at.flags as any) || {}) };
+  // Qoidalarni o'qib bo'lgach 1-savol vaqti endi boshlanadi (bir marta)
+  if (kind === 'ready') {
+    if (f.ready || at.current !== 0) return { ok: true, current: at.current, ...qInfo(t, at) };
+    f.ready = true;
+    const q_at = new Date().toISOString();
+    await admin.from('ka_attempts').update({ flags: f, q_at }).eq('id', at.id).eq('current', 0);
+    return { ok: true, current: 0, ...qInfo(t, { ...at, q_at }) };
+  }
+  const key = ({ leave: 'leaves', blur: 'blurs', paste: 'pastes', copy: 'copies', dom: 'dom' } as any)[kind];
+  if (!key) return { ok: false, error: 'Noma’lum hodisa' };
+  if (kind === 'dom' && f.dom) return { ok: true, current: at.current }; // bir marta yetarli
+  f[key] = (f[key] || 0) + 1;
+  if (kind === 'leave' || kind === 'blur') f[key + '_ms'] = (f[key + '_ms'] || 0) + Math.min(3600000, Math.max(0, Number(ms) || 0));
+  const patch: any = { flags: f };
+  let penalized = false;
+  // 1-chiqish — ogohlantirish; 2-chiqishdan boshlab joriy savol xato hisoblanadi
+  if (kind === 'leave' && t.guard !== false && f.leaves >= 2 && idx === at.current && at.current < (at.qset as any[]).length) {
+    const answers = [...((at.answers as any[]) || [])];
+    answers[at.current] = null;
+    f.penal = [...(f.penal || []), at.current];
+    f.qi = at.current + 1;
+    Object.assign(patch, { answers, current: at.current + 1, q_at: new Date().toISOString() });
+    penalized = true;
+  }
+  patch.suspicious = suspicionOf(f);
+  const qry = admin.from('ka_attempts').update(patch).eq('id', at.id);
+  const { data: upd } = await (penalized ? qry.eq('current', at.current) : qry).select('id');
+  const cur = penalized && upd?.length ? at.current + 1 : at.current;
+  return { ok: true, leaves: f.leaves || 0, penalized: penalized && !!upd?.length, current: cur, ...qInfo(t, { ...at, current: cur, q_at: patch.q_at || at.q_at }) };
 }
 
 /** Testni yakunlash: ball, xatolar, reyting bonusi. */

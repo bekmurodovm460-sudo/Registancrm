@@ -320,7 +320,7 @@ window.memberCard = async id => {
   const m = S.cache.members.find(x => x.id === id);
   const [{ data: comps }, { data: atts }, { data: pays }, { data: gm }] = await Promise.all([
     sb.from('ka_completions').select('*').eq('member_id', id).order('id', { ascending: false }),
-    sb.from('ka_attempts').select('id,pct,passed,status,finished_at,test:ka_tests(title,kind)').eq('member_id', id).order('id', { ascending: false }).limit(20),
+    sb.from('ka_attempts').select('id,pct,passed,status,finished_at,suspicious,flags,test:ka_tests(title,kind)').eq('member_id', id).order('id', { ascending: false }).limit(20),
     is('admin', 'kassir') ? sb.from('ka_payments').select('*').eq('member_id', id).order('id', { ascending: false }) : { data: [] },
     sb.from('ka_group_members').select('group:ka_groups(name)').eq('member_id', id)
   ]);
@@ -333,7 +333,7 @@ window.memberCard = async id => {
         ${(comps || []).map(c => `<div class="flex items-center gap-2 py-1 border-b border-slate-100"><span class="flex-1">${c.kind === 'book' ? '📖' : '🏆'} ${esc(c.title)} <span class="text-xs text-slate-400">${esc(c.cert_no)}</span></span><b>+${c.points}</b>${is('admin', 'moderator') ? `<button class="btn btn-soft btn-sm" onclick="resendCert(${c.id})">↻</button>` : ''}</div>`).join('') || '<div class="text-slate-400">—</div>'}
       </div>
       <div><h4 class="font-black mb-1">📝 Testlar</h4>
-        ${(atts || []).map(a => `<div class="py-1 border-b border-slate-100">${esc(a.test?.title)} — ${a.status === 'done' ? `<b>${a.pct}%</b> ${a.test?.kind === 'book' ? (a.passed ? '✅' : '❌') : ''}` : '⏳ jarayonda'}</div>`).join('') || '<div class="text-slate-400">—</div>'}
+        ${(atts || []).map(a => `<div class="py-1 border-b border-slate-100">${esc(a.test?.title)} — ${a.status === 'done' ? `<b>${a.pct}%</b> ${a.test?.kind === 'book' ? (a.passed ? '✅' : '❌') : ''}` : '⏳ jarayonda'} ${guardBadge(a)}</div>`).join('') || '<div class="text-slate-400">—</div>'}
       </div>
     </div>
     ${is('admin', 'kassir') ? `<h4 class="font-black mt-4 mb-1 text-sm">💳 To‘lovlar</h4>${(pays || []).map(p => `<div class="text-sm py-1 border-b border-slate-100">${fmtDay(p.created_at)} · ${money(p.amount)} · ${p.days} kun · ${esc(p.status)}</div>`).join('') || '<div class="text-sm text-slate-400">—</div>'}
@@ -579,6 +579,37 @@ function parseBank(txt) {
 }
 const questionsToText = qs => (qs || []).map((q, i) => `${i + 1}. ${q.q}\n${q.o.map((o, j) => `${j === q.a ? '*' : ''}${LETTERS[j]}) ${o}`).join('\n')}`).join('\n\n');
 
+// 🛡 Test himoyasi: shubhali belgilar (avtomatik jazo emas — ustoz og'zaki tekshiradi)
+const GUARD_L = { leaves: ['📵', 'ilovadan chiqdi'], blurs: ['🪟', 'oynadan chalg‘idi'], pastes: ['📋', 'qo‘yishga urindi'], copies: ['✂️', 'nusxa olishga urindi'], dom: ['🧩', 'begona kengaytma sezildi'] };
+const guardList = f => {
+  f = f || {}; const out = [];
+  Object.entries(GUARD_L).forEach(([k, [i, l]]) => { if (f[k]) out.push(`${i} ${l}: <b>${f[k]}</b>${f[k + '_ms'] ? ` <span class="text-slate-400">(${Math.round(f[k + '_ms'] / 1000)} s)</span>` : ''}`); });
+  if (f.insert?.length) out.push(`⌨️ matn yozilmasdan paydo bo‘ldi: <b>${f.insert.map(x => x + 1).join(', ')}</b>-savol`);
+  if (f.fast?.length) out.push(`⚡ odamdan tez yozilgan: <b>${f.fast.map(x => x + 1).join(', ')}</b>-savol`);
+  if (f.penal?.length) out.push(`❌ chiqib ketgani uchun xato: <b>${f.penal.map(x => x + 1).join(', ')}</b>-savol`);
+  if (f.late?.length) out.push(`⏳ vaqtida javob bermadi: <b>${f.late.length}</b> ta savol`);
+  if (f.resumes) out.push(`🔁 testni qayta ochdi: <b>${f.resumes}</b>`);
+  return out;
+};
+const guardBadge = a => {
+  const n = a?.suspicious || 0;
+  if (!n && !guardList(a?.flags).length) return '';
+  const c = n >= 50 ? 'bg-rose-100 text-rose-700' : n >= 20 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600';
+  return `<button class="badge ${c}" title="Test himoyasi belgilari" onclick="event.stopPropagation();attemptGuard(${a.id})">🛡 ${n >= 50 ? 'shubhali' : n >= 20 ? 'diqqat' : 'belgi'} ${n}%</button>`;
+};
+window.attemptGuard = async id => {
+  const { data: a } = await sb.from('ka_attempts').select('id,pct,correct,total,qset,answers,suspicious,flags,duration_sec,member:ka_members(full_name),test:ka_tests(title,q_sec_mcq,q_sec_text)').eq('id', id).maybeSingle();
+  if (!a) return toast('Topilmadi', false);
+  const f = a.flags || {}, qs = a.qset || [], times = f.times || [];
+  const sus = new Set([...(f.insert || []), ...(f.fast || [])]);
+  modal(`<h2 class="font-serif text-2xl font-black">🛡 ${esc(a.member?.full_name || '')}</h2>
+    <div class="text-sm text-slate-500 mb-3">${esc(a.test?.title || '')} · ${a.correct ?? '—'}/${a.total} · ${a.pct ?? '—'}% · shubha darajasi <b>${a.suspicious || 0}%</b>${f.platform ? ` · 📱 ${esc(f.platform)}` : ''}</div>
+    <div class="card text-sm space-y-1">${guardList(f).map(x => `<div>${x}</div>`).join('') || '<div class="text-slate-400">Belgi yo‘q</div>'}</div>
+    <div class="text-xs rounded-xl bg-amber-50 text-amber-900 p-3 my-3">💡 Bu belgilar jazo emas — sabab bo‘lishi mumkin (qo‘ng‘iroq keldi, internet uzildi). Darsda shu o‘quvchidan 1–2 ta savolni <b>og‘zaki</b> so‘rang: haqiqatan bilsa — hammasi joyida.</div>
+    ${qs.length ? `<h4 class="font-black text-sm mb-1">Savollar bo‘yicha vaqt</h4><div class="max-h-80 overflow-auto"><table class="tbl text-xs"><thead><tr><th>#</th><th>Savol</th><th>Javob</th><th>Vaqt</th></tr></thead><tbody>
+      ${qs.map((q, i) => { const v = (a.answers || [])[i]; return `<tr class="${sus.has(i) || (f.penal || []).includes(i) ? 'bg-rose-50' : ''}"><td>${i + 1}</td><td>${esc(String(q.q).slice(0, 90))}</td><td>${v === null || v === undefined || v === '' ? '<span class="text-slate-400">—</span>' : q.t === 1 ? esc(String(v)) : esc(q.o?.[v] ?? '')}</td><td>${times[i] != null ? times[i] + ' s' : ''}</td></tr>`; }).join('')}</tbody></table></div>` : ''}`);
+};
+
 VIEWS.tests = async () => {
   const [{ data: tests }, { data: books }, { data: atts }] = await Promise.all([
     sb.from('ka_tests').select('*').in('kind', ['book', 'mix']).order('id', { ascending: false }),
@@ -635,6 +666,13 @@ window.editTest = async (id, bookId, kind = 'book') => {
       <label class="f sm:col-span-2 ${mix ? 'hidden' : ''}"><span id="t-qlab">${isBank(t) ? 'Savollar bazasi <span class="font-normal text-slate-400">— savol, keyingi qatorda <b>=</b> bilan javob</span>' : 'Savollar <span class="font-normal text-slate-400">— har savoldan keyin variantlar; to‘g‘ri javob oldiga <b>*</b> qo‘ying</span>'}</span>
         <textarea id="t-qs" rows="14" class="inp font-mono text-xs" placeholder="${isBank(t) ? '1. Sizif qayerini jarohatlab oldi?&#10;= Oyog‘ini' : '1. Asar muallifi kim?&#10;A) Oybek&#10;*B) Abdulla Qodiriy&#10;C) Cho‘lpon&#10;D) Hamza'}">${esc(isBank(t) ? bankToText(t.questions) : questionsToText(t.questions))}</textarea></label>
     </div>
+    <div class="mt-3 rounded-xl bg-sky-50 p-3 grid grid-cols-2 sm:grid-cols-3 gap-3 items-end text-sm">
+      <div class="col-span-2 sm:col-span-3 font-black text-sky-900">🛡 Halol test himoyasi <span class="font-normal text-xs text-sky-800">— AI va boshqalardan ko‘chirishni qiyinlashtiradi</span></div>
+      <label class="f">⏳ Variantli savolga (soniya)<input id="t-qm" type="number" min="0" max="600" class="inp" value="${t.q_sec_mcq ?? 30}"></label>
+      <label class="f">⏳ Yozma savolga (soniya)<input id="t-qt" type="number" min="0" max="900" class="inp" value="${t.q_sec_text ?? 90}"></label>
+      <label class="flex items-center gap-2 col-span-2 sm:col-span-1"><input type="checkbox" id="t-guard" ${t.guard !== false ? 'checked' : ''}> Ilovadan chiqish, nusxa, kengaytmani nazorat qilish</label>
+      <div class="col-span-2 sm:col-span-3 text-xs text-sky-800">0 — savolga vaqt cheklanmaydi. Botda savol xabarlarini nusxalash va forward qilish doim yopiq. Ilovada: savol matni rasm bo‘lib chiqadi, 1-chiqish ogohlantirish, keyingisida joriy savol xato bo‘ladi. Shubhali urinishlar natijalarda 🛡 belgisi bilan ko‘rinadi — darsda og‘zaki so‘rab tekshiring.</div>
+    </div>
     <div class="flex gap-4 mt-3 text-sm">
       <label class="flex items-center gap-2"><input type="checkbox" id="t-active" ${t.active ? 'checked' : ''}> Faol</label>
       <label class="flex items-center gap-2"><input type="checkbox" id="t-premium" ${t.premium ? 'checked' : ''}> 🔒 Pullik a’zolar uchun</label>
@@ -663,9 +701,10 @@ window.checkQs = () => {
   $('t-check').innerHTML = bad >= 0 ? `<span class="text-rose-600 font-bold">⚠️ ${bad + 1}-savolda kamida 2 variant va bitta * belgili to‘g‘ri javob bo‘lishi kerak.</span>` : `<span class="text-emerald-700 font-bold">✅ ${qs.length} ta savol to‘g‘ri.</span>`;
   return bad < 0 && qs.length ? qs : null;
 };
+const guardRow = () => ({ q_sec_mcq: Math.max(0, Number($('t-qm').value) || 0) || null, q_sec_text: Math.max(0, Number($('t-qt').value) || 0) || null, guard: $('t-guard').checked });
 window.saveTest = async (id, kind) => {
   if (kind === 'mix') {
-    const row = { title: $('t-title').value.trim(), active: $('t-active').checked, premium: $('t-premium').checked, pass_pct: Number($('t-pass').value) || 70,
+    const row = { ...guardRow(), title: $('t-title').value.trim(), active: $('t-active').checked, premium: $('t-premium').checked, pass_pct: Number($('t-pass').value) || 70,
       max_attempts: Math.min(20, Number($('t-max').value) || 20), time_limit_min: Number($('t-tlim').value) || null, draw_mcq: Math.max(0, Number($('t-dm').value) || 0), draw_text: Math.max(0, Number($('t-dt').value) || 0) };
     if (!row.title) return toast('Nomini kiriting', false);
     const { error } = await sb.from('ka_tests').update(row).eq('id', id);
@@ -677,7 +716,7 @@ window.saveTest = async (id, kind) => {
   if (!bankMode() && qs.some(q => q.o.length > 6)) return toast('Ko‘pi bilan 6 ta variant', false);
   const title = $('t-title').value.trim();
   if (!title) return toast('Nomini kiriting', false);
-  const row = { kind, title, questions: qs, active: $('t-active').checked, premium: $('t-premium').checked, book_id: Number($('t-book').value) || null };
+  const row = { ...guardRow(), kind, title, questions: qs, active: $('t-active').checked, premium: $('t-premium').checked, book_id: Number($('t-book').value) || null };
   if (kind === 'contest') {
     Object.assign(row, {
       description: $('t-desc').value.trim() || null, time_limit_min: Number($('t-time').value) || null, max_attempts: 1, pass_pct: 0,
@@ -1613,9 +1652,9 @@ VIEWS.contests = async () => {
 window.contestResults = async id => {
   const box = $(`cr-${id}`);
   if (box.innerHTML) { box.innerHTML = ''; return; }
-  const { data } = await sb.from('ka_attempts').select('correct,total,pct,duration_sec,status,member:ka_members(full_name,city)').eq('test_id', id).order('correct', { ascending: false }).order('duration_sec');
+  const { data } = await sb.from('ka_attempts').select('id,correct,total,pct,duration_sec,status,suspicious,flags,member:ka_members(full_name,city)').eq('test_id', id).order('correct', { ascending: false }).order('duration_sec');
   box.innerHTML = `<table class="tbl mt-3"><thead><tr><th>#</th><th>A’zo</th><th>To‘g‘ri</th><th>%</th><th>Vaqt</th></tr></thead><tbody>
-    ${(data || []).filter(a => a.status === 'done').map((a, i) => `<tr><td class="font-black">${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${esc(a.member?.full_name)} <span class="text-xs text-slate-400">${esc(a.member?.city || '')}</span></td><td>${a.correct}/${a.total}</td><td>${a.pct}%</td><td>${a.duration_sec ? `${Math.floor(a.duration_sec / 60)}:${String(a.duration_sec % 60).padStart(2, '0')}` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="text-slate-400">Hali qatnashchi yo‘q</td></tr>'}
+    ${(data || []).filter(a => a.status === 'done').map((a, i) => `<tr><td class="font-black">${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${esc(a.member?.full_name)} <span class="text-xs text-slate-400">${esc(a.member?.city || '')}</span> ${guardBadge(a)}</td><td>${a.correct}/${a.total}</td><td>${a.pct}%</td><td>${a.duration_sec ? `${Math.floor(a.duration_sec / 60)}:${String(a.duration_sec % 60).padStart(2, '0')}` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="text-slate-400">Hali qatnashchi yo‘q</td></tr>'}
   </tbody></table>`;
 };
 window.publishContest = async (id, again) => {

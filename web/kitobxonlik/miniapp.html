@@ -223,6 +223,15 @@
     .qz-o em { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--soft); color: #7c3aed; font: 800 12px Inter, sans-serif; font-style: normal; }
     .qz-hint { font-size: 12.5px; color: var(--hint); margin: -6px 0 10px; }
     .qz-in { width: 100%; min-height: 86px; resize: none; border: 1.5px solid var(--line); background: var(--bg2); color: var(--text); border-radius: 16px; padding: 12px 14px; font: 16px Inter, sans-serif; }
+    .qg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } .qg textarea { -webkit-user-select: text; user-select: text; }
+    .qz-q canvas, .qo-c canvas { display: block; pointer-events: none; } .qo-c { flex: 1; min-width: 0; }
+    .qz-qt { position: relative; height: 22px; border-radius: 99px; background: var(--soft); overflow: hidden; margin-bottom: 12px; }
+    .qz-qt i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; transition: width .25s linear, background .3s; }
+    .qz-qt span { position: relative; display: block; text-align: center; font: 800 12px/22px Inter, sans-serif; color: var(--text); }
+    .qg-rules { text-align: center; padding: 6px 2px; } .qg-rules h3 { font: 900 22px 'Playfair Display', serif; margin: 4px 0 12px; }
+    .qg-r { display: flex; gap: 10px; text-align: left; background: var(--bg2); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; font-size: 14px; line-height: 1.4; box-shadow: var(--shadow); } .qg-r > b { font-size: 20px; }
+    .qg-warn { position: fixed; inset: 0; z-index: 200; background: rgba(15,10,30,.6); display: grid; place-items: center; padding: 20px; }
+    .qg-warn .box { background: var(--bg); color: var(--text); border-radius: 22px; padding: 22px 18px; text-align: center; max-width: 340px; } .qg-warn p { font-size: 14px; color: var(--hint); margin: 8px 0 14px; }
     .qz-res { text-align: center; padding: 10px 0 6px; }
     .qz-ring { width: 132px; height: 132px; border-radius: 50%; margin: 6px auto 12px; display: grid; place-items: center; background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--soft) 0); }
     .qz-ring span { width: 106px; height: 106px; border-radius: 50%; background: var(--bg); display: grid; place-items: center; font: 900 30px 'Playfair Display', serif; }
@@ -1079,48 +1088,158 @@
     haptic('medium'); openOvl('quiz');
     const body = document.getElementById('qz-body');
     body.innerHTML = '<div class="rd-msg">⏳ Savollar tayyorlanmoqda…</div>';
-    const r = await api('mix_start', { testId: id });
+    const r = await api('mix_start', { testId: id, platform: tgApp?.platform || 'unknown' });
     if (!r.ok) { body.innerHTML = `<div class="rd-msg">⚠️ ${esc(r.error)}</div>`; return; }
-    Q = { id, at: r.attemptId, qs: r.questions, cur: r.current, title: r.title, busy: false, end: r.deadline ? Date.now() + (r.deadline - r.now) : null };
+    Q = { id, at: r.attemptId, q: r.q, n: r.n, cur: r.current, title: r.title, busy: false, guard: r.guard, leaves: r.leaves || 0,
+      end: r.deadline ? Date.now() + (r.deadline - r.now) : null };
+    qzSetQ(r);
     document.getElementById('qz-title').textContent = '🎲 ' + r.title;
-    if (Q.cur >= Q.qs.length || (Q.end && Date.now() >= Q.end)) return qzFinish();
-    qzRender(); qzTick();
-    if (Q.end) Q.timer = setInterval(qzTick, 1000);
+    if (Q.cur >= Q.n || (Q.end && Date.now() >= Q.end)) return qzFinish();
+    if (Q.guard) qgOn();
+    if (Q.guard && !Q.leaves && !r.current) qzRules(); else qzRender();
+    Q.timer = setInterval(qzTick, 250);
   }
+  // Serverdan kelgan joriy savol va unga qolgan vaqt
+  function qzSetQ(r) { if (r.q !== undefined) Q.q = r.q; Q.qsec = r.qsec || null; Q.qEnd = r.qLeft != null ? Date.now() + r.qLeft : null; Q.keys = 0; Q.pastes = 0; }
+  function qzRules() {
+    document.getElementById('qz-body').innerHTML = `<div class="qg-rules fade"><div style="font-size:54px">🛡</div><h3>Halol test qoidalari</h3>
+      <div class="qg-r"><b>⏳</b><span>Har bir savolga vaqt beriladi: variantli — <b>${Q.qsec && Q.q?.t !== 1 ? Q.qsec : 30} soniya</b>, yozma — ko‘proq. Vaqt tugasa savol o‘tib ketadi.</span></div>
+      <div class="qg-r"><b>📵</b><span>Test paytida ilovadan chiqmang. 1-marta — ogohlantirish, keyingi har chiqishda <b>joriy savol xato</b> hisoblanadi.</span></div>
+      <div class="qg-r"><b>✍️</b><span>Javobni o‘zingiz yozing — nusxa olish va qo‘yish o‘chirilgan.</span></div>
+      <div class="qg-r"><b>🤖</b><span>AI yordamchilar va kengaytmalar ishlatilsa, ustozga ko‘rinadi va darsda og‘zaki so‘raladi.</span></div>
+      <div class="muted" style="margin:10px 0 14px">Bilim — o‘zingizniki. Xato qilish uyat emas, aldash — uyat. 💪</div>
+      <button class="btn" style="width:100%" onclick="qzGo()">✅ Tushundim, boshlash</button></div>`;
+  }
+  async function qzGo() { const r = await qgEvent('ready'); if (r) qzSetQ(r); qzRender(); }
   const LT = ['A', 'B', 'C', 'D', 'E', 'F'];
-  // ⏱ Qolgan vaqt (tepada); tugasa test avtomatik yakunlanadi
+  // ⏱ Umumiy vaqt (tepada) + ⏳ savol vaqti (pastda); tugasa avtomatik o'tadi
   function qzTick() {
-    if (!Q) return;
-    const n = Q.qs.length, el = document.getElementById('qz-n');
-    if (!Q.end) { el.textContent = `${Math.min(Q.cur + 1, n)}/${n}`; return; }
-    const ms = Math.max(0, Q.end - Date.now()), m = Math.floor(ms / 60000), sec = Math.floor(ms / 1000) % 60;
-    el.innerHTML = `${Math.min(Q.cur + 1, n)}/${n} · <span style="color:${ms < 60000 ? '#e11d48' : 'inherit'}">⏱ ${m}:${String(sec).padStart(2, '0')}</span>`;
-    if (ms <= 0 && !Q.done) { toast('⏱ Vaqt tugadi!'); qzFinish(); }
+    if (!Q || Q.done) return;
+    const n = Q.n, el = document.getElementById('qz-n');
+    let h = `${Math.min(Q.cur + 1, n)}/${n}`;
+    if (Q.end) {
+      const ms = Math.max(0, Q.end - Date.now()), m = Math.floor(ms / 60000), sec = Math.floor(ms / 1000) % 60;
+      h += ` · <span style="color:${ms < 60000 ? '#e11d48' : 'inherit'}">⏱ ${m}:${String(sec).padStart(2, '0')}</span>`;
+      if (ms <= 0) { toast('⏱ Vaqt tugadi!'); return qzFinish(); }
+    }
+    el.innerHTML = h;
+    const qb = document.getElementById('qz-qt');
+    if (qb && Q.qEnd) {
+      const left = Math.max(0, Q.qEnd - Date.now()), frac = Q.qsec ? left / (Q.qsec * 1000) : 1;
+      qb.querySelector('i').style.width = (frac * 100) + '%';
+      qb.querySelector('i').style.background = frac < .25 ? '#e11d48' : frac < .5 ? '#f59e0b' : '#10b981';
+      qb.querySelector('span').textContent = `⏳ ${Math.ceil(left / 1000)} s`;
+      if (left <= 0 && !Q.busy && !Q.sentLate) { Q.sentLate = true; toast('⏳ Bu savolga vaqt tugadi'); qzSend(Q.q?.t === 1 ? (document.getElementById('qz-in')?.value || '') : null); }
+    }
+  }
+  // 🖼 Savol matni rasm (canvas) bo'lib chiziladi — brauzer kengaytmalari va AI'lar sahifadan o'qiy olmaydi
+  function qzCanvas(text, font, color, maxW) {
+    const c = document.createElement('canvas'), x = c.getContext('2d'), dpr = Math.min(3, window.devicePixelRatio || 1);
+    x.font = font;
+    const lines = [], lh = parseInt(font.match(/(\d+)px/)[1], 10) * 1.4;
+    String(text).split('\n').forEach(par => {
+      let line = '';
+      par.split(' ').forEach(w => {
+        const t = line ? line + ' ' + w : w;
+        if (x.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t;
+      });
+      lines.push(line);
+    });
+    c.width = Math.ceil(maxW * dpr); c.height = Math.ceil(lines.length * lh * dpr + 4 * dpr);
+    c.style.width = maxW + 'px'; c.style.height = (c.height / dpr) + 'px';
+    x.scale(dpr, dpr); x.font = font; x.fillStyle = color; x.textBaseline = 'top';
+    lines.forEach((l, i) => x.fillText(l, 0, i * lh + 2));
+    c.setAttribute('aria-hidden', 'true');
+    return c;
   }
   function qzRender() {
-    const q = Q.qs[Q.cur], n = Q.qs.length;
+    const q = Q.q, n = Q.n; Q.sentLate = false;
+    if (!q) return qzFinish();
     qzTick();
     document.getElementById('qz-bar').style.width = (Q.cur / n * 100) + '%';
     const body = document.getElementById('qz-body');
-    body.innerHTML = `<div class="fade">${q.b ? `<div class="qz-book">📖 ${esc(q.b)}</div>` : ''}<div class="qz-q">${esc(q.q)}</div>
+    body.innerHTML = `<div class="fade qg">${Q.qEnd ? '<div class="qz-qt" id="qz-qt"><i></i><span></span></div>' : ''}${q.b ? `<div class="qz-book">📖 ${esc(q.b)}</div>` : ''}<div class="qz-q" id="qz-qq"></div>
       ${q.t === 1 ? `<div class="qz-hint">✍️ Javobni o‘zingiz yozing — bir necha so‘z yetarli</div>
-        <textarea id="qz-in" class="qz-in" maxlength="200" placeholder="Javobingiz…"></textarea>
+        <textarea id="qz-in" class="qz-in" maxlength="200" placeholder="Javobingiz…" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
         <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" style="flex:1" onclick="qzSend(document.getElementById('qz-in').value)">Javob berish ➤</button><button class="btn soft" onclick="qzSend('')">⏭ Bilmayman</button></div>`
-      : q.o.map((o, i) => `<button class="qz-o" onclick="qzPick(this,${i})"><em>${LT[i]}</em><span>${esc(o)}</span></button>`).join('')}</div>`;
+      : q.o.map((o, i) => `<button class="qz-o" onclick="qzPick(this,${i})"><em>${LT[i]}</em><span class="qo-c" data-i="${i}"></span></button>`).join('')}</div>`;
+    const cs = getComputedStyle(document.body), color = cs.getPropertyValue('--text').trim() || '#111';
+    const qq = document.getElementById('qz-qq'), W = Math.max(200, qq.clientWidth || body.clientWidth - 32);
+    if (Q.guard) {
+      qq.appendChild(qzCanvas(q.q, "700 19px 'Playfair Display', serif", color, W));
+      if (q.t !== 1) body.querySelectorAll('.qo-c').forEach(sp => { const w = Math.max(120, sp.clientWidth || W - 60); sp.appendChild(qzCanvas(q.o[+sp.dataset.i], "600 15px Inter, sans-serif", color, w)); });
+    } else {
+      qq.textContent = q.q;
+      if (q.t !== 1) body.querySelectorAll('.qo-c').forEach(sp => { sp.textContent = q.o[+sp.dataset.i]; });
+    }
     body.scrollTop = 0;
-    if (q.t === 1) setTimeout(() => document.getElementById('qz-in')?.focus(), 250);
+    const ta = document.getElementById('qz-in');
+    if (ta) {
+      ta.addEventListener('input', e => { if (!/insertFromPaste|insertFromDrop/.test(e.inputType || '')) Q.keys++; });
+      if (Q.guard) ['paste', 'drop'].forEach(ev => ta.addEventListener(ev, e => { e.preventDefault(); Q.pastes++; qgEvent('paste'); toast('🚫 Qo‘yish o‘chirilgan — o‘zingiz yozing'); }));
+      setTimeout(() => ta.focus(), 250);
+    }
   }
   function qzPick(el, i) { if (Q.busy) return; el.classList.add('sel'); haptic(); setTimeout(() => qzSend(i), 180); }
   async function qzSend(v) {
-    if (!Q || Q.busy) return; Q.busy = true;
-    if (typeof v === 'string' && v.trim() === '' && Q.qs[Q.cur].t === 1) v = '';
-    const r = await api('mix_answer', { attemptId: Q.at, idx: Q.cur, value: v });
+    if (!Q || Q.busy || Q.done) return; Q.busy = true;
+    if (typeof v === 'string' && v.trim() === '' && Q.q?.t === 1) v = '';
+    const r = await api('mix_answer', { attemptId: Q.at, idx: Q.cur, value: v, meta: { keys: Q.keys, pastes: Q.pastes } });
     Q.busy = false;
     if (!r.ok) return toast('⚠️ ' + (r.error || 'Xatolik'));
     if (r.expired) return qzFinish();
-    Q.cur = r.current;
-    if (Q.cur >= Q.qs.length) return qzFinish();
+    if (r.late) toast('⏳ Vaqt tugagan — javob hisobga olinmadi');
+    Q.cur = r.current; qzSetQ(r);
+    if (Q.cur >= Q.n) return qzFinish();
     qzRender();
+  }
+  // 🛡 Himoya: ilovadan chiqish, oynadan chalg'ish, nusxa olish, begona kengaytma
+  const QG = { on: false };
+  async function qgEvent(kind, ms = 0) {
+    if (!Q || Q.done) return null;
+    const r = await api('mix_event', { attemptId: Q.at, kind, idx: Q.cur, ms });
+    return r && r.ok ? r : null;
+  }
+  async function qgBack(ms) {
+    if (!Q || Q.done || ms < 1500) return;
+    const r = await qgEvent('leave', ms);
+    if (!r) return;
+    Q.leaves = r.leaves;
+    if (r.penalized) { Q.cur = r.current; qzSetQ(r); }
+    qgWarn(r.leaves, r.penalized);
+    if (Q.cur >= Q.n) return qzFinish();
+    if (r.penalized) qzRender();
+  }
+  function qgWarn(n, pen) {
+    haptic('heavy');
+    const d = document.createElement('div'); d.className = 'qg-warn';
+    d.innerHTML = `<div class="box"><div style="font-size:46px">${pen ? '❌' : '⚠️'}</div><b>${pen ? 'Savol xato hisoblandi' : 'Ilovadan chiqdingiz!'}</b>
+      <p>${pen ? `Test paytida ${n}-marta ilovadan chiqdingiz. Joriy savol o‘tkazib yuborildi.` : 'Bu birinchi ogohlantirish. Keyingi har chiqishda joriy savol <b>xato</b> hisoblanadi.'}</p>
+      <button class="btn" onclick="this.closest('.qg-warn').remove()">Tushundim</button></div>`;
+    document.body.appendChild(d);
+  }
+  function qgOn() {
+    if (QG.on) return; QG.on = true;
+    document.addEventListener('visibilitychange', () => {
+      if (!Q || Q.done || !Q.guard) return;
+      if (document.hidden) QG.hid = Date.now(); else if (QG.hid) { const ms = Date.now() - QG.hid; QG.hid = 0; qgBack(ms); }
+    });
+    try { tgApp?.onEvent?.('deactivated', () => { if (Q && !Q.done && Q.guard && !QG.hid) QG.hid = Date.now(); }); tgApp?.onEvent?.('activated', () => { if (QG.hid) { const ms = Date.now() - QG.hid; QG.hid = 0; qgBack(ms); } }); } catch (e) { /* */ }
+    window.addEventListener('blur', () => { if (Q && !Q.done && Q.guard && !document.hidden) QG.blur = Date.now(); });
+    window.addEventListener('focus', () => { if (QG.blur) { const ms = Date.now() - QG.blur; QG.blur = 0; if (ms >= 1500 && !QG.hid) qgEvent('blur', ms); } });
+    const inQuiz = e => Q && !Q.done && Q.guard && document.getElementById('quiz').contains(e.target);
+    ['copy', 'cut'].forEach(ev => document.addEventListener(ev, e => { if (inQuiz(e)) { e.preventDefault(); qgEvent('copy'); } }));
+    document.addEventListener('contextmenu', e => { if (inQuiz(e)) e.preventDefault(); });
+    // 🧩 Begona kengaytma: sahifaga biz qo'shmagan element qo'shilsa
+    const OK = el => el.nodeType !== 1 || /^(SCRIPT|STYLE|LINK)$/.test(el.tagName) || el.classList?.contains('ktoast') || el.classList?.contains('qg-warn') || el.id;
+    new MutationObserver(ms => {
+      if (!Q || Q.done || !Q.guard) return;
+      for (const m of ms) for (const el of m.addedNodes) if (!OK(el) || (el.nodeType === 1 && el.tagName.includes('-'))) { qgEvent('dom'); return; }
+    }).observe(document.documentElement, { childList: true });
+    new MutationObserver(ms => {
+      if (!Q || Q.done || !Q.guard) return;
+      for (const m of ms) for (const el of m.addedNodes) if (el.nodeType === 1 && (el.tagName.includes('-') || (!OK(el) && el.parentNode === document.body))) { qgEvent('dom'); return; }
+    }).observe(document.body, { childList: true });
   }
   async function qzFinish() {
     if (!Q || Q.done) return; Q.done = true; clearInterval(Q.timer);
@@ -1141,7 +1260,7 @@
         <div class="no">❌ ${m.given ? esc(m.given) : '<i>javob berilmagan</i>'}</div><div class="ok">✅ ${esc(m.right)}</div></div>`).join('') : '<div class="card" style="text-align:center;margin-top:14px">🌟 Barcha javoblar to‘g‘ri!</div>'}`;
     body.scrollTop = 0;
   }
-  function closeQuiz() { if (Q) clearInterval(Q.timer); hideOvl('quiz'); Q = null; if (tab === 'home') { const el = document.getElementById('mix-slot'); if (el) el.innerHTML = mixCard(); } }
+  function closeQuiz() { if (Q) { clearInterval(Q.timer); Q.done = true; } hideOvl('quiz'); Q = null; if (tab === 'home') { const el = document.getElementById('mix-slot'); if (el) el.innerHTML = mixCard(); } }
 
   function backAny() { if (document.getElementById('sess').classList.contains('on')) return closeSess(); if (document.getElementById('jr').classList.contains('on')) return closeJr(); if (document.getElementById('jrl').classList.contains('on')) return hideOvl('jrl'); if (document.getElementById('quiz').classList.contains('on')) return closeQuiz(); if (document.getElementById('player').classList.contains('on')) return closePlayer(); if (document.getElementById('reader').classList.contains('on')) return closeReader(); if (document.getElementById('sheet').classList.contains('on')) return closeSheet(); if (tab === 'org' && !chat) { tab = 'home'; render(); return; } closeChat(); }
 

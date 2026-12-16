@@ -285,6 +285,10 @@ async function startMix(chatId: number, member: any, testId: number) {
   if (!t) return void send(chatId, 'Test topilmadi.');
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
   if (t.premium && !(isPaid(member, ms) || await orgPremium(member))) return membershipBlock(chatId);
+  if (t.guard !== false) {
+    const app = await getSetting<string>('miniAppUrl', '');
+    if (app) return void send(chatId, `🛡 <b>${esc(t.title)}</b> himoyalangan test — u ilova ichida ishlanadi.\n\n⏱ Har bir savolga vaqt beriladi, ilovadan chiqib ketish hisobga olinadi. Halol ishlang — bilim o‘zingizniki! 💪`, { reply_markup: { inline_keyboard: [[{ text: '🎲 Ilovada boshlash', web_app: { url: app } }]] } });
+  }
   const { data: atts } = await admin.from('ka_attempts').select('id,status,qset').eq('test_id', t.id).eq('member_id', member.id).order('id', { ascending: false });
   const open = (atts || []).find(a => a.status === 'in_progress');
   if (open) return sendQuestion(chatId, open.id);
@@ -329,9 +333,15 @@ const timeLeft = (t: any, at: any) => {
   return ` · ⏱ ${m}:${String(sec).padStart(2, '0')} qoldi`;
 };
 
+// 🛡 Har bir savolga vaqt (q_sec_mcq / q_sec_text); q_at — savol berilgan vaqt
+const qLimitSec = (t: any, q: any) => (q?.t === 1 ? t?.q_sec_text : t?.q_sec_mcq) || 0;
+const qLate = (t: any, at: any, q: any) => { const l = qLimitSec(t, q); return !!(l && at.q_at && Date.now() > new Date(at.q_at).getTime() + l * 1000 + 4000); };
+
 function questionText(t: any, at: any, q: any, idx: number, n = (t.questions as any[]).length) {
   let timer = '';
   timer = timeLeft(t, at);
+  const ql = qLimitSec(t, q);
+  if (ql) timer += ` · ⏳ bu savolga <b>${ql} soniya</b>`;
   return `${t.kind === 'contest' ? '🏆' : t.kind === 'mix' ? '🎲' : '📝'} <b>${esc(t.title)}</b>\nSavol <b>${idx + 1}/${n}</b>${timer}${q.b ? `\n📖 <i>${esc(q.b)}</i>` : ''}\n\n<b>${esc(q.q)}</b>\n\n` +
     (q.t === 1 ? '✍️ <i>Javobni yozib yuboring</i> (bir necha so‘z yetarli)' : (q.o as string[]).map((o, i) => `${LETTERS[i]}) ${esc(o)}`).join('\n'));
 }
@@ -344,11 +354,17 @@ async function sendQuestion(chatId: number, attemptId: number, messageId?: numbe
   if (at.current >= qs.length) return finishAttempt(chatId, at, messageId);
   if (Date.now() > attemptDeadline(t, at)) return finishAttempt(chatId, at, messageId, true);
   const q = qs[at.current];
+  if (!at.q_at || Number((at.flags as any)?.qi ?? -1) !== at.current) {
+    const nowIso = new Date().toISOString();
+    await admin.from('ka_attempts').update({ q_at: nowIso, flags: { ...((at.flags as any) || {}), qi: at.current } }).eq('id', at.id);
+    at.q_at = nowIso;
+  }
+  const PROTECT = { protect_content: true }; // nusxalash va forward qilish yopiq
   if (q.t === 1) {
     // ✍️ Yozma savol: keyingi matnli xabar shu savolga javob hisoblanadi
     if (messageId) await tg('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
     await setSession(chatId, 'test_text', { attemptId: at.id, idx: at.current });
-    return void send(chatId, questionText(t, at, q, at.current, qs.length), { reply_markup: { inline_keyboard: [[{ text: '⏭ Bilmayman — keyingisi', callback_data: `ts:${at.id}:${at.current}` }]] } });
+    return void send(chatId, questionText(t, at, q, at.current, qs.length), { ...PROTECT, reply_markup: { inline_keyboard: [[{ text: '⏭ Bilmayman — keyingisi', callback_data: `ts:${at.id}:${at.current}` }]] } });
   }
   const buttons = (q.o as string[]).map((_, i) => ({ text: LETTERS[i], callback_data: `an:${at.id}:${at.current}:${i}` }));
   const markup = { inline_keyboard: [buttons] };
@@ -357,7 +373,7 @@ async function sendQuestion(chatId: number, attemptId: number, messageId?: numbe
     const r = await tg('editMessageText', { chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML', reply_markup: markup });
     if (r.ok) return;
   }
-  await send(chatId, text, { reply_markup: markup });
+  await send(chatId, text, { ...PROTECT, reply_markup: markup });
 }
 
 async function onAnswer(chatId: number, member: any, attemptId: number, qIdx: number, opt: number, messageId: number) {
@@ -370,8 +386,11 @@ async function onAnswer(chatId: number, member: any, attemptId: number, qIdx: nu
   if (Date.now() > Math.min(deadline, closes + 60000)) return finishAttempt(chatId, at, messageId, true);
   if (attemptQs(at)[qIdx]?.t === 1) return;
   const answers = [...(at.answers as number[])];
-  answers[qIdx] = opt;
-  const { data: upd } = await admin.from('ka_attempts').update({ answers, current: qIdx + 1 })
+  const late = qLate(t, at, attemptQs(at)[qIdx]);
+  answers[qIdx] = late ? (null as any) : opt;
+  const lateFlags = late ? { flags: { ...((at.flags as any) || {}), late: [...((at.flags as any)?.late || []), qIdx] } } : {};
+  if (late) await send(chatId, '⏳ Bu savolga vaqt tugagan edi — javob hisobga olinmadi.');
+  const { data: upd } = await admin.from('ka_attempts').update({ answers, current: qIdx + 1, ...lateFlags })
     .eq('id', at.id).eq('current', qIdx).select('id');
   if (!upd?.length) return;
   await sendQuestion(chatId, at.id, messageId);
@@ -384,8 +403,11 @@ async function onTextAnswer(chatId: number, member: any, attemptId: number, qIdx
   if (attemptQs(at)[qIdx]?.t !== 1) return;
   if (Date.now() > attemptDeadline(at.test, at)) { await setSession(chatId, null); return finishAttempt(chatId, at, messageId, true); }
   const answers = [...((at.answers as any[]) || [])];
-  answers[qIdx] = String(text || '').slice(0, 200);
-  const { data: upd } = await admin.from('ka_attempts').update({ answers, current: qIdx + 1 }).eq('id', at.id).eq('current', qIdx).select('id');
+  const late = qLate(at.test, at, attemptQs(at)[qIdx]);
+  answers[qIdx] = late ? '' : String(text || '').slice(0, 200);
+  if (late) await send(chatId, '⏳ Bu savolga vaqt tugagan edi — javob hisobga olinmadi.');
+  const lateFlags = late ? { flags: { ...((at.flags as any) || {}), late: [...((at.flags as any)?.late || []), qIdx] } } : {};
+  const { data: upd } = await admin.from('ka_attempts').update({ answers, current: qIdx + 1, ...lateFlags }).eq('id', at.id).eq('current', qIdx).select('id');
   if (!upd?.length) return;
   await setSession(chatId, null);
   if (messageId) await tg('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
