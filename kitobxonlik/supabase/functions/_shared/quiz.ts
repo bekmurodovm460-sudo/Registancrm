@@ -5,14 +5,15 @@
 // N ta 4 variantli va M ta yozma savol tanlanadi va ka_attempts.qset ga yoziladi.
 // =========================================================
 
-export type BankItem = { q: string; ans: string; w?: boolean };
-export type Drawn = { q: string; o: string[]; a: number } | { q: string; t: 1; ans: string };
+export type BankItem = { q: string; ans: string; w?: boolean; b?: string };
+export type Drawn = { q: string; o: string[]; a: number; b?: string } | { q: string; t: 1; ans: string; b?: string };
 
-export const isBankTest = (t: any) => !!(t?.draw_mcq || t?.draw_text);
+export const isBankTest = (t: any) => t?.kind === 'mix' || !!(t?.draw_mcq || t?.draw_text);
 
 /** Testdagi savollar soni (baza testida — bitta urinishdagi savollar). */
 export function testSize(t: any): number {
   const qs = (t?.questions as any[]) || [];
+  if (t?.kind === 'mix') return (t.draw_mcq || 0) + (t.draw_text || 0);
   if (!isBankTest(t)) return qs.length;
   const w = qs.filter(x => x?.w).length;
   const nt = Math.min(t.draw_text || 0, w);
@@ -142,17 +143,52 @@ function distractors(item: BankItem, pool: BankItem[]): string[] {
 
 const clip = (s: string, n = 300) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
-/** Bitta urinish uchun savollarni tanlash: avval 4 variantli, keyin yozma. */
-export function drawAttempt(t: any): Drawn[] {
-  const bank = ((t.questions as BankItem[]) || []).filter(x => x?.q && x?.ans);
-  const written = shuffle(bank.filter(x => x.w)).slice(0, t.draw_text || 0);
+/** Savolning kaliti (avval berilganini aniqlash uchun). */
+export const qKey = (q: string) => norm(q);
+
+/** Kitobxon oldingi urinishlarda ko'rgan savollar. */
+export function seenKeys(attempts: any[]): Set<string> {
+  const s = new Set<string>();
+  (attempts || []).forEach(a => ((a?.qset as any[]) || []).forEach(q => q?.q && s.add(qKey(q.q))));
+  return s;
+}
+
+/**
+ * Bitta urinish uchun savollarni tanlash: avval 4 variantli, keyin yozma.
+ * `seen` — kitobxonga avval berilgan savollar: ular qayta berilmaydi
+ * (baza tugagandagina eskilaridan to'ldiriladi).
+ */
+export function drawAttempt(t: any, seen: Set<string> = new Set(), bankIn?: BankItem[]): Drawn[] {
+  const bank = (bankIn || (t.questions as BankItem[]) || []).filter(x => x?.q && x?.ans && x.ans.length <= 400);
+  const fresh = (x: BankItem) => !seen.has(qKey(x.q));
+  // Avval yangi savollar, ular yetmasa — ko'rilganlardan
+  const pick = (list: BankItem[], n: number) => [...shuffle(list.filter(fresh)), ...shuffle(list.filter(x => !fresh(x)))].slice(0, n);
+  const written = pick(bank.filter(x => x.w), t.draw_text || 0);
   const used = new Set(written);
-  const mcq = shuffle(bank.filter(x => !used.has(x))).slice(0, t.draw_mcq || 0);
-  const out: Drawn[] = mcq.map(x => {
-    const opts = shuffle([x.ans, ...distractors(x, bank)]).map(o => clip(o));
-    return { q: x.q, o: opts, a: opts.indexOf(clip(x.ans)) };
+  const mcq = pick(bank.filter(x => !used.has(x)), t.draw_mcq || 0);
+  // Aralash testda noto'g'ri variantlar o'sha kitobning o'zidan olinadi
+  const byBook = new Map<string, BankItem[]>();
+  bank.forEach(x => { const k = x.b || ''; if (!byBook.has(k)) byBook.set(k, []); byBook.get(k)!.push(x); });
+  const out: Drawn[] = shuffle(mcq).map(x => {
+    const opts = shuffle([x.ans, ...distractors(x, byBook.get(x.b || '') || bank)]).map(o => clip(o));
+    return { q: x.q, o: opts, a: opts.indexOf(clip(x.ans)), ...(x.b ? { b: x.b } : {}) };
   });
-  written.forEach(x => out.push({ q: x.q, t: 1, ans: x.ans }));
+  shuffle(written).forEach(x => out.push({ q: x.q, t: 1, ans: x.ans, ...(x.b ? { b: x.b } : {}) }));
+  return out;
+}
+
+/** Xato javoblar ro'yxati (test yakunida ko'rsatish uchun). */
+export function mistakes(qs: any[], answers: any[]) {
+  const out: { n: number; q: string; b?: string; given: string; right: string }[] = [];
+  qs.forEach((q, i) => {
+    const a = answers[i];
+    if (q?.t === 1) {
+      if (typeof a === 'string' && a && checkText(q.ans, a)) return;
+      out.push({ n: i + 1, q: q.q, b: q.b, given: typeof a === 'string' ? a : '', right: q.ans });
+    } else if (a !== q?.a) {
+      out.push({ n: i + 1, q: q.q, b: q.b, given: typeof a === 'number' ? q.o?.[a] ?? '' : '', right: q.o?.[q.a] ?? '' });
+    }
+  });
   return out;
 }
 

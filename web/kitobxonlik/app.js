@@ -563,7 +563,7 @@ function parseQuestions(text) {
   const bad = qs.findIndex(q => q.o.length < 2 || q.a < 0);
   return { qs, bad };
 }
-const isBank = t => !!(t?.draw_mcq || t?.draw_text);
+const isBank = t => t?.kind === 'mix' || !!(t?.draw_mcq || t?.draw_text);
 const bankToText = qs => (qs || []).map((q, i) => `${i + 1}. ${q.q}\n= ${q.ans}`).join('\n\n');
 function parseBank(txt) {
   const qs = []; let cur = null;
@@ -581,7 +581,7 @@ const questionsToText = qs => (qs || []).map((q, i) => `${i + 1}. ${q.q}\n${q.o.
 
 VIEWS.tests = async () => {
   const [{ data: tests }, { data: books }, { data: atts }] = await Promise.all([
-    sb.from('ka_tests').select('*').eq('kind', 'book').order('id', { ascending: false }),
+    sb.from('ka_tests').select('*').in('kind', ['book', 'mix']).order('id', { ascending: false }),
     sb.from('ka_books').select('id,title').order('title'),
     sb.from('ka_attempts').select('test_id,passed,status')
   ]);
@@ -594,7 +594,7 @@ VIEWS.tests = async () => {
   $('view').innerHTML = page('Kitob testlari', 'Kitobni o‘qigan a’zo botda test topshiradi; o‘tsa — audio taqriz yuboradi.', '<button class="btn btn-gold" onclick="editTest()">＋ Test qo‘shish</button>') + `
     <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>Test</th><th>Kitob</th><th>Savollar</th><th>O‘tish</th><th>Urinish</th><th>Topshirgan / o‘tgan</th><th>Holat</th><th></th></tr></thead><tbody>
     ${S.cache.tests.map(t => `<tr>
-      <td class="font-bold">${esc(t.title)}</td><td>${esc(bname(t.book_id))}</td><td>${isBank(t) ? `<b>${t.draw_mcq || 0}🔘 + ${t.draw_text || 0}✍️</b><div class="text-xs text-slate-500">bazada ${(t.questions || []).length}</div>` : (t.questions || []).length}</td><td>${t.pass_pct}%</td><td>${t.max_attempts}</td>
+      <td class="font-bold">${esc(t.title)}</td><td>${t.kind === 'mix' ? '🎲 barcha kitoblar bazasi' : esc(bname(t.book_id))}</td><td>${t.kind === 'mix' ? `<b>${t.draw_mcq || 0}🔘 + ${t.draw_text || 0}✍️</b>` : isBank(t) ? `<b>${t.draw_mcq || 0}🔘 + ${t.draw_text || 0}✍️</b><div class="text-xs text-slate-500">bazada ${(t.questions || []).length}</div>` : (t.questions || []).length}</td><td>${t.pass_pct}%</td><td>${t.max_attempts}</td>
       <td>${st[t.id] ? `${st[t.id].n} / <b class="text-emerald-700">${st[t.id].p}</b>` : '0'}</td>
       <td>${t.active ? '<span class="badge bg-emerald-100 text-emerald-700">faol</span>' : '<span class="badge bg-slate-100">o‘chiq</span>'}</td>
       <td><button class="btn btn-soft btn-sm" onclick="editTest(${t.id})">✏️</button></td>
@@ -606,7 +606,7 @@ window.editTest = async (id, bookId, kind = 'book') => {
   if (!S.cache.bookList) { const { data } = await sb.from('ka_books').select('id,title').order('title'); S.cache.bookList = data || []; }
   const all = [...(S.cache.tests || []), ...(S.cache.contests || [])];
   const t = all.find(x => x.id === id) || { kind, title: '', book_id: bookId || null, questions: [], pass_pct: S.settings.rules?.passPct || 70, max_attempts: S.settings.rules?.maxAttempts || 3, time_limit_min: kind === 'contest' ? 30 : null, active: true, premium: false };
-  const contest = t.kind === 'contest';
+  const contest = t.kind === 'contest', mix = t.kind === 'mix';
   const local = v => (v ? new Date(new Date(v).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '');
   if (!id && bookId) { const b = S.cache.bookList.find(x => x.id === bookId); if (b) t.title = `«${b.title}» testi`; }
   modal(`
@@ -619,10 +619,11 @@ window.editTest = async (id, bookId, kind = 'book') => {
         <label class="f">Vaqt (daqiqa)<input id="t-time" type="number" class="inp" value="${t.time_limit_min || ''}"></label>
         <label class="f">Kitob (ixtiyoriy)<select id="t-book" class="inp"><option value="">— umumiy —</option>${S.cache.bookList.map(b => `<option value="${b.id}" ${b.id === t.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
         <label class="f sm:col-span-2">Tavsif<input id="t-desc" class="inp" value="${esc(t.description || '')}"></label>` : `
-        <label class="f sm:col-span-2">Kitob *<select id="t-book" class="inp">${S.cache.bookList.map(b => `<option value="${b.id}" ${b.id === t.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
+        ${mix ? '<div class="sm:col-span-2 text-sm rounded-xl bg-amber-50 text-amber-900 p-3">🎲 <b>Aralash test</b>: savollar barcha faol «Savollar bazasi» testlaridan olinadi. Ishlangan savollar kitobxonga qayta tushmaydi. Testdan birinchi marta o‘tganda reytingga +10 ball.</div>' : ''}
+        <label class="f sm:col-span-2 ${mix ? 'hidden' : ''}">Kitob *<select id="t-book" class="inp">${S.cache.bookList.map(b => `<option value="${b.id}" ${b.id === t.book_id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select></label>
         <label class="f">O‘tish chegarasi (%)<input id="t-pass" type="number" class="inp" value="${t.pass_pct}"></label>
         <label class="f">Urinishlar soni<input id="t-max" type="number" class="inp" value="${t.max_attempts}"></label>`}
-      ${contest ? '' : `<label class="f sm:col-span-2">Turi<select id="t-mode" class="inp" onchange="testMode(this.value)">
+      ${contest ? '' : `<label class="f sm:col-span-2 ${mix ? 'hidden' : ''}">Turi<select id="t-mode" class="inp" onchange="testMode(this.value)">
         <option value="fixed" ${isBank(t) ? '' : 'selected'}>Oddiy test — savollar va variantlarni o‘zingiz yozasiz</option>
         <option value="bank" ${isBank(t) ? 'selected' : ''}>🎲 Savollar bazasi — har safar tasodifiy savollar, variantlar avtomatik</option></select></label>
       <div id="t-bankf" class="sm:col-span-2 grid grid-cols-2 gap-3 ${isBank(t) ? '' : 'hidden'}">
@@ -630,7 +631,7 @@ window.editTest = async (id, bookId, kind = 'book') => {
         <label class="f">✍️ Yozma savollar<input id="t-dt" type="number" class="inp" value="${t.draw_text ?? 10}"></label>
         <div class="col-span-2 text-xs rounded-xl bg-violet-50 text-violet-800 p-3">Har urinishda bazadan shuncha savol tasodifiy tanlanadi. 4 variantli savollarda noto‘g‘ri variantlar shu kitobning boshqa javoblaridan olinadi. Yozma savollar faqat qisqa javobli (≤ 4 so‘z) savollardan tanlanadi; tekshirishda katta-kichik harf, tutuq belgisi va kichik imlo xatolari kechiriladi.</div>
       </div>`}
-      <label class="f sm:col-span-2"><span id="t-qlab">${isBank(t) ? 'Savollar bazasi <span class="font-normal text-slate-400">— savol, keyingi qatorda <b>=</b> bilan javob</span>' : 'Savollar <span class="font-normal text-slate-400">— har savoldan keyin variantlar; to‘g‘ri javob oldiga <b>*</b> qo‘ying</span>'}</span>
+      <label class="f sm:col-span-2 ${mix ? 'hidden' : ''}"><span id="t-qlab">${isBank(t) ? 'Savollar bazasi <span class="font-normal text-slate-400">— savol, keyingi qatorda <b>=</b> bilan javob</span>' : 'Savollar <span class="font-normal text-slate-400">— har savoldan keyin variantlar; to‘g‘ri javob oldiga <b>*</b> qo‘ying</span>'}</span>
         <textarea id="t-qs" rows="14" class="inp font-mono text-xs" placeholder="${isBank(t) ? '1. Sizif qayerini jarohatlab oldi?&#10;= Oyog‘ini' : '1. Asar muallifi kim?&#10;A) Oybek&#10;*B) Abdulla Qodiriy&#10;C) Cho‘lpon&#10;D) Hamza'}">${esc(isBank(t) ? bankToText(t.questions) : questionsToText(t.questions))}</textarea></label>
     </div>
     <div class="flex gap-4 mt-3 text-sm">
@@ -662,6 +663,14 @@ window.checkQs = () => {
   return bad < 0 && qs.length ? qs : null;
 };
 window.saveTest = async (id, kind) => {
+  if (kind === 'mix') {
+    const row = { title: $('t-title').value.trim(), active: $('t-active').checked, premium: $('t-premium').checked, pass_pct: Number($('t-pass').value) || 70,
+      max_attempts: Math.min(20, Number($('t-max').value) || 20), draw_mcq: Math.max(0, Number($('t-dm').value) || 0), draw_text: Math.max(0, Number($('t-dt').value) || 0) };
+    if (!row.title) return toast('Nomini kiriting', false);
+    const { error } = await sb.from('ka_tests').update(row).eq('id', id);
+    if (chk(error, 'Saqlandi')) { closeModal(); render(); }
+    return;
+  }
   const qs = checkQs();
   if (!qs) return toast('Savollarni tekshiring', false);
   if (!bankMode() && qs.some(q => q.o.length > 6)) return toast('Ko‘pi bilan 6 ta variant', false);
