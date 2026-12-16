@@ -337,9 +337,9 @@ async function classroom(action: string, a: Att, body: any) {
     // 🎮 Viktorina o'yini: kitob savollar bazasidan ketma-ket savollar, tezlik uchun ball, oxirida shohsupa
     case 'game_books': {
       if (!host) return deny();
-      const { data } = await admin.from('ka_tests').select('id,kind,title,book:ka_books(title)').in('kind', ['book', 'mix']).eq('active', true).order('kind', { ascending: false }).order('id');
+      const { data } = await admin.from('ka_tests').select('id,kind,title,draw_mcq,book:ka_books(title)').in('kind', ['book', 'mix']).eq('active', true).order('kind', { ascending: false }).order('id');
       // deno-lint-ignore no-explicit-any
-      return json({ ok: true, list: (data || []).filter((t: any) => t.kind === 'mix' || t.book).map((t: any) => ({ id: t.id, title: t.kind === 'mix' ? '🎲 Aralash — barcha kitoblar' : t.book.title })) });
+      return json({ ok: true, list: (data || []).filter((t: any) => t.kind === 'mix' || (t.book && t.draw_mcq)).map((t: any) => ({ id: t.id, title: t.kind === 'mix' ? '🎲 Aralash — barcha kitoblar' : t.book.title })) });
     }
     case 'game_start': {
       if (!host) return deny();
