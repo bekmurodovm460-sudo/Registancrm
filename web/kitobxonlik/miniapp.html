@@ -285,6 +285,7 @@
     .pl-seek .lk { position: absolute; top: 4px; font-size: 10px; transform: translateX(-50%); pointer-events: none; }
     .pl-seek input { position: absolute; inset: 0; width: 100%; margin: 0; opacity: 0; cursor: pointer; }
     .pl-seek .th { position: absolute; top: 4px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transform: translateX(-50%); box-shadow: 0 2px 6px rgba(0,0,0,.4); pointer-events: none; }
+    .pl-time #pl-seg { opacity: .85; font-size: 11px; text-align: center; padding: 0 6px; }
     .pl-time { display: flex; justify-content: space-between; font-size: 11.5px; opacity: .7; margin-top: 2px; font-variant-numeric: tabular-nums; }
     .pl-ctl { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
     .pl-ctl button { border: 0; background: none; color: #fff; font-size: 26px; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; }
@@ -434,7 +435,7 @@
       <div class="th" id="pl-th"></div>
       <input type="range" id="pl-range" min="0" max="1000" value="0" step="1" oninput="plScrub(+this.value)" onchange="plSeek(+this.value)">
     </div>
-    <div class="pl-time"><span id="pl-cur">0:00</span><span id="pl-left">-0:00</span></div>
+    <div class="pl-time"><span id="pl-cur">0:00</span><span id="pl-seg"></span><span id="pl-left">-0:00</span></div>
     <div class="pl-ctl">
       <button id="pl-prev" onclick="plChap(-1)" aria-label="Oldingi bob">⏮</button>
       <button onclick="plSkip(-15)" aria-label="15 soniya orqaga"><div>↺<small>15</small></div></button>
@@ -996,23 +997,34 @@
     if (i !== P.curCh) {
       // Taymer: «bob oxirigacha»
       if (P.curCh >= 0 && i > P.curCh && prefs.sleepCh) { a.pause(); prefs.sleepCh = false; plChips(); toast('🌙 Bob tugadi — yaxshi dam oling'); }
+      if (P.curCh >= 0 && i === P.curCh + 1 && !a.paused && chMode()) toast(`▶ ${i + 1}-bob: ${P.ch[i].title}`);
       P.curCh = i; $p('pl-chn').textContent = i >= 0 ? `${i + 1}. ${P.ch[i].title}` : P.title; $p('mp-s').textContent = i >= 0 ? `${i + 1}. ${P.ch[i].title}` : P.author;
-      mediaMeta(); plCtl(); if (PN === 'ch') plPanelBody();
+      mediaMeta(); plCtl(); plTicks(); plBuf(); if (PN === 'ch') plPanelBody();
     }
     plUi();
   }
+  // 📖 Bobma-bob rejim: polzunok, vaqt va lock-screen joriy bob bo'yicha (har bob — alohida trek)
+  const chMode = () => !!P && P.ch.length > 1 && !prefs.plBook;
+  function seg() {
+    const D = gD(); if (!chMode()) return { a: 0, b: D, i: -1 };
+    const i = chIdx(gT());
+    if (i < 0) return { a: 0, b: P.ch[0].T, i: -1 };
+    return { a: P.ch[i].T, b: Math.min(chEnd(i), D), i };
+  }
   function plUi() {
     const a = AU(); if (!gD()) return;
-    const f = gT() / gD();
-    if (!plSeeking) { $p('pl-range').value = Math.round(f * 1000); $p('pl-fill').style.width = f * 100 + '%'; $p('pl-th').style.left = f * 100 + '%'; $p('pl-cur').textContent = tfmt(gT()); }
-    $p('pl-left').textContent = '-' + tfmt((gD() - gT()) / (a.playbackRate || 1));
+    const S = seg(), L = Math.max(0.1, S.b - S.a), t = gT(), f = Math.max(0, Math.min(1, (t - S.a) / L)), rate = a.playbackRate || 1;
+    if (!plSeeking) { $p('pl-range').value = Math.round(f * 1000); $p('pl-fill').style.width = f * 100 + '%'; $p('pl-th').style.left = f * 100 + '%'; $p('pl-cur').textContent = tfmt(t - S.a); }
+    $p('pl-left').textContent = '-' + tfmt((S.b - t) / rate);
+    $p('pl-seg').textContent = chMode() ? `${S.i >= 0 ? `${S.i + 1}/${P.ch.length}-bob` : 'Kirish'} · kitob ${Math.round(t / gD() * 100)}%` : '';
     $p('mp-pg').style.width = f * 100 + '%';
-    if (Date.now() - posAt > 1000 && 'mediaSession' in navigator && navigator.mediaSession.setPositionState) { posAt = Date.now(); try { navigator.mediaSession.setPositionState({ duration: gD(), playbackRate: a.playbackRate, position: Math.min(gT(), gD()) }); } catch (e) { /* */ } }
+    if (Date.now() - posAt > 1000 && 'mediaSession' in navigator && navigator.mediaSession.setPositionState) { posAt = Date.now(); try { navigator.mediaSession.setPositionState({ duration: L, playbackRate: rate, position: Math.max(0, Math.min(t - S.a, L)) }); } catch (e) { /* */ } }
   }
-  function plBuf() { const a = AU(); try { if (gD() && a.buffered.length) $p('pl-buf').style.width = (P.parts[P.pi].off + a.buffered.end(a.buffered.length - 1)) / gD() * 100 + '%'; } catch (e) { /* */ } }
+  function plBuf() { const a = AU(); try { if (gD() && a.buffered.length) { const S = seg(); $p('pl-buf').style.width = Math.max(0, Math.min(1, (P.parts[P.pi].off + a.buffered.end(a.buffered.length - 1) - S.a) / Math.max(0.1, S.b - S.a))) * 100 + '%'; } } catch (e) { /* */ } }
   function plTicks() {
     const a = AU(); if (!gD() || !P) return;
     const g = gateCh();
+    if (chMode()) { $p('pl-ticks').innerHTML = g >= 0 && g === chIdx(gT()) && chEnd(g) < gD() ? '<span class="lk" style="left:calc(100% - 6px)">🔒</span>' : ''; return; }
     $p('pl-ticks').innerHTML = P.ch.filter(c => c.T > 1).map(c => `<i class="tk" style="left:${c.T / gD() * 100}%"></i>`).join('') +
       (g >= 0 && chEnd(g) < gD() ? `<span class="lk" style="left:${chEnd(g) / gD() * 100}%">🔒</span>` : '');
   }
@@ -1021,13 +1033,14 @@
     if (!P) return;
     const a = AU(), g = gateCh(), sl = !!(sleepT || prefs.sleepCh);
     const ck = g >= 0 && P.checks[g]?.status === 'redo' ? `<button class="chk" onclick="ckOpen(${g})">🔁 ${g + 1}-bob: qayta topshirish</button>` : '';
-    $p('pl-chips').innerHTML = `<button onclick="plPanel('sp')">${a.playbackRate || 1}×</button><button id="pl-sl" class="${sl ? 'on' : ''}" onclick="plPanel('sl')">🌙 ${prefs.sleepCh ? 'Bob oxiri' : sleepT ? sleepLeft() : 'Taymer'}</button>${P.ch.some(c => c.check) ? `<button onclick="plPanel('ch')">📝 ${P.ch.filter((c, i) => c.check && chDone(i)).length}/${P.ch.filter(c => c.check).length}</button>` : ''}${ck}`;
+    $p('pl-chips').innerHTML = `<button onclick="plPanel('sp')">${a.playbackRate || 1}×</button><button id="pl-sl" class="${sl ? 'on' : ''}" onclick="plPanel('sl')">🌙 ${prefs.sleepCh ? 'Bob oxiri' : sleepT ? sleepLeft() : 'Taymer'}</button>${P.ch.some(c => c.check) ? `<button onclick="plPanel('ch')">📝 ${P.ch.filter((c, i) => c.check && chDone(i)).length}/${P.ch.filter(c => c.check).length}</button>` : ''}${P.ch.length > 1 ? `<button onclick="plModeT()">${prefs.plBook ? '📚 Butun kitob' : '📖 Bobma-bob'}</button>` : ''}${ck}`;
     plCtl(); plTicks();
   }
+  function plModeT() { haptic(); prefs.plBook = !prefs.plBook; savePrefs(); plChips(); plUi(); plBuf(); toast(prefs.plBook ? '📚 Polzunok butun kitob bo‘yicha' : '📖 Har bob alohida trek kabi'); }
   function plToggle() { const a = AU(); haptic(); if (!a.src) return; a.paused ? a.play().catch(() => {}) : a.pause(); }
   function plSkip(d) { const a = AU(); haptic(); plGo(gT() + d); }
-  function plScrub(v) { const a = AU(); plSeeking = true; if (!gD()) return; const t = gD() * v / 1000; $p('pl-fill').style.width = v / 10 + '%'; $p('pl-th').style.left = v / 10 + '%'; $p('pl-cur').textContent = tfmt(t); }
-  function plSeek(v) { const a = AU(); plSeeking = false; if (gD()) plGo(gD() * v / 1000); }
+  function plScrub(v) { plSeeking = true; if (!gD()) return; const S = seg(), t = (S.b - S.a) * v / 1000; $p('pl-fill').style.width = v / 10 + '%'; $p('pl-th').style.left = v / 10 + '%'; $p('pl-cur').textContent = tfmt(t); }
+  function plSeek(v) { plSeeking = false; if (!gD()) return; const S = seg(); plGo(S.a + (S.b - S.a) * v / 1000); }
   function plChap(d) {
     const a = AU(); if (!P?.ch.length) return; haptic();
     const i = chIdx(gT());
@@ -1047,7 +1060,7 @@
     h('play', () => AU().play()); h('pause', () => AU().pause());
     h('seekbackward', () => plSkip(-15)); h('seekforward', () => plSkip(30));
     h('previoustrack', () => plChap(-1)); h('nexttrack', () => plChap(1));
-    h('seekto', e => plGo(e.seekTime));
+    h('seekto', e => plGo(seg().a + e.seekTime));
   }
   function mediaMeta() {
     if (!P || !('mediaSession' in navigator)) return;
