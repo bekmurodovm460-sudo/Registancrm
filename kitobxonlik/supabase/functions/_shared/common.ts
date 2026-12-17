@@ -19,14 +19,33 @@ export function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 }
 
+// ⚡ Isolate ichidagi qisqa kesh: har so'rovda bazaga qayta-qayta bormaslik uchun.
+// CRM'dagi o'zgarishlar ko'pi bilan CACHE_MS ichida ko'rinadi; holat saqlaydigan kalitlar keshlanmaydi.
+const CACHE_MS = 30_000;
+const NOCACHE = new Set(['contestDocs', 'pendingAdmins', 'apkFile', 'webhookGuard']);
+const SECRETS = new Map<string, { v: string; at: number }>();
+const SETTINGS = new Map<string, { v: unknown; at: number }>();
+export function forgetSetting(key?: string) { if (key) SETTINGS.delete(key); else SETTINGS.clear(); }
+
 export async function getSecret(key: string): Promise<string> {
+  const c = SECRETS.get(key);
+  if (c && Date.now() - c.at < CACHE_MS) return c.v;
   const { data } = await admin.from('ka_secrets').select('value').eq('key', key).maybeSingle();
-  return (data?.value as string) || '';
+  const v = (data?.value as string) || '';
+  if (v) SECRETS.set(key, { v, at: Date.now() }); else SECRETS.delete(key);
+  return v;
 }
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
-  const { data } = await admin.from('ka_settings').select('value').eq('key', key).maybeSingle();
-  const v = data?.value as T | undefined;
+  let v: T | undefined;
+  const c = SETTINGS.get(key);
+  if (c && Date.now() - c.at < CACHE_MS) v = c.v as T | undefined;
+  else {
+    const { data } = await admin.from('ka_settings').select('value').eq('key', key).maybeSingle();
+    v = data?.value as T | undefined;
+    if (!NOCACHE.has(key)) SETTINGS.set(key, { v, at: Date.now() });
+  }
+  if (v && typeof v === 'object') v = structuredClone(v);
   if (v && typeof v === 'object' && fallback && typeof fallback === 'object' && !Array.isArray(fallback)) return { ...fallback, ...v };
   return v ?? fallback;
 }
@@ -136,7 +155,7 @@ export async function guestCode(id: number) {
 }
 export async function siteBase() {
   const site = await getSetting<string>('miniAppUrl', '');
-  return (site || 'https://kitobxonlik-akademiya.netlify.app/miniapp.html').replace(/miniapp\.html.*$/, '');
+  return (site || 'https://bekmurodovm460-sudo.github.io/Registancrm/miniapp.html').replace(/miniapp\.html.*$/, '');
 }
 
 export async function meetButton(text: string, meetingId: number, room: string, name?: string) {

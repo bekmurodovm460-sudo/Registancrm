@@ -8,6 +8,8 @@ import { readingSummary, tashDay } from '../_shared/reading.ts';
 import { orgJoin, orgLeave, orgPremium, orgSummary } from '../_shared/corp.ts';
 import { mixAnswer, mixEvent, mixFinish, mixList, mixStart } from '../_shared/mixtest.ts';
 import { hwMy, hwSubmit } from '../_shared/homework.ts';
+import { fillDurations, listParts } from '../_shared/audioparts.ts';
+import { chapterSubmit, chapterTest, chapterVoiceViaBot, chaptersOf, myChecks, publicChapters } from '../_shared/chapters.ts';
 import { freezeEarn, journalGet, journals, journalSave, leagueView, noteAdd, noteEdit, sessionEnd, sessionStart, sessionStats } from '../_shared/hub.ts';
 
 // Daraja tizimi (ball bo'yicha)
@@ -61,9 +63,9 @@ Deno.serve(async req => {
   // Telegram profil rasmi (profil va reyting uchun)
   if (user.photo_url && user.photo_url !== member.photo_url && /^https:\/\//.test(user.photo_url)) admin.from('ka_members').update({ photo_url: String(user.photo_url).slice(0, 500) }).eq('id', member.id).then(() => {}, () => {});
 
-  const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  // Shaxsiy obuna yoki tashkilot (korporativ) obunasi
-  const paid = isPaid(member, ms) || await orgPremium(member);
+  // Shaxsiy obuna yoki tashkilot (korporativ) obunasi — parallel
+  const [ms, orgP] = await Promise.all([getSetting<Membership>('membership', DEFAULT_MEMBERSHIP), orgPremium(member)]);
+  const paid = isPaid(member, ms) || orgP;
 
   async function myGroup(groupId: number) {
     const { data } = await admin.from('ka_group_members').select('group:ka_groups(*)').eq('member_id', member.id).eq('group_id', groupId).maybeSingle();
@@ -75,32 +77,38 @@ Deno.serve(async req => {
 
   switch (String(body.action || '')) {
     case 'me': {
-      const { data: gm } = await admin.from('ka_group_members').select('group:ka_groups(id,name,description,active,premium,book:ka_books(title,author))').eq('member_id', member.id);
-      const groups = (gm || []).map(x => x.group as any).filter(g => g?.active);
-      const jitsi = await getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' });
-      const jaas = await getSecret('jaas_app_id');
-      // Guruh darslari + ochiq (tezkor) darslar — hamma a'zolar uchun
-      await admin.rpc('ka_close_stale_meetings').then(() => {}, () => {});
-      const { data: meets } = await admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status,invite_member_id')
-        .or(groups.length ? `group_id.is.null,group_id.in.(${groups.map(g => g.id).join(',')})` : 'group_id.is.null')
-        .neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30);
-      const { data: comps } = await admin.from('ka_completions').select('kind,points,title,created_at,book:ka_books(title,cover_url)').eq('member_id', member.id).order('id', { ascending: false });
-      const [{ data: lb }, { data: bt }, { count: rels }, { count: loans }] = await Promise.all([
+      // ⚡ Bir-biriga bog'liq bo'lmagan so'rovlar bir vaqtda
+      const stale = admin.rpc('ka_close_stale_meetings').then(() => {}, () => {});
+      const [{ data: gm }, jitsi, jaas, { data: comps }, { data: lb }, { data: bt }, { count: rels }, { count: loans }, { data: openGroups }, { data: cols }, orgRow] = await Promise.all([
+        admin.from('ka_group_members').select('group:ka_groups(id,name,description,active,premium,book:ka_books(title,author))').eq('member_id', member.id),
+        getSetting<{ domain: string }>('jitsi', { domain: 'meet.jit.si' }),
+        getSecret('jaas_app_id'),
+        admin.from('ka_completions').select('kind,points,title,created_at,book:ka_books(title,cover_url)').eq('member_id', member.id).order('id', { ascending: false }),
         admin.rpc('ka_leaderboard', { p_period: 'all', p_limit: 200 }),
         admin.from('ka_battles').select('winner_id,b_id').eq('status', 'done').or(`a_id.eq.${member.id},b_id.eq.${member.id}`).not('b_id', 'is', null),
         admin.from('ka_relatives').select('id', { count: 'exact', head: true }).eq('member_id', member.id),
-        admin.from('ka_loans').select('id', { count: 'exact', head: true }).eq('member_id', member.id).is('returned_at', null)
+        admin.from('ka_loans').select('id', { count: 'exact', head: true }).eq('member_id', member.id).is('returned_at', null),
+        admin.from('ka_groups').select('id,name,description,premium,book:ka_books(title)').eq('active', true).eq('is_open', true).order('id'),
+        admin.from('ka_collections').select('id,title,emoji,color,description,book_ids').eq('active', true).order('sort').order('id'),
+        member.org_id ? admin.from('ka_orgs').select('name').eq('id', member.org_id).maybeSingle() : Promise.resolve({ data: null })
       ]);
+      const groups = (gm || []).map(x => x.group as any).filter(g => g?.active);
       const pts = (comps || []).reduce((s, c) => s + Number(c.points || 0), 0);
       const myRank = (lb || []).find((r: any) => r.member_id === member.id)?.rank || null;
-      const rsum = await readingSummary(member, { books: (comps || []).filter(c => c.kind === 'book').length, wins: (bt || []).filter(b => b.winner_id === member.id).length, family: rels || 0, contests: (comps || []).filter(c => c.kind === 'contest').length });
+      // Guruh darslari + ochiq (tezkor) darslar — hamma a'zolar uchun (guruhlarga bog'liq) va o'qish xulosasi parallel
+      await stale;
+      const [{ data: meets }, rsum] = await Promise.all([
+        admin.from('ka_meetings').select('id,group_id,title,notes,starts_at,duration_min,room,status,invite_member_id')
+          .or(groups.length ? `group_id.is.null,group_id.in.(${groups.map(g => g.id).join(',')})` : 'group_id.is.null')
+          .neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30),
+        readingSummary(member, { books: (comps || []).filter(c => c.kind === 'book').length, wins: (bt || []).filter(b => b.winner_id === member.id).length, family: rels || 0, contests: (comps || []).filter(c => c.kind === 'contest').length })
+      ]);
       if (await freezeEarn(member, rsum.streak)) { rsum.freezes = (member.freezes ?? 0) + 1; (rsum as Record<string, unknown>).freezeNew = true; }
-      const { data: openGroups } = await admin.from('ka_groups').select('id,name,description,premium,book:ka_books(title)').eq('active', true).eq('is_open', true).order('id');
       const joined = new Set(groups.map(g => g.id));
       return json({
         ok: true,
         member: { id: member.id, full_name: member.full_name, city: member.city, paid_until: member.paid_until },
-        org: member.org_id ? ((await admin.from('ka_orgs').select('name').eq('id', member.org_id).maybeSingle()).data?.name || null) : null,
+        org: (orgRow.data as any)?.name || null,
         membership: { enabled: ms.enabled, paid, price: ms.price, days: ms.days },
         level: level(pts), rank: myRank, total: (lb || []).length,
         battles: { played: (bt || []).length, wins: (bt || []).filter(b => b.winner_id === member.id).length },
@@ -109,7 +117,7 @@ Deno.serve(async req => {
         catalog: CATALOG.map(c => ({ key: c.key, icon: c.icon, name: c.name, subs: c.subs || null })),
         mySections: memberSections(member),
         reading: rsum, league: { tier: member.league_tier || 0 },
-        collections: ((await admin.from('ka_collections').select('id,title,emoji,color,description,book_ids').eq('active', true).order('sort').order('id')).data || []).filter(c => c.book_ids?.length),
+        collections: (cols || []).filter(c => c.book_ids?.length),
         stats: { points: pts, books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
         openGroups: (openGroups || []).filter(g => !joined.has(g.id)),
@@ -167,7 +175,29 @@ Deno.serve(async req => {
       await admin.from('ka_reading').upsert({ member_id: member.id, book_id: b.id, status: 'reading', updated_at: new Date().toISOString() }, { onConflict: 'member_id,book_id', ignoreDuplicates: true });
       const { data: rd } = await admin.from('ka_reading').select('status,pdf_page,pdf_pages,audio_pos,audio_len').eq('member_id', member.id).eq('book_id', b.id).maybeSingle();
       if (rd?.status === 'want') await admin.from('ka_reading').update({ status: 'reading' }).eq('member_id', member.id).eq('book_id', b.id);
-      const meta = { title: b.title, author: b.author, cover: b.cover_url, progress: rd || null };
+      const meta: Record<string, unknown> = { title: b.title, author: b.author, cover: b.cover_url, progress: rd || null };
+      if (kind === 'audio') {
+        // 🎧 Boblar (ustoz belgilagan) va shaxsiy xatcho'plar
+        const [{ data: mk }, checks, parts] = await Promise.all([
+          admin.from('ka_audio_marks').select('id,pos,note,created_at').eq('member_id', member.id).eq('book_id', b.id).order('pos').limit(200),
+          myChecks(member.id, b.id),
+          listParts(b.id)
+        ]);
+        let chs = chaptersOf(b.audio_chapters);
+        if (parts.length > 1) {
+          if (parts.some(p => !p.duration && p.file_id)) await fillDurations(parts, await botToken());
+          // 🎧 Ko'p qismli kitob: har qism — alohida fayl; ustoz boblarni belgilamagan bo'lsa, har qism bitta bob
+          meta.parts = await Promise.all(parts.map(async (p, i) => ({
+            i, id: p.id, title: p.title || `${p.idx}-qism`, dur: p.duration || null,
+            url: p.path ? (await admin.storage.from('ka-books').createSignedUrl(p.path, 4 * 3600)).data?.signedUrl || null : null
+          })));
+          if (!chs.length) chs = parts.map((p, i) => ({ p: i, t: 0, title: p.title || `${p.idx}-qism`, q: [], w: '', v: '' }));
+          chs = chs.filter(c => c.p < parts.length);
+        }
+        meta.chapters = publicChapters(chs);
+        meta.marks = mk || [];
+        meta.checks = checks;
+      }
       if (b[`${kind}_path`]) {
         const { data: sig } = await admin.storage.from('ka-books').createSignedUrl(b[`${kind}_path`], 4 * 3600);
         if (sig?.signedUrl) return json({ ok: true, url: sig.signedUrl, ...meta });
@@ -179,7 +209,8 @@ Deno.serve(async req => {
       const kind = body.kind === 'audio' ? 'audio' : 'pdf';
       const { data: b } = await admin.from('ka_books').select('id,premium,pdf_file_id,audio_file_id').eq('id', Number(body.bookId)).eq('active', true).maybeSingle();
       if (!b || (b.premium && !paid)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
-      const fid = b[`${kind}_file_id`];
+      let fid = b[`${kind}_file_id`];
+      if (kind === 'audio' && body.part) fid = (await admin.from('ka_audio_parts').select('file_id').eq('id', Number(body.part)).eq('book_id', b.id).maybeSingle()).data?.file_id || null;
       if (!fid) return json({ ok: false, error: 'Fayl yo‘q' }, 404);
       const token = await botToken();
       const gf = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fid)}`).then(r => r.json()).catch(() => null);
@@ -198,6 +229,21 @@ Deno.serve(async req => {
       if (sec) await admin.rpc('ka_add_reading', { p_member: member.id, p_book: bookId, p_sec: sec, p_day: tashDay() });
       const { data: d } = await admin.from('ka_reading_days').select('seconds').eq('member_id', member.id).eq('day', tashDay()).maybeSingle();
       return json({ ok: true, todayMin: Math.round((d?.seconds || 0) / 60), goal: member.daily_goal_min || 15 });
+    }
+    // 🎧📝 Bob tekshiruvi
+    case 'chapter_test': return json(await chapterTest(member, Number(body.bookId), Number(body.ch), body.answers));
+    case 'chapter_submit': return json(await chapterSubmit(member, Number(body.bookId), Number(body.ch), body));
+    case 'chapter_voice_bot': return json(await chapterVoiceViaBot(member, Number(body.bookId), Number(body.ch)));
+    case 'chapter_checks': return json({ ok: true, checks: await myChecks(member.id, Number(body.bookId)) });
+    case 'audio_mark': {
+      // 🔖 Xatcho'p qo'shish / o'chirish
+      if (body.del) { await admin.from('ka_audio_marks').delete().eq('id', Number(body.del)).eq('member_id', member.id); return json({ ok: true }); }
+      const bookId = Number(body.bookId);
+      const { count } = await admin.from('ka_audio_marks').select('id', { count: 'exact', head: true }).eq('member_id', member.id).eq('book_id', bookId);
+      if ((count || 0) >= 200) return json({ ok: false, error: 'Xatcho‘plar ko‘payib ketdi (200 ta)' });
+      const { data, error } = await admin.from('ka_audio_marks').insert({ member_id: member.id, book_id: bookId, pos: Math.max(0, Math.round(Number(body.pos) || 0)), note: String(body.note || '').trim().slice(0, 300) || null })
+        .select('id,pos,note,created_at').single();
+      return json({ ok: !error, mark: data, error: error?.message });
     }
     case 'shelf': {
       const status = ['want', 'reading', 'finished'].includes(body.status) ? body.status : null;
@@ -226,6 +272,7 @@ Deno.serve(async req => {
       if (sec) qb = sec.includes(':') ? qb.contains('sections', [sec]) : qb.overlaps('sections', [sec, ...(CATALOG.find(c => c.key === sec)?.subs || []).map(([k]) => `${sec}:${k}`)]);
       if (q) qb = qb.or(`title.ilike.%${q}%,author.ilike.%${q}%`);
       if (body.idsList) qb = qb.in('id', body.idsList.length ? body.idsList : [0]);
+      if (body.audio) qb = qb.or('audio_path.not.is.null,audio_file_id.not.is.null');
       const [{ data: books }, { data: done }, { data: tests }] = await Promise.all([
         qb.order('sort').order('id', { ascending: false }).limit(60),
         admin.from('ka_completions').select('book_id').eq('member_id', member.id).eq('kind', 'book'),
