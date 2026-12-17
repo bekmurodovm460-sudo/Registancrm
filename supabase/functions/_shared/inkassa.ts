@@ -80,7 +80,10 @@ function periodOf(p: InkP, now: number) {
   }
 }
 
-export const P_INK: Record<InkP, string> = { cur: 'Joriy davr', prev: 'O‘tgan davr', month: 'Bu oy', pmonth: 'O‘tgan oy', w8: '📊 Oxirgi 8 davr' };
+/** Davr chegaralari (Markaz botidagi 👤 Individual naqd bloki uchun) */
+export const inkPeriod = (p: InkP, now = Date.now()) => periodOf(p, now)!;
+
+export const P_INK: Record<InkP, string> ={ cur: 'Joriy davr', prev: 'O‘tgan davr', month: 'Bu oy', pmonth: 'O‘tgan oy', w8: '📊 Oxirgi 8 davr' };
 
 /** Hisobot matni. short=true — Juma eslatmasi uchun qisqa ko'rinish */
 export async function inkassaReport(edu: Edu, p: InkP, now = Date.now(), short = false): Promise<string> {
