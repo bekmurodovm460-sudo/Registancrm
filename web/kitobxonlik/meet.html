@@ -220,7 +220,7 @@
     <span class="live" id="live"><i></i>JONLI</span>
     <div class="ttl"><b id="m-title">Dars xonasi</b><span id="m-sub">⏱ <span id="timer">00:00</span></span></div>
     <button class="hbtn ico hide-m" id="sideBtn" title="Panel" onclick="toggleSide()">☰</button>
-    <button class="hbtn ico" id="ecoBtn" title="Tejamkor rejim (sekin internet)" onclick="toggleEco()">📶</button>
+    <button class="hbtn ico" id="ecoBtn" title="Video sifati: Avto / HD / Tejamkor" onclick="toggleEco()">📶</button>
     <button class="hbtn" id="inv-btn" style="display:none;background:var(--grad)" onclick="invite()" title="Odamlarni taklif qilish">🔗<span class="hide-m"> Taklif qilish</span></button>
     <button class="hbtn red" id="end-btn" style="display:none" onclick="endForAll()" title="Darsni hamma uchun yakunlash">⏹<span class="hide-m"> Yakunlash</span></button>
     <button class="hbtn" onclick="leave()" title="Chiqish">🚪<span class="hide-m"> Chiqish</span></button>
@@ -415,21 +415,41 @@
         startWithAudioMuted: priv ? false : !J.moderator, startWithVideoMuted: false,
         subject: priv ? (o.sub || '🎙 Yuzma-yuz suhbat') : m.title, hideConferenceSubject: true, disableReactions: true, disableRaiseHand: false,
         whiteboard: { enabled: false }, enableNoisyMicDetection: true, enableNoAudioDetection: true,
+        // 🎥 Sifat: 720p (HD) yuborish, internet sustlashsa simulcast orqali avtomatik pasayadi
+        resolution: 720,
+        constraints: { video: { height: { ideal: 720, max: 720, min: 180 }, width: { ideal: 1280, max: 1280, min: 320 }, frameRate: { ideal: 30, max: 30 } } },
+        videoQuality: { codecPreferenceOrder: ['VP9', 'VP8', 'H264'], mobileCodecPreferenceOrder: ['VP8', 'H264', 'VP9'], enableAdaptiveMode: true },
+        maxFullResolutionParticipants: 2,
+        desktopSharingFrameRate: { min: 5, max: 30 },
+        audioQuality: { opusMaxAverageBitrate: 48000 },
+        disableSimulcast: false,
         toolbarButtons: priv ? ['microphone', 'camera', 'select-background', 'hangup']
           : J.moderator ? [...tb, 'recording', 'security', 'mute-everyone', 'mute-video-everyone', 'sharedvideo', 'noisesuppression', 'stats'] : [...tb, 'noisesuppression']
       },
       interfaceConfigOverwrite: { MOBILE_APP_PROMO: false, SHOW_JITSI_WATERMARK: false, SHOW_CHROME_EXTENSION_BANNER: false }
     });
     const pc = () => { try { const n = api.getNumberOfParticipants(); if ($('pcount') && n > 0 && !inPrivate) $('pcount').textContent = n; } catch (e) { /* */ } };
-    api.addListener('participantJoined', pc); api.addListener('participantLeft', pc);
+    api.addListener('participantJoined', () => { pc(); if (!J.moderator && !priv) setTimeout(focusTeacher, 1500); }); api.addListener('participantLeft', pc);
+    // 🖥 Ustoz ekran ulashsa — o'quvchida katta qilib ko'rsatiladi
+    api.addListener('contentSharingParticipantsChanged', ev => {
+      const ids = ev?.data || [];
+      sharing = ids.length > 0;
+      if (J.moderator || priv) return;
+      try { if (ids.length) { api.executeCommand('setTileView', false); api.executeCommand('setLargeVideoParticipant', ids[0]); toast('🖥 Ustoz ekranni ko‘rsatyapti'); } else focusTeacher(); } catch (x) { /* */ }
+    });
+    api.addListener('tileViewChanged', ev => { if (ev?.enabled) userTile = true; });
     // Diagnostika: muammo bo'lsa serverga qisqa yozuv (sababini topish uchun)
     const diag = (ev, d) => { try { call({ action: 'diag', t: J.attend, ev, d: JSON.stringify(d ?? null).slice(0, 400), ua: navigator.userAgent.slice(0, 160) }); } catch (e) { /* */ } };
     api.addListener('errorOccurred', e => { diag('error', e); if (e?.error?.isFatal) toast('⚠️ Video ulanishida xato — qayta kiring'); });
     api.addListener('peerConnectionFailure', e => { diag('pcfail', e); toast('⚠️ Video ulanmadi — internetni tekshiring yoki 📶 tejamkor rejimni yoqing', 5000); });
     api.addListener('cameraError', e => { diag('camera', e); toast('📷 Kameraga ruxsat berilmadi — Telegram sozlamalarida ruxsat bering', 5000); });
     api.addListener('micError', e => { diag('mic', e); toast('🎙 Mikrofonga ruxsat berilmadi', 5000); });
-    api.addListener('videoConferenceJoined', () => {
+    api.addListener('videoConferenceJoined', e => {
       switching = false; clearTimeout(switchT); pc();
+      myJid = e?.id || '';
+      vqApply(true);
+      try { api.executeCommand('setNoiseSuppressionEnabled', { enabled: true }); } catch (x) { /* */ }
+      if (!J.moderator && !priv) setTimeout(focusTeacher, 2500);
       if (priv) return;
       if (!firstJoin) return;
       firstJoin = false; startedAt = Date.now();
@@ -1255,11 +1275,38 @@
   }
 
   // 📶 Tejamkor rejim
+  // 🎥 Video sifati: Avto (720p, internetga moslashadi) → HD (1080p gacha, ekran ulashishda matn aniq) → Tejamkor (180p)
+  const VQ = { auto: { h: 720, ico: '📶', t: '📶 Avto: 720p, internet sustlashsa o‘zi pasaytiradi' }, hd: { h: 1080, ico: 'HD', t: '✨ HD: eng yuqori sifat (yaxshi internet uchun)' }, eco: { h: 180, ico: '🐢', t: '🐢 Tejamkor: video pasaytirildi, ovoz uzilmaydi' } };
+  let vq = (() => { try { return localStorage.getItem('ka-vq') || ''; } catch (e) { return ''; } })();
+  let myJid = '', sharing = false, userTile = false;
+  function slowNet() { const c = navigator.connection; return !!c && (c.saveData || ['slow-2g', '2g'].includes(c.effectiveType)); }
+  function vqApply(quiet) {
+    let m = vq;
+    if (!VQ[m]) m = slowNet() ? 'eco' : 'auto';
+    eco = m === 'eco';
+    const b = $('ecoBtn'); if (b) { b.textContent = VQ[m].ico; b.style.background = m === 'hd' ? 'var(--green)' : m === 'eco' ? '#f59e0b' : ''; b.style.fontSize = m === 'hd' ? '12px' : ''; b.style.fontWeight = '900'; }
+    try { api?.executeCommand('setVideoQuality', VQ[m].h); } catch (e) { /* */ }
+    if (!quiet) toast(VQ[m].t);
+    else if (m === 'eco' && !vq) toast('🐢 Internet sekin — tejamkor rejim yoqildi (📶 tugmasi bilan almashtiring)', 4500);
+  }
   window.toggleEco = () => {
-    eco = !eco; $('ecoBtn').style.background = eco ? 'var(--green)' : '';
-    try { api?.executeCommand('setVideoQuality', eco ? 180 : 720); } catch (e) { /* */ }
-    toast(eco ? '📶 Tejamkor rejim: video sifati pasaytirildi' : '📶 Oddiy sifat');
+    const order = ['auto', 'hd', 'eco'];
+    const cur = VQ[vq] ? vq : (slowNet() ? 'eco' : 'auto');
+    vq = order[(order.indexOf(cur) + 1) % order.length];
+    try { localStorage.setItem('ka-vq', vq); } catch (e) { /* */ }
+    vqApply(false);
   };
+  try { navigator.connection?.addEventListener('change', () => { if (!VQ[vq]) vqApply(true); }); } catch (e) { /* */ }
+  // 👩‍🏫 O'quvchida ustoz katta ko'rinishda (o'zi plitka rejimini tanlamagan va ekran ulashilmayotgan bo'lsa)
+  async function focusTeacher() {
+    if (!api || J?.moderator || inPrivate || sharing || userTile) return;
+    try {
+      const r = await api.getRoomsInfo();
+      const room = (r?.rooms || []).find(x => x.isMainRoom) || r?.rooms?.[0];
+      const t = (room?.participants || []).find(p => p.role === 'moderator' && p.id !== myJid);
+      if (t) api.executeCommand('setLargeVideoParticipant', t.id);
+    } catch (e) { /* */ }
+  }
   window.closeDlg = () => $('dlg').classList.remove('on');
 
   // ---------- Dars yakuni: natija va baho ----------
@@ -1357,14 +1404,31 @@
     if (r.roles && !r.host) { const c = r.roles.list[r.roles.cur]; const pc = prev?.roles?.list?.[prev.roles.cur]; if (c?.mine && (!pc || !pc.mine || prev.roles.cur !== r.roles.cur)) { vib([60, 40, 60]); toast(`🎭 Sizning navbatingiz! «${h(c.role)}» rolini o‘qing`, 5000); } }
     // 👥 Guruh boshlandi
     if (r.breakout && !prev?.breakout && !r.host) { toast(`👥 Kichik guruhlarga bo‘lindingiz${r.breakout.task ? `: ${h(r.breakout.task)}` : ''}`, 6000); }
+    // 🎮 O'yin boshlandi
+    if (r.play && r.play.id !== prev?.play?.id && prev && !r.host) { vib([50, 40, 50]); toast(`🎮 Ustoz o‘yin boshladi: <b>${h(r.play.title || '')}</b> — tepadagi «Qo‘shilish» tugmasini bosing`, 6000); }
+    if (!r.play && prev?.play && gamesOpen && !J.moderator) toast('🏁 O‘yin yakunlandi');
     // 📖 Matn ochildi
     if (r.passage && prev && !prev.passage && !r.host) toast('📖 Ustoz matn ochdi — «📖 Matn» bo‘limida belgilang va izoh yozing');
   }
+
+  // 🎮 O'yinlar oynasi (games.html, dars tokeni bilan)
+  let gamesOpen = false;
+  window.openGames = gid => {
+    closeGames();
+    const f = document.createElement('div'); f.id = 'gamesOv';
+    f.style.cssText = 'position:fixed;inset:0;z-index:80;background:#0f0c1f;display:flex;flex-direction:column';
+    f.innerHTML = `<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:#1a1633;color:#fff;font-weight:800"><span style="flex:1">🎮 O‘yin · video orqada davom etmoqda</span><button style="background:#2a2350;color:#fff;border:0;border-radius:10px;padding:7px 12px;font-weight:800" onclick="closeGames()">🎥 Darsga qaytish</button></div>
+      <iframe style="flex:1;border:0;width:100%" allow="clipboard-write" src="games.html?embed=1${gid ? '&g=' + gid : ''}#a=${encodeURIComponent(J.attend)}"></iframe>`;
+    document.body.appendChild(f); gamesOpen = true; f2fTick();
+  };
+  window.closeGames = () => { $('gamesOv')?.remove(); gamesOpen = false; if (S) f2fTick(); };
+  addEventListener('message', e => { if (e.data?.type === 'ka-games-close') closeGames(); });
 
   // Sahna ustidagi jonli chiplar (f2fTick har soniyada chaqiradi)
   function plusBar() {
     if (!S) return '';
     let out = '';
+    if (S.play && !gamesOpen) out += `<div class="f2fChip" style="background:linear-gradient(135deg,#7c3aed,#db2777)">🎮 ${h(S.play.title || 'O‘yin')}<button onclick="openGames(${S.play.id})">${J.moderator ? 'Ochish' : 'Qo‘shilish'}</button></div>`;
     const b = S.breakout;
     if (b) {
       const l = left(b.until);
@@ -1484,7 +1548,11 @@
     const c = S.confuse || {}, b = S.breakout, ro = S.roles, d = S.debate, ex = S.exit, mv = S.mvp, onl = (S.online || []).length;
     const sp = new Map((S.speak || []).map(x => [x.voter, x.n]));
     const silent = (S.online || []).filter(x => !sp.get(x.voter));
-    return `<div class="card row"><div class="meter" style="--p:${c.pct || 0}"><b>${c.pct || 0}%</b></div><div class="grow"><b>😕 Tushunmadim</b><div class="muted">${c.n || 0} / ${onl} onlayn · anonim · 5 daqiqa amal qiladi</div></div><button class="btn sm" onclick="act('confuse_reset',{},'✓ Tozalandi')">✓</button></div>
+    const pl = S.play;
+    return `<div class="h3">🎮 O‘yinlar</div>
+      <div class="card">${pl ? `<div class="row"><div class="grow"><b>${{ chess: '♟', mafia: '🕵️', zakovat: '🧠' }[pl.kind] || '🎮'} ${h(pl.title || '')}</b><div class="muted">Kod: ${h(pl.code || '')} · o‘quvchilarda «Qo‘shilish» tugmasi chiqdi</div></div><button class="btn sm g" onclick="openGames(${pl.id})">Ochish</button></div>`
+        : `<div class="row" style="gap:6px"><button class="btn sm grow" onclick="openGames()">🕵️ Mafiya</button><button class="btn sm grow" onclick="openGames()">🧠 Zakovat</button><button class="btn sm grow" onclick="openGames()">♟ Shahmat</button></div><div class="muted" style="margin-top:6px">O‘yin yaratilishi bilan hamma o‘quvchiga taklif boradi. Mafiya muhokamasi — shu videoda ovoz bilan.</div>`}</div>
+      <div class="card row"><div class="meter" style="--p:${c.pct || 0}"><b>${c.pct || 0}%</b></div><div class="grow"><b>😕 Tushunmadim</b><div class="muted">${c.n || 0} / ${onl} onlayn · anonim · 5 daqiqa amal qiladi</div></div><button class="btn sm" onclick="act('confuse_reset',{},'✓ Tozalandi')">✓</button></div>
 
       <div class="h3 sec">🎡 Tasodifiy tanlash</div>
       <div class="card"><button class="btn g w" onclick="act('wheel')">🎡 G‘ildirakni aylantirish</button>

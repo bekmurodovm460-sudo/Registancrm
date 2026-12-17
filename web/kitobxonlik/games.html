@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <title>O‘yinlar — Kitobxonlik Akademiyasi</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="config.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0f0c1f; --bg2: #1a1633; --soft: #251f47; --line: rgba(255,255,255,.09); --text: #f4f1ff; --hint: #a9a3cc;
+      --a1: #8b5cf6; --a2: #ec4899; --a3: #f59e0b; --green: #22c55e; --red: #ef4444; --sky: #38bdf8;
+      --grad: linear-gradient(135deg, #7c3aed 0%, #c026d3 50%, #f97316 100%);
+      --light: #eed8b5; --dark: #a7774f; --r: 18px;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 Inter, system-ui, sans-serif; min-height: 100%; }
+    body { padding-bottom: env(safe-area-inset-bottom); }
+    button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+    input, textarea, select { font: inherit; color: var(--text); background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; width: 100%; outline: none; }
+    input:focus, textarea:focus { border-color: var(--a1); }
+    header { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: rgba(15,12,31,.86); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+    header h1 { font-size: 17px; margin: 0; font-weight: 900; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ib { width: 38px; height: 38px; border-radius: 12px; background: var(--soft); display: grid; place-items: center; font-size: 17px; flex: none; }
+    main { max-width: 720px; margin: 0 auto; padding: 14px 16px 40px; }
+    .h { display: flex; align-items: center; justify-content: space-between; margin: 20px 0 10px; font-weight: 900; font-size: 16px; }
+    .muted { color: var(--hint); font-size: 13px; }
+    .card { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; margin-bottom: 10px; }
+    .row { display: flex; align-items: center; gap: 10px; }
+    .grow { flex: 1; min-width: 0; }
+    .btn { background: var(--grad); color: #fff; font-weight: 800; padding: 11px 16px; border-radius: 14px; box-shadow: 0 6px 18px rgba(192,38,211,.25); }
+    .btn.soft { background: var(--soft); box-shadow: none; }
+    .btn.red { background: var(--red); box-shadow: none; }
+    .btn.green { background: var(--green); box-shadow: none; }
+    .btn:disabled { opacity: .45; }
+    .btn.sm { padding: 7px 11px; font-size: 13px; border-radius: 11px; }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; background: var(--soft); font-size: 12px; font-weight: 700; }
+    .games3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .gcard { border-radius: 20px; padding: 14px 10px; text-align: center; background: var(--bg2); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .gcard .e { font-size: 38px; line-height: 1; filter: drop-shadow(0 6px 12px rgba(0,0,0,.4)); }
+    .gcard b { font-size: 15px; }
+    .gcard span { font-size: 11.5px; color: var(--hint); line-height: 1.3; min-height: 30px; }
+    .gcard.c1 { background: linear-gradient(160deg, #3b2a14, #1a1633 70%); }
+    .gcard.c2 { background: linear-gradient(160deg, #3a1020, #1a1633 70%); }
+    .gcard.c3 { background: linear-gradient(160deg, #0d2f3a, #1a1633 70%); }
+    .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+    .seg button { padding: 8px 12px; border-radius: 11px; background: var(--soft); font-weight: 700; font-size: 13px; }
+    .seg button.on { background: var(--a1); color: #fff; }
+    #toast { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); z-index: 99; display: flex; flex-direction: column; gap: 6px; pointer-events: none; width: min(92vw, 420px); }
+    #toast div { background: rgba(30,25,60,.96); border: 1px solid var(--line); padding: 10px 14px; border-radius: 14px; font-weight: 700; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.4); animation: tin .25s ease; }
+    @keyframes tin { from { opacity: 0; transform: translateY(-8px); } }
+    #sheet { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.55); display: none; align-items: flex-end; justify-content: center; }
+    #sheet.on { display: flex; }
+    #sheet > div { width: 100%; max-width: 560px; background: var(--bg2); border-radius: 24px 24px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); max-height: 88vh; overflow: auto; animation: up .25s ease; }
+    @keyframes up { from { transform: translateY(40px); opacity: .4; } }
+    .lab { font-weight: 800; font-size: 13px; margin: 14px 0 6px; color: var(--hint); }
+
+    /* ♟ Shahmat */
+    .bwrap { width: min(100%, 520px); margin: 0 auto; }
+    .board { display: grid; grid-template-columns: repeat(8, 1fr); border-radius: 10px; overflow: hidden; aspect-ratio: 1; box-shadow: 0 16px 40px rgba(0,0,0,.45); user-select: none; touch-action: manipulation; }
+    .sq { position: relative; display: grid; place-items: center; aspect-ratio: 1; }
+    .sq.l { background: var(--light); } .sq.d { background: var(--dark); }
+    .sq.last.l { background: #f3e37a; } .sq.last.d { background: #cdb54a; }
+    .sq.sel { box-shadow: inset 0 0 0 4px #22c55e; }
+    .sq.chk { background: radial-gradient(circle, #ff4d4d 0%, #e11d48 45%, transparent 75%) !important; }
+    .sq .dot { position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgba(20,20,20,.28); }
+    .sq .ring { position: absolute; inset: 6%; border-radius: 50%; box-shadow: inset 0 0 0 5px rgba(20,20,20,.28); }
+    .pc { font-size: min(10.6vw, 56px); line-height: 1; font-family: 'Segoe UI Symbol', 'DejaVu Sans', 'Noto Sans Symbols 2', 'Arial Unicode MS', serif; position: relative; z-index: 1; }
+    .pc.w { color: #fff; text-shadow: 0 0 1px #000, 0 0 1px #000, 0 0 1px #000, 0 2px 3px rgba(0,0,0,.55); -webkit-text-stroke: .6px #222; }
+    .pc.b { color: #18131f; text-shadow: 0 1px 1px rgba(255,255,255,.35); }
+    .coord { position: absolute; font-size: 10px; font-weight: 800; opacity: .7; z-index: 2; }
+    .coord.f { right: 3px; bottom: 1px; } .coord.r { left: 3px; top: 1px; }
+    .sq.l .coord { color: var(--dark); } .sq.d .coord { color: var(--light); }
+    .plr { display: flex; align-items: center; gap: 10px; padding: 9px 4px; }
+    .plr .nm { font-weight: 800; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .clock { font-variant-numeric: tabular-nums; font-weight: 900; font-size: 20px; padding: 5px 12px; border-radius: 10px; background: var(--soft); min-width: 86px; text-align: center; }
+    .clock.on { background: #fff; color: #111; }
+    .clock.low { background: var(--red); color: #fff; }
+    .moves { font-size: 13px; color: var(--hint); line-height: 1.7; max-height: 96px; overflow: auto; word-spacing: 2px; }
+    .moves b { color: var(--text); font-weight: 700; }
+    .result { text-align: center; padding: 16px; border-radius: 18px; background: var(--grad); font-weight: 900; font-size: 18px; margin: 12px 0; }
+
+    /* 🕵️ Mafiya */
+    .phase { border-radius: 22px; padding: 18px 16px; text-align: center; margin-bottom: 12px; position: relative; overflow: hidden; }
+    .phase.night { background: linear-gradient(160deg, #0b1030, #24124a); }
+    .phase.day { background: linear-gradient(160deg, #f59e0b, #ef6c3a); color: #1a1004; }
+    .phase.vote { background: linear-gradient(160deg, #be123c, #7e22ce); }
+    .phase.lobby, .phase.end { background: var(--grad); }
+    .phase .big { font-size: 22px; font-weight: 900; }
+    .phase .tm { font-size: 30px; font-weight: 900; font-variant-numeric: tabular-nums; margin-top: 4px; }
+    .role { border-radius: 18px; padding: 14px; background: var(--soft); text-align: center; margin-bottom: 12px; cursor: pointer; }
+    .role.hide b { filter: blur(8px); }
+    .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+    .pl { border-radius: 16px; padding: 10px 6px; text-align: center; background: var(--bg2); border: 2px solid var(--line); position: relative; }
+    .pl .av { width: 44px; height: 44px; border-radius: 50%; margin: 0 auto 6px; display: grid; place-items: center; font-size: 20px; font-weight: 900; background: var(--soft); }
+    .pl .n { font-size: 12.5px; font-weight: 700; line-height: 1.2; }
+    .pl.dead { opacity: .45; }
+    .pl.dead .av { background: #333; }
+    .pl.me { border-color: var(--a1); }
+    .pl.pick { border-color: var(--green); box-shadow: 0 0 0 3px rgba(34,197,94,.25); }
+    .pl.can { cursor: pointer; }
+    .pl .vc { position: absolute; top: 4px; right: 6px; background: var(--red); color: #fff; border-radius: 99px; font-size: 11px; font-weight: 900; padding: 1px 7px; }
+    .pl .mf { position: absolute; top: 4px; left: 6px; font-size: 13px; }
+    .log div { padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
+    .chat { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 4px 0; }
+    .chat div { background: var(--soft); border-radius: 12px; padding: 6px 10px; font-size: 13.5px; }
+    .chat div b { color: var(--a3); font-size: 12px; display: block; }
+    .chat.m div { background: #3b0f1f; }
+
+    /* 🧠 Zakovat */
+    .teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+    .team { border-radius: 16px; padding: 12px; background: var(--bg2); border: 2px solid var(--line); }
+    .team.mine { border-color: var(--a1); }
+    .team .sc { font-size: 28px; font-weight: 900; }
+    .team .mm { font-size: 12px; color: var(--hint); margin-top: 4px; line-height: 1.35; }
+    .qcard { border-radius: 22px; padding: 18px; background: linear-gradient(160deg, #10284a, #1a1633); border: 1px solid var(--line); margin: 12px 0; }
+    .qcard .q { font-size: 18px; font-weight: 800; line-height: 1.45; }
+    .ring { --p: 100; width: 74px; height: 74px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--a3) calc(var(--p) * 1%), rgba(255,255,255,.08) 0); flex: none; }
+    .ring span { width: 60px; height: 60px; border-radius: 50%; background: var(--bg2); display: grid; place-items: center; font-weight: 900; font-size: 20px; }
+    .ans { padding: 10px 12px; border-radius: 12px; background: var(--soft); margin-top: 8px; display: flex; gap: 8px; align-items: center; }
+    .ans.ok { background: rgba(34,197,94,.18); } .ans.no { background: rgba(239,68,68,.15); }
+    .empty { text-align: center; padding: 26px 10px; color: var(--hint); }
+    .conf { position: fixed; top: -12px; width: 9px; height: 14px; z-index: 98; animation: fall linear forwards; }
+    @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
+  </style>
+</head>
+<body>
+  <header>
+    <button class="ib" id="back" onclick="goBack()">‹</button>
+    <h1 id="ttl">🎮 O‘yinlar</h1>
+    <button class="ib" id="rf" onclick="refresh()">↻</button>
+  </header>
+  <main id="main"><div class="empty">⏳ Yuklanmoqda…</div></main>
+  <div id="sheet" onclick="if(event.target===this)closeSheet()"><div id="sh"></div></div>
+  <div id="toast"></div>
+
+<script type="module">
+  const tg = window.Telegram?.WebApp;
+  try { tg?.ready(); tg?.expand(); tg?.setHeaderColor?.('#0f0c1f'); tg?.setBackgroundColor?.('#0f0c1f'); } catch (e) { /* */ }
+  const FN = `${window.KA_CONFIG.SUPABASE_URL}/functions/v1/ka-games`;
+  const qs = new URLSearchParams(location.search), hs = new URLSearchParams(location.hash.slice(1));
+  const EMBED = qs.has('embed');
+  const AUTH = hs.get('a') ? { a: hs.get('a') } : { initData: tg?.initData || '' };
+  const LESSON = !!AUTH.a;
+  const $ = id => document.getElementById(id);
+  const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const haptic = (k = 'light') => { try { tg?.HapticFeedback?.impactOccurred(k); } catch (e) { /* */ } };
+  function toast(t, ms = 2600) { const d = document.createElement('div'); d.textContent = t; $('toast').appendChild(d); setTimeout(() => d.remove(), ms); }
+  function confetti(n = 60) { const C = ['#f43f5e', '#fbbf24', '#22c55e', '#38bdf8', '#a78bfa', '#f97316']; for (let i = 0; i < n; i++) { const d = document.createElement('div'); d.className = 'conf'; d.style.left = Math.random() * 100 + 'vw'; d.style.background = C[i % C.length]; d.style.animationDuration = (2 + Math.random() * 2) + 's'; d.style.animationDelay = Math.random() * .5 + 's'; document.body.appendChild(d); setTimeout(() => d.remove(), 4600); } }
+  async function api(action, extra = {}) {
+    try {
+      const r = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: window.KA_CONFIG.SUPABASE_KEY }, body: JSON.stringify({ action, ...AUTH, ...extra }) });
+      return await r.json();
+    } catch (e) { return { ok: false, error: 'Internet bilan aloqa yo‘q' }; }
+  }
+  window.closeSheet = () => $('sheet').classList.remove('on');
+  const sheet = html => { $('sh').innerHTML = html; $('sheet').classList.add('on'); };
+  const KIND = { chess: { e: '♟', n: 'Shahmat' }, mafia: { e: '🕵️', n: 'Mafiya' }, zakovat: { e: '🧠', n: 'Zakovat' } };
+  const fmt = ms => { ms = Math.max(0, ms); const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+  let L = null, G = null, off = 0, pollT = null, tickT = null, view = 'lobby', lastRev = -1;
+  const sNow = () => Date.now() + off;
+
+  // ---------------- Navigatsiya ----------------
+  window.goBack = () => {
+    haptic();
+    if (view !== 'lobby') { leaveView(); return openLobby(); }
+    if (EMBED) return parent.postMessage({ type: 'ka-games-close' }, '*');
+    if (history.length > 1) history.back(); else location.href = 'miniapp.html';
+  };
+  window.refresh = () => { haptic(); view === 'lobby' ? openLobby() : view === 'game' ? poll(true) : null; };
+  try { if (tg?.BackButton && !EMBED) { tg.BackButton.show(); tg.BackButton.onClick(() => goBack()); } } catch (e) { /* */ }
+  function leaveView() { clearInterval(pollT); clearInterval(tickT); pollT = tickT = null; G = null; lastRev = -1; BOT = null; sel = null; }
+
+  // =========================================================
+  // Bosh sahifa (lobbi)
+  // =========================================================
+  async function openLobby() {
+    view = 'lobby'; $('ttl').textContent = LESSON ? '🎮 Darsdagi o‘yinlar' : '🎮 O‘yinlar';
+    const r = await api('lobby');
+    if (!r.ok) { $('main').innerHTML = `<div class="empty">⚠️ ${h(r.error)}</div>`; return; }
+    L = r;
+    const st = k => r.stats.find(x => x.kind === k);
+    const canAll = !LESSON || r.me.staff;
+    const sub = k => { const s = st(k); return s ? (k === 'chess' ? `⭐ ${s.rating} · ${s.won}/${s.played}` : `🏆 ${s.won}/${s.played}`) : ''; };
+    $('main').innerHTML = `
+      ${LESSON ? `<div class="card muted">${r.me.staff ? '👩‍🏫 Siz boshlovchisiz: o‘yin yarating — o‘quvchilar dars oynasida «🎮 O‘yinga qo‘shilish» tugmasini ko‘radi.' : '👇 Ustoz boshlagan o‘yinga qo‘shiling yoki do‘stingiz bilan shahmat o‘ynang.'}</div>` : ''}
+      <div class="games3">
+        <div class="gcard c1"><div class="e">♟</div><b>Shahmat</b><span>1v1 onlayn yoki 🤖 kompyuterga qarshi${sub('chess') ? '<br>' + sub('chess') : ''}</span><button class="btn sm" onclick="createSheet('chess')">Yaratish</button></div>
+        <div class="gcard c2"><div class="e">🕵️</div><b>Mafiya</b><span>4–16 kishi · rollar, tun va kun${sub('mafia') ? '<br>' + sub('mafia') : ''}</span><button class="btn sm" ${canAll ? '' : 'disabled'} onclick="createSheet('mafia')">Yaratish</button></div>
+        <div class="gcard c3"><div class="e">🧠</div><b>Zakovat</b><span>Jamoaviy savol-javob · adabiyot${sub('zakovat') ? '<br>' + sub('zakovat') : ''}</span><button class="btn sm" ${canAll ? '' : 'disabled'} onclick="createSheet('zakovat')">Yaratish</button></div>
+      </div>
+      ${LESSON ? '' : `<div class="card row" style="margin-top:12px"><div style="font-size:26px">🤖</div><div class="grow"><b>Kompyuterga qarshi shahmat</b><div class="muted">Mashq uchun · internet kerak emas</div></div><button class="btn sm soft" onclick="botSheet()">O‘ynash</button></div>`}
+      <div class="card" style="margin-top:${LESSON ? 12 : 0}px"><form class="row" onsubmit="event.preventDefault();joinCode()"><input id="code" placeholder="O‘yin kodi (masalan: K7M2QX)" maxlength="8" style="text-transform:uppercase"><button class="btn">Kirish</button></form></div>
+      <div class="h">Ochiq o‘yinlar <span class="pill">${r.games.length}</span></div>
+      ${r.games.length ? r.games.map(g => `<div class="card row" onclick="openGame(${g.id}, ${g.mine ? 'false' : 'true'})" style="cursor:pointer">
+        <div style="font-size:28px">${KIND[g.kind].e}</div>
+        <div class="grow"><b>${h(g.title || KIND[g.kind].n)}</b><div class="muted">👤 ${h(g.host || '')} · 👥 ${g.n}${g.kind === 'chess' && g.min ? ` · ⏱ ${g.min} daq` : ''} · ${g.status === 'lobby' ? '⏳ kutmoqda' : '▶ boshlangan'}</div></div>
+        <span class="pill">${g.mine ? 'Davom' : g.status === 'lobby' && !(g.kind === 'chess' && g.n >= 2) ? 'Qo‘shilish' : '👁 Tomosha'}</span></div>`).join('') : '<div class="empty">Hozircha ochiq o‘yin yo‘q — birinchi bo‘lib yarating! 🎲</div>'}
+      ${r.top.length && !LESSON ? `<div class="h">♟ Shahmat reytingi</div><div class="card">${r.top.map((t, i) => `<div class="row" style="padding:5px 0"><b style="width:24px">${['🥇', '🥈', '🥉'][i] || i + 1}</b><div class="grow">${h(t.name)}</div><span class="muted">${t.won}/${t.played}</span><b>${t.rating}</b></div>`).join('')}</div>` : ''}
+      <div class="muted" style="text-align:center;margin-top:14px">G‘alaba uchun ball: ♟ +5 · 🕵️ +3 · 🧠 +5 (kuniga 5 tagacha)</div>`;
+    const gid = Number(qs.get('g'));
+    if (gid && !openLobby.done) { openLobby.done = true; openGame(gid, true); }
+  }
+  window.joinCode = async () => {
+    const code = $('code').value.trim().toUpperCase();
+    if (code.length < 4) return toast('Kodni yozing');
+    const r = await api('join', { code });
+    if (!r.ok) return toast('⚠️ ' + r.error);
+    showGame(r.game);
+  };
+  window.createSheet = kind => {
+    haptic();
+    const o = { chess: `<div class="lab">⏱ Vaqt (har bir o‘yinchiga)</div><div class="seg" id="o-min">${[3, 5, 10, 15, 30].map(m => `<button type="button" class="${m === 10 ? 'on' : ''}" data-v="${m}">${m} daq</button>`).join('')}</div>
+        <div class="lab">➕ Har yurishga qo‘shimcha</div><div class="seg" id="o-inc">${[0, 2, 5].map(m => `<button type="button" class="${m === 0 ? 'on' : ''}" data-v="${m}">+${m} s</button>`).join('')}</div>`,
+      mafia: `<div class="card muted" style="margin-top:10px">🕵️ Mafiya — tunda o‘lja tanlaydi · 🩺 Shifokor — bir kishini qutqaradi · 🔎 Komissar — bir kishini tekshiradi · 🙂 Tinch aholi — kunduzi muhokama qilib, mafiyani ovoz bilan topadi.<br><br>Kamida 4 kishi. ${LESSON ? 'Muhokama — dars videosida ovoz bilan.' : 'Muhokama — o‘yin chatida.'}</div>`,
+      zakovat: `<div class="lab">👥 Jamoalar soni</div><div class="seg" id="o-teams">${[2, 3, 4, 5, 6].map(m => `<button type="button" class="${m === 2 ? 'on' : ''}" data-v="${m}">${m}</button>`).join('')}</div>
+        <div class="lab">❓ Savollar soni</div><div class="seg" id="o-rounds">${[5, 10, 15, 20].map(m => `<button type="button" class="${m === 10 ? 'on' : ''}" data-v="${m}">${m}</button>`).join('')}</div>
+        <div class="lab">⏱ Har savolga vaqt</div><div class="seg" id="o-sec">${[30, 60, 90].map(m => `<button type="button" class="${m === 60 ? 'on' : ''}" data-v="${m}">${m} s</button>`).join('')}</div>` }[kind];
+    sheet(`<div style="font-size:20px;font-weight:900">${KIND[kind].e} ${KIND[kind].n}</div>
+      <div class="lab">Nomi (ixtiyoriy)</div><input id="o-title" maxlength="80" placeholder="${kind === 'zakovat' ? 'Masalan: Navoiy kechasi' : kind === 'mafia' ? 'Masalan: 9-«B» mafiyasi' : 'Masalan: Do‘stona o‘yin'}">
+      ${o}
+      <button class="btn" style="width:100%;margin-top:16px" onclick="createGo('${kind}')">✨ Yaratish</button>`);
+    $('sh').querySelectorAll('.seg').forEach(sg => sg.onclick = e => { const b = e.target.closest('button'); if (!b) return; sg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
+  };
+  const segV = id => Number($(id)?.querySelector('.on')?.dataset.v || 0);
+  window.createGo = async kind => {
+    const opts = kind === 'chess' ? { min: segV('o-min'), inc: segV('o-inc') } : kind === 'zakovat' ? { teams: segV('o-teams'), rounds: segV('o-rounds'), sec: segV('o-sec') } : {};
+    const r = await api('create', { kind, title: $('o-title').value.trim(), opts });
+    if (!r.ok) return toast('⚠️ ' + r.error);
+    closeSheet(); haptic('medium'); showGame(r.game);
+  };
+
+  // =========================================================
+  // O'yin oynasi (umumiy)
+  // =========================================================
+  window.openGame = async (id, tryJoin) => {
+    let r = tryJoin ? await api('join', { id }) : null;
+    if (!r?.ok) r = await api('state', { id });
+    if (!r.ok) return toast('⚠️ ' + r.error);
+    showGame(r.game);
+  };
+  function showGame(g) {
+    leaveView(); view = 'game';
+    setG(g);
+    pollT = setInterval(() => { if (!document.hidden) poll(); }, 1500);
+    tickT = setInterval(tick, 250);
+  }
+  function setG(g) {
+    const prev = G; G = g; off = g.now - Date.now();
+    $('ttl').textContent = `${KIND[g.kind].e} ${g.title || KIND[g.kind].n}`;
+    if (g.rev !== lastRev || !prev) { lastRev = g.rev; render(prev); }
+  }
+  async function poll(force) {
+    if (!G) return;
+    const r = await api('state', { id: G.id });
+    if (r.ok && G && r.game.id === G.id) { if (force) lastRev = -1; setG(r.game); }
+  }
+  async function act(action, extra = {}) {
+    haptic();
+    const r = await api(action, { id: G.id, ...extra });
+    if (!r.ok) { toast('⚠️ ' + r.error); return null; }
+    lastRev = -1; setG(r.game); return r;
+  }
+  window.act = act;
+  function render(prev) {
+    if (G.kind === 'chess') return renderChess(prev);
+    if (G.kind === 'mafia') return renderMafia(prev);
+    return renderZak(prev);
+  }
+  function tick() {
+    if (!G) return;
+    if (G.kind === 'chess') return chessClocks();
+    const u = G.kind === 'mafia' ? G.state.until : G.state.q && !G.state.q.revealed ? G.state.q.until : 0;
+    const el = $('tm'); if (!el || !u) return;
+    const left = u - sNow();
+    el.textContent = fmt(left);
+    const ring = $('ring'); if (ring) ring.style.setProperty('--p', Math.max(0, Math.min(100, left / (G.state.sec * 1000) * 100)));
+    if (left <= 0 && !tick.asked) { tick.asked = true; setTimeout(() => { tick.asked = false; poll(); }, 700); }
+  }
+  const lobbyBar = () => `<div class="card"><div class="row"><div class="grow"><div class="muted">O‘yin kodi — do‘stlaringizga yuboring</div><div style="font-size:26px;font-weight:900;letter-spacing:3px">${h(G.code)}</div></div>
+      <button class="btn sm soft" onclick="copyCode()">📋</button>${!LESSON && tg?.openTelegramLink ? '<button class="btn sm" onclick="shareCode()">↗️ Ulashish</button>' : ''}</div></div>`;
+  window.copyCode = () => { try { navigator.clipboard.writeText(G.code); toast('📋 Kod nusxalandi'); } catch (e) { toast(G.code); } };
+  window.shareCode = () => {
+    const t = `🎮 ${KIND[G.kind].n} o‘ynaymizmi? Kitobxonlik Akademiyasi ilovasida «🎮 O‘yinlar» → kod: ${G.code}`;
+    try { tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(location.origin + location.pathname + '?g=' + G.id)}&text=${encodeURIComponent(t)}`); } catch (e) { copyCode(); }
+  };
+  const playersRow = () => `<div class="muted" style="margin:8px 0">👥 ${G.players.length} ta: ${G.players.map(p => h(p.name)).join(', ') || '—'}</div>`;
+
+  // =========================================================
+  // ♟ Shahmat
+  // =========================================================
+  let ChessLib = null, sel = null, BOT = null;
+  async function chessLib() {
+    if (!ChessLib) ChessLib = (await import('https://cdn.jsdelivr.net/npm/chess.js@1.0.0/+esm')).Chess;
+    return ChessLib;
+  }
+  const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+  const FILES = 'abcdefgh';
+  function boardHtml(c, o) {
+    const flip = o.flip, out = [];
+    const bd = c.board();
+    let kingSq = null;
+    if (c.inCheck()) { const t = c.turn(); bd.forEach((row, r) => row.forEach((x, f) => { if (x && x.type === 'k' && x.color === t) kingSq = FILES[f] + (8 - r); })); }
+    for (let i = 0; i < 64; i++) {
+      const r = flip ? 7 - Math.floor(i / 8) : Math.floor(i / 8), f = flip ? 7 - (i % 8) : i % 8;
+      const sq = FILES[f] + (8 - r), p = bd[r][f];
+      const cls = ['sq', (r + f) % 2 ? 'd' : 'l'];
+      if (o.last && (o.last.from === sq || o.last.to === sq)) cls.push('last');
+      if (o.sel === sq) cls.push('sel');
+      if (kingSq === sq) cls.push('chk');
+      const tgt = o.targets?.includes(sq);
+      out.push(`<div class="${cls.join(' ')}" data-sq="${sq}">${p ? `<span class="pc ${p.color}">${GLYPH[p.type]}&#xFE0E;</span>` : ''}${tgt ? (p ? '<i class="ring"></i>' : '<i class="dot"></i>') : ''}${(flip ? r === 0 : r === 7) ? `<span class="coord f">${FILES[f]}</span>` : ''}${(flip ? f === 7 : f === 0) ? `<span class="coord r">${8 - r}</span>` : ''}</div>`);
+    }
+    return `<div class="board" id="board">${out.join('')}</div>`;
+  }
+  const movesHtml = mv => mv.length ? `<div class="moves">${mv.map((m, i) => i % 2 === 0 ? `<b>${i / 2 + 1}.</b> ${h(m)}` : h(m)).join(' ')}</div>` : '<div class="moves">Birinchi yurish — oqlarda ♙</div>';
+  async function renderChess(prev) {
+    const Chess = await chessLib();
+    if (!G || G.kind !== 'chess') return;
+    const st = G.state;
+    if (G.status === 'lobby' || !st.fen) {
+      $('main').innerHTML = `${lobbyBar()}<div class="empty" style="font-size:40px">♟</div><div class="empty">⏳ Raqib kutilmoqda… Kimdir kodni kiritishi bilan o‘yin boshlanadi.<br><br>⏱ ${st.min} daqiqa${st.inc ? ` + ${st.inc} s` : ''}</div>${G.joined ? '<button class="btn soft" style="width:100%" onclick="leaveGame()">🚪 Bekor qilish</button>' : ''}`;
+      return;
+    }
+    const c = new Chess(st.fen);
+    const side = G.side, flip = side === 'b';
+    const myTurn = side && !st.result && c.turn() === side;
+    if (prev?.state?.moves?.length !== st.moves.length) { sel = null; if (prev && myTurn) { haptic('medium'); if (st.check) toast('⚠️ Shoh!'); } }
+    const targets = sel ? c.moves({ square: sel, verbose: true }).map(m => m.to) : [];
+    const top = flip ? 'w' : 'b', bot = flip ? 'b' : 'w';
+    const nm = s => s === 'w' ? st.wn : st.bn;
+    const res = st.result ? `<div class="result">${st.result === '½-½' ? '🤝 Durang' : (st.result === '1-0') === (side === 'w') && side ? '🏆 Siz yutdingiz!' : side ? '😔 Yutqazdingiz' : st.result === '1-0' ? '♔ Oqlar yutdi' : '♚ Qoralar yutdi'}<div style="font-size:13px;font-weight:700;opacity:.9">${h(st.reason || '')}${st.delta && side ? ` · reyting ${(side === 'w' ? st.delta.w : st.delta.b) >= 0 ? '+' : ''}${side === 'w' ? st.delta.w : st.delta.b}` : ''}</div></div>` : '';
+    if (st.result && prev && !prev.state.result && side && (st.result === '1-0') === (side === 'w') && st.result !== '½-½') confetti();
+    $('main').innerHTML = `<div class="bwrap">
+      <div class="plr"><span class="pc ${top}" style="font-size:22px">${GLYPH.k}&#xFE0E;</span><div class="nm">${h(nm(top))}</div><div class="clock" id="ck-${top}">–</div></div>
+      ${boardHtml(c, { flip, sel, targets, last: st.last })}
+      <div class="plr"><span class="pc ${bot}" style="font-size:22px">${GLYPH.k}&#xFE0E;</span><div class="nm">${h(nm(bot))}${side ? ' (siz)' : ''}</div><div class="clock" id="ck-${bot}">–</div></div>
+      ${res}
+      ${!side ? '<div class="pill" style="margin:6px 0">👁 Tomosha qilyapsiz</div>' : ''}
+      ${myTurn ? '<div class="pill" style="background:var(--green);color:#fff;margin:6px 0">♟ Sizning navbatingiz</div>' : side && !st.result ? '<div class="pill" style="margin:6px 0">⏳ Raqib o‘ylayapti…</div>' : ''}
+      ${st.drawOffer && st.drawOffer !== G.me && side && !st.result ? '<div class="card row">🤝 Raqib durang taklif qildi<div class="grow"></div><button class="btn sm green" onclick="act(\'draw\')">Qabul</button></div>' : ''}
+      ${movesHtml(st.moves)}
+      ${side && !st.result ? `<div class="row" style="margin-top:12px"><button class="btn soft grow" onclick="act('draw')" ${st.drawOffer === G.me ? 'disabled' : ''}>🤝 ${st.drawOffer === G.me ? 'Taklif yuborildi' : 'Durang'}</button><button class="btn red grow" onclick="resign()">🏳️ Taslim</button></div>` : ''}
+      ${st.result ? '<button class="btn" style="width:100%;margin-top:10px" onclick="goBack()">🎮 Boshqa o‘yin</button>' : ''}
+    </div>`;
+    $('board').onclick = e => { const d = e.target.closest('[data-sq]'); if (d) onSq(d.dataset.sq, c, myTurn); };
+    chessClocks();
+  }
+  function chessClocks() {
+    if (!G || G.kind !== 'chess' || !G.state.fen) return;
+    const st = G.state, turn = st.fen.split(' ')[1];
+    ['w', 'b'].forEach(s => {
+      const el = $('ck-' + s); if (!el) return;
+      let ms = st[s + 't'];
+      if (!st.result && turn === s && st.turnAt) ms -= sNow() - st.turnAt;
+      el.textContent = fmt(ms);
+      el.className = 'clock' + (!st.result && turn === s ? (ms < 20000 ? ' low' : ' on') : '');
+      if (!st.result && turn === s && ms <= 0 && !chessClocks.asked) { chessClocks.asked = true; setTimeout(() => { chessClocks.asked = false; poll(); }, 600); }
+    });
+  }
+  function onSq(sq, c, myTurn) {
+    if (!myTurn) return;
+    const p = c.get(sq);
+    if (sel && sel !== sq) {
+      const mv = c.moves({ square: sel, verbose: true }).filter(m => m.to === sq);
+      if (mv.length) {
+        if (mv.some(m => m.promotion)) return promo(sel, sq, G.side, uci => sendMove(uci));
+        return sendMove(sel + sq);
+      }
+    }
+    sel = p && p.color === G.side && sel !== sq ? sq : null;
+    haptic(); renderChess(G);
+  }
+  function promo(from, to, color, cb) {
+    sheet(`<div style="font-weight:900;font-size:18px;margin-bottom:12px">Piyoda nimaga aylansin?</div><div class="row" style="justify-content:space-around">${['q', 'r', 'b', 'n'].map(x => `<button class="ib" style="width:64px;height:64px;background:var(--light)" data-p="${x}"><span class="pc ${color}" style="font-size:44px">${GLYPH[x]}&#xFE0E;</span></button>`).join('')}</div>`);
+    $('sh').onclick = e => { const b = e.target.closest('[data-p]'); if (!b) return; closeSheet(); $('sh').onclick = null; cb(from + to + b.dataset.p); };
+  }
+  async function sendMove(uci) {
+    sel = null;
+    // Darhol taxtada ko'rsatamiz, server tasdiqlaydi
+    try { const Chess = await chessLib(); const c = new Chess(G.state.fen); const m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); G.state = { ...G.state, fen: c.fen(), last: { from: m.from, to: m.to }, moves: [...G.state.moves, m.san] }; renderChess(G); } catch (e) { /* */ }
+    const r = await act('move', { uci });
+    if (!r) poll(true);
+  }
+  window.resign = () => { if (confirm('Taslim bo‘lasizmi?')) act('leave'); };
+  window.leaveGame = async () => { await api('leave', { id: G.id }); goBack(); };
+
+  // ---------- 🤖 Kompyuterga qarshi ----------
+  window.botSheet = () => {
+    sheet(`<div style="font-size:20px;font-weight:900">🤖 Kompyuterga qarshi</div>
+      <div class="lab">Daraja</div><div class="seg" id="b-lv"><button type="button" data-v="1">🙂 Oson</button><button type="button" class="on" data-v="2">😐 O‘rta</button><button type="button" data-v="3">😈 Qiyin</button></div>
+      <div class="lab">Rangingiz</div><div class="seg" id="b-cl"><button type="button" class="on" data-v="1">♙ Oq</button><button type="button" data-v="2">♟ Qora</button></div>
+      <button class="btn" style="width:100%;margin-top:16px" onclick="botStart()">▶ Boshlash</button>`);
+    $('sh').querySelectorAll('.seg').forEach(sg => sg.onclick = e => { const b = e.target.closest('button'); if (!b) return; sg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
+  };
+  window.botStart = async () => {
+    const lv = segV('b-lv'), me = segV('b-cl') === 2 ? 'b' : 'w';
+    closeSheet(); leaveView(); view = 'bot';
+    const Chess = await chessLib();
+    BOT = { c: new Chess(), lv, me, last: null };
+    $('ttl').textContent = '🤖 Kompyuterga qarshi';
+    botRender();
+    if (me === 'b') setTimeout(botMove, 400);
+  };
+  function botRender() {
+    if (!BOT) return;
+    const c = BOT.c, flip = BOT.me === 'b', myTurn = c.turn() === BOT.me && !c.isGameOver();
+    const targets = sel ? c.moves({ square: sel, verbose: true }).map(m => m.to) : [];
+    let res = '';
+    if (c.isGameOver()) res = `<div class="result">${c.isCheckmate() ? (c.turn() === BOT.me ? '😔 Mat! Kompyuter yutdi' : '🏆 Mat! Siz yutdingiz') : '🤝 Durang'}</div>`;
+    const hist = c.history();
+    $('main').innerHTML = `<div class="bwrap"><div class="plr"><span style="font-size:22px">🤖</span><div class="nm">Kompyuter · ${['', 'Oson', 'O‘rta', 'Qiyin'][BOT.lv]}</div></div>
+      ${boardHtml(c, { flip, sel, targets, last: BOT.last })}
+      <div class="plr"><span style="font-size:22px">🙂</span><div class="nm">Siz</div>${myTurn ? '<span class="pill" style="background:var(--green);color:#fff">Navbatingiz</span>' : c.isGameOver() ? '' : '<span class="pill">🤖 o‘ylayapti…</span>'}</div>
+      ${res}${movesHtml(hist)}
+      <div class="row" style="margin-top:12px"><button class="btn soft grow" onclick="botUndo()" ${hist.length < 2 || !myTurn ? 'disabled' : ''}>↶ Ortga</button><button class="btn grow" onclick="botSheet()">🔄 Yangi o‘yin</button></div></div>`;
+    $('board').onclick = e => {
+      const d = e.target.closest('[data-sq]'); if (!d || !myTurn) return;
+      const sq = d.dataset.sq, p = c.get(sq);
+      if (sel && sel !== sq) {
+        const mv = c.moves({ square: sel, verbose: true }).filter(m => m.to === sq);
+        if (mv.length) {
+          const go = uci => { const m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); BOT.last = { from: m.from, to: m.to }; sel = null; botRender(); if (c.isCheckmate()) confetti(); setTimeout(botMove, 250); };
+          if (mv.some(m => m.promotion)) return promo(sel, sq, BOT.me, go);
+          return go(sel + sq);
+        }
+      }
+      sel = p && p.color === BOT.me && sel !== sq ? sq : null; haptic(); botRender();
+    };
+  }
+  window.botUndo = () => { if (!BOT) return; BOT.c.undo(); BOT.c.undo(); BOT.last = null; sel = null; botRender(); };
+  // Oddiy dvigatel: material + markaz bonusi, alfa-beta (chuqurlik = daraja)
+  const VAL = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+  function evalB(c) {
+    let s = 0;
+    c.board().forEach((row, r) => row.forEach((x, f) => {
+      if (!x) return;
+      let v = VAL[x.type];
+      const cr = 3.5 - Math.abs(3.5 - r), cf = 3.5 - Math.abs(3.5 - f);
+      if (x.type === 'n' || x.type === 'b') v += (cr + cf) * 6;
+      if (x.type === 'p') v += (x.color === 'w' ? 6 - r : r - 1) * 8 + cf * 3;
+      if (x.type === 'q') v += (cr + cf) * 2;
+      s += x.color === 'w' ? v : -v;
+    }));
+    return s;
+  }
+  function search(c, d, a, b) {
+    if (c.isCheckmate()) return -100000 - d;
+    if (c.isDraw() || c.isStalemate()) return 0;
+    if (d === 0) return (c.turn() === 'w' ? 1 : -1) * evalB(c);
+    const ms = c.moves({ verbose: true }).sort((x, y) => (y.captured ? VAL[y.captured] : 0) - (x.captured ? VAL[x.captured] : 0));
+    for (const m of ms) { c.move(m); const v = -search(c, d - 1, -b, -a); c.undo(); if (v >= b) return b; if (v > a) a = v; }
+    return a;
+  }
+  function botMove() {
+    if (!BOT || BOT.c.isGameOver() || BOT.c.turn() === BOT.me) return;
+    const c = BOT.c, d = BOT.lv, ms = c.moves({ verbose: true });
+    let best = ms[0], bv = -Infinity;
+    for (const m of ms) {
+      c.move(m); let v = -search(c, d - 1, -Infinity, Infinity); c.undo();
+      if (d === 1) v += Math.random() * 60;       // oson daraja — tasodifiyroq
+      if (v > bv) { bv = v; best = m; }
+    }
+    const m = c.move(best); BOT.last = { from: m.from, to: m.to }; haptic('medium'); botRender();
+  }
+
+  // =========================================================
+  // 🕵️ Mafiya
+  // =========================================================
+  let showRole = false;
+  window.toggleRole = () => { showRole = !showRole; haptic(); renderMafia(G); };
+  function renderMafia(prev) {
+    const st = G.state, ph = G.status === 'lobby' ? 'lobby' : st.phase;
+    if (prev && prev.state?.phase !== st.phase) { haptic('heavy'); if (ph === 'night') toast('🌙 Tun tushdi'); if (ph === 'day') toast('☀️ Tong otdi'); if (ph === 'vote') toast('🗳 Ovoz berish!'); }
+    if (G.status === 'done' && prev && prev.status !== 'done') { const won = G.role && ((G.role === 'mafia') === (st.winner === 'mafia')); if (won) confetti(); }
+    const alive = st.alive || {}, R = st.reveal || {}, names = st.names || {};
+    const me = G.me, iAlive = !!alive[me];
+    const title = { lobby: '⏳ O‘yinchilar yig‘ilmoqda', night: `🌙 ${st.day}-tun`, day: `☀️ ${st.day}-kun: muhokama`, vote: '🗳 Ovoz berish', end: st.winner === 'town' ? '🏆 Tinch aholi g‘alabasi!' : st.winner === 'mafia' ? '🏆 Mafiya g‘alabasi!' : '⏹ O‘yin tugadi' }[ph] || '';
+    const hint = ph === 'night' ? (G.role === 'mafia' ? 'Sherigingiz bilan kelishib o‘lja tanlang' : G.role === 'doctor' ? 'Kimni qutqarasiz?' : G.role === 'detective' ? 'Kimni tekshirasiz?' : 'Ko‘zingizni yuming… 😴') : ph === 'day' ? (LESSON ? 'Videoda muhokama qiling: kim shubhali?' : 'Chatda muhokama qiling: kim shubhali?') : ph === 'vote' ? 'Shahardan kimni chiqaramiz?' : '';
+    // Kim tanlanishi mumkin
+    const canPick = G.status === 'play' && iAlive && ((ph === 'night' && G.role && G.role !== 'citizen') || ph === 'vote');
+    const voteCount = {}; if (ph === 'vote' && st.votes) Object.values(st.votes).forEach(t => { voteCount[t] = (voteCount[t] || 0) + 1; });
+    const mafiaPicks = {}; if (G.mafiaVotes) Object.values(G.mafiaVotes).forEach(t => { mafiaPicks[t] = (mafiaPicks[t] || 0) + 1; });
+    const myPick = ph === 'vote' ? st.votes?.[me] : G.myNight;
+    const mates = new Set((G.team || []).map(x => x.v));
+    const order = G.players.length ? G.players : Object.keys(names).map(v => ({ v, name: names[v] }));
+    const grid = order.map(p => {
+      const dead = G.status !== 'lobby' && !alive[p.v];
+      const can = canPick && !dead && !(ph === 'vote' && p.v === me) && !(ph === 'night' && G.role === 'mafia' && mates.has(p.v)) && !(ph === 'night' && G.role === 'detective' && p.v === me);
+      const role = R[p.v] ? `<div class="muted" style="font-size:11px">${{ mafia: '🕵️ Mafiya', doctor: '🩺 Shifokor', detective: '🔎 Komissar', citizen: '🙂 Aholi' }[R[p.v]]}</div>` : '';
+      const chk = (G.checks || []).find(x => x.v === p.v);
+      return `<div class="pl ${dead ? 'dead' : ''} ${p.v === me ? 'me' : ''} ${myPick === p.v ? 'pick' : ''} ${can ? 'can' : ''}" ${can ? `onclick="pick('${p.v}')"` : ''}>
+        ${voteCount[p.v] ? `<span class="vc">${voteCount[p.v]}</span>` : ''}${mates.has(p.v) && p.v !== me ? '<span class="mf">🕵️</span>' : ''}${mafiaPicks[p.v] && ph === 'night' ? `<span class="vc" style="background:#7f1d1d">🔪${mafiaPicks[p.v]}</span>` : ''}${chk ? `<span class="mf">${chk.mafia ? '🔴' : '🟢'}</span>` : ''}
+        <div class="av">${dead ? '💀' : h((p.name || '?')[0])}</div><div class="n">${h(p.name)}${p.v === me ? ' (siz)' : ''}</div>${role}</div>`;
+    }).join('');
+    const chatBox = (list, m) => `<div class="chat ${m ? 'm' : ''}" id="${m ? 'mchat' : 'chat'}">${(list || []).map(x => `<div><b>${h(x.n)}</b>${h(x.text)}</div>`).join('') || '<span class="muted">Hali xabar yo‘q</span>'}</div>`;
+    const canTalk = G.joined && (G.status !== 'play' || (iAlive && (ph === 'day' || ph === 'vote' || (ph === 'night' && G.role === 'mafia'))));
+    $('main').innerHTML = `
+      ${G.status === 'lobby' ? lobbyBar() : ''}
+      <div class="phase ${ph}"><div class="big">${title}</div>${hint ? `<div style="opacity:.9;margin-top:4px">${hint}</div>` : ''}${st.until && G.status === 'play' ? `<div class="tm" id="tm">–</div>` : ''}</div>
+      ${G.role ? `<div class="role ${showRole ? '' : 'hide'}" onclick="toggleRole()"><div class="muted">Sizning rolingiz ${showRole ? '' : '(ko‘rish uchun bosing — atrofdagilarga ko‘rsatmang)'}</div><b style="font-size:22px">${h(G.roleName)}</b>${!iAlive && G.status === 'play' ? '<div class="muted">💀 Siz o‘yindan chiqdingiz — tomosha qiling</div>' : ''}${G.role === 'mafia' && showRole && (G.team || []).length > 1 ? `<div class="muted">Sheriklaringiz: ${G.team.filter(x => x.v !== me).map(x => h(x.name)).join(', ')}</div>` : ''}</div>` : G.status !== 'lobby' && !G.isHost ? '<div class="pill" style="margin-bottom:10px">👁 Tomosha qilyapsiz</div>' : ''}
+      ${ph === 'vote' && iAlive ? `<button class="btn soft" style="width:100%;margin-bottom:10px" onclick="pick('skip')">${myPick === 'skip' ? '✅ ' : ''}🤷 Hech kimni chiqarmaslik</button>` : ''}
+      <div class="pgrid">${grid || '<div class="muted">Hali hech kim yo‘q</div>'}</div>
+      ${G.isHost ? `<div class="row" style="margin-top:12px;flex-wrap:wrap">${G.status === 'lobby' ? `<button class="btn grow" onclick="act('start')" ${G.players.length < 4 ? 'disabled' : ''}>▶ Boshlash (${G.players.length}/4+)</button>` : G.status === 'play' ? `<button class="btn soft grow" onclick="act('next')">⏭ Keyingi bosqich</button>` : ''}${G.status !== 'done' ? `<button class="btn red" onclick="if(confirm('O‘yinni tugatasizmi?'))act('end')">⏹</button>` : ''}</div>` : ''}
+      ${!G.joined && G.status === 'lobby' ? `<button class="btn" style="width:100%;margin-top:12px" onclick="openGame(${G.id}, true)">➕ Qo‘shilish</button>` : ''}
+      ${G.joined && G.status === 'lobby' && !G.isHost ? '<button class="btn soft" style="width:100%;margin-top:12px" onclick="leaveGame()">🚪 Chiqish</button>' : ''}
+      ${G.role === 'mafia' && G.status === 'play' ? `<div class="h">🕵️ Mafiya pichirlashuvi</div>${chatBox(G.mchat, true)}` : ''}
+      ${!LESSON || G.status !== 'play' ? `<div class="h">💬 Chat</div>${chatBox(st.chat)}` : ''}
+      ${canTalk && (!LESSON || (ph === 'night' && G.role === 'mafia')) ? `<form class="row" style="margin-top:8px" onsubmit="event.preventDefault();say()"><input id="say" maxlength="200" placeholder="${ph === 'night' ? 'Sherigingizga yozing…' : 'Xabar…'}"><button class="btn">➤</button></form>` : ''}
+      <div class="h">📜 Voqealar</div><div class="card log">${(st.log || []).slice().reverse().map(x => `<div>${h(x.text)}</div>`).join('') || '<span class="muted">O‘yin hali boshlanmadi</span>'}</div>`;
+    ['chat', 'mchat'].forEach(id => { const el = $(id); if (el) el.scrollTop = el.scrollHeight; });
+    tick();
+  }
+  window.pick = async v => { const r = await act('act', { target: v }); if (r) { haptic('medium'); if (G.role === 'detective' && G.state.phase === 'night') toast('🔎 Natija tong otganda ko‘rinadi'); } };
+  window.say = async () => { const t = $('say').value.trim(); if (!t) return; $('say').value = ''; await act('say', { text: t }); };
+
+  // =========================================================
+  // 🧠 Zakovat
+  // =========================================================
+  function renderZak(prev) {
+    const st = G.state, q = st.q, my = G.myTeam;
+    if (q && prev?.state?.q?.n !== q.n) { haptic('heavy'); toast(`❓ ${q.n}-savol!`); }
+    if (q?.revealed && prev && !prev.state?.q?.revealed) { const a = st.answers?.[my]; if (a?.ok) { confetti(40); toast('✅ Jamoangiz to‘g‘ri topdi!'); } }
+    if (G.status === 'done' && prev && prev.status !== 'done' && (st.winners || []).includes(my)) confetti(90);
+    const members = {}; G.players.forEach(p => { const t = st.members?.[p.v]; if (t !== undefined && t !== null) (members[t] ||= []).push(p.name); });
+    const teams = st.teams.map((t, i) => `<div class="team ${i === my ? 'mine' : ''}" ${G.status !== 'done' && G.joined && i !== my && !(q && !q.revealed) ? `onclick="act('team',{team:${i}})" style="cursor:pointer"` : ''}>
+      <div class="row"><b class="grow">${(st.winners || []).includes(i) ? '🏆 ' : ''}${h(t.name)}</b><span class="sc">${t.score}</span></div>
+      <div class="mm">${(members[i] || []).map(h).join(', ') || '<i>bo‘sh</i>'}</div>
+      ${q && !q.revealed && st.answers?.[i] ? '<div class="pill" style="margin-top:6px">✍️ javob berdi</div>' : ''}</div>`).join('');
+    const left = q && !q.revealed ? q.until - sNow() : 0;
+    const myAns = st.answers?.[my];
+    let qBox = '';
+    if (q) {
+      qBox = `<div class="qcard"><div class="row" style="align-items:flex-start"><div class="grow"><div class="muted">${q.n}/${st.rounds}-savol</div><div class="q">${h(q.text)}</div></div>${!q.revealed ? `<div class="ring" id="ring"><span id="tm">${fmt(left)}</span></div>` : ''}</div>
+        ${!q.revealed && G.hostAnswer ? `<div class="card" style="margin:12px 0 0;background:rgba(0,0,0,.25)">🔑 <b>${h(G.hostAnswer.answer)}</b>${G.hostAnswer.alts.length ? `<div class="muted">yana: ${G.hostAnswer.alts.map(h).join(', ')}</div>` : ''}<div class="muted">Faqat siz ko‘ryapsiz</div></div>` : ''}
+        ${!q.revealed && my !== null && my !== undefined ? `<form class="row" style="margin-top:14px" onsubmit="event.preventDefault();zAns()"><input id="zans" maxlength="160" placeholder="Jamoa javobi…" value="${h(myAns?.text || '')}"><button class="btn">${myAns ? '✏️' : '✅'}</button></form>${myAns ? `<div class="muted" style="margin-top:6px">✍️ ${h(myAns.by)} javob yubordi — vaqt tugaguncha o‘zgartirish mumkin</div>` : '<div class="muted" style="margin-top:6px">Jamoadoshlaringiz bilan maslahatlashing — bitta javob yetarli</div>'}` : ''}
+        ${q.revealed ? `<div style="margin-top:14px;padding:12px;border-radius:14px;background:rgba(34,197,94,.15)"><div class="muted">To‘g‘ri javob</div><div style="font-size:20px;font-weight:900">${h(q.answer)}</div>${q.comment ? `<div class="muted" style="margin-top:4px">${h(q.comment)}</div>` : ''}</div>
+          ${st.teams.map((t, i) => { const a = st.answers?.[i]; return `<div class="ans ${a?.ok ? 'ok' : 'no'}"><b>${h(t.name)}</b><div class="grow">${a ? h(a.text) : '<i class="muted">javob yo‘q</i>'}</div>${a?.ok ? '✅' : '❌'}${G.isHost && a ? `<button class="btn sm soft" onclick="act('mark',{team:${i},ok:${!a.ok}})">${a.ok ? '✗' : '✓'}</button>` : ''}</div>`; }).join('')}` : ''}
+      </div>`;
+    }
+    const canNext = G.isHost && G.status !== 'done' && (!q || q.revealed);
+    $('main').innerHTML = `
+      ${G.status === 'lobby' ? lobbyBar() : ''}
+      ${G.status === 'done' ? `<div class="result">🏁 O‘yin tugadi! ${(st.winners || []).length ? `G‘olib: ${st.winners.map(i => h(st.teams[i].name)).join(', ')}` : ''}</div>` : ''}
+      ${G.status === 'lobby' ? `<div class="card muted">👥 ${G.joined ? (my !== null && my !== undefined ? `Siz «${h(st.teams[my].name)}» jamoasidasiz. Boshqa jamoaga o‘tish uchun ustiga bosing.` : 'Jamoani tanlang — ustiga bosing (tanlamasangiz avtomatik taqsimlanadi).') : 'Qo‘shiling va jamoa tanlang.'}</div>` : ''}
+      <div class="teams">${teams}</div>
+      ${qBox}
+      ${!G.joined && G.status !== 'done' ? `<button class="btn" style="width:100%;margin-top:12px" onclick="openGame(${G.id}, true)">➕ Qo‘shilish</button>` : ''}
+      ${G.isHost ? `<div class="row" style="margin-top:12px;flex-wrap:wrap">
+        ${canNext ? `<button class="btn grow" onclick="zNext()">${st.round >= st.rounds ? '🏁 Yakunlash' : q ? '▶ Keyingi savol' : '▶ Birinchi savol'}</button><button class="btn soft" onclick="zOwn()">✍️ O‘z savolim</button>` : ''}
+        ${q && !q.revealed ? '<button class="btn soft grow" onclick="act(\'reveal\')">🔓 Javobni ochish</button>' : ''}
+        ${G.status === 'lobby' ? '<button class="btn soft" onclick="act(\'shuffle\')">🔀 Aralashtirish</button>' : ''}
+        ${G.status !== 'done' ? '<button class="btn red" onclick="if(confirm(\'O‘yinni tugatasizmi?\'))act(\'end\')">⏹</button>' : ''}</div>` : ''}
+      ${!G.isHost && q?.revealed && G.status === 'play' ? '<div class="muted" style="text-align:center;margin-top:10px">⏳ Boshlovchi keyingi savolni ochadi…</div>' : ''}
+      ${(st.history || []).length ? `<div class="h">📜 Savollar tarixi</div>${st.history.slice().reverse().map(x => `<div class="card"><div class="muted">${x.n}-savol</div><div>${h(x.text)}</div><div style="margin-top:6px">🔑 <b>${h(x.answer)}</b></div><div class="muted">${x.res.map(r => `${r.ok ? '✅' : '❌'} ${h(st.teams[r.team].name)}`).join(' · ')}</div></div>`).join('')}` : ''}`;
+    tick();
+  }
+  window.zAns = async () => { const t = $('zans').value.trim(); if (!t) return toast('Javobni yozing'); const r = await act('answer', { text: t }); if (r) toast('✅ Javob qabul qilindi'); };
+  window.zNext = () => act('zq_next');
+  window.zOwn = () => sheet(`<div style="font-size:18px;font-weight:900">✍️ O‘z savolingiz</div>
+    <div class="lab">Savol</div><textarea id="zo-q" rows="4" maxlength="1200" placeholder="Savol matni…"></textarea>
+    <div class="lab">To‘g‘ri javob</div><input id="zo-a" maxlength="200" placeholder="Masalan: Abdulla Qodiriy">
+    <div class="lab">Qabul qilinadigan boshqa javoblar (vergul bilan)</div><input id="zo-alt" maxlength="400" placeholder="Qodiriy, Julqunboy">
+    <div class="lab">Izoh (javob ochilganda ko‘rinadi)</div><input id="zo-c" maxlength="600">
+    <button class="btn" style="width:100%;margin-top:16px" onclick="zOwnGo()">▶ Savolni berish</button>`);
+  window.zOwnGo = async () => { const r = await act('zq_next', { question: $('zo-q').value, answer: $('zo-a').value, alts: $('zo-alt').value, comment: $('zo-c').value }); if (r) closeSheet(); };
+
+  openLobby();
+</script>
+</body>
+</html>

@@ -222,8 +222,30 @@ Deno.serve(async req => {
       }
       return json({ ok: true, stream: true, ...meta });
     }
+    case 'qa_audio': {
+      // 🎙 Audio savol-javob: ustoz ovozida yozilgan qo'llanma savol-javoblari (audio kitob kabi ketma-ket)
+      const { data: b } = await admin.from('ka_books').select('id,title,author,cover_url,premium').eq('id', Number(body.bookId)).eq('active', true).maybeSingle();
+      if (!b) return json({ ok: false, error: 'Kitob topilmadi' });
+      if (b.premium && !paid) return json({ ok: false, error: '🔒 Bu kitob pullik a’zolar uchun — botda /azolik' });
+      const { data: items } = await admin.from('ka_qa_audio').select('id,idx,title,duration,path').eq('book_id', b.id).order('idx');
+      if (!items?.length) return json({ ok: false, error: 'Audio savol-javob hali yuklanmagan' });
+      const parts = await Promise.all(items.map(async (x, i) => ({ i, id: x.id, title: x.title || 'Savol-javob', dur: x.duration || null,
+        url: x.path ? (await admin.storage.from('ka-books').createSignedUrl(x.path, 4 * 3600)).data?.signedUrl || null : null })));
+      return json({ ok: true, title: b.title, author: b.author, cover: b.cover_url, parts });
+    }
     case 'stream': {
       // Faqat Telegram'da saqlangan fayl (≤20 MB): bot tokeni brauzerga chiqmasligi uchun shu yerdan uzatamiz
+      if (body.kind === 'qa') {
+        const { data: x } = await admin.from('ka_qa_audio').select('file_id,mime,book:ka_books(premium,active)').eq('id', Number(body.part)).maybeSingle();
+        const bk = x?.book as any;
+        if (!x?.file_id || !bk?.active || (bk.premium && !paid)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+        const token = await botToken();
+        const gf = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(x.file_id)}`).then(r => r.json()).catch(() => null);
+        if (!gf?.ok) return json({ ok: false, error: 'Fayl juda katta (20 MB dan ortiq)' }, 413);
+        const f = await fetch(`https://api.telegram.org/file/bot${token}/${gf.result.file_path}`);
+        if (!f.ok || !f.body) return json({ ok: false, error: 'Fayl olinmadi' }, 502);
+        return new Response(f.body, { headers: { ...cors, 'Content-Type': x.mime || 'audio/mpeg', 'Cache-Control': 'private, max-age=3600' } });
+      }
       const kind = body.kind === 'audio' ? 'audio' : 'pdf';
       const { data: b } = await admin.from('ka_books').select('id,premium,pdf_file_id,audio_file_id').eq('id', Number(body.bookId)).eq('active', true).maybeSingle();
       if (!b || (b.premium && !paid)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
@@ -289,11 +311,11 @@ Deno.serve(async req => {
       if (Array.isArray(body.ids)) body.idsList = body.ids.map(Number).filter(Boolean).slice(0, 60);
       const sec = String(body.sec || '').slice(0, 40);
       const q = String(body.q || '').replace(/[%,()]/g, ' ').trim().slice(0, 60);
-      let qb = admin.from('ka_books').select('id,title,author,category,description,cover_url,pages,premium,sections,pdf_path,pdf_file_id,audio_path,audio_file_id,trailer_url,qa_path,qa_file_id').eq('active', true);
+      let qb = admin.from('ka_books').select('id,title,author,category,description,cover_url,pages,premium,sections,pdf_path,pdf_file_id,audio_path,audio_file_id,trailer_url,qa_path,qa_file_id,qa_audio').eq('active', true);
       if (sec) qb = sec.includes(':') ? qb.contains('sections', [sec]) : qb.overlaps('sections', [sec, ...(CATALOG.find(c => c.key === sec)?.subs || []).map(([k]) => `${sec}:${k}`)]);
       if (q) qb = qb.or(`title.ilike.%${q}%,author.ilike.%${q}%`);
       if (body.idsList) qb = qb.in('id', body.idsList.length ? body.idsList : [0]);
-      if (body.audio) qb = qb.or('audio_path.not.is.null,audio_file_id.not.is.null');
+      if (body.audio) qb = qb.or('audio_path.not.is.null,audio_file_id.not.is.null,qa_audio.gt.0');
       const [{ data: books }, { data: done }, { data: tests }] = await Promise.all([
         qb.order('sort').order('id', { ascending: false }).limit(60),
         admin.from('ka_completions').select('book_id').eq('member_id', member.id).eq('kind', 'book'),
@@ -302,7 +324,7 @@ Deno.serve(async req => {
       const d = new Set((done || []).map(x => x.book_id)), t = new Set((tests || []).map(x => x.book_id));
       return json({ ok: true, books: (books || []).map(b => ({
         id: b.id, title: b.title, author: b.author, category: b.category, description: b.description, cover: b.cover_url, pages: b.pages, premium: b.premium && !paid,
-        sections: b.sections, pdf: !!(b.pdf_path || b.pdf_file_id), audio: !!(b.audio_path || b.audio_file_id), trailer: b.trailer_url || null, test: t.has(b.id), done: d.has(b.id), qa: !!b.qa_path, qaBot: !!(b.qa_path || b.qa_file_id)
+        sections: b.sections, pdf: !!(b.pdf_path || b.pdf_file_id), audio: !!(b.audio_path || b.audio_file_id), trailer: b.trailer_url || null, test: t.has(b.id), done: d.has(b.id), qa: !!b.qa_path, qaBot: !!(b.qa_path || b.qa_file_id), qaAudio: b.qa_audio || 0
       })) });
     }
     case 'top': {

@@ -453,7 +453,7 @@
   </div>
   <audio id="pl-audio" preload="metadata"></audio>
 </div>
-<div class="mp" id="mp" onclick="if(!event.target.closest('button'))openPlayer(P.id)">
+<div class="mp" id="mp" onclick="if(!event.target.closest('button'))openPlayer(P.id, !!P.qa)">
   <div class="cv" id="mp-cv"></div>
   <div class="grow"><b id="mp-t"></b><span id="mp-s"></span></div>
   <button id="mp-play" onclick="plToggle()">▶</button>
@@ -554,7 +554,7 @@
   function bookCard(b) {
     return `<div class="book fade" onclick="openBook(${b.id})">
       <div class="cover">${b.cover ? `<img src="${esc(b.cover)}" loading="lazy" alt="">` : `<div class="ph">${esc(b.title)}</div>`}
-        ${b.audio ? '<span class="badge">🎧 audio</span>' : b.premium ? '<span class="badge">🔒</span>' : ''}${b.done ? '<span class="done">✓</span>' : ''}</div>
+        ${b.audio ? '<span class="badge">🎧 audio</span>' : b.qaAudio ? '<span class="badge">🎙 savol-javob</span>' : b.premium ? '<span class="badge">🔒</span>' : ''}${b.done ? '<span class="done">✓</span>' : ''}</div>
       <div class="bt">${esc(b.title)}</div><div class="ba">${esc(b.author || '')}</div></div>`;
   }
   async function loadBooks(key) {
@@ -654,6 +654,7 @@
         <div class="h"><b>Siz uchun</b></div>
         ${state.meetings.filter(m => m.status === 'live').sort((a, b) => b.id - a.id).slice(0, 1).map(m => `<div class="banner b3 fade live-pulse" onclick="location.href='${esc(m.url)}'"><b>🔴 Dars jonli efirda!</b><span>${esc(m.title)} — bosing va darsga ilova ichida qo‘shiling.</span><div class="big">🎥</div></div>`).join('')}
         <div class="banner b1 fade" onclick="go('battle','⚔️ Jang')"><b>⚔️ Do‘stingizni jangga chaqiring!</b><span>1v1 savollar jangi — tablo jonli. ${state.battles.played ? `Siz ${state.battles.played} ta jangda ${state.battles.wins} marta yutgansiz.` : 'Birinchi g‘alabangizni qo‘lga kiriting!'}</span><div class="big">⚔️</div></div>
+        <div class="banner b3 fade" style="background:linear-gradient(135deg,#7c3aed,#db2777 60%,#f97316)" onclick="location.href='games.html'"><b>🎮 O‘yinlar: Mafiya · Shahmat · Zakovat</b><span>Do‘stlar bilan onlayn o‘ynang, kompyuterga qarshi shahmat mashq qiling — g‘alaba uchun ball!</span><div class="big">♟</div></div>
         ${state.family < 3 ? `<div class="banner b2 fade" onclick="go('family','👨‍👩‍👧 1+3')"><b>👨‍👩‍👧 «1+3»: oilangizni ulang</b><span>Ota-onangiz har bir o‘qigan kitobingiz uchun faxrlanib xabar oladi. G‘alaba qozonsangiz — va’da qilingan sovg‘a! 🎁</span><div class="big">💞</div></div>` : ''}
         ${colsRow()}
         <div class="h"><b>${mine ? 'Yoshingizga mos' : 'Yangi kitoblar'}</b><a href="#" onclick="tab='books';sec='${mine}';render();return false">Barchasi ›</a></div>
@@ -713,11 +714,12 @@
       <div class="row" style="align-items:flex-start"><div class="cover">${b.cover ? `<img src="${esc(b.cover)}" alt="">` : `<div class="ph">${esc(b.title)}</div>`}</div>
         <div class="grow"><div style="font-family:'Playfair Display',serif;font-size:22px;font-weight:900;line-height:1.15">${esc(b.title)}</div>
         <div class="muted" style="margin-top:4px">${esc(b.author || '')}${b.pages ? ` · ${b.pages} bet` : ''}</div>
-        <div style="margin-top:8px;display:flex;gap:5px;flex-wrap:wrap">${b.done ? '<span class="pill" style="background:#d1fae5;color:#047857">✅ O‘qilgan</span>' : ''}${b.audio ? '<span class="pill">🎧 Audio</span>' : ''}${b.pdf ? '<span class="pill">📄 PDF</span>' : ''}${b.test ? '<span class="pill">📝 Test</span>' : ''}</div></div></div>
+        <div style="margin-top:8px;display:flex;gap:5px;flex-wrap:wrap">${b.done ? '<span class="pill" style="background:#d1fae5;color:#047857">✅ O‘qilgan</span>' : ''}${b.audio ? '<span class="pill">🎧 Audio</span>' : ''}${b.qaAudio ? '<span class="pill">🎙 Savol-javob</span>' : ''}${b.pdf ? '<span class="pill">📄 PDF</span>' : ''}${b.test ? '<span class="pill">📝 Test</span>' : ''}</div></div></div>
       ${b.description ? `<p style="margin:14px 0 0;line-height:1.55">${esc(b.description)}</p>` : ''}
       ${b.premium ? '<div class="card" style="margin-top:12px">🔒 Pullik a’zolar uchun — botda /azolik</div>' : `<div class="acts">
         ${b.pdf ? `<button class="btn" onclick="openReader(${b.id})">📖 O‘qish</button>` : ''}
         ${b.audio ? `<button class="btn" onclick="openPlayer(${b.id})">🎧 Tinglash</button>` : ''}
+        ${b.qaAudio ? `<button class="btn" onclick="openPlayer(${b.id}, true)">🎙 Savol-javobni tinglash (${b.qaAudio})</button>` : ''}
         <button class="btn soft" onclick="closeSheet();openSess(${b.id})">⏱ Qog‘oz kitobni o‘qish (seans)</button>
         <button class="btn soft" onclick="closeSheet();openJr(${b.id})">📓 Kitob kundaligi</button>
         ${(() => { const it = (state.reading?.shelf || []).find(x => x.id === b.id); return it?.status === 'finished' ? '' : it?.status === 'want' ? `<button class="btn soft" onclick="shelfSet(${b.id}, null).then(()=>openBook(${b.id}))">🔖 Javondan olish</button>` : !it ? `<button class="btn soft" onclick="shelfSet(${b.id}, 'want').then(()=>{toast('🔖 Javonga qo‘shildi');openBook(${b.id})})">🔖 O‘qimoqchiman</button>` : ''; })()}
@@ -885,19 +887,24 @@
     a.currentTime = local; plUi(); if (play) a.play().catch(() => {});
   }
 
-  async function openPlayer(id) {
+  // 🎙 Audio savol-javob: pozitsiya qurilmada saqlanadi (kitob audiosi bilan aralashmasligi uchun)
+  const qaPosKey = id => `ka-qa-pos-${id}`;
+  const qaPos = id => { try { return Number(localStorage.getItem(qaPosKey(id)) || 0); } catch (e) { return 0; } };
+  async function openPlayer(id, qa = false) {
     closeSheet(); haptic('medium');
-    if (P && P.id === id) { openOvl('player'); mpShow(false); return; }
+    qa = !!qa;
+    if (P && P.id === id && !!P.qa === qa) { openOvl('player'); mpShow(false); return; }
     if (P) stopAudio();
     const a = AU();
-    $p('pl-cv').innerHTML = '<div class="shimmer" style="position:absolute;inset:0"></div>'; $p('pl-title').textContent = ''; $p('pl-author').textContent = ''; $p('pl-chn').textContent = '🎧 Audio kitob'; $p('pl-chips').innerHTML = '';
+    $p('pl-cv').innerHTML = '<div class="shimmer" style="position:absolute;inset:0"></div>'; $p('pl-title').textContent = ''; $p('pl-author').textContent = ''; $p('pl-chn').textContent = qa ? '🎙 Savol-javob' : '🎧 Audio kitob'; $p('pl-chips').innerHTML = '';
     $p('player').classList.remove('playing'); plPanelClose(); $p('pl-ck').classList.remove('on');
     openOvl('player');
-    const r = await api('file', { bookId: id, kind: 'audio' });
+    const r = qa ? await api('qa_audio', { bookId: id }) : await api('file', { bookId: id, kind: 'audio' });
+    if (qa && r.ok) { r.chapters = r.parts.map((x, i) => ({ p: i, t: 0, title: x.title })); r.progress = { audio_pos: qaPos(id) }; }
     if (!r.ok) { $p('pl-cv').innerHTML = `<div style="font-size:14px;padding:16px">⚠️ ${esc(r.error)}</div>`; return; }
     $p('pl-cv').innerHTML = (r.cover ? `<img src="${esc(r.cover)}" alt="" crossorigin="anonymous" onload="plTint(this)">` : `<div style="padding:16px">${esc(r.title)}</div>`) + '<div class="pl-eq"><i></i><i></i><i></i><i></i></div>';
     $p('pl-title').textContent = r.title; $p('pl-author').textContent = r.author || '';
-    P = { id, acc: 0, last: Date.now(), title: r.title, author: r.author || '', cover: r.cover || '', ch: r.chapters || [], marks: r.marks || [], checks: {}, pausedAt: 0, curCh: -2, lastLen: r.progress?.audio_len || 0 };
+    P = { id, qa, acc: 0, last: Date.now(), title: r.title, author: r.author || '', cover: r.cover || '', ch: r.chapters || [], marks: r.marks || [], checks: {}, pausedAt: 0, curCh: -2, lastLen: r.progress?.audio_len || 0 };
     (r.checks || []).forEach(c => { P.checks[c.ch] = c; });
     // 🎧 Qismlar: bitta fayl — 1 qism; ko'p fayl — ketma-ket, umumiy vaqt chizig'ida
     P.parts = (r.parts && r.parts.length ? r.parts : [{ i: 0, id: null, title: r.title, dur: null, url: r.url || null }]).map(x => ({ ...x, off: 0 }));
@@ -920,12 +927,14 @@
     a.onpause = () => { if (P) P.pausedAt = Date.now(); plState(); plSave(); };
     a.onended = () => {
       plSave();
+      if (P.qa && prefs.qaStop && P.pi < P.parts.length - 1) { toast('🤔 O‘ylab ko‘ring… Keyingisi uchun ▶ ni bosing'); return loadPart(P.pi + 1, 0, false).catch(e => toast('⚠️ ' + e.message)); }
       if (P.pi < P.parts.length - 1) {
         // Keyingi qism — agar u qulflanmagan bo'lsa
         const nOff = P.parts[P.pi + 1].off;
         if (gateEnd() <= nOff + 0.5) return ckOpen(gateCh(), true);
         return loadPart(P.pi + 1, 0, true).catch(e => toast('⚠️ ' + e.message));
       }
+      if (P.qa) { try { localStorage.removeItem(qaPosKey(id)); } catch (e) { /* */ } toast('🎉 Hamma savol-javoblar tinglandi! Endi testda o‘zingizni sinab ko‘ring.'); KAMotion.confetti(40); return; }
       const g = gateCh();
       if (g >= 0) return ckOpen(g, true);
       shelfSet(id, 'finished'); toast('🎉 Audio kitob tugadi! Endi kitob testini topshiring.'); KAMotion.confetti(60);
@@ -947,7 +956,7 @@
   async function partSrc(k) {
     const pt = P.parts[k];
     if (pt.url) return pt.url;
-    if (!P.blobs[k]) P.blobs[k] = fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: window.KA_CONFIG.SUPABASE_KEY }, body: JSON.stringify({ action: 'stream', bookId: P.id, kind: 'audio', ...(pt.id ? { part: pt.id } : {}), initData: tgApp?.initData || '' }) })
+    if (!P.blobs[k]) P.blobs[k] = fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: window.KA_CONFIG.SUPABASE_KEY }, body: JSON.stringify({ action: 'stream', bookId: P.id, kind: P.qa ? 'qa' : 'audio', ...(pt.id ? { part: pt.id } : {}), initData: tgApp?.initData || '' }) })
       .then(async res => { if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || 'Fayl olinmadi'); } return URL.createObjectURL(await res.blob()); })
       .catch(e => { delete P.blobs[k]; throw e; });
     return P.blobs[k];
@@ -1025,7 +1034,7 @@
     const S = seg(), L = Math.max(0.1, S.b - S.a), t = gT(), f = Math.max(0, Math.min(1, (t - S.a) / L)), rate = a.playbackRate || 1;
     if (!plSeeking) { $p('pl-range').value = Math.round(f * 1000); $p('pl-fill').style.width = f * 100 + '%'; $p('pl-th').style.left = f * 100 + '%'; $p('pl-cur').textContent = tfmt(t - S.a); }
     $p('pl-left').textContent = '-' + tfmt((S.b - t) / rate);
-    $p('pl-seg').textContent = chMode() ? `${S.i >= 0 ? `${S.i + 1}/${P.ch.length}-bob` : 'Kirish'} · kitob ${Math.round(t / gD() * 100)}%` : '';
+    $p('pl-seg').textContent = chMode() ? `${S.i >= 0 ? `${S.i + 1}/${P.ch.length}-${P.qa ? 'savol' : 'bob'}` : 'Kirish'} · ${P.qa ? 'jami' : 'kitob'} ${Math.round(t / gD() * 100)}%` : '';
     $p('mp-pg').style.width = f * 100 + '%';
     if (Date.now() - posAt > 1000 && 'mediaSession' in navigator && navigator.mediaSession.setPositionState) { posAt = Date.now(); try { navigator.mediaSession.setPositionState({ duration: L, playbackRate: rate, position: Math.max(0, Math.min(t - S.a, L)) }); } catch (e) { /* */ } }
   }
@@ -1042,7 +1051,7 @@
     if (!P) return;
     const a = AU(), g = gateCh(), sl = !!(sleepT || prefs.sleepCh);
     const ck = g >= 0 && P.checks[g]?.status === 'redo' ? `<button class="chk" onclick="ckOpen(${g})">🔁 ${g + 1}-bob: qayta topshirish</button>` : '';
-    $p('pl-chips').innerHTML = `<button onclick="plPanel('sp')">${a.playbackRate || 1}×</button><button id="pl-sl" class="${sl ? 'on' : ''}" onclick="plPanel('sl')">🌙 ${prefs.sleepCh ? 'Bob oxiri' : sleepT ? sleepLeft() : 'Taymer'}</button>${P.ch.some(c => c.check) ? `<button onclick="plPanel('ch')">📝 ${P.ch.filter((c, i) => c.check && chDone(i)).length}/${P.ch.filter(c => c.check).length}</button>` : ''}${P.ch.length > 1 ? `<button onclick="plModeT()">${prefs.plBook ? '📚 Butun kitob' : '📖 Bobma-bob'}</button>` : ''}${ck}`;
+    $p('pl-chips').innerHTML = `<button onclick="plPanel('sp')">${a.playbackRate || 1}×</button><button id="pl-sl" class="${sl ? 'on' : ''}" onclick="plPanel('sl')">🌙 ${prefs.sleepCh ? 'Bob oxiri' : sleepT ? sleepLeft() : 'Taymer'}</button>${P.ch.some(c => c.check) ? `<button onclick="plPanel('ch')">📝 ${P.ch.filter((c, i) => c.check && chDone(i)).length}/${P.ch.filter(c => c.check).length}</button>` : ''}${P.ch.length > 1 ? `<button onclick="plModeT()">${prefs.plBook ? '📚 Butun kitob' : P.qa ? '❓ Bittalab' : '📖 Bobma-bob'}</button>` : ''}${P.qa ? `<button class="${prefs.qaStop ? 'on' : ''}" onclick="qaStopT()">⏸ Har biridan keyin</button>` : ''}${ck}`;
     plCtl(); plTicks();
   }
   function plModeT() { haptic(); prefs.plBook = !prefs.plBook; savePrefs(); plChips(); plUi(); plBuf(); toast(prefs.plBook ? '📚 Polzunok butun kitob bo‘yicha' : '📖 Har bob alohida trek kabi'); }
@@ -1058,7 +1067,12 @@
     if (!chDone(Math.max(0, i))) return ckOpen(Math.max(0, i));
     plGo(n.T, true);
   }
-  function plSave() { const a = AU(); if (P && gD()) api('progress', { bookId: P.id, pos: gT(), len: gD() }); }
+  function plSave() {
+    if (!P || !gD()) return;
+    if (P.qa) { try { localStorage.setItem(qaPosKey(P.id), String(Math.round(gT()))); } catch (e) { /* */ } return; }
+    api('progress', { bookId: P.id, pos: gT(), len: gD() });
+  }
+  function qaStopT() { haptic(); prefs.qaStop = !prefs.qaStop; savePrefs(); plChips(); toast(prefs.qaStop ? '⏸ Har savol-javobdan keyin to‘xtaydi — o‘ylab olasiz' : '▶ Ketma-ket uzluksiz'); }
   function plShelf() { if (P) { shelfSet(P.id, 'finished'); toast('✅ «O‘qidim» ro‘yxatiga qo‘shildi'); plPanelClose(); } }
 
   // --- Lock-screen / quloqchin tugmalari ---
@@ -1112,6 +1126,7 @@
   async function plMarkQuick() { await plMarkAdd(''); }
   async function plMarkAdd(note) {
     if (!P) return; const a = AU(); haptic('medium');
+    if (P.qa) return toast('🔖 Xatcho‘plar faqat audio kitobda');
     const r = await api('audio_mark', { bookId: P.id, pos: gT(), note });
     if (!r.ok) return toast('⚠️ ' + (r.error || 'Saqlanmadi'));
     P.marks.push(r.mark); P.marks.sort((x, y) => x.pos - y.pos);
@@ -1125,7 +1140,7 @@
   function plPanelClose() { PN = ''; $p('pl-pn')?.classList.remove('on'); }
   function plPanelBody() {
     const a = AU(), k = PN; if (!P || !k) return;
-    $p('pl-pn-tb').innerHTML = TABS[k] ? Object.entries(TABS).map(([x, t]) => `<button class="${x === k ? 'on' : ''}" onclick="plPanel('${x}')">${t}</button>`).join('') : '';
+    $p('pl-pn-tb').innerHTML = TABS[k] ? Object.entries(TABS).filter(([x]) => !(P.qa && x === 'mk')).map(([x, t]) => `<button class="${x === k ? 'on' : ''}" onclick="plPanel('${x}')">${P.qa && x === 'ch' ? 'Savollar' : t}</button>`).join('') : '';
     let h = '';
     if (k === 'ch') {
       const cur = chIdx(gT()), g = gateCh();
@@ -1319,7 +1334,7 @@
   function flushBeat() {
     const sec = activeSec(); const id = R?.id || P?.id; if (!id || !sec) return;
     const a = document.getElementById('pl-audio');
-    api('progress', { bookId: id, sec, ...(R ? { page: R.page, pages: R.pages } : {}), ...(P && gD() ? { pos: gT(), len: gD() } : {}) }).then(r => { if (r?.ok && state?.reading) { const was = state.reading.todayMin < state.reading.goal; state.reading.todayMin = r.todayMin; if (was && r.todayMin >= r.goal) { toast(`🔥 Bugungi maqsad bajarildi! (${r.goal} daqiqa)`); try { tgApp?.HapticFeedback?.notificationOccurred('success'); } catch (e) { /* */ } } } });
+    api('progress', { bookId: id, sec, ...(R ? { page: R.page, pages: R.pages } : {}), ...(P && gD() && !P.qa ? { pos: gT(), len: gD() } : {}) }).then(r => { if (r?.ok && state?.reading) { const was = state.reading.todayMin < state.reading.goal; state.reading.todayMin = r.todayMin; if (was && r.todayMin >= r.goal) { toast(`🔥 Bugungi maqsad bajarildi! (${r.goal} daqiqa)`); try { tgApp?.HapticFeedback?.notificationOccurred('success'); } catch (e) { /* */ } } } });
   }
   function startBeat() { stopBeat(); beat = setInterval(flushBeat, 30000); }
   function stopBeat() { clearInterval(beat); beat = null; }

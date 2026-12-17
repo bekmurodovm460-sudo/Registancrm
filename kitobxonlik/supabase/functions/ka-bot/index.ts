@@ -10,6 +10,7 @@ import {
   admin, ACADEMY, botToken, DEFAULT_MEMBERSHIP, DEFAULT_RULES, esc, fmtDate, getSecret, getSetting, guestCode, isPaid, meetButton,
   Membership, money, notifyStaff, Rules, send, sha256Hex, siteBase, tg, webhookSecret
 } from '../_shared/common.ts';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { orgJoin, orgPremium } from '../_shared/corp.ts';
 import { hwMy, hwSubmit } from '../_shared/homework.ts';
 import { chapterVoiceFromBot } from '../_shared/chapters.ts';
@@ -53,7 +54,13 @@ const B_PHONE = '📱 Raqamni yuborish';
 const kb = (rows: string[][]) => ({ keyboard: rows.map(r => r.map(text => ({ text }))), resize_keyboard: true });
 const CANCEL_KB = kb([[B_CANCEL]]);
 
-async function menu(adminKb = false) {
+// Joriy so'rov egasi — menyu adminligini o'zi aniqlashi uchun (har bir yangilanish alohida kontekst)
+const REQ = new AsyncLocalStorage<{ tgId: number; adm?: Promise<boolean> }>();
+async function menu(adminKb?: boolean) {
+  if (adminKb === undefined) {
+    const c = REQ.getStore();
+    if (c?.tgId) { c.adm ??= getStaff(c.tgId).then(st => isAdmin(c.tgId, st)).catch(() => false); adminKb = await c.adm; }
+  }
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
   return kb([[B_LESSON, B_APP], [B_CATALOG, B_AUDIO, B_PDF], [B_BATTLE, B_FAMILY, B_VIDEO], [B_SIM, B_CONTESTS, B_TESTS], [B_NIZOM, B_TLIST, B_RESULTS], [B_GROUPS, B_COURSE, B_LIB], ms.enabled ? [B_MEMBER, B_HELP] : [B_HELP], ...(adminKb ? [[B_ADMIN]] : [])]);
 }
@@ -929,11 +936,17 @@ async function showLessons(chatId: number, member: any) {
     { reply_markup: { inline_keyboard: rows } });
 }
 
-async function openApp(chatId: number) {
+async function openApp(chatId: number, tgId = chatId) {
   const app = await miniAppUrl();
-  if (!app) return void send(chatId, 'Ilova hali sozlanmagan. Administratorga murojaat qiling.');
-  await send(chatId, '📱 <b>Kitobxonlik Akademiyasi ilovasi</b>\nKitoblar, reyting, guruhlar va onlayn darslar — bir joyda.', {
-    reply_markup: { inline_keyboard: [[{ text: '📱 Ilovani ochish', web_app: { url: app } }]] }
+  const staff = await getStaff(tgId);
+  const staffish = (staff && staff.role !== 'pending') || await isAdmin(tgId, staff);
+  const rows: any[] = [];
+  if (app) rows.push([{ text: '📱 Ilovani ochish', web_app: { url: app } }]);
+  rows.push([{ text: '📲 Android ilova (APK)', callback_data: 'app:apk' }]);
+  if (staffish) rows.push([{ text: '🔑 Ilovaga kirish kodi', callback_data: 'app:login' }]);
+  await send(chatId, '📱 <b>Kitobxonlik Akademiyasi ilovasi</b>\nKitoblar, reyting, guruhlar va onlayn darslar — bir joyda.' +
+    (staffish ? '\n\n🔑 Xodimlar: telefondagi ilovaga «Kirish kodi» bilan parolsiz kiring.' : ''), {
+    reply_markup: { inline_keyboard: rows }
   });
 }
 
@@ -1260,6 +1273,7 @@ async function adminPanel(chatId: number) {
     reply_markup: { inline_keyboard: [
       [{ text: '➕ 🎧 Audio kitob', callback_data: 'ap:audio' }, { text: '➕ 📄 PDF kitob', callback_data: 'ap:pdf' }],
       [{ text: '➕ 🎬 Video dars (30 daqiqagacha)', callback_data: 'ap:video' }],
+      [{ text: '➕ 🎙 Audio savol-javob (qo‘llanma)', callback_data: 'ap:qa' }],
       [{ text: '🎙 Sinov tanlovi: ovozli savollarni yozish', callback_data: 'ap:vq' }],
       [{ text: `${mark(docs.nizom)} 📜 Tanlov nizomi`, callback_data: 'ap:nizom' }, { text: `${mark(docs.list)} 📋 Kitoblar ro‘yxati`, callback_data: 'ap:list' }],
       [{ text: '📱 Ilovaga kirish (parolsiz)', callback_data: 'ap:login' }, { text: '📲 Android ilova (APK)', callback_data: 'ap:apk' }],
@@ -1273,6 +1287,7 @@ async function adminPanelAction(chatId: number, a: string) {
   if (a === 'video') return adminVideoStart(chatId);
   if (a === 'vq') return adminVQList(chatId);
   if (a === 'audio') return adminAudioStart(chatId);
+  if (a === 'qa') return adminQaStart(chatId);
   if (a === 'audio' || a === 'pdf') {
     await setSession(chatId, 'adm_wait', { kind: a });
     return void send(chatId, a === 'audio'
@@ -1428,6 +1443,65 @@ const PARTS_TTL = 3 * 3600_000;
 type PendingAudio = { fileId: string; dur: number | null; size: number | null; n: number | null; title: string | null; seq?: number | null };
 /** Joriy «qismlarni yuborish» konteksti: tanlangan kitob + yangilanib turadigan holat xabari */
 const partsCtx = (s: Session) => (!s.step || s.step === 'adm_wait') && s.data?.partsBook && Date.now() - Number(s.data.at || 0) < PARTS_TTL ? s.data : null;
+
+// =========================================================
+// 🎙 Audio savol-javob: ustoz qo'llanmadagi savol-javoblarni o'qib yuboradi → Mini App'da ketma-ket tinglanadi
+// =========================================================
+async function adminQaStart(chatId: number) {
+  await setSession(chatId, 'adm_qa_book', {});
+  const { data: books } = await admin.from('ka_books').select('id,title,qa_audio').eq('active', true).order('id', { ascending: false }).limit(8);
+  await send(chatId, '🎙 <b>Audio savol-javob</b>\n\nQo‘llanmadagi savol va javobni o‘z ovozingizda o‘qib yuborasiz — kitobxon ularni ilovada audio kitob kabi ketma-ket tinglaydi.\n\n<b>1.</b> Kitobni tanlang yoki nomini yozing\n<b>2.</b> 🎤 Ovozli xabar yoki audio fayl yuboring — <b>har biri bitta savol-javob</b>\n<b>3.</b> Izohga (caption) savol matnini yozsangiz — ro‘yxatda sarlavha bo‘ladi', {
+    reply_markup: { inline_keyboard: (books || []).map(b => [{ text: `📘 ${b.title}${b.qa_audio ? ` · 🎙${b.qa_audio}` : ''}`.slice(0, 60), callback_data: `qab:${b.id}` }]) }
+  });
+  await send(chatId, '✍️ Kitob nomi:', { reply_markup: CANCEL_KB });
+}
+async function adminQaBookText(chatId: number, raw: string) {
+  if (raw === B_CANCEL || raw === '/cancel') { await setSession(chatId, null); return void send(chatId, 'Bekor qilindi.', { reply_markup: await menu(true) }); }
+  const q = raw.replace(/[%_,()]/g, ' ').trim().slice(0, 80);
+  if (q.length < 2) return void send(chatId, 'Kitob nomini yozing.');
+  const { data: like } = await admin.from('ka_books').select('id,title,author').ilike('title', `%${q}%`).eq('active', true).limit(6);
+  if (!like?.length) return void send(chatId, '❌ Bunday kitob topilmadi. Avval kitobni qo‘shing yoki nomini boshqacha yozing.');
+  if (like.length === 1) return adminQaReady(chatId, like[0].id);
+  await send(chatId, 'Qaysi kitob?', { reply_markup: { inline_keyboard: like.map(b => [{ text: `📘 ${b.title}${b.author ? ' — ' + b.author : ''}`.slice(0, 60), callback_data: `qab:${b.id}` }]) } });
+}
+async function qaList(bookId: number) {
+  const { data } = await admin.from('ka_qa_audio').select('id,idx,title,duration').eq('book_id', bookId).order('idx');
+  return data || [];
+}
+async function qaCount(bookId: number) {
+  const { count } = await admin.from('ka_qa_audio').select('id', { count: 'exact', head: true }).eq('book_id', bookId);
+  await admin.from('ka_books').update({ qa_audio: count || 0 }).eq('id', bookId);
+  return count || 0;
+}
+const qaKb = (bookId: number) => ({ inline_keyboard: [[{ text: '✅ Tayyor', callback_data: `qad:${bookId}` }, { text: '📋 Ro‘yxat / o‘chirish', callback_data: `qal:${bookId}` }]] });
+async function adminQaReady(chatId: number, bookId: number) {
+  const [{ data: b }, items] = await Promise.all([admin.from('ka_books').select('title').eq('id', bookId).maybeSingle(), qaList(bookId)]);
+  await setSession(chatId, 'adm_qa', { bookId });
+  await send(chatId, `🎙 <b>${esc(b?.title || '')}</b> — audio savol-javob\n📚 Hozir: <b>${items.length} ta</b>${items.length ? ` · ${durFmt(items.reduce((x, i) => x + (i.duration || 0), 0))}` : ''}\n\n🎤 Endi ovozli xabar yoki audio fayllarni yuboring (bir nechtasini birdan ham). Har biri ro‘yxat oxiriga qo‘shiladi.\n<i>Maslahat: avval savolni o‘qing, 2–3 soniya to‘xtang, keyin javobni ayting — kitobxon o‘ylab olishga ulguradi.</i>`, { reply_markup: qaKb(bookId) });
+}
+async function adminQaAdd(chatId: number, s: Session, m: any) {
+  const bookId = Number(s.data.bookId);
+  const f = m.voice || m.audio || (m.document && /audio|ogg|mpeg|mp4/.test(m.document.mime_type || '') ? m.document : null);
+  if (!f) return void send(chatId, '🎤 Ovozli xabar yoki audio fayl yuboring. Tugatish: «✅ Tayyor».', { reply_markup: qaKb(bookId) });
+  const title = String(m.caption || '').trim().slice(0, 300) || (m.audio?.title ? String(m.audio.title).slice(0, 300) : null);
+  let row: any = null;
+  for (let i = 0; i < 4 && !row; i++) {
+    const { data: last } = await admin.from('ka_qa_audio').select('idx').eq('book_id', bookId).order('idx', { ascending: false }).limit(1).maybeSingle();
+    const idx = (last?.idx || 0) + 1;
+    const r = await admin.from('ka_qa_audio').insert({ book_id: bookId, idx, title, file_id: f.file_id, mime: m.voice ? 'audio/ogg' : (f.mime_type || 'audio/mpeg'), duration: f.duration || null, size: f.file_size || null }).select('idx').single();
+    if (!r.error) row = r.data;
+  }
+  if (!row) return void send(chatId, '⚠️ Saqlanmadi — qayta yuboring.');
+  await qaCount(bookId);
+  const big = (f.file_size || 0) > TG_MAX;
+  await send(chatId, `✅ ${row.idx}-savol-javob qo‘shildi${f.duration ? ` (${durFmt(f.duration)})` : ''}${title ? `: ${esc(title.slice(0, 60))}` : ''}${big ? '\n⚠️ Fayl 20 MB dan katta — ilovada ochilmaydi, qisqaroq qilib yuboring.' : ''}`, { reply_markup: qaKb(bookId) });
+}
+async function adminQaListMsg(chatId: number, bookId: number) {
+  const items = await qaList(bookId);
+  if (!items.length) return void send(chatId, '📭 Hali audio savol-javob yo‘q.', { reply_markup: qaKb(bookId) });
+  const rows = items.slice(-40).map(i => [{ text: `🗑 ${i.idx}. ${(i.title || `${i.idx}-savol-javob`)}${i.duration ? ` · ${durFmt(i.duration)}` : ''}`.slice(0, 60), callback_data: `qax:${i.id}` }]);
+  await send(chatId, `📋 <b>${items.length} ta audio savol-javob</b>${items.length > 40 ? ' (oxirgi 40 tasi)' : ''}\nO‘chirish uchun bosing:`, { reply_markup: { inline_keyboard: [...rows, [{ text: '✅ Tayyor', callback_data: `qad:${bookId}` }]] } });
+}
 
 // ---- 1-qadam: kitobni tanlash / yaratish ----
 async function adminAudioStart(chatId: number) {
@@ -2109,6 +2183,14 @@ async function onMessage(m: any) {
     if (s.step === 'adm_au_cover' && (m.photo?.length || (m.document && /^image\//.test(m.document.mime_type || '')))) return adminAudioCover(chatId, s, m);
     if (s.step === 'adm_au_cover' && (raw === B_CANCEL || cmd === '/cancel')) { await setSession(chatId, null); return void send(chatId, 'Muqovasiz qoldirildi.', { reply_markup: await menu(true) }); }
     if (cmd === '/audiokitob') return adminAudioStart(chatId);
+    if (cmd === '/audiosavol') return adminQaStart(chatId);
+    if (s.step === 'adm_qa_book' || s.step === 'adm_qa') {
+      if (raw === B_CANCEL || cmd === '/cancel') { await setSession(chatId, null); return void send(chatId, 'To‘xtatildi.', { reply_markup: await menu(true) }); }
+      // Jarayon o'rtasida menyu tugmasi yoki buyruq — jarayondan chiqamiz
+      if (raw && (raw.startsWith('/') || /^\p{Extended_Pictographic}/u.test(raw))) { await setSession(chatId, null); s.step = null; }
+      else if (s.step === 'adm_qa_book') { if (raw && !m.voice && !m.audio && !m.document) return adminQaBookText(chatId, raw); }
+      else return adminQaAdd(chatId, s, m);
+    }
     if (s.step === 'adm_rename') return adminRename(chatId, s, raw);
     if (s.step === 'adm_doc') {
       if (raw === B_CANCEL || cmd === '/cancel') { await setSession(chatId, null); return void send(chatId, 'Bekor qilindi.', { reply_markup: await menu() }); }
@@ -2222,7 +2304,7 @@ async function onMessage(m: any) {
   if (raw === B_GROUPS || cmd === '/guruhlar') { await setSession(chatId, null); return showGroups(chatId, member); }
   if (cmd === '/jamoa') { await setSession(chatId, null); return orgCmd(chatId, member, arg); }
   if (raw === B_LESSON || cmd === '/dars') { await setSession(chatId, null); return showLessons(chatId, member); }
-  if (raw === B_APP || cmd === '/ilova') { await setSession(chatId, null); return openApp(chatId); }
+  if (raw === B_APP) { await setSession(chatId, null); return openApp(chatId, m.from.id); }
   if (raw === B_CONTESTS || cmd === '/tanlovlar') { await setSession(chatId, null); return showContests(chatId, member); }
   if (raw === B_RESULTS || raw === OLD_RESULTS || cmd === '/natijalar') { await setSession(chatId, null); return showResults(chatId, member); }
   if (cmd === '/reyting') return showLeaderboard(chatId, member, 'all');
@@ -2293,6 +2375,8 @@ async function handleCallback(q: any) {
   const msgId = q.message?.message_id as number;
   const data = String(q.data || '');
   if (!chatId) return;
+  if (data === 'app:apk') return sendAppApk(chatId);
+  if (data === 'app:login') return loginCode(chatId, q.from.id);
 
   // Xodim: fayl biriktirish
   if (data.startsWith('up:') || data.startsWith('uk:')) {
@@ -2305,6 +2389,28 @@ async function handleCallback(q: any) {
     const [, id, kind] = data.split(':');
     await setSession(chatId, 'staff_upload', { bookId: Number(id), kind });
     return void send(chatId, `Endi faylni yuboring (${kind === 'audio' ? '🎧 audio' : kind === 'trailer' ? '🎬 video' : '📄 hujjat'}). Bekor qilish: /cancel`);
+  }
+
+  // 🎙 Audio savol-javob
+  if (/^qa[bdlx]:/.test(data)) {
+    if (!(await isAdmin(q.from.id, await getStaff(q.from.id)))) return;
+    const n = Number(data.slice(4));
+    if (data.startsWith('qab:')) return adminQaReady(chatId, n);
+    if (data.startsWith('qal:')) return adminQaListMsg(chatId, n);
+    if (data.startsWith('qad:')) {
+      await setSession(chatId, null);
+      const [{ data: b }, c] = await Promise.all([admin.from('ka_books').select('title').eq('id', n).maybeSingle(), qaCount(n)]);
+      return void send(chatId, `✅ Tayyor! «${esc(b?.title || '')}» — <b>${c} ta</b> audio savol-javob.\nKitobxonlar ilovada: 🎧 Audio → kitob → «🎙 Savol-javob».`, { reply_markup: await menu(true) });
+    }
+    if (data.startsWith('qax:')) {
+      const { data: it } = await admin.from('ka_qa_audio').select('book_id,idx').eq('id', n).maybeSingle();
+      if (!it) return;
+      await admin.from('ka_qa_audio').delete().eq('id', n);
+      await qaCount(it.book_id);
+      await send(chatId, `🗑 ${it.idx}-savol-javob o‘chirildi.`);
+      return adminQaListMsg(chatId, it.book_id);
+    }
+    return;
   }
 
   // Admin tugmalari
@@ -2481,8 +2587,11 @@ Deno.serve(async req => {
   if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await webhookSecret(t)) return new Response('forbidden', { status: 403 });
   const update = await req.json().catch(() => ({}));
   try {
-    if (update.message) await onMessage(update.message);
-    else if (update.callback_query) await onCallback(update.callback_query);
+    const tgId = Number(update.message?.from?.id || update.callback_query?.from?.id || 0);
+    await REQ.run({ tgId }, async () => {
+      if (update.message) await onMessage(update.message);
+      else if (update.callback_query) await onCallback(update.callback_query);
+    });
   } catch (e) {
     console.error('bot error', e);
     const chatId = update.message?.chat?.id || update.callback_query?.message?.chat?.id;

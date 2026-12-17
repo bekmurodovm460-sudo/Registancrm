@@ -106,6 +106,7 @@ export async function plusState(mt: Any, a: Att, host: boolean, me: string, now:
   }
   out.replay = mt.replay_url || null;
   out.konspekt = mt.konspekt || null;
+  out.play = mt.play || null;   // 🎮 Darsdagi o'yin (ka-games)
   return out;
 }
 
