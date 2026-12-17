@@ -7978,6 +7978,26 @@ function djParseUnit(t: string): { unit: string; kind?: string } {
   if (!m) return { unit: String(t || '').trim().slice(0, 40) };
   return { unit: String(Number(m[2])), kind: DJ_KW[String(m[1] || m[3] || '').toLowerCase()] };
 }
+// 🏷 Guruh turi — rahbariyat qoidasi (crm_dj_level_rules): ustoz bo'yicha, tushlikdan oldin / keyin (masalan Kids / Katta guruh).
+// Ustoz kiritgan daraja o'zgarmaydi; ko'rsatishda "<tur> · <daraja>" bo'ladi.
+type DjRule = { morning?: string | null; afternoon?: string | null; split_hour?: number | null };
+async function djRules(ids?: string[]): Promise<Map<string, DjRule>> {
+  let q = admin.from('crm_dj_level_rules').select('teacher_id,morning,afternoon,split_hour');
+  if (ids) q = q.in('teacher_id', ids.filter(Boolean).length ? ids.filter(Boolean) : ['-']);
+  const { data } = await q;
+  return new Map((data || []).map((r: any) => [String(r.teacher_id), r as DjRule]));
+}
+const djTypeOf = (l: { start?: string; teacherId?: string }, rules: Map<string, DjRule>) => {
+  const r = rules.get(String(l.teacherId || ''));
+  if (!r) return '';
+  const h = /^\d{1,2}/.test(String(l.start || '')) ? parseInt(String(l.start), 10) : NaN;
+  const v = Number.isNaN(h) ? (r.morning === r.afternoon ? r.morning : '') : h < (r.split_hour ?? 13) ? r.morning : r.afternoon;
+  return String(v || '').trim();
+};
+const djLv = (type: string, lv?: string | null) => {
+  const v = String(lv || '').trim();
+  return !type ? v : !v || v.toLowerCase().startsWith(type.toLowerCase()) ? (v || type) : `${type} · ${v}`;
+};
 const djDay = (l: Lesson) => { const k = daysLabel(l.days); return k === 'Du·Ch·Ju' ? 'Toq' : k === 'Se·Pa·Sh' ? 'Juft' : k; };
 const djOrd = (a: Lesson, b: Lesson) => { const o = (l: Lesson) => ({ Toq: 0, Juft: 1 } as Record<string, number>)[djDay(l)] ?? 2; return o(a) - o(b) || a.start.localeCompare(b.start); };
 const djSummary = (l: Lesson | null, p: Progress) => [p.level || l?.sub || '', unitLabel(p.unit, p.unit_kind || (l ? unitKindOf(l.course, l.name) : 'unit')), p.stage ? STAGE_UZ[p.stage] || '' : '', p.topic ? `«${p.topic}»` : ''].filter(Boolean).join(' · ');
@@ -8065,7 +8085,8 @@ async function djAddSave(chatId: number, d: any, n: number, from: any) {
   if (error || !r) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error?.message || '')}`);
   const l = djManualLesson(r);
   await send(chatId, `✅ Guruh qo‘shildi: <b>${esc(l.name)}</b>\n${djDay(l)} ${l.start}–${l.end} · ${esc(l.room)} · ${l.students} o‘quvchi\n\nEndi daraja, bosqich, qayergacha kelganingiz va mavzuni kiriting 👇`);
-  return djAskLevel(chatId, { gid: l.id, name: l.name, course: l.course, sub: '', branchId: l.branchId, teacherId: l.teacherId, level: '', stage: '', unit: '', unitKind: '', topic: '' });
+  const type = djTypeOf(l, await djRules([l.teacherId]));
+  return djAskLevel(chatId, { gid: l.id, name: l.name, course: l.course, sub: '', type, branchId: l.branchId, teacherId: l.teacherId, level: '', stage: '', unit: '', unitKind: '', topic: '' });
 }
 async function djSetCount(chatId: number, gid: string, n: number) {
   const l = await djLesson(gid);
@@ -8093,6 +8114,11 @@ async function djLoad(f: { empId?: string } = {}) {
     const { data } = await admin.from('crm_lesson_progress').select('group_id,level,stage,unit,unit_kind,topic,note,updated_at').in('group_id', ids.slice(i, i + 200));
     (data || []).forEach((p: any) => prog.set(String(p.group_id), p));
   }
+  const rules = await djRules(f.empId ? [f.empId] : undefined);
+  for (const l of lessons) {
+    const ty = djTypeOf(l, rules);
+    if (ty) { const p = prog.get(l.id) || {}; prog.set(l.id, { ...p, level: djLv(ty, p.level) }); }
+  }
   return { lessons, prog, stamp };
 }
 async function djStart(chatId: number) {
@@ -8113,8 +8139,9 @@ async function djGroup(chatId: number, gid: string, mode?: string) {
   if (!l) return void send(chatId, 'Guruh topilmadi (yopilgan yoki o‘chirilgan bo‘lishi mumkin).');
   if (l.branchId !== DJ_BRANCH_ID) return void send(chatId, `ℹ️ Dars jadvali faqat ${DJ_BRANCH_NAME} guruhlari uchun.`);
   if (l.teacherId !== String(me()?.employee_id || '') && role() !== 'top') return void send(chatId, '⛔ Bu guruh sizniki emas.');
-  const { data: p } = await admin.from('crm_lesson_progress').select('*').eq('group_id', gid).maybeSingle();
-  const d = { gid, name: l.name, course: l.course, sub: l.sub, branchId: l.branchId, teacherId: l.teacherId, level: p?.level || '', stage: p?.stage || '', unit: p?.unit || '', unitKind: p?.unit_kind || '', topic: p?.topic || '' };
+  const [{ data: p }, rules] = await Promise.all([admin.from('crm_lesson_progress').select('*').eq('group_id', gid).maybeSingle(), djRules([l.teacherId])]);
+  const type = djTypeOf(l, rules);
+  const d = { gid, name: l.name, course: l.course, sub: l.sub, type, branchId: l.branchId, teacherId: l.teacherId, level: p?.level || '', stage: p?.stage || '', unit: p?.unit || '', unitKind: p?.unit_kind || '', topic: p?.topic || '' };
   if (mode === 'u') return djAskUnit(chatId, d);
   if (mode === 'b') return djAskStage(chatId, d);
   const filled = isFilled(p);
@@ -8124,14 +8151,14 @@ async function djGroup(chatId: number, gid: string, mode?: string) {
     : [[ib('✍️ Daraja, bosqich va mavzuni kiritish', `dj:l:${gid}`)]];
   if (l.manual) kb.push([ib(`👥 O‘quvchi soni (${l.students})`, `dj:mc:${gid}`), ib('🗑 O‘chirish', `dj:md:${gid}`)]);
   kb.push([ib('⬅️ Guruhlarim', 'dj:s')]);
-  await send(chatId, `✍️ ${l.manual ? '📝 ' : ''}<b>${esc(l.name)}</b>${l.manual ? ' <i>(qo‘lda qo‘shilgan)</i>' : ''} · ${djDay(l)} ${l.start}–${l.end} · ${esc(l.room)}\n\n${filled ? `Hozir: <b>${esc(djSummary(l, p))}</b>${p.updated_at ? `\n<i>Yangilangan: ${tsUz(p.updated_at)}</i>` : ''}\n\nNimani yangilaysiz?` : '<i>Hali to‘ldirilmagan.</i>'}`, { reply_markup: { inline_keyboard: kb } });
+  await send(chatId, `✍️ ${l.manual ? '📝 ' : ''}<b>${esc(l.name)}</b>${l.manual ? ' <i>(qo‘lda qo‘shilgan)</i>' : ''} · ${djDay(l)} ${l.start}–${l.end} · ${esc(l.room)}\n\n${filled ? `Hozir: <b>${esc(djSummary(l, { ...p, level: djLv(type, p.level) }))}</b>${p.updated_at ? `\n<i>Yangilangan: ${tsUz(p.updated_at)}</i>` : ''}\n\nNimani yangilaysiz?` : '<i>Hali to‘ldirilmagan.</i>'}`, { reply_markup: { inline_keyboard: kb } });
 }
 async function djAskLevel(chatId: number, d: any) {
   const base = djLevels(d);
-  const opts = [...new Set([...[d.level, d.sub].filter(x => x && !base.includes(x)), ...base])].slice(0, 16);
-  const cur = d.level || d.sub;
+  const opts = [...new Set([...(d.type ? [d.type] : []), ...[d.level, d.sub].filter(x => x && !base.includes(x)), ...base])].slice(0, 16);
+  const cur = d.level || d.type || d.sub;
   await setSession(chatId, 'dj_lv', { ...d, opts });
-  await send(chatId, `🎚 <b>${esc(d.name)}</b> — qaysi daraja?\nTanlang yoki yozing (masalan: <i>${djProfile(d) === 'abit' ? 'Abituriyent, 2-yil' : djProfile(d) === 'lang' ? 'A2, 2-kitob' : 'Katta guruh, 2-kitob'}</i>).`, { reply_markup: { inline_keyboard: pairs(opts.map((o, i) => ib(`${o === cur ? '✅ ' : ''}${o}`.slice(0, 40), `dj:lv:${i}`))) } });
+  await send(chatId, `🎚 <b>${esc(d.name)}</b> — qaysi daraja?${d.type ? `\n🏷 Guruh turi: <b>${esc(d.type)}</b> (rahbariyat belgilagan) — ichidagi darajani tanlang yoki «${esc(d.type)}»ni bosing.` : ''}\nTanlang yoki yozing (masalan: <i>${djProfile(d) === 'abit' ? 'Abituriyent, 2-yil' : djProfile(d) === 'lang' ? 'A2, 2-kitob' : 'Katta guruh, 2-kitob'}</i>).`, { reply_markup: { inline_keyboard: pairs(opts.map((o, i) => ib(`${o === cur ? '✅ ' : ''}${o}`.slice(0, 40), `dj:lv:${i}`))) } });
 }
 async function djAskStage(chatId: number, d: any) {
   const { opts: _o, ...rest } = d;
@@ -8168,7 +8195,7 @@ async function djSave(chatId: number, d: any, from: any) {
   const { lessons, prog } = await djLoad({ empId: d.teacherId });
   const next = lessons.find(l => l.id !== d.gid && !isFilled(prog.get(l.id)));
   const done = lessons.filter(l => isFilled(prog.get(l.id))).length;
-  await send(chatId, `✅ Saqlandi: <b>${esc(d.name)}</b>\n${esc(djSummary(null, row))}\n\n📊 To‘ldirilgan: <b>${done}/${lessons.length}</b>${next ? '' : '\n🎉 Barcha guruhlaringiz to‘ldirildi!'}`, {
+  await send(chatId, `✅ Saqlandi: <b>${esc(d.name)}</b>\n${esc(djSummary(null, { ...row, level: djLv(d.type || '', row.level) }))}\n\n📊 To‘ldirilgan: <b>${done}/${lessons.length}</b>${next ? '' : '\n🎉 Barcha guruhlaringiz to‘ldirildi!'}`, {
     reply_markup: { inline_keyboard: [...(next ? [[ib(`➡️ Keyingi: ${next.name}`.slice(0, 60), `dj:g:${next.id}`)]] : []), [ib('📋 Guruhlarim', 'dj:s'), ib('📄 Jadvalim (PDF)', 'dj:me')]] }
   });
 }

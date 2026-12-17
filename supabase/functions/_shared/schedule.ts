@@ -218,7 +218,7 @@ export async function teacherBoardPdf(lessons: Lesson[], prog: Map<string, Progr
   const stN: Record<string, number> = { new: 0, start: 0, mid: 0, end: 0, none: 0 };
   list.forEach(l => { const st = prog.get(l.id)?.stage; stN[st && STAGE_C[st] ? st : 'none']++; });
   const PW = 841.89, PH = 595.28, M = 22, W = PW - 2 * M;
-  const widths = { time: 112, grp: 140, lvl: 96, topic: 0, stage: 120, cnt: 44, upd: 56 };
+  const widths = { time: 112, grp: 140, lvl: 120, topic: 0, stage: 120, cnt: 44, upd: 56 };
   widths.topic = W - (widths.time + widths.grp + widths.lvl + widths.stage + widths.cnt + widths.upd);
   const keys = ['time', 'grp', 'lvl', 'topic', 'stage', 'cnt', 'upd'] as const;
   const X: Record<string, number> = {};
@@ -317,10 +317,19 @@ export async function teacherBoardPdf(lessons: Lesson[], prog: Map<string, Progr
     page.drawText(fit(l.name, F.b, 8, widths.grp - 12), { x: X.grp + 8, y: y - 11, size: 8, font: F.b, color: C.navy });
     page.drawText(fit(l.manual ? `${l.room} · qo‘lda qo‘shilgan` : l.room, F.r, 6.9, widths.grp - 12), { x: X.grp + 8, y: y - 20.5, size: 6.9, font: F.r, color: l.manual ? C.orange : C.muted });
     // Daraja (chip)
-    const lv = fit(p.level || l.sub || l.course || '—', F.b, 7.6, widths.lvl - 26);
-    const cw = F.b.widthOfTextAtSize(lv, 7.6) + 12;
+    // "Kids · O‘rta guruh" — guruh turi (rahbariyat qoidasi) binafsha, ustoz kiritgan daraja to'q ko'k
+    const lvFull = String(p.level || l.sub || l.course || '—'), lAvail = widths.lvl - 26;
+    let ls = 7.6;
+    while (ls > 6.4 && F.b.widthOfTextAtSize(lvFull, ls) > lAvail) ls -= 0.2;
+    const lv = fit(lvFull, F.b, ls, lAvail);
+    const cw = F.b.widthOfTextAtSize(lv, ls) + 12;
     page.drawSvgPath(rrect(cw, 14, 4), { x: X.lvl + 8, y: y - 6, color: bgOf(l.course), borderColor: rgb(0.8, 0.83, 0.88), borderWidth: 0.4 });
-    page.drawText(lv, { x: X.lvl + 14, y: y - 16, size: 7.6, font: F.b, color: C.navy });
+    const cut = lv === lvFull ? lv.indexOf(' · ') : -1;
+    if (cut > 0) {
+      const head = lv.slice(0, cut);
+      page.drawText(head, { x: X.lvl + 14, y: y - 16, size: ls, font: F.b, color: rgb(0.45, 0.25, 0.7) });
+      page.drawText(lv.slice(cut), { x: X.lvl + 14 + F.b.widthOfTextAtSize(head, ls), y: y - 16, size: ls, font: F.b, color: C.navy });
+    } else page.drawText(lv, { x: X.lvl + 14, y: y - 16, size: ls, font: F.b, color: C.navy });
     // Unit · mavzu
     const tw = widths.topic - 14;
     const un = unitLabel(p.unit, p.unit_kind || unitKindOf(l.course, l.name)), tp = String(p.topic || '').trim();
