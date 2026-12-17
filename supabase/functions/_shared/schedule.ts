@@ -19,7 +19,7 @@ export async function fonts() {
   return fontCache;
 }
 
-export type Lesson = { id: string; name: string; room: string; start: string; end: string; days: number[]; course: string; sub: string; teacher: string; teacherId: string; students: number };
+export type Lesson = { id: string; name: string; room: string; start: string; end: string; days: number[]; course: string; sub: string; teacher: string; teacherId: string; students: number; branchId: string; branchName: string };
 
 // Edutizim kunlari: 1 = Yakshanba … 7 = Shanba → [2,4,6] = Du·Ch·Ju (toq), [3,5,7] = Se·Pa·Sh (juft)
 const DAY_UZ: Record<number, string> = { 1: 'Ya', 2: 'Du', 3: 'Se', 4: 'Ch', 5: 'Pa', 6: 'Ju', 7: 'Sh' };
@@ -33,7 +33,7 @@ export function toLessons(rows: any[]): Lesson[] {
       start: String(d.courseShift?.startHour || '').trim(), end: String(d.courseShift?.endHour || '').trim(),
       days: (d.courseDay?.days || []).map(Number), course: String(d.course?.name || '').replace(/\s*\(.*?\)\s*/g, ' ').trim(),
       sub: String(d.subCourse?.name || '').trim(), teacher: [t.firstName, t.lastName].filter(Boolean).join(' ').trim(), teacherId: String(d.teacherId || t._id || ''),
-      students: Number(d.students) || 0
+      students: Number(d.students) || 0, branchId: String(d._branch?.id || d.branchId || ''), branchName: String(d._branch?.name || '').trim()
     };
   });
 }
@@ -164,4 +164,182 @@ export async function schedulePdf(lessons: Lesson[], opts: { stamp: string; titl
     }
   }
   return { bytes: await doc.save(), groups: list.length, conflicts, patterns: order.length };
+}
+
+// =========================================================
+// 👩‍🏫 O'quv jarayoni jadvali (ustozlar to'ldiradi) — har ustoz bo'limi, har guruh bitta qator:
+// kun · vaqt | guruh · xona | daraja | unit · mavzu | bosqich (Boshi → O'rtasi → Oxiri) | o'quvchi | yangilangan.
+// Daraja/bosqich/unit/mavzu — ustoz Markaz botida kiritadi; vaqt, xona, o'quvchi soni — Edutizim.
+// =========================================================
+export type Progress = { level?: string | null; stage?: string | null; unit?: string | null; topic?: string | null; note?: string | null; updated_at?: string | null };
+export const STAGE_UZ: Record<string, string> = { new: 'Yangi ochilgan', start: 'Boshi', mid: 'O‘rtasi', end: 'Oxiri' };
+const STAGE_C: Record<string, any> = { new: rgb(0.16, 0.42, 0.85), start: rgb(0.1, 0.56, 0.3), mid: rgb(0.86, 0.52, 0.02), end: rgb(0.85, 0.2, 0.14), none: rgb(0.66, 0.68, 0.72) };
+const STAGE_N: Record<string, number> = { new: 0, start: 1, mid: 2, end: 3 };
+export const unitLabel = (u?: string | null) => { const s = String(u || '').trim(); return !s ? '' : /^\d+$/.test(s) ? `Unit ${s}` : s; };
+export const isFilled = (p?: Progress | null) => !!(p && (p.stage || p.unit || p.topic));
+const DAYC = { toq: rgb(0.03, 0.52, 0.58), juft: rgb(0.44, 0.29, 0.74), other: rgb(0.42, 0.45, 0.5) };
+const dayKind = (days: number[]): [string, any] => { const lb = daysLabel(days); return lb === 'Du·Ch·Ju' ? ['Toq', DAYC.toq] : lb === 'Se·Pa·Sh' ? ['Juft', DAYC.juft] : [lb || '—', DAYC.other]; };
+function rrect(w: number, h: number, r: number) {
+  return `M ${r},0 H ${w - r} Q ${w},0 ${w},${r} V ${h - r} Q ${w},${h} ${w - r},${h} H ${r} Q 0,${h} 0,${h - r} V ${r} Q 0,0 ${r},0 Z`;
+}
+const fit = (t: string, font: PDFFont, size: number, w: number) => { let s = String(t || ''); while (s.length > 1 && font.widthOfTextAtSize(s, size) > w) s = s.slice(0, -2) + '…'; return s; };
+const ddmm = (iso?: string | null) => { if (!iso) return ''; const d = new Date(new Date(iso).getTime() + 5 * 3600_000); return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
+
+export async function teacherBoardPdf(lessons: Lesson[], prog: Map<string, Progress>, opts: { stamp: string; branch: string; teacherId?: string; title?: string }) {
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const f = await fonts();
+  const F = { r: await doc.embedFont(f.r, { subset: true }), b: await doc.embedFont(f.b, { subset: true }) };
+  doc.setTitle(`Registan LC — ${opts.branch} o‘quv jarayoni`); doc.setAuthor('Registan · Markaz bot');
+  const list = opts.teacherId ? lessons.filter(l => l.teacherId === opts.teacherId) : lessons;
+  const byT = new Map<string, Lesson[]>();
+  list.forEach(l => { const k = l.teacherId || l.teacher || '—'; (byT.get(k) || byT.set(k, []).get(k)!).push(l); });
+  const isEng = (ls: Lesson[]) => ls.some(l => /ingliz|english|ielts/i.test(l.course));
+  const teachers = [...byT.values()].sort((a, b) => Number(isEng(b)) - Number(isEng(a)) || a[0].course.localeCompare(b[0].course) || a[0].teacher.localeCompare(b[0].teacher));
+  const dOrd = (l: Lesson) => { const k = dayKind(l.days)[0]; return k === 'Toq' ? 0 : k === 'Juft' ? 1 : 2; };
+  teachers.forEach(ls => ls.sort((a, b) => dOrd(a) - dOrd(b) || tmin(a.start) - tmin(b.start)));
+  const filledN = list.filter(l => isFilled(prog.get(l.id))).length;
+  const stN: Record<string, number> = { new: 0, start: 0, mid: 0, end: 0, none: 0 };
+  list.forEach(l => { const st = prog.get(l.id)?.stage; stN[st && STAGE_C[st] ? st : 'none']++; });
+  const PW = 841.89, PH = 595.28, M = 22, W = PW - 2 * M;
+  const widths = { time: 98, grp: 150, lvl: 100, topic: 0, stage: 120, cnt: 44, upd: 56 };
+  widths.topic = W - (widths.time + widths.grp + widths.lvl + widths.stage + widths.cnt + widths.upd);
+  const keys = ['time', 'grp', 'lvl', 'topic', 'stage', 'cnt', 'upd'] as const;
+  const X: Record<string, number> = {};
+  keys.reduce((x, k) => (X[k] = x, x + widths[k]), M);
+  const TITLES: Record<string, string> = { time: 'KUN · VAQT', grp: 'GURUH · XONA', lvl: 'DARAJA', topic: 'UNIT · MAVZU', stage: 'BOSQICH', cnt: 'O‘QUVCHI', upd: 'YANGILANDI' };
+  const RH = 26, SH = 24, CH = 17, TOP = PH - 62, BOT = 40;
+  const pages: PDFPage[] = [];
+  let page!: PDFPage, y = 0;
+  const title = opts.title || `${opts.branch} — o‘quv jarayoni`;
+  const newPage = () => {
+    page = doc.addPage([PW, PH]);
+    page.drawRectangle({ x: 0, y: 0, width: PW, height: PH, color: C.white });
+    header(page, F, title, `${teachers.length} ustoz · to‘ldirilgan ${list.length ? Math.round(filledN / list.length * 100) : 0}%`, opts.stamp);
+    pages.push(page);
+    y = TOP;
+  };
+  const colHeader = () => {
+    page.drawRectangle({ x: M, y: y - CH, width: W, height: CH, color: rgb(0.95, 0.96, 0.98) });
+    for (const k of keys) {
+      const t = TITLES[k], ww = F.b.widthOfTextAtSize(t, 6.6);
+      const tx = k === 'cnt' || k === 'upd' ? X[k] + (widths[k] - ww) / 2 : X[k] + 8;
+      page.drawText(t, { x: tx, y: y - CH + 5.6, size: 6.6, font: F.b, color: C.muted });
+    }
+    y -= CH;
+  };
+  const tile = (x: number, w: number, label: string, value: string, sub: string) => {
+    page.drawSvgPath(rrect(w, 50, 8), { x, y, color: rgb(0.97, 0.975, 0.985), borderColor: C.line, borderWidth: 0.6 });
+    page.drawText(label, { x: x + 12, y: y - 14, size: 7.5, font: F.b, color: C.muted });
+    page.drawText(value, { x: x + 12, y: y - 34, size: 17, font: F.b, color: C.navy });
+    if (sub) page.drawText(fit(sub, F.r, 7.5, w - 24 - F.b.widthOfTextAtSize(value, 17)), { x: x + 18 + F.b.widthOfTextAtSize(value, 17), y: y - 33, size: 7.5, font: F.r, color: C.muted });
+  };
+  newPage();
+  // Yuqorida: faqat to'ldirilganlik va bosqichlar (guruh/o'quvchi soni ko'rsatilmaydi)
+  if (!opts.teacherId || list.length) {
+    const tw = (W - 10) / 2;
+    const pct = list.length ? Math.round(filledN / list.length * 100) : 0;
+    tile(M, tw, 'TO‘LDIRILGAN', `${pct}%`, 'ustozlar kiritgan daraja · unit · mavzu');
+    const bx = M + 12, bw = tw - 24;
+    page.drawSvgPath(rrect(bw, 4, 2), { x: bx, y: y - 41, color: rgb(0.88, 0.89, 0.92) });
+    if (pct) page.drawSvgPath(rrect(Math.max(4, bw * pct / 100), 4, 2), { x: bx, y: y - 41, color: pct === 100 ? STAGE_C.start : C.orange });
+    // Bosqichlar taqsimoti
+    const sx = M + tw + 10;
+    page.drawSvgPath(rrect(tw, 50, 8), { x: sx, y, color: rgb(0.97, 0.975, 0.985), borderColor: C.line, borderWidth: 0.6 });
+    page.drawText('BOSQICHLAR', { x: sx + 12, y: y - 14, size: 7.5, font: F.b, color: C.muted });
+    let cx = sx + 12;
+    const sbw = tw - 24;
+    for (const k of ['new', 'start', 'mid', 'end', 'none']) {
+      if (!stN[k] || !list.length) continue;
+      const w = sbw * stN[k] / list.length;
+      page.drawRectangle({ x: cx, y: y - 27, width: Math.max(0.5, w - 1), height: 7, color: STAGE_C[k] });
+      cx += w;
+    }
+    let lx = sx + 12;
+    for (const [k, t] of [['new', 'Yangi'], ['start', 'Boshi'], ['mid', 'O‘rta'], ['end', 'Oxiri'], ['none', '—']]) {
+      const s = list.length ? `${t} ${Math.round(stN[k] / list.length * 100)}%` : t;
+      page.drawCircle({ x: lx + 2.5, y: y - 39, size: 2.5, color: STAGE_C[k] });
+      page.drawText(s, { x: lx + 7, y: y - 41.5, size: 6.8, font: F.r, color: C.text });
+      lx += 12 + F.r.widthOfTextAtSize(s, 6.8);
+    }
+    y -= 62;
+  }
+  colHeader();
+  const section = (ls: Lesson[], cont: boolean) => {
+    const done = ls.filter(l => isFilled(prog.get(l.id))).length;
+    y -= 6;
+    page.drawSvgPath(rrect(W, SH, 6), { x: M, y, color: rgb(0.06, 0.12, 0.27) });
+    page.drawRectangle({ x: M + 6, y: y - SH, width: 3, height: SH, color: C.orange });
+    const name = `${ls[0].teacher || 'Ustoz'}${cont ? ' (davomi)' : ''}`;
+    page.drawText(name, { x: M + 16, y: y - 15.5, size: 10.5, font: F.b, color: C.white });
+    const subj = [...new Set(ls.map(l => l.course).filter(Boolean))].join(', ');
+    const meta = subj;
+    const badge = done === ls.length ? '✓ to‘ldirilgan' : `${ls.length - done} tasi to‘ldirilmagan`;
+    const bw = F.b.widthOfTextAtSize(badge, 7.4) + 14;
+    page.drawText(fit(meta, F.r, 8, W - bw - 40 - F.b.widthOfTextAtSize(name, 10.5)), { x: M + 26 + F.b.widthOfTextAtSize(name, 10.5), y: y - 15, size: 8, font: F.r, color: rgb(0.78, 0.82, 0.9) });
+    page.drawSvgPath(rrect(bw, 14, 7), { x: M + W - bw - 6, y: y - 5, color: done === ls.length ? STAGE_C.start : C.orange });
+    page.drawText(badge, { x: M + W - bw + 1, y: y - 15, size: 7.4, font: F.b, color: C.white });
+    y -= SH + 1;
+  };
+  const row = (l: Lesson, i: number) => {
+    const p = prog.get(l.id) || {}, filled = isFilled(p);
+    const st = p.stage && STAGE_C[p.stage] ? p.stage : 'none';
+    const yb = y - RH;
+    if (i % 2) page.drawRectangle({ x: M, y: yb, width: W, height: RH, color: rgb(0.982, 0.985, 0.99) });
+    page.drawLine({ start: { x: M, y: yb }, end: { x: M + W, y: yb }, thickness: 0.4, color: C.line });
+    page.drawRectangle({ x: M, y: yb + 2, width: 2.5, height: RH - 4, color: STAGE_C[filled ? (st === 'none' ? 'mid' : st) : 'none'] });
+    // Kun · vaqt
+    const [dk, dc] = dayKind(l.days);
+    const pw = F.b.widthOfTextAtSize(dk, 7) + 10;
+    page.drawSvgPath(rrect(pw, 13, 6.5), { x: X.time + 8, y: y - 6.5, color: dc });
+    page.drawText(dk, { x: X.time + 13, y: y - 16, size: 7, font: F.b, color: C.white });
+    page.drawText(fit(`${l.start}–${l.end}`, F.b, 8.4, widths.time - pw - 20), { x: X.time + pw + 13, y: y - 16, size: 8.4, font: F.b, color: C.navy });
+    // Guruh · xona
+    page.drawText(fit(l.name, F.b, 8, widths.grp - 12), { x: X.grp + 8, y: y - 11, size: 8, font: F.b, color: C.navy });
+    page.drawText(fit(l.room, F.r, 6.9, widths.grp - 12), { x: X.grp + 8, y: y - 20.5, size: 6.9, font: F.r, color: C.muted });
+    // Daraja (chip)
+    const lv = fit(p.level || l.sub || l.course || '—', F.b, 7.6, widths.lvl - 26);
+    const cw = F.b.widthOfTextAtSize(lv, 7.6) + 12;
+    page.drawSvgPath(rrect(cw, 14, 4), { x: X.lvl + 8, y: y - 6, color: bgOf(l.course), borderColor: rgb(0.8, 0.83, 0.88), borderWidth: 0.4 });
+    page.drawText(lv, { x: X.lvl + 14, y: y - 16, size: 7.6, font: F.b, color: C.navy });
+    // Unit · mavzu
+    const tw = widths.topic - 14;
+    const un = unitLabel(p.unit), tp = String(p.topic || '').trim();
+    if (un || tp) {
+      page.drawText(fit(un || tp, F.b, 8.2, tw), { x: X.topic + 8, y: y - 11, size: 8.2, font: F.b, color: C.navy });
+      if (un) page.drawText(fit(tp || 'mavzu yozilmagan', F.r, 7.2, tw), { x: X.topic + 8, y: y - 20.5, size: 7.2, font: F.r, color: tp ? C.text : STAGE_C.none });
+    } else page.drawText('to‘ldirilmagan', { x: X.topic + 8, y: y - 16, size: 7.6, font: F.r, color: STAGE_C.none });
+    // Bosqich: 3 bo'lak (Boshi → O'rtasi → Oxiri)
+    const n = p.stage ? (STAGE_N[p.stage] ?? 0) : 0;
+    const segW = (widths.stage - 16 - 4) / 3;
+    for (let k = 0; k < 3; k++) page.drawSvgPath(rrect(segW, 5, 2.5), { x: X.stage + 8 + k * (segW + 2), y: y - 6.5, color: k < n ? STAGE_C[st] : rgb(0.88, 0.89, 0.92) });
+    page.drawText(p.stage ? STAGE_UZ[p.stage] || p.stage : '—', { x: X.stage + 8, y: y - 20.5, size: 7.2, font: F.b, color: STAGE_C[st] });
+    // O'quvchi, yangilangan
+    const c = String(l.students), cww = F.b.widthOfTextAtSize(c, 9.5);
+    page.drawText(c, { x: X.cnt + (widths.cnt - cww) / 2, y: y - 16.5, size: 9.5, font: F.b, color: C.navy });
+    const ud = filled ? ddmm(p.updated_at) : '', old = !!p.updated_at && Date.now() - new Date(p.updated_at).getTime() > 21 * 86400_000;
+    const us = ud || '—', uw = F.r.widthOfTextAtSize(us, 7.8);
+    page.drawText(us, { x: X.upd + (widths.upd - uw) / 2, y: y - 16, size: 7.8, font: old ? F.b : F.r, color: old ? C.orange : C.muted });
+    y -= RH;
+  };
+  for (const ls of teachers) {
+    if (y - (SH + 7 + RH * Math.min(2, ls.length)) < BOT) { newPage(); colHeader(); }
+    section(ls, false);
+    ls.forEach((l, i) => {
+      if (y - RH < BOT) { newPage(); colHeader(); section(ls, true); }
+      row(l, i);
+    });
+    y -= 4;
+  }
+  if (!teachers.length) page.drawText('Aktiv guruh topilmadi.', { x: M, y: y - 30, size: 14, font: F.b, color: C.navy });
+  const up = opts.branch.toUpperCase();
+  pages.forEach((pg, i) => {
+    pg.drawLine({ start: { x: M, y: 30 }, end: { x: PW - M, y: 30 }, thickness: 0.6, color: C.orange });
+    pg.drawText(fit(`USHBU JADVAL ${up}GA TEGISHLI HISOBLANADI.`, F.b, 7.8, PW - 2 * M - 60), { x: M, y: 19, size: 7.8, font: F.b, color: C.navy });
+    pg.drawText(fit(`Izoh: ayrim guruhlar aytilgan vaqt yoki mavzuga nisbatan biroz farq qilishi mumkin — ${opts.branch} menejerlaridan aniqlashtirilsin. Daraja, unit va mavzuni ustozlar Markaz botida kiritadi; vaqt, xona, o‘quvchi soni — Edutizim.`, F.r, 6.8, PW - 2 * M - 60), { x: M, y: 9, size: 6.8, font: F.r, color: C.muted });
+    const pn = `${i + 1} / ${pages.length}`;
+    pg.drawText(pn, { x: PW - M - F.b.widthOfTextAtSize(pn, 8), y: 14, size: 8, font: F.b, color: C.navy });
+  });
+  const missing = teachers.map(ls => ({ teacher: ls[0].teacher, teacherId: ls[0].teacherId, n: ls.filter(l => !isFilled(prog.get(l.id))).length })).filter(x => x.n > 0);
+  return { bytes: await doc.save(), teachers: teachers.length, groups: list.length, filled: filledN, missing };
 }

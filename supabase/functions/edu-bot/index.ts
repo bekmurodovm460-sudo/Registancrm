@@ -7,7 +7,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.8.0';
 import { betaTool } from 'npm:@anthropic-ai/sdk@1.8.0/helpers/beta/json-schema';
 import { Mp3Encoder } from 'npm:@breezystack/lamejs@1.2.7';
-import { daysLabel, schedulePdf, toLessons } from '../_shared/schedule.ts';
+import { daysLabel, isFilled, schedulePdf, STAGE_UZ, teacherBoardPdf, toLessons, unitLabel, type Lesson, type Progress } from '../_shared/schedule.ts';
 import { approveProctor, examSend, olqLine, OLQ_ST, proctorRequests, PR_ROLE, rejectProctor, schoolsList } from '../_shared/proctors.ts';
 import { cycleOf, inkassaReport, inkNet, inkTx, isInkRev, isMoveOut, P_INK, type InkP } from '../_shared/inkassa.ts';
 import { smsDirectors } from '../_shared/sms.ts';
@@ -83,6 +83,7 @@ const B_RB = '📦 REGBOOKS';
 const B_GRAD = '🎓 Bitiruvchi buyurtma';
 const B_GRADS = '🎓 Bitiruvchilar';
 const B_LVUP = '📈 Daraja ko‘tarish';
+const B_DJ = '✍️ Jadvalni to‘ldirish';
 const B_CANCEL = '❌ Bekor qilish';
 const B_SKIP = '⏭ O‘tkazib yuborish';
 
@@ -92,22 +93,22 @@ const MENU_SECTIONS = persist([[B_CHAL], [S_FIN, S_EDU], [S_SALE, S_BOOK], [S_AD
 const MENU = MENU_SECTIONS;
 const MENU_SENIOR = MENU_SECTIONS;
 const MENU_SERVICE = persist([[B_DMY, B_CHAL], [B_FCALL, B_FPROM], [B_ATT, B_RISK], [B_NEW, B_MY], [B_FIND, B_DEBT], [B_LEAD, B_ORDER], [B_LREQ, B_CALL], [B_SCHED, B_AI], [B_PHONES, B_HIRE], [B_LEAVE, B_GRADS]]);
-const MENU_TEACHER = persist([[B_DMY], [B_GRAD, B_LVUP], [B_MY, B_MYTASK], [B_MYDEBT, B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
+const MENU_TEACHER = persist([[B_DMY], [B_GRAD, B_LVUP], [B_MY, B_MYTASK], [B_MYDEBT, B_PDF], [B_SCHED, B_PHONES], [B_DJ, B_AI]]);
 const MENU_DIRECTOR = persist([[B_REPORTS, B_FDAY], [B_STATS, B_EXP], [B_INK, B_INKD], [B_ATT, B_GRADS], [B_TEACH, B_NEW], [B_RISK, B_STOCK], [B_SCHED, B_AI], [B_PHONES, B_HIRE], [B_LEAVE]]);
 const MENU_FINANCE = persist([[B_DMY, B_P25], [B_FCALL, B_FPROM], [B_FDAY, B_FKPI], [B_DEBT, B_FIND], [B_CARDS, B_AC], [B_RENT, B_FBR], [B_VOUCH]]);
 const MENU_MEDIA = persist([[B_DMY], [B_MEDIA, B_AI], [B_SCHED, B_PHONES]]);
-const MENU_TEACHER_BOOK = persist([[B_DMY], [B_GRAD, B_LVUP], [B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_PDF], [B_SCHED, B_PHONES], [B_AI]]);
+const MENU_TEACHER_BOOK = persist([[B_DMY], [B_GRAD, B_LVUP], [B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_PDF], [B_SCHED, B_PHONES], [B_DJ, B_AI]]);
 // Bosh sahifadagi bosib tanlanadigan (inline) bo'limlar — rolga qarab
-const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT, chal: B_CHAL, daraja: B_LVT, kartochka: B_CARDS, dmy: B_DMY, dt: B_DT, xodim: B_HIRE, ketdi: B_LEAVE, p25: B_P25, avto: B_AC, regbooks: B_RB, bitir: B_GRAD, lvup: B_LVUP, bitirlar: B_GRADS };
+const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT, chal: B_CHAL, daraja: B_LVT, kartochka: B_CARDS, dmy: B_DMY, dt: B_DT, xodim: B_HIRE, ketdi: B_LEAVE, p25: B_P25, avto: B_AC, regbooks: B_RB, bitir: B_GRAD, lvup: B_LVUP, bitirlar: B_GRADS, djadval: B_DJ };
 const GO_ROWS: Record<string, string[][]> = {
   top: [['kirim', 'chiqim'], ['fcall', 'fday'], ['fprom', 'fkpi'], ['inkassa', 'inkchek'], ['xarajat'], ['bell', 'narx'], ['yangi', 'mgr'], ['davomat', 'xavf'], ['stat', 'jadval'], ['kitob', 'kitoblar'], ['nashriyot', 'ombor'], ['montaj', 'ai'], ['hisobot', 'raqam'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon'], ['admin']],
   senior: [['davomat', 'xavf'], ['yangi', 'mgr'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['jadval'], ['ombor', 'montaj'], ['ai', 'hisobot'], ['raqam'], ['bell', 'narx'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon']],
   service: [['dmy', 'chal'], ['davomat', 'xavf'], ['yangi', 'natijam'], ['qidir', 'qarz'], ['lid', 'buyurtma'], ['lidsorov', 'call'], ['jadval', 'ai'], ['raqam', 'xodim'], ['ketdi', 'bitirlar']],
-  teacher: [['dmy'], ['bitir', 'lvup'], ['natijam', 'myvazifa'], ['myqarz', 'pdf'], ['jadval', 'raqam'], ['ai']],
+  teacher: [['dmy'], ['bitir', 'lvup'], ['natijam', 'myvazifa'], ['myqarz', 'pdf'], ['jadval', 'raqam'], ['djadval', 'ai']],
   media: [['dmy'], ['montaj', 'ai'], ['jadval', 'raqam']],
   finance: [['dmy', 'p25'], ['fcall', 'fprom'], ['fday', 'fkpi'], ['qarz', 'qidir'], ['kartochka', 'avto'], ['arenda', 'ffil'], ['vaucher']],
   director: [['hisobot'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['davomat', 'bitirlar'], ['ustoz', 'yangi'], ['xavf', 'ombor'], ['jadval', 'ai'], ['raqam', 'xodim'], ['ketdi']],
-  teacherBook: [['dmy'], ['bitir', 'lvup'], ['natijam', 'myvazifa'], ['myqarz', 'kitob'], ['pdf'], ['jadval', 'raqam'], ['ai']]
+  teacherBook: [['dmy'], ['bitir', 'lvup'], ['natijam', 'myvazifa'], ['myqarz', 'kitob'], ['pdf'], ['jadval', 'raqam'], ['djadval', 'ai']]
 };
 // Katta bo'limlar: har biri ichidagi tugmalar (GO kalitlari); rolga ruxsat yo'qlari ko'rinmaydi
 const SECTIONS: Record<string, { label: string; title: string; items: string[] }> = {
@@ -2523,7 +2524,8 @@ async function scheduleSend(chatId: number, refresh: boolean, all = false) {
   form.append('document', new Blob([pdf.bytes as BlobPart], { type: 'application/pdf' }), `Dars_jadvali_${stamp.slice(0, 10).replace(/\./g, '-') || 'joriy'}.pdf`);
   form.append('caption', caption);
   const kb = [[{ text: '🔄 Yangilash (Edutizim’dan hozir)', callback_data: 'sch:r' }]];
-  if (own) kb.push([{ text: '🏫 Butun markaz jadvali', callback_data: 'sch:a' }]);
+  if (own) kb.push([{ text: '🏫 Butun markaz jadvali', callback_data: 'sch:a' }], [{ text: '✍️ Daraja/unitni to‘ldirish', callback_data: 'dj:s' }, { text: '📄 Mening jadvalim', callback_data: 'dj:me' }]);
+  else if (['top', 'senior', 'service'].includes(role())) kb.push([{ text: '👩‍🏫 Ustozlar jadvali (daraja · unit) — PDF', callback_data: 'dj:m' }]);
   form.append('reply_markup', JSON.stringify({ inline_keyboard: kb }));
   const res = await tg(await token(), 'sendDocument', form);
   if (!res?.ok) await send(chatId, `⚠️ Fayl yuborilmadi: ${esc(res?.description || '')}`, { reply_markup: menu() });
@@ -5142,12 +5144,12 @@ async function dtGate(chatId: number, kind: 'text' | 'cb', v: string): Promise<b
   const r = role();
   if (!DT_ROLES.includes(r) || me()?.director || !v) return false;
   if (kind === 'text') {
-    if ([B_DMY, B_CANCEL, '/cancel', '/id', '/start', '/menu', '/vazifa', B_GRAD, B_LVUP, B_GRADS, B_VOUCH, '/bitiruvchi', '/daraja', '/bitiruvchilar', '/vaucher'].includes(v)) return false;
+    if ([B_DMY, B_CANCEL, '/cancel', '/id', '/start', '/menu', '/vazifa', B_GRAD, B_LVUP, B_GRADS, B_VOUCH, B_DJ, '/bitiruvchi', '/daraja', '/bitiruvchilar', '/vaucher', '/djadval'].includes(v)) return false;
     const isMenu = !!ACCESS[v] || !!SEC_BY_LABEL[v] || v.startsWith('/') || v === B_HOME || Object.values(GO).includes(v);
     if (!isMenu || DT_WORK_TEXT[r]?.includes(v)) return false;
   } else {
     const p = v.split(':')[0];
-    if (['dt', 'x', 'flg', 'brq', 'wp', 'gr', 'lu', 'bv'].includes(p)) return false;
+    if (['dt', 'x', 'flg', 'brq', 'wp', 'gr', 'lu', 'bv', 'dj'].includes(p)) return false;
     if (p === 'go') return dtGate(chatId, 'text', GO[v.slice(3)] || '');
     if (DT_WORK_CB[r]?.includes(p)) return false;
   }
@@ -7940,6 +7942,199 @@ async function grStep(chatId: number, s: any, m: any, text: string): Promise<boo
   return false;
 }
 
+// =========================================================
+// ✍️ Dars jadvalini to'ldirish — ustoz: guruh → 🎚 daraja → 🚦 bosqich → 📖 unit → 📝 mavzu nomi
+// Menejer: filial bo'yicha "o'quv jarayoni" PDF (teacherBoardPdf), to'ldirmaganlarga eslatma.
+// Vaqt, kun, xona, o'quvchi soni — Edutizim (crm_edu_groups); faqat o'qiladi.
+// =========================================================
+const DJ_MGR: Role[] = ['top', 'senior', 'service'];
+const DJ_OTHER_LV = ['Kids', 'Boshlang‘ich', 'O‘rta guruh', 'Katta guruh', 'Milliy sertifikat', 'A1', 'A2', 'B1', 'B2'];
+const djBrName = (n: string) => `${brShort(String(n || '')).replace(/^Qarshi\s+/i, '') || 'Markaz'} filiali`;
+const djDay = (l: Lesson) => { const k = daysLabel(l.days); return k === 'Du·Ch·Ju' ? 'Toq' : k === 'Se·Pa·Sh' ? 'Juft' : k; };
+const djOrd = (a: Lesson, b: Lesson) => { const o = (l: Lesson) => ({ Toq: 0, Juft: 1 } as Record<string, number>)[djDay(l)] ?? 2; return o(a) - o(b) || a.start.localeCompare(b.start); };
+const djSummary = (l: Lesson | null, p: Progress) => [p.level || l?.sub || '', unitLabel(p.unit), p.stage ? STAGE_UZ[p.stage] || '' : '', p.topic ? `«${p.topic}»` : ''].filter(Boolean).join(' · ');
+async function djLoad(f: { empId?: string; branchId?: string }) {
+  let q = admin.from('crm_edu_groups').select('id,name,data,synced_at');
+  if (f.empId) q = q.eq('data->>teacherId', f.empId);
+  if (f.branchId) q = q.eq('data->_branch->>id', f.branchId);
+  const { data: rows } = await q;
+  const lessons = toLessons(rows || []).sort(djOrd);
+  const synced = Math.max(0, ...(rows || []).map((x: any) => new Date(x.synced_at).getTime() || 0));
+  const stamp = synced ? `${tsUz(new Date(synced).toISOString())} holatiga` : '';
+  const prog = new Map<string, Progress>();
+  const ids = lessons.map(l => l.id);
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data } = await admin.from('crm_lesson_progress').select('group_id,level,stage,unit,topic,note,updated_at').in('group_id', ids.slice(i, i + 200));
+    (data || []).forEach((p: any) => prog.set(String(p.group_id), p));
+  }
+  return { lessons, prog, stamp };
+}
+async function djStart(chatId: number) {
+  const emp = me()?.employee_id;
+  if (!emp) return void send(chatId, '⚠️ Profilingiz Edutizimdagi ustozga bog‘lanmagan — top menejerga ayting.', { reply_markup: menu() });
+  await typing(chatId);
+  const { lessons, prog } = await djLoad({ empId: String(emp) });
+  if (!lessons.length) return void send(chatId, '✍️ Edutizim’da aktiv guruhingiz topilmadi. Guruh yaqinda ochilgan bo‘lsa, ma’lumot har soatda yangilanadi.', { reply_markup: menu() });
+  const done = lessons.filter(l => isFilled(prog.get(l.id))).length;
+  const lines = lessons.map(l => { const p = prog.get(l.id); return `${isFilled(p) ? '✅' : '⚪'} <b>${esc(l.name)}</b> · ${djDay(l)} ${l.start}\n   ${isFilled(p) ? esc(djSummary(l, p!)) + (p!.updated_at ? ` <i>(${tsUz(p!.updated_at).slice(0, 5)})</i>` : '') : '<i>to‘ldirilmagan</i>'}`; });
+  await sendLong(chatId, `✍️ <b>Dars jadvalini to‘ldirish</b> · ${done}/${lessons.length}\n\nHar guruh uchun: 🎚 daraja → 🚦 bosqich (boshi / o‘rtasi / oxiri) → 📖 qaysi unitgacha keldingiz → 📝 mavzu nomi.\nVaqt va xona Edutizim’dan o‘zi olinadi.\n\n${lines.join('\n')}`, {
+    reply_markup: { inline_keyboard: [...lessons.slice(0, 40).map(l => [ib(`${isFilled(prog.get(l.id)) ? '✅' : '✍️'} ${l.name} · ${djDay(l)} ${l.start}`.slice(0, 60), `dj:g:${l.id}`)]), [ib('📄 Mening jadvalim (PDF)', 'dj:me')]] }
+  });
+}
+async function djGroup(chatId: number, gid: string, mode?: string) {
+  const { data: row } = await admin.from('crm_edu_groups').select('id,name,data').eq('id', gid).maybeSingle();
+  const l = row ? toLessons([row])[0] : null;
+  if (!l) return void send(chatId, 'Guruh topilmadi (Edutizim’da yopilgan bo‘lishi mumkin).');
+  if (l.teacherId !== String(me()?.employee_id || '') && role() !== 'top') return void send(chatId, '⛔ Bu guruh sizniki emas.');
+  const { data: p } = await admin.from('crm_lesson_progress').select('*').eq('group_id', gid).maybeSingle();
+  const d = { gid, name: l.name, course: l.course, sub: l.sub, branchId: l.branchId, teacherId: l.teacherId, level: p?.level || '', stage: p?.stage || '', unit: p?.unit || '', topic: p?.topic || '' };
+  if (mode === 'u') return djAskUnit(chatId, d);
+  if (mode === 'b') return djAskStage(chatId, d);
+  if (mode === 'l' || !isFilled(p)) return djAskLevel(chatId, d);
+  await send(chatId, `✍️ <b>${esc(l.name)}</b> · ${djDay(l)} ${l.start}–${l.end} · ${esc(l.room)}\n\nHozir: <b>${esc(djSummary(l, p))}</b>${p.updated_at ? `\n<i>Yangilangan: ${tsUz(p.updated_at)}</i>` : ''}\n\nNimani yangilaysiz?`, {
+    reply_markup: { inline_keyboard: [[ib('📖 Unit va mavzu', `dj:u:${gid}`)], [ib('🚦 Bosqich, unit va mavzu', `dj:b:${gid}`)], [ib('🎚 Hammasini (darajadan boshlab)', `dj:l:${gid}`)], [ib('⬅️ Guruhlarim', 'dj:s')]] }
+  });
+}
+async function djAskLevel(chatId: number, d: any) {
+  const base = isEnglishCourse(d.course) ? LU_LEVELS : [...(d.sub ? [d.sub] : []), ...DJ_OTHER_LV];
+  const opts = [...new Set([...(d.level && !base.includes(d.level) ? [d.level] : []), ...base])];
+  const cur = d.level || d.sub;
+  await setSession(chatId, 'dj_lv', { ...d, opts });
+  await send(chatId, `🎚 <b>${esc(d.name)}</b> — qaysi daraja?\nTanlang yoki yozing (masalan: <i>Katta guruh, 2-kitob</i>).`, { reply_markup: { inline_keyboard: pairs(opts.map((o, i) => ib(`${o === cur ? '✅ ' : ''}${o}`.slice(0, 40), `dj:lv:${i}`))) } });
+}
+async function djAskStage(chatId: number, d: any) {
+  const { opts: _o, ...rest } = d;
+  await setSession(chatId, 'dj_st', rest);
+  const b = (k: string, t: string) => ib(`${d.stage === k ? '✅ ' : ''}${t}`, `dj:st:${k}`);
+  await send(chatId, `🚦 <b>${esc(d.name)}</b>${d.level ? ' · ' + esc(d.level) : ''}\n\nDaraja (kitob) bo‘yicha guruh qayerda?`, { reply_markup: { inline_keyboard: [[b('new', '🔵 Yangi ochilgan')], [b('start', '🟢 Boshi'), b('mid', '🟡 O‘rtasi')], [b('end', '🔴 Oxiri (bitiryapti)')]] } });
+}
+async function djAskUnit(chatId: number, d: any) {
+  await setSession(chatId, 'dj_un', d);
+  const prev = /^\d+$/.test(String(d.unit || '')) ? Number(d.unit) : 0;
+  const from = prev > 18 ? prev - 6 : 1;
+  const rows: any[][] = [];
+  for (let i = 0; i < 24; i += 6) rows.push(Array.from({ length: 6 }, (_, k) => from + i + k).map(n => ib(`${n === prev ? '✅' : ''}${n}`, `dj:un:${n}`)));
+  rows.push([ib('— Unit yo‘q', 'dj:un:-')]);
+  await send(chatId, `📖 <b>${esc(d.name)}</b> — qaysi unitgacha keldingiz?${d.unit ? `\nOldingi: <b>${esc(unitLabel(d.unit))}</b>` : ''}\n\nRaqamni bosing yoki yozing (masalan: <i>9</i> yoki <i>2-kitob, 5-dars</i>).`, { reply_markup: { inline_keyboard: rows } });
+}
+async function djAskTopic(chatId: number, d: any) {
+  await setSession(chatId, 'dj_tp', d);
+  const kb: any[][] = [];
+  if (d.topic) kb.push([ib(`↩️ O‘zgarmagan: ${d.topic}`.slice(0, 60), 'dj:tp:keep')]);
+  if (d.stage === 'new' || !d.unit) kb.push([ib('— Hali mavzu yo‘q', 'dj:tp:-')]);
+  await send(chatId, `📝 <b>${esc(d.name)}</b>${d.unit ? ' · ' + esc(unitLabel(d.unit)) : ''}\n\nHozir o‘tayotgan <b>mavzu nomini</b> yozing (masalan: <i>Present Perfect</i>, <i>Travel and holidays</i>).`, kb.length ? { reply_markup: { inline_keyboard: kb } } : {});
+}
+async function djSave(chatId: number, d: any, from: any) {
+  const who = String(me()?.full_name || from?.first_name || '').split('|')[0].trim() || null;
+  const row = { group_id: d.gid, branch_id: d.branchId || null, teacher_id: d.teacherId || null, teacher_tg: from?.id || null, teacher_name: who, group_name: d.name, level: d.level || null, stage: d.stage || null, unit: d.unit || null, topic: d.topic || null, updated_at: new Date().toISOString() };
+  const { error } = await admin.from('crm_lesson_progress').upsert(row, { onConflict: 'group_id' });
+  if (error) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error.message)}`);
+  await admin.from('crm_lesson_progress_log').insert({ group_id: d.gid, level: row.level, stage: row.stage, unit: row.unit, topic: row.topic, by_tg: from?.id || null, by_name: who });
+  await setSession(chatId, null);
+  const { lessons, prog } = await djLoad({ empId: d.teacherId });
+  const next = lessons.find(l => l.id !== d.gid && !isFilled(prog.get(l.id)));
+  const done = lessons.filter(l => isFilled(prog.get(l.id))).length;
+  await send(chatId, `✅ Saqlandi: <b>${esc(d.name)}</b>\n${esc(djSummary(null, row))}\n\n📊 To‘ldirilgan: <b>${done}/${lessons.length}</b>${next ? '' : '\n🎉 Barcha guruhlaringiz to‘ldirildi!'}`, {
+    reply_markup: { inline_keyboard: [...(next ? [[ib(`➡️ Keyingi: ${next.name}`.slice(0, 60), `dj:g:${next.id}`)]] : []), [ib('📋 Guruhlarim', 'dj:s'), ib('📄 Jadvalim (PDF)', 'dj:me')]] }
+  });
+}
+async function djSendPdf(chatId: number, bytes: Uint8Array, fname: string, caption: string, kb: any[][]) {
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  form.append('document', new Blob([bytes as BlobPart], { type: 'application/pdf' }), fname);
+  form.append('caption', caption.slice(0, 1000));
+  form.append('parse_mode', 'HTML');
+  if (kb.length) form.append('reply_markup', JSON.stringify({ inline_keyboard: kb }));
+  const r = await tg(await token(), 'sendDocument', form).catch(() => null);
+  if (!r?.ok) await send(chatId, `⚠️ PDF yuborilmadi: ${esc(r?.description || '')}`);
+}
+async function djMyPdf(chatId: number) {
+  const u = me(), emp = u?.employee_id;
+  if (!emp) return void send(chatId, '⚠️ Profilingiz Edutizimdagi ustozga bog‘lanmagan.', { reply_markup: menu() });
+  await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'upload_document' }).catch(() => {});
+  const { lessons, prog, stamp } = await djLoad({ empId: String(emp) });
+  const name = String(u.full_name || 'Ustoz').split('|')[0].trim();
+  let pdf;
+  try { pdf = await teacherBoardPdf(lessons, prog, { stamp, branch: djBrName(lessons[0]?.branchName || ''), title: `${name} — o‘quv jarayoni` }); }
+  catch (e) { return void send(chatId, `⚠️ PDF tayyorlanmadi: ${esc((e as Error).message)}`); }
+  await djSendPdf(chatId, pdf.bytes, `Jadval_${safeName(name)}_${ymdNow()}.pdf`, `📄 <b>${esc(name)} — o‘quv jarayoni</b>\nTo‘ldirilgan: ${pdf.filled}/${pdf.groups}`, [[ib('✍️ To‘ldirish', 'dj:s')]]);
+}
+async function djBranchPick(chatId: number) {
+  const { data: rows } = await admin.from('crm_edu_groups').select('id,name,data');
+  const lessons = toLessons(rows || []);
+  const brs = new Map<string, { name: string; n: number; ids: string[] }>();
+  lessons.forEach(l => { const k = l.branchId || '-'; const v = brs.get(k) || { name: l.branchName, n: 0, ids: [] }; v.n++; v.ids.push(l.id); brs.set(k, v); });
+  if (!brs.size) return void send(chatId, 'Aktiv guruh topilmadi.');
+  if (brs.size === 1) return djBranchPdf(chatId, [...brs.keys()][0]);
+  const { data: pr } = await admin.from('crm_lesson_progress').select('group_id,stage,unit,topic');
+  const ok = new Set((pr || []).filter((x: any) => isFilled(x)).map((x: any) => String(x.group_id)));
+  const list = [...brs.entries()].sort((a, b) => b[1].n - a[1].n);
+  await send(chatId, `👩‍🏫 <b>O‘quv jarayoni jadvali</b> — qaysi filial?\n\n${list.map(([, v]) => `🏫 ${esc(djBrName(v.name))} — to‘ldirilgan ${Math.round(v.ids.filter(i => ok.has(i)).length / v.n * 100)}%`).join('\n')}`, {
+    reply_markup: { inline_keyboard: list.map(([k, v]) => [ib(`📄 ${djBrName(v.name)} — PDF`, `dj:p:${k}`)]) }
+  });
+}
+async function djBranchPdf(chatId: number, brId: string) {
+  await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'upload_document' }).catch(() => {});
+  const { lessons, prog, stamp } = await djLoad({ branchId: brId === '-' ? undefined : brId });
+  if (!lessons.length) return void send(chatId, 'Bu filialda aktiv guruh topilmadi.');
+  const br = djBrName(lessons[0].branchName);
+  let pdf;
+  try { pdf = await teacherBoardPdf(lessons, prog, { stamp, branch: br }); }
+  catch (e) { return void send(chatId, `⚠️ PDF tayyorlanmadi: ${esc((e as Error).message)}`); }
+  const miss = pdf.missing.sort((a, b) => b.n - a.n);
+  const pct = pdf.groups ? Math.round(pdf.filled / pdf.groups * 100) : 0;
+  const cap = `👩‍🏫 <b>${esc(br)} — o‘quv jarayoni</b>\n${pdf.teachers} ustoz · to‘ldirilgan <b>${pct}%</b>${miss.length ? `\n⚠️ To‘ldirmagan: ${miss.slice(0, 12).map(x => esc(x.teacher)).join(', ')}${miss.length > 12 ? '…' : ''}` : '\n✅ Hammasi to‘ldirilgan'}`;
+  const kb: any[][] = [[ib('🔄 Yangilash', `dj:p:${brId}`)]];
+  if (miss.length) kb.push([ib(`🔔 To‘ldirmaganlarga eslatma (${miss.length} ustoz)`, `dj:n:${brId}`)]);
+  await djSendPdf(chatId, pdf.bytes, `Oquv_jarayoni_${safeName(br)}_${ymdNow()}.pdf`, cap, kb);
+}
+async function djRemind(chatId: number, brId: string, from: any) {
+  const { lessons, prog } = await djLoad({ branchId: brId === '-' ? undefined : brId });
+  const miss = new Map<string, number>();
+  lessons.forEach(l => { if (!isFilled(prog.get(l.id)) && l.teacherId) miss.set(l.teacherId, (miss.get(l.teacherId) || 0) + 1); });
+  if (!miss.size) return void send(chatId, '✅ Hammasi to‘ldirilgan.');
+  const { data: us } = await admin.from('crm_edu_bot_users').select('tg_id,employee_id').eq('role', 'teacher').in('employee_id', [...miss.keys()]);
+  const reached = new Set<string>();
+  for (const u of us || []) {
+    const n = miss.get(String(u.employee_id));
+    if (!n) continue;
+    const r = await send(u.tg_id, `✍️ <b>Dars jadvalini to‘ldiring</b>\n${n} ta guruhingizda daraja, unit va mavzu kiritilmagan.\n— ${esc(whoOf(from))}`, { reply_markup: { inline_keyboard: [[ib('✍️ To‘ldirish', 'dj:s')]] } }).catch(() => null);
+    if (r?.ok) reached.add(String(u.employee_id));
+  }
+  const notIn = [...new Set(lessons.filter(l => miss.has(l.teacherId) && !reached.has(l.teacherId)).map(l => l.teacher))];
+  await send(chatId, `🔔 Eslatma <b>${reached.size}</b> ta ustozga yuborildi.${notIn.length ? `\nBotga ulanmagan: ${notIn.map(esc).join(', ')}` : ''}`);
+}
+async function djStep(chatId: number, s: any, m: any, text: string): Promise<boolean> {
+  if (!['teacher', 'top'].includes(role())) return false;
+  const d = s.data || {}, t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!t) { if (m.photo || m.document) { await send(chatId, '✍️ Matn bilan yozing.'); return true; } return false; }
+  switch (s.step) {
+    case 'dj_lv': await djAskStage(chatId, { ...d, level: t.slice(0, 40) }); return true;
+    case 'dj_st': await send(chatId, '🚦 Bosqichni tugmadan tanlang 👆'); return true;
+    case 'dj_un': { const mm = t.match(/^(?:unit|юнит)?\s*[-.:#№]?\s*(\d{1,3})$/i); await djAskTopic(chatId, { ...d, unit: mm ? String(Number(mm[1])) : t.slice(0, 40) }); return true; }
+    case 'dj_tp': {
+      if (t.length < 2) { await send(chatId, '📝 Mavzu nomini to‘liqroq yozing.'); return true; }
+      await djSave(chatId, { ...d, topic: t.slice(0, 120) }, m.from);
+      return true;
+    }
+  }
+  return false;
+}
+async function djCallback(chatId: number, data: string, s: any, q: any) {
+  const p = data.split(':'), r = role(), from = q.from, own = r === 'teacher' || r === 'top';
+  if (data === 'dj:s') { if (!own) return; await setSession(chatId, null); return djStart(chatId); }
+  if (data === 'dj:me') return djMyPdf(chatId);
+  if (['g', 'u', 'b', 'l'].includes(p[1])) { if (!own) return; return djGroup(chatId, p[2], p[1] === 'g' ? undefined : p[1]); }
+  if (p[1] === 'lv') { if (s.step !== 'dj_lv') return djStart(chatId); const lv = s.data.opts?.[Number(p[2])]; if (!lv) return; return djAskStage(chatId, { ...s.data, level: lv }); }
+  if (p[1] === 'st') { if (s.step !== 'dj_st' || !STAGE_UZ[p[2]]) return djStart(chatId); return djAskUnit(chatId, { ...s.data, stage: p[2] }); }
+  if (p[1] === 'un') { if (s.step !== 'dj_un') return djStart(chatId); return djAskTopic(chatId, { ...s.data, unit: p[2] === '-' ? '' : p[2] }); }
+  if (p[1] === 'tp') { if (s.step !== 'dj_tp') return djStart(chatId); return djSave(chatId, { ...s.data, topic: p[2] === '-' ? '' : s.data.topic }, from); }
+  if (!DJ_MGR.includes(r)) return void send(chatId, '⛔ Faqat menejerlar.');
+  if (data === 'dj:m') return djBranchPick(chatId);
+  if (p[1] === 'p') return djBranchPdf(chatId, p[2]);
+  if (p[1] === 'n') return djRemind(chatId, p[2], from);
+}
+
 // ================= 📝 Google Forma'larni botda to'ldirish =================
 // 🧑‍💼 Yangi xodim so'rovi — "Jamoaga yangi qabul qilingan xodim ma'lumotlari"
 // 🚪 Sinovdan o'tmagan / ketgan xodim — "Ishdan ketgan xodimni baholash"
@@ -8348,7 +8543,7 @@ const ACCESS: Record<string, Role[]> = {
   [B_IN]: ['top'], [B_OUT]: ['top'], [B_STATS]: ['top', 'senior'], [B_EXP]: ['top', 'senior'], [B_INK]: ['top', 'senior'], [B_INKD]: ['top', 'senior'], [B_SCHED]: ['top', 'senior', 'service', 'teacher', 'media'], [B_PHONES]: ['top', 'senior', 'service', 'teacher', 'media'], [B_BOOK]: ['teacher', 'top'], [B_BOOKS]: ['top'], [B_PUB]: ['top'], [B_STOCK]: ['top', 'senior'], [B_MEDIA]: ['top', 'senior', 'media'], [B_REPORTS]: ['top', 'senior'], [B_AI]: ['top', 'senior', 'service', 'teacher', 'media'], [B_TEACH]: ['top', 'senior'], [B_TASKS]: ['top', 'senior'], [B_ADMIN]: ['top'], [B_BELL]: ['top', 'senior'], [B_PRICE]: ['top', 'senior'], [B_NEW]: ['top', 'senior', 'service'], [B_MGR]: ['top', 'senior'],
   [B_ATT]: ['top', 'senior', 'service'], [B_RISK]: ['top', 'senior', 'service'], [B_FIND]: ['top', 'senior', 'service', 'finance'], [B_DEBT]: ['top', 'senior', 'service', 'finance'], [B_FCALL]: ['top', 'senior', 'service', 'finance'], [B_FPROM]: ['top', 'senior', 'service', 'finance'], [B_FDAY]: ['top', 'senior', 'finance'], [B_FKPI]: ['top', 'finance'], [B_FBR]: ['finance'], [B_RENT]: ['top', 'senior', 'finance'], [B_CHAL]: ['top', 'senior', 'service'], [B_LVT]: ['top', 'senior'], [B_CARDS]: ['top', 'senior', 'finance'], [B_DMY]: ['finance', 'service', 'teacher', 'senior', 'media'], [B_DT]: ['top', 'senior'], [B_HIRE]: ['top', 'senior', 'service'], [B_LEAVE]: ['top', 'senior', 'service'], [B_P25]: ['top', 'senior', 'finance'], [B_AC]: ['top', 'senior', 'finance'], [B_LEAD]: ['top', 'senior', 'service'], [B_ORDER]: ['top', 'senior', 'service'], [B_LREQ]: ['top', 'senior', 'service'], [B_CALL]: ['top', 'senior', 'service'], [B_EXAM]: ['top', 'senior'], [B_VOUCH]: ['top', 'senior', 'finance'],
   [B_MY]: ['teacher', 'service'], [B_MYTASK]: ['teacher'], [B_MYDEBT]: ['teacher'], [B_PDF]: ['teacher'], [B_RB]: ['top', 'senior'],
-  [B_GRAD]: ['teacher'], [B_LVUP]: ['teacher'], [B_GRADS]: ['top', 'senior', 'service']
+  [B_GRAD]: ['teacher'], [B_LVUP]: ['teacher'], [B_DJ]: ['teacher'], [B_GRADS]: ['top', 'senior', 'service']
 };
 // 📵 Xato raqam (Moliya → menejer, bot-jobs yuboradi): "✅ To'g'irladim" — Edutizim'dan raqamni o'qib tekshiradi (faqat o'qish)
 const WP_WHICH: Record<string, string> = { student: 'O‘quvchi raqami', father: 'Ota raqami', mother: 'Ona raqami' };
@@ -8395,8 +8590,8 @@ function cbAllowed(data: string, r: Role) {
   if (p === 'flg') return r !== 'blocked';
   if (p === 'wp') return !['blocked', 'pending', 'none', 'call'].includes(r);
   const top = ['kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ex', 'exc', 'st', 'ua', 'ur', 'urs', 'adm', 'trp', 'txl', 'tnew', 'tt', 'tp', 'td', 'tc'];
-  const svc = ['fa', 'vb', 'chl', 'ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys', 'gr', 'lu'];
-  const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x', 'gr', 'lu'];
+  const svc = ['fa', 'vb', 'chl', 'ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys', 'gr', 'lu', 'dj'];
+  const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x', 'gr', 'lu', 'dj'];
   if (p === 'brq') return r === 'blocked';
   if (['go', 'home', 'sec', 'acc', 'acl', 'acu', 'dt'].includes(p)) return ['top', 'senior', 'service', 'teacher', 'media', 'finance'].includes(r);
   if (r === 'finance') return ['p25', 'aq', 'fa', 'fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'rent', 'fcd', 'x', 'bv'].includes(p);
@@ -8597,6 +8792,8 @@ async function onMessage(m: any) {
   if (r === 'teacher' && (text === B_PDF || cmd === '/pdf')) return pdfStart(chatId);
   if (r === 'teacher' && (text === B_GRAD || cmd === '/bitiruvchi')) { await setSession(chatId, null); return grStart(chatId); }
   if (r === 'teacher' && (text === B_LVUP || cmd === '/daraja')) { await setSession(chatId, null); return luStart(chatId); }
+  if (r === 'teacher' && (text === B_DJ || cmd === '/djadval')) { await setSession(chatId, null); return djStart(chatId); }
+  if (isStaff && cmd === '/djadval') { await setSession(chatId, null); return djBranchPick(chatId); }
   if (isStaff && (text === B_GRADS || cmd === '/bitiruvchilar')) { await setSession(chatId, null); return grReport(chatId); }
   if (isFin && (text === B_VOUCH || cmd === '/vaucher')) { await setSession(chatId, null); return bonusVouchersView(chatId); }
 
@@ -8605,6 +8802,7 @@ async function onMessage(m: any) {
   const s = await getSession(chatId);
   if (/^rb(_|$)/.test(String(s.step || '')) && await rbStep(chatId, s, m, text)) return;
   if (/^(gr|lu)_/.test(String(s.step || '')) && await grStep(chatId, s, m, text)) return;
+  if (String(s.step || '').startsWith('dj_') && await djStep(chatId, s, m, text)) return;
   if ((s.step === 'gform' || s.step === 'hire') && isStaff) return gfAnswer(chatId, s.data, text, m);
   // ovozli xabar, ochiq qadam yo'q — AI yordamchiga savol sifatida
   if (m._voice && !s.step) { await setSession(chatId, 'ai', {}); return aiAsk(chatId, text, m.from, true); }
@@ -8978,6 +9176,7 @@ async function onCallback(q: any) {
   if (data.startsWith('bv:u:')) { if (!['top', 'finance'].includes(role())) return void send(chatId, '⛔ Faqat moliyachi yoki top menejer.'); await admin.from('crm_edu_bonus_vouchers').update({ status: 'used', used_at: new Date().toISOString(), used_by: me()?.full_name || q.from?.first_name || '' }).eq('id', Number(data.slice(5))).eq('status', 'new'); return bonusVouchersView(chatId); }
   if (data.startsWith('gr:')) return grCallback(chatId, data, s, q);
   if (data.startsWith('lu:')) return luCallback(chatId, data, s, q);
+  if (data.startsWith('dj:')) return djCallback(chatId, data, s, q);
   if (data.startsWith('fp:')) return fpCallback(chatId, data, s, q.from);
   if (data.startsWith('fc:')) return finCallMark(chatId, data, s, q.from);
   if (data.startsWith('fbr:')) { if (role() !== 'top') return; const [, tg0, bid] = data.split(':'); await admin.from('crm_edu_bot_users').update({ branch_id: bid === 'all' ? null : bid }).eq('tg_id', Number(tg0)); return void send(chatId, '✅ Moliyachi filiali saqlandi.'); }
