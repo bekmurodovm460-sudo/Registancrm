@@ -104,6 +104,19 @@ Deno.serve(async req => {
           .neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30),
         readingSummary(member, { books: (comps || []).filter(c => c.kind === 'book').length, wins: (bt || []).filter(b => b.winner_id === member.id).length, family: rels || 0, contests: (comps || []).filter(c => c.kind === 'contest').length })
       ]);
+      // 📼 O'tkazib yuborilgan darslar (oxirgi 21 kun, guruh darslari)
+      let missed: unknown[] = [];
+      if (groups.length) {
+        const { data: past } = await admin.from('ka_meetings').select('id,group_id,title,started_at,starts_at')
+          .in('group_id', groups.map(g => g.id)).eq('status', 'ended').is('invite_member_id', null).not('started_at', 'is', null)
+          .gte('started_at', new Date(Date.now() - 21 * 86400_000).toISOString()).order('started_at', { ascending: false }).limit(15);
+        if (past?.length) {
+          const { data: att } = await admin.from('ka_attendance').select('meeting_id,source').eq('member_id', member.id).in('meeting_id', past.map(x => x.id));
+          const seen = new Map((att || []).map(x => [x.meeting_id, x.source]));
+          missed = past.filter(x => seen.get(x.id) !== 'app' && seen.get(x.id) !== 'webhook')
+            .map(x => ({ id: x.id, group_id: x.group_id, title: x.title, at: x.started_at || x.starts_at, done: seen.get(x.id) === 'catchup', url: `meet.html?catchup=${x.id}` }));
+        }
+      }
       if (await freezeEarn(member, rsum.streak)) { rsum.freezes = (member.freezes ?? 0) + 1; (rsum as Record<string, unknown>).freezeNew = true; }
       const joined = new Set(groups.map(g => g.id));
       return json({
@@ -122,6 +135,7 @@ Deno.serve(async req => {
         stats: { points: pts, books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
         openGroups: (openGroups || []).filter(g => !joined.has(g.id)),
+        missed,
         meetings: (meets || []).filter(x => !x.invite_member_id || x.invite_member_id === member.id).filter(x => new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now())
           .map(x => ({ ...x, url: `meet.html?m=${x.id}`, inApp: true, jaas: !!jaas, room: undefined, invite_member_id: undefined }))
       });
