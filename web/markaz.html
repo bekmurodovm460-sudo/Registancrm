@@ -1098,7 +1098,8 @@ function luChkHtml(F) {
   return F.chk ? `<div class="vch no">🎟 Vaucher berilmaydi: ${esc(F.chk)}<br><small>So‘rovni baribir yuborish mumkin — 📚 kitob va 📜 sertifikat beriladi.</small></div>`
     : `<div class="vch ok">🎟 Vaucher sharti bajarilgan ✅ — jamoaviy rasmdan keyin 🥇 1-o‘ringa ${sm(S.lu?.voucher || 0)} yoziladi.</div>`;
 }
-function luPaintChk(gid) { const el = $('luchk'); if (el && cur()[0] === 'lvup' && cur()[1] === gid) el.innerHTML = luChkHtml(S.luf[gid]); }
+// Ko'rinishdagi va (ochiq bo'lsa) tasdiq oynasidagi vaucher holati
+function luPaintChk(gid) { if (cur()[0] !== 'lvup' || cur()[1] !== gid) return; for (const id of ['luchk', 'luchk2']) { const el = $(id); if (el) el.innerHTML = luChkHtml(S.luf[gid]); } }
 function luDry(gid) {
   const F = S.luf[gid]; if (!F) return;
   clearTimeout(F.t); F.chkErr = ''; F.chk = undefined;
@@ -1147,7 +1148,7 @@ function luConfirm(gid) {
   if (!U.files.length) { haptic('error'); return toast('📂 Avval o‘quvchilar natijasini yuklang.'); }
   if (!P.length) { haptic('error'); return toast('👥 Kamida bitta qatnashchini belgilang.'); }
   haptic('light');
-  openSheet(`<h2>🧾 Tekshiring</h2><div class="kv"><span>Guruh</span><b>${esc(g.name)}</b><span>Daraja</span><b>${esc(F.from)} → ${esc(F.to)}</b><span>Natijalar</span><b>${U.files.length} ta fayl</b><span>Qatnashdi</span><b>${P.length} ta → 📚 ${P.length} ta kitob, 📜 ${P.length} ta sertifikat</b><span>🥇 1-o‘rin</span><b>${esc(w?.name || '—')}</b></div>${luChkHtml(F)}
+  openSheet(`<h2>🧾 Tekshiring</h2><div class="kv"><span>Guruh</span><b>${esc(g.name)}</b><span>Daraja</span><b>${esc(F.from)} → ${esc(F.to)}</b><span>Natijalar</span><b>${U.files.length} ta fayl</b><span>Qatnashdi</span><b>${P.length} ta → 📚 ${P.length} ta kitob, 📜 ${P.length} ta sertifikat</b><span>🥇 1-o‘rin</span><b>${esc(w?.name || '—')}</b></div><div id="luchk2">${luChkHtml(F)}</div>
     <button class="go" id="send">✅ Yuborish</button><button class="go sec" id="cancel">Bekor</button>`);
   $('cancel').onclick = () => closeSheet();
   const b = $('send');
