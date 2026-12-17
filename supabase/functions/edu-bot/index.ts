@@ -469,9 +469,8 @@ async function myDebtors(chatId: number) {
 // ---------------------------------------------------------
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const mln = (n: number) => (Math.abs(n) >= 1_000_000 ? (Math.round(n / 100_000) / 10).toString().replace('.', ',') + ' mln so‘m' : sum(n));
-async function stats(chatId: number, branch?: string | null) {
-  await typing(chatId);
-  const b = branch !== undefined ? branch : await viewBranch();
+// Ma'lumot qismi — bot (stats) va ilova (miniStatsApi) uchun bitta
+async function statsData(b: string | null) {
   const [all, lastSync] = await Promise.all([
     allBalances(b),
     admin.from('crm_edu_students').select('synced_at').order('synced_at', { ascending: false }).limit(1).maybeSingle()
@@ -489,10 +488,7 @@ async function stats(chatId: number, branch?: string | null) {
     ['🟠 500 ming – 1 mln', (b: number) => b > 500_000 && b <= 1_000_000],
     ['🔴 1 mln dan ko‘p', (b: number) => b > 1_000_000]
   ] as const;
-  const bLines = buckets.map(([label, f]) => {
-    const l = aDebt.filter(s => f(-s.balance));
-    return `${label}: <b>${l.length}</b> ta · ${mln(total(l))}`;
-  }).join('\n');
+  const bk = buckets.map(([label, f]) => { const l = aDebt.filter(s => f(-s.balance)); return { label, n: l.length, sum: total(l) }; });
   // Guruhlar bo'yicha (aktiv qarzdorlar, birinchi guruh nomi)
   const byGroup = new Map<string, { n: number; sum: number }>();
   aDebt.forEach(s => {
@@ -500,23 +496,30 @@ async function stats(chatId: number, branch?: string | null) {
     const v = byGroup.get(g) || { n: 0, sum: 0 };
     v.n++; v.sum += -s.balance; byGroup.set(g, v);
   });
-  const topGroups = [...byGroup.entries()].sort((a, b) => b[1].sum - a[1].sum).slice(0, 7)
-    .map(([g, v], i) => `${i + 1}. ${esc(g.slice(0, 40))} — <b>${v.n}</b> ta · ${mln(v.sum)}`).join('\n');
-  const t = lastSync.data?.synced_at ? new Date(lastSync.data.synced_at).toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+  const groups = [...byGroup.entries()].sort((a, b) => b[1].sum - a[1].sum).slice(0, 7).map(([g, v]) => ({ name: g.slice(0, 60), n: v.n, sum: v.sum }));
+  const syncAt = lastSync.data?.synced_at ? new Date(lastSync.data.synced_at).toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+  return { all: all.length, active: active.length, inactive: inactive.length, aDebtN: aDebt.length, aDebtSum, aPrepaidN: aPrepaid.length, aPrepaidSum: -total(aPrepaid), iDebtN: iDebt.length, iDebtSum, buckets: bk, groups, syncAt };
+}
+async function stats(chatId: number, branch?: string | null) {
+  await typing(chatId);
+  const b = branch !== undefined ? branch : await viewBranch();
+  const D = await statsData(b);
+  const bLines = D.buckets.map(x => `${x.label}: <b>${x.n}</b> ta · ${mln(x.sum)}`).join('\n');
+  const topGroups = D.groups.map((g, i) => `${i + 1}. ${esc(g.name.slice(0, 40))} — <b>${g.n}</b> ta · ${mln(g.sum)}`).join('\n');
   await send(chatId,
     `📈 <b>Statistika</b>${await brTitle(b)}\n\n` +
-    `👥 Bazada jami: <b>${all.length}</b>\n` +
-    `✅ <b>Aktiv o‘quvchilar</b> (Edutizim holati): <b>${active.length}</b>\n` +
-    `💤 Guruhda emas (ketgan / lid): <b>${inactive.length}</b>\n\n` +
+    `👥 Bazada jami: <b>${D.all}</b>\n` +
+    `✅ <b>Aktiv o‘quvchilar</b> (Edutizim holati): <b>${D.active}</b>\n` +
+    `💤 Guruhda emas (ketgan / lid): <b>${D.inactive}</b>\n\n` +
     `🔴 <b>Aktivlar qarzi</b>\n` +
-    `Qarzdor: <b>${aDebt.length}</b> ta (${pct(aDebt.length, active.length)}% aktivlarning)\n` +
-    `Jami qarz: <b>${mln(aDebtSum)}</b> · o‘rtacha: ${sum(aDebt.length ? aDebtSum / aDebt.length : 0)}\n` +
-    `💚 Oldindan to‘lagan: <b>${aPrepaid.length}</b> ta · ${mln(-total(aPrepaid))}\n\n` +
+    `Qarzdor: <b>${D.aDebtN}</b> ta (${pct(D.aDebtN, D.active)}% aktivlarning)\n` +
+    `Jami qarz: <b>${mln(D.aDebtSum)}</b> · o‘rtacha: ${sum(D.aDebtN ? D.aDebtSum / D.aDebtN : 0)}\n` +
+    `💚 Oldindan to‘lagan: <b>${D.aPrepaidN}</b> ta · ${mln(D.aPrepaidSum)}\n\n` +
     `<b>Qarz miqdori bo‘yicha:</b>\n${bLines}\n\n` +
     (topGroups ? `<b>Eng ko‘p qarzli guruhlar:</b>\n${topGroups}\n\n` : '') +
-    `🟤 <b>Ketganlar qarzi</b> (guruhda emas): <b>${iDebt.length}</b> ta · ${mln(iDebtSum)}\n` +
-    `💰 <b>Umumiy qarz:</b> ${mln(aDebtSum + iDebtSum)}\n\n` +
-    `<i>🔄 Ma’lumot: ${t} holatiga (har soatda yangilanadi)</i>`,
+    `🟤 <b>Ketganlar qarzi</b> (guruhda emas): <b>${D.iDebtN}</b> ta · ${mln(D.iDebtSum)}\n` +
+    `💰 <b>Umumiy qarz:</b> ${mln(D.aDebtSum + D.iDebtSum)}\n\n` +
+    `<i>🔄 Ma’lumot: ${D.syncAt} holatiga (har soatda yangilanadi)</i>`,
     { reply_markup: { inline_keyboard: [...(await brRow('st', b)), [ib('🔴 Aktiv qarzdorlar ro‘yxati', 'dbt:active')], [ib('📋 Barcha qarzdorlar', 'dbt:all'), ib('🔄 Yangilash', 'st:sync')], ...(role() === 'top' ? [[ib('📩 Qarzdorlarga SMS', 'sms')]] : []), [ib('🏫 Oy boshi → hozir (markaz va ustozlar)', 'trp:m')]] } });
 }
 
@@ -6439,9 +6442,8 @@ async function mainBranchId() {
   if (id) mainBrCache = { at: Date.now(), id };
   return id;
 }
-async function newStudentsView(chatId: number, which: string = 'm', branch?: string | null) {
-  await typing(chatId);
-  const b = branch !== undefined ? branch : await viewBranch();
+// Ma'lumot qismi — bot (newStudentsView) va ilova uchun bitta. Servis menejer — faqat o'ziga biriktirilganlar
+async function newStudentsData(which: string, b: string | null) {
   // Globus (asosiy akkaunt) — Edutizim hisoboti; boshqa filial — sinxron baza
   const mainBr = await mainBranchId();
   let r: any = b && b !== mainBr ? await newStudentsSynced(which, b) : await teacherReport(which);
@@ -6451,18 +6453,24 @@ async function newStudentsView(chatId: number, which: string = 'm', branch?: str
     for (const x of (await finBranches()).filter(y => y.id !== mainBr)) { const e = await newStudentsSynced(which, x.id); extra.push(...e.newStudents); }
     if (extra.length) { const ids = new Set((r.newStudents || []).map((x: any) => x.id)); r = { ...r, newStudents: [...(r.newStudents || []), ...extra.filter(x => !ids.has(x.id))] }; }
   }
-  if (!r.ok) return void send(chatId, `⚠️ ${esc(r.error)}`, { reply_markup: menu() });
-  let list = r.newStudents || [];
-  let head = `🆕 <b>Yangi talabalar · ${r.label}</b>${await brTitle(b)}\nMarkazga birinchi marta qo‘shilganlar: <b>${list.length}</b>`;
-  if (role() === 'service') {
-    const m = myManager(r);
-    list = list.filter((x: any) => m && x.managerId === m.id);
-    head += `\n👤 Sizga biriktirilganlar: <b>${list.length}</b>`;
-  } else {
-    const byM = new Map<string, number>();
-    list.forEach((x: any) => byM.set(x.manager, (byM.get(x.manager) || 0) + 1));
-    if (byM.size) head += '\n' + [...byM.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `🎧 ${esc(k)}: ${v}`).join(' · ');
-  }
+  if (!r.ok) return { ok: false as const, error: String(r.error || 'Edutizim javob bermadi') };
+  const all: any[] = r.newStudents || [];
+  const svc = role() === 'service';
+  const m = svc ? myManager(r) : null;
+  const list = svc ? all.filter((x: any) => m && x.managerId === m.id) : all;
+  const byM = new Map<string, number>();
+  if (!svc) list.forEach((x: any) => byM.set(x.manager, (byM.get(x.manager) || 0) + 1));
+  return { ok: true as const, label: String(r.label || ''), total: all.length, svc, list, byManager: [...byM.entries()].sort((a, b) => b[1] - a[1]) };
+}
+async function newStudentsView(chatId: number, which: string = 'm', branch?: string | null) {
+  await typing(chatId);
+  const b = branch !== undefined ? branch : await viewBranch();
+  const D = await newStudentsData(which, b);
+  if (!D.ok) return void send(chatId, `⚠️ ${esc(D.error)}`, { reply_markup: menu() });
+  const list = D.list;
+  let head = `🆕 <b>Yangi talabalar · ${D.label}</b>${await brTitle(b)}\nMarkazga birinchi marta qo‘shilganlar: <b>${D.total}</b>`;
+  if (D.svc) head += `\n👤 Sizga biriktirilganlar: <b>${list.length}</b>`;
+  else if (D.byManager.length) head += '\n' + D.byManager.map(([k, v]) => `🎧 ${esc(k)}: ${v}`).join(' · ');
   const act = list.filter((x: any) => x.state === 'active'), gone = list.filter((x: any) => x.state !== 'active');
   head += `\n\n✅ Hozir o‘qiyapti: <b>${act.length}</b> · 🚪 Ketgan: <b>${gone.length}</b>${list.length ? ` · qolish darajasi: <b>${Math.round((act.length / list.length) * 100)}%</b>` : ''}`;
   const mgrTag = (x: any) => (role() !== 'service' ? ` · 🎧 ${esc(firstName(x.manager))}` : '');
@@ -9516,7 +9524,7 @@ async function onCallback(q: any) {
 // =========================================================
 const MINI_ROLES = ['top', 'senior', 'service', 'teacher', 'media', 'finance'];
 // Ilova ichida ishlaydiganlar (qolganlari botga havola)
-const MINI_NATIVE = new Set(['dmy', 'myvazifa', 'davomat', 'kassa', 'qidir', 'qarz', 'xavf', 'myqarz']);
+const MINI_NATIVE = new Set(['dmy', 'myvazifa', 'davomat', 'kassa', 'qidir', 'qarz', 'xavf', 'myqarz', 'natijam', 'stat', 'yangi']);
 // "⭐ Asosiy" guruhi — shaxsiy ish bo'limlari; qolganlari botdagi katta bo'limlar (SECTIONS) bo'yicha
 const MINI_MAIN = ['dmy', 'myvazifa', 'natijam', 'myqarz', 'bitir', 'lvup', 'djadval', 'p25', 'chal'];
 const MINI_KASSA_ROLES = ['top', 'senior', 'finance'];
@@ -9585,8 +9593,8 @@ const miniStu = (x: any, notes: any[] = []) => ({
   month: x.month ? { until: x.month.until, lessons: x.month.lessons, total: x.month.total, due: x.month.due, unknown: !!x.month.unknown } : null, notes: (notes || []).map(miniNote)
 });
 // Filial tanlash: qarzdorlarda — top/katta menejer, xavfda — servis ham (botdagi vb: qoidasi)
-const MINI_BR: Record<string, string[]> = { debt: ['top', 'senior'], risk: ['top', 'senior', 'service'] };
-async function miniBranch(view: 'debt' | 'risk', p: any) {
+const MINI_BR: Record<string, string[]> = { debt: ['top', 'senior'], risk: ['top', 'senior', 'service'], stats: ['top', 'senior', 'service'], nst: ['top', 'senior', 'service'] };
+async function miniBranch(view: 'debt' | 'risk' | 'stats' | 'nst', p: any) {
   const can = MINI_BR[view].includes(role());
   if (can && p.branch !== undefined) await setViewBranch(!p.branch || p.branch === 'all' ? null : String(p.branch));
   const b = await viewBranch();
@@ -9679,11 +9687,70 @@ async function miniStudentApi(a: string, p: any, tgId: number): Promise<any> {
   }
   return null;
 }
+// ---- 📊 Mening natijam / 📈 Statistika / 🆕 Yangi talabalar ----
+const miniWhich = (w: any) => (w === 'pm' || /^\d{4}-\d{2}$/.test(String(w || '')) ? String(w) : 'm');
+const miniMonths = (which: string) => { const ms = lastMonths(6); const cur = /^\d{4}-\d{2}$/.test(which) ? which : ms[which === 'pm' ? 1 : 0].key; return { months: ms.map(m => ({ key: m.key, short: m.short })), month: cur }; };
+const miniDay = (d: any) => { const t = new Date(d).getTime(); return Number.isFinite(t) ? dmy(t) : ''; };
+async function miniStatsApi(a: string, p: any): Promise<any> {
+  const r = role();
+  const can = (label: string) => !!ACCESS[label]?.includes(r);
+  const deny = { ok: false, msg: '⛔ Bu bo‘lim sizning rolingiz uchun yopiq.' };
+  if (a === 'myResult') {
+    if (!can(B_MY)) return deny;
+    const which = miniWhich(p.which), M = miniMonths(which);
+    if (r === 'teacher') {
+      const u = me();
+      if (!u?.employee_id) return { ok: false, msg: '⚠️ Edutizim’dagi o‘qituvchi profilingiz topilmadi (telefon mos emas). Top menejerga murojaat qiling.' };
+      const rep = await teacherReport(which, u.employee_id);
+      if (!rep.ok) return { ok: false, msg: `⚠️ ${String(rep.error || 'Edutizim javob bermadi')}` };
+      const t = (rep.teachers || []).find((x: any) => x.teacherId === u.employee_id);
+      if (!t) return { ok: true, kind: 'teacher', none: true, label: rep.label, ...M };
+      return {
+        ok: true, kind: 'teacher', label: rep.label, ...M, start: t.start, now: t.now, delta: t.delta, groups: (t.groups || []).slice(0, 30),
+        conversion: t.conversion, converted: t.converted, trials: t.trials, leftActive: (t.leftActive || []).length, graduated: (t.graduated || []).length,
+        joined: (t.joined || []).slice(0, 60).map((x: any) => ({ name: String(x.name || ''), group: String(x.group || ''), date: miniDay(x.date) })),
+        left: (t.left || []).slice(0, 60).map((x: any) => ({ name: String(x.name || ''), phone: String(x.phone || ''), group: String(x.group || ''), date: miniDay(x.date), reason: String(x.reason || '').slice(0, 120) }))
+      };
+    }
+    const rep = await teacherReport(which);
+    if (!rep.ok) return { ok: false, msg: `⚠️ ${String(rep.error || 'Edutizim javob bermadi')}` };
+    const m = myManager(rep);
+    if (!m) return { ok: true, kind: 'service', none: true, label: rep.label, name: String(me()?.full_name || ''), ...M };
+    const ms = (rep.managers || []).filter((x: any) => x.conversion !== null).sort((x: any, y: any) => (y.conversion ?? 0) - (x.conversion ?? 0));
+    const mine = (rep.newStudents || []).filter((x: any) => x.managerId === m.id);
+    const row = (x: any) => ({ id: String(x.id || ''), name: String(x.name || ''), group: String(x.group || ''), date: miniDay(x.date), leftAt: x.leftAt ? miniDay(x.leftAt) : '', reason: String(x.reason || '').slice(0, 120) });
+    return {
+      ok: true, kind: 'service', label: rep.label, ...M, name: m.name, conversion: m.conversion, converted: m.converted, trials: m.trials,
+      rank: ms.findIndex((x: any) => x.id === m.id) + 1, of: ms.length, newStudents: m.newStudents, left: m.left, center: rep.center?.conversion ?? null,
+      active: mine.filter((x: any) => x.state === 'active').slice(0, 80).map(row), gone: mine.filter((x: any) => x.state !== 'active').slice(0, 80).map(row), canOpen: can(B_FIND)
+    };
+  }
+  if (a === 'stats') {
+    if (!can(B_STATS)) return deny;
+    const B = await miniBranch('stats', p);
+    return { ok: true, branch: B.branch, branches: B.branches, ...(await statsData(B.b)) };
+  }
+  if (a === 'newStudents') {
+    if (!can(B_NEW)) return deny;
+    const which = miniWhich(p.which);
+    const B = await miniBranch('nst', p);
+    const D = await newStudentsData(which, B.b);
+    if (!D.ok) return { ok: false, msg: `⚠️ ${D.error}` };
+    return {
+      ok: true, label: D.label, ...miniMonths(which), branch: B.branch, branches: B.branches, total: D.total, svc: D.svc, canOpen: can(B_FIND),
+      byManager: D.byManager.map(([k, v]) => ({ name: String(k), n: v })),
+      list: D.list.slice(0, 500).map((x: any) => ({ id: String(x.id || ''), name: String(x.name || ''), phone: String(x.phone || ''), date: miniDay(x.date), group: String((x.state === 'active' ? x.group : x.leftGroup || x.firstGroup || x.group) || ''), teacher: firstName(x.teacher || ''), manager: String(x.manager || '—'), state: x.state === 'active' ? 'active' : 'left', leftAt: x.leftAt ? miniDay(x.leftAt) : '', reason: String(x.reason || '').slice(0, 120) }))
+    };
+  }
+  return null;
+}
 async function miniApi(a: string, p: any, tgId: number): Promise<any> {
   const r = role();
   if (a === 'home') return miniHome(tgId);
   const stu = await miniStudentApi(a, p, tgId);
   if (stu) return stu;
+  const st = await miniStatsApi(a, p);
+  if (st) return st;
   if (a === 'tasks') return miniTasks(tgId);
   if (a === 'taskDone') {
     const rep = String(p.report || '').trim();

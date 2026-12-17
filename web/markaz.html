@@ -137,8 +137,7 @@
   .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 10px; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
   .chips button { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 7px 12px; font: 600 12.5px Inter, sans-serif; cursor: pointer; }
-  .chips button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
-  :root[data-theme="dark"] .chips button.on { background: #EEF2FF; color: #0F1F45; border-color: #EEF2FF; }
+  .chips button.on { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: 0 4px 12px rgba(242,100,42,.3); }
   .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
   .kpi { background: var(--card); border-radius: 16px; padding: 12px 14px; box-shadow: var(--shadow); opacity: 0; animation: rise .5s forwards; }
   .kpi b { display: block; font-size: 19px; font-weight: 800; letter-spacing: -.01em; overflow-wrap: anywhere; }
@@ -164,6 +163,20 @@
   .kv b { font-weight: 600; overflow-wrap: anywhere; }
   .kv a { color: var(--accent); font-weight: 700; text-decoration: none; }
   .more { width: 100%; border: 0; background: none; color: var(--accent); font: 700 13.5px Inter, sans-serif; padding: 12px; cursor: pointer; }
+  .bars { display: grid; gap: 10px; margin-top: 4px; }
+  .bar .bl { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; margin-bottom: 5px; }
+  .bar .bl b { font-weight: 700; } .bar .bl span { color: var(--muted); white-space: nowrap; }
+  .bar .tk { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+  .bar .tk i { display: block; height: 100%; border-radius: 4px; background: var(--accent); width: 0; transition: width 1s cubic-bezier(.22,1,.36,1); }
+  .big2 { font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
+  .big2 small { font-size: 14px; color: var(--muted); font-weight: 700; margin-left: 4px; }
+  .dl { display: inline-block; padding: 3px 8px; border-radius: 8px; font-size: 12.5px; font-weight: 800; vertical-align: middle; }
+  .dl.up { background: var(--ok-soft); color: var(--ok); } .dl.dn { background: var(--bad-soft); color: var(--bad); } .dl.z { background: var(--soft); color: var(--muted); }
+  .gl { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .gl span { background: var(--soft); border-radius: 9px; padding: 5px 9px; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+  .wait { text-align: center; color: var(--muted); font-size: 13px; padding: 26px 12px; line-height: 1.5; }
+  .wait .big { font-size: 34px; display: block; margin-bottom: 6px; animation: pulse 1.4s infinite; }
+  @keyframes pulse { 50% { transform: scale(1.15); opacity: .6; } }
   .hintc { font-size: 12px; color: var(--muted); margin: 0 2px 10px; line-height: 1.45; }
   @media (prefers-reduced-motion: reduce) { *, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } .burst { display: none; } }
 </style>
@@ -187,9 +200,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const som = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 const haptic = (k = 'sel') => { try { const h = tgw?.HapticFeedback; if (!h) return; if (k === 'sel') h.selectionChanged(); else if (k === 'ok' || k === 'error') h.notificationOccurred(k === 'ok' ? 'success' : 'error'); else h.impactOccurred(k); } catch {} };
 const toast = (t, ms = 2600) => { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms); };
-const S = { home: null, tasks: null, ttask: {}, busy: false, find: { q: '', list: null }, stu: {}, debt: { scope: 'active', data: {}, show: 60, f: '' }, dteach: null, dt: {}, risk: null };
+const S = { home: null, tasks: null, ttask: {}, busy: false, find: { q: '', list: null }, stu: {}, debt: { scope: 'active', data: {}, show: 60, f: '' }, dteach: null, dt: {}, risk: null, my: { which: 'm', data: {}, tab: 'a' }, stats: null, nst: { which: 'm', data: {}, tab: 'a', mgr: '', show: 60 } };
 const sm = n => som(Math.abs(Number(n) || 0)) + ' so‘m';
 const smk = n => `${som(Math.abs(Number(n) || 0))}<small>so‘m</small>`;
+const mlnk = n => { const v = Math.abs(Number(n) || 0); return v >= 1e6 ? `${(Math.round(v / 1e5) / 10).toString().replace('.', ',')}<small>mln so‘m</small>` : smk(v); };
 const tel = p => String(p || '').replace(/[^\d+]/g, '');
 
 // ---------- API: Telegram imzosi bilan (botdagi rol va ruxsatlar) ----------
@@ -220,7 +234,7 @@ function heroHome(d) {
 }
 
 // ---------- Router: #home · #tasks · #ttask/<id> ----------
-const routes = { home: viewHome, tasks: viewTasks, ttask: viewTTask, find: viewFind, st: viewStudent, debt: viewDebt, dteach: viewDTeach, dt: viewDT, mydebt: () => viewDT('me'), risk: viewRisk };
+const routes = { home: viewHome, tasks: viewTasks, ttask: viewTTask, find: viewFind, st: viewStudent, debt: viewDebt, dteach: viewDTeach, dt: viewDT, mydebt: () => viewDT('me'), risk: viewRisk, my: viewMy, stats: viewStats, new: viewNew };
 // Birinchi ochilishda hash'da Telegram ma'lumoti bo'ladi (#tgWebAppData=…) — bu bosh sahifa
 const cur = () => { const [n, a] = location.hash.replace(/^#/, '').split('/'); return routes[n] ? [n, a] : ['home', '']; };
 function route() {
@@ -233,7 +247,7 @@ function route() {
 const go = h => { haptic(); if (location.hash === h) route(); else location.hash = h; };
 try { tgw?.BackButton?.onClick(() => { if ($('sheet').classList.contains('on')) return closeSheet(); history.length > 1 ? history.back() : (location.hash = ''); }); } catch {}
 window.addEventListener('hashchange', route);
-$('refresh').onclick = () => { haptic(); Object.assign(S, { home: null, tasks: null, ttask: {}, stu: {}, dteach: null, dt: {}, risk: null }); S.debt.data = {}; if (S.find.q) S.find.list = null; route(); };
+$('refresh').onclick = () => { haptic(); Object.assign(S, { home: null, tasks: null, ttask: {}, stu: {}, dteach: null, dt: {}, risk: null, stats: null }); S.debt.data = {}; S.my.data = {}; S.nst.data = {}; if (S.find.q) S.find.list = null; route(); };
 const spin = on => $('refresh').classList.toggle('spin', on);
 
 function fail(e) {
@@ -272,7 +286,7 @@ $('view').addEventListener('click', e => {
   const t = e.target.closest('.tile'); if (t) return openTile(t.dataset.c, t.dataset.n === '1');
 });
 // Ilovada ishlaydigan bo'limlar
-const NATIVE = { dmy: () => go('#tasks'), myvazifa: () => go('#tasks'), qidir: () => go('#find'), qarz: () => go('#debt'), xavf: () => go('#risk'), myqarz: () => go('#mydebt'), davomat: () => { haptic(); location.href = 'davomat.html?from=markaz'; }, kassa: () => { haptic(); location.href = 'davomat.html?from=markaz#kassa'; } };
+const NATIVE = { dmy: () => go('#tasks'), myvazifa: () => go('#tasks'), qidir: () => go('#find'), qarz: () => go('#debt'), xavf: () => go('#risk'), myqarz: () => go('#mydebt'), natijam: () => go('#my'), stat: () => go('#stats'), yangi: () => go('#new'), davomat: () => { haptic(); location.href = 'davomat.html?from=markaz'; }, kassa: () => { haptic(); location.href = 'davomat.html?from=markaz#kassa'; } };
 async function openTile(code, native) {
   if (native && NATIVE[code]) return NATIVE[code]();
   if (S.busy) return;
@@ -300,9 +314,9 @@ async function viewTasks() {
   catch (e) { if (!S.tasks) fail(e); }
   finally { spin(false); }
 }
-function ring(pct) {
+function ring(pct, label = 'bajarildi') {
   const C = 2 * Math.PI * 40;
-  return `<div class="ring"><svg width="96" height="96" viewBox="0 0 96 96"><circle class="tr" cx="48" cy="48" r="40"/><circle class="fg" cx="48" cy="48" r="40" stroke-dasharray="${C}" stroke-dashoffset="${C}" data-off="${C * (1 - pct / 100)}"/></svg><div class="c"><b>${pct}%</b><span>bajarildi</span></div></div>`;
+  return `<div class="ring"><svg width="96" height="96" viewBox="0 0 96 96"><circle class="tr" cx="48" cy="48" r="40"/><circle class="fg" cx="48" cy="48" r="40" stroke-dasharray="${C}" stroke-dashoffset="${C}" data-off="${C * (1 - pct / 100)}"/></svg><div class="c"><b>${pct}%</b><span>${label}</span></div></div>`;
 }
 function animateBars() {
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -575,9 +589,115 @@ $('view').addEventListener('click', e => {
   const st = e.target.closest('[data-st]'); if (st) return go('#st/' + st.dataset.st);
   const dt = e.target.closest('[data-dt]'); if (dt) return go('#dt/' + dt.dataset.dt);
   const sg = e.target.closest('#dseg button'); if (sg) { if (sg.dataset.s === 't') return go('#dteach'); haptic(); S.debt.scope = sg.dataset.s; S.debt.show = 60; return viewDebt(); }
-  const br = e.target.closest('[data-br] button'); if (br) { haptic(); const v = br.parentElement.dataset.br; if (v === 'debt') { S.debt.data = {}; return viewDebt(null, { branch: br.dataset.b }); } return viewRisk(null, { branch: br.dataset.b }); }
+  const br = e.target.closest('[data-br] button'); if (br) { haptic(); const v = br.parentElement.dataset.br; if (v === 'debt') { S.debt.data = {}; return viewDebt(null, { branch: br.dataset.b }); } if (v === 'stats') return viewStats(null, { branch: br.dataset.b }); if (v === 'nst') { S.nst.data = {}; S.nst.show = 60; return viewNew(null, { branch: br.dataset.b }); } return viewRisk(null, { branch: br.dataset.b }); }
   const rn = e.target.closest('[data-rn]'); if (rn && S.risk) { const x = S.risk.rows[Number(rn.dataset.rn)]; if (x) noteSheet(x.id, x.name, x.phone, v => { x.note = { who: 'Siz', at: 'hozir', text: v }; drawRisk(S.risk); }); }
 });
+
+// ---------- Oylar va kutish ----------
+const moChips = (d, view) => `<div class="chips" data-mo="${view}">${(d.months || []).map(m => `<button data-m="${esc(m.key)}" class="${m.key === d.month ? 'on' : ''}">${esc(m.short)}</button>`).join('')}</div>`;
+const waitBox = t => `<div class="card"><div class="wait"><span class="big">⏳</span>${t || 'Edutizim hisoboti tayyorlanmoqda…<br><small>Birinchi marta 20–40 soniya ketadi, keyin tez ochiladi.</small>'}</div></div>`;
+const dlt = n => `<span class="dl ${n > 0 ? 'up' : n < 0 ? 'dn' : 'z'}">${n > 0 ? '📈 +' + n : n < 0 ? '📉 ' + n : '➖ 0'}</span>`;
+const nRow = (x, i, canOpen, sub) => `<${canOpen && x.id ? `button class="row" data-st="${esc(x.id)}"` : 'div class="row static"'}><span class="k">${i + 1}</span><span><div class="nm">${esc(x.name)}</div><div class="mt">${sub}</div></span><span></span></${canOpen && x.id ? 'button' : 'div'}>`;
+const animBars = () => requestAnimationFrame(() => setTimeout(() => document.querySelectorAll('.tk i[data-w], .ring .fg[data-off]').forEach(el => { if (el.dataset.w) el.style.width = el.dataset.w; else el.style.strokeDashoffset = el.dataset.off; }), 60));
+
+// ---------- 📊 Mening natijam ----------
+async function viewMy(arg, p = {}) {
+  hero('📊 Mening natijam', 'Edutizim hisoboti · oylar bo‘yicha');
+  const w = p.which || S.my.which;
+  S.my.which = w;
+  if (S.my.data[w]) drawMy(S.my.data[w]); else $('view').innerHTML = (S.my.last ? moChips({ ...S.my.last, month: w }, 'my') : '') + waitBox();
+  spin(true);
+  try { const d = await api('myResult', { which: w }); S.my.data[w] = d; S.my.last = d; if (cur()[0] === 'my' && S.my.which === w) drawMy(d); }
+  catch (e) { if (!S.my.data[w]) fail(e); else toast('⚠️ ' + e.message); }
+  finally { spin(false); }
+}
+function drawMy(d) {
+  hero('📊 Mening natijam', d.label, [d.kind === 'teacher' ? '👩‍🏫 O‘qituvchi' : '🎧 ' + (d.name || 'Menejer')]);
+  let h = moChips(d, 'my');
+  if (d.none) { $('view').innerHTML = h + `<div class="card"><div class="empty"><span class="big">🤷</span>Bu oy uchun ma’lumot topilmadi.${d.kind === 'service' ? `<br><small>Edutizim’dagi ismingiz botdagi bilan bir xil bo‘lishi kerak${d.name ? `: <b>${esc(d.name)}</b>` : ''}.</small>` : ''}</div></div>`; return; }
+  const tab = S.my.tab;
+  if (d.kind === 'teacher') {
+    h += `<div class="card"><div class="sub" style="font-size:12px;color:var(--muted);font-weight:600">🗓 Oy boshida → hozir (aktiv o‘quvchilar)</div><div class="big2" style="margin-top:6px">${d.start} → ${d.now} ${dlt(d.delta)}</div>${d.groups.length ? `<div class="gl">${d.groups.map(g => `<span>👥 ${esc(g)}</span>`).join('')}</div>` : ''}</div>
+      <div class="kpis"><div class="kpi"><b>➕ ${d.joined.length}</b><span>yangi kelgan</span></div><div class="kpi bad" style="animation-delay:.05s"><b>➖ ${d.left.length}</b><span>ketgan · aktivdan ${d.leftActive}</span></div>
+      <div class="kpi" style="animation-delay:.1s"><b>🎓 ${d.graduated}</b><span>bitirgan</span></div><div class="kpi" style="animation-delay:.15s"><b>🔁 ${d.conversion == null ? '—' : d.conversion + '%'}</b><span>konversiya ${d.trials ? `(${d.converted}/${d.trials})` : ''}</span></div></div>
+      <p class="hintc">🔁 Konversiya — sinov darsiga kelganlardan shu oy guruhga qo‘shilganlar ulushi.</p>
+      <div class="seg" data-tabs="my"><button data-t="a" class="${tab === 'a' ? 'on' : ''}">➕ Kelganlar (${d.joined.length})</button><button data-t="g" class="${tab === 'g' ? 'on' : ''}">🚪 Arxiv (${d.left.length})</button></div>`;
+    const L = tab === 'a' ? d.joined : d.left;
+    h += L.length ? `<div class="list">${L.map((x, i) => nRow(x, i, false, tab === 'a' ? `👥 ${esc(x.group)} · 🗓 ${esc(x.date)}` : `👥 ${esc(x.group)} · 🚪 ${esc(x.date)}${x.phone ? `<br><a href="tel:${esc(tel(x.phone))}" style="color:var(--accent);font-weight:700;text-decoration:none">📞 ${esc(x.phone)}</a>` : ''}${x.reason ? `<br><i>${esc(x.reason)}</i>` : ''}`)).join('')}</div>` : '<div class="card"><div class="empty" style="padding:18px">Ro‘yxat bo‘sh.</div></div>';
+  } else {
+    h += `<div class="card sum">${ring(Math.max(0, Math.min(100, d.conversion ?? 0)), 'konversiya')}<div><h2>${d.trials ? `${d.converted} / ${d.trials} sinovdan guruhga` : 'Bu oy sinov darsi yo‘q'}</h2><p>${d.rank ? `🏅 Menejerlar orasida: <b>${d.rank}/${d.of}</b><br>` : ''}🏫 Markaz konversiyasi: <b>${d.center == null ? '—' : d.center + '%'}</b></p></div></div>
+      <div class="kpis"><div class="kpi"><b>🆕 ${d.newStudents}</b><span>yangi talaba</span></div><div class="kpi" style="animation-delay:.05s"><b>✅ ${d.active.length}</b><span>hozir o‘qiyapti</span></div>
+      <div class="kpi bad" style="grid-column:1/-1;animation-delay:.1s"><b>🚪 ${d.left}</b><span>ketganlar (sizga biriktirilgan)</span></div></div>
+      <div class="seg" data-tabs="my"><button data-t="a" class="${tab === 'a' ? 'on' : ''}">✅ O‘qiyotganlar (${d.active.length})</button><button data-t="g" class="${tab === 'g' ? 'on' : ''}">🚪 Ketganlar (${d.gone.length})</button></div>`;
+    const L = tab === 'a' ? d.active : d.gone;
+    h += L.length ? `<div class="list">${L.map((x, i) => nRow(x, i, d.canOpen, tab === 'a' ? `👥 ${esc(x.group)} · 🗓 ${esc(x.date)}` : `🗓 ${esc(x.date)} → 🚪 ${esc(x.leftAt || '—')}${x.reason ? `<br><i>${esc(x.reason)}</i>` : ''}`)).join('')}</div>` : '<div class="card"><div class="empty" style="padding:18px">Ro‘yxat bo‘sh.</div></div>';
+  }
+  $('view').innerHTML = h;
+  animBars();
+}
+
+// ---------- 📈 Statistika ----------
+async function viewStats(arg, p = {}) {
+  hero('📈 Statistika', 'Aktiv o‘quvchilar va qarzdorlik');
+  if (S.stats && !p.branch) drawStats(S.stats); else $('view').innerHTML = '<div class="kpis"><div class="sk" style="height:70px;margin:0"></div><div class="sk" style="height:70px;margin:0"></div></div><div class="sk" style="height:160px"></div><div class="sk" style="height:200px"></div>';
+  spin(true);
+  try { const d = await api('stats', p); S.stats = d; if (cur()[0] === 'stats') drawStats(d); }
+  catch (e) { if (!S.stats) fail(e); else toast('⚠️ ' + e.message); }
+  finally { spin(false); }
+}
+function drawStats(d) {
+  hero('📈 Statistika', 'Aktiv o‘quvchilar va qarzdorlik', [`🔄 ${d.syncAt} holatiga`]);
+  const pc = d.active ? Math.round(100 * d.aDebtN / d.active) : 0;
+  const mx = Math.max(1, ...d.buckets.map(b => b.n));
+  $('view').innerHTML = `${brChips(d, 'stats')}
+    <div class="kpis"><div class="kpi"><b>✅ ${d.active}</b><span>aktiv o‘quvchi</span></div><div class="kpi" style="animation-delay:.05s"><b>💤 ${d.inactive}</b><span>guruhda emas · jami ${d.all}</span></div></div>
+    <div class="card"><div class="sub" style="font-size:12px;color:var(--muted);font-weight:600">🔴 Aktivlar qarzi</div><div class="big2" style="color:var(--bad);margin-top:4px">${som(d.aDebtSum)}<small>so‘m</small></div>
+      <div class="bar" style="margin-top:10px"><div class="bl"><b>${d.aDebtN} ta qarzdor</b><span>${pc}% aktivlarning</span></div><div class="tk"><i data-w="${pc}%" style="background:var(--bad)"></i></div></div>
+      <div class="kv"><span>O‘rtacha qarz</span><b>${sm(d.aDebtN ? d.aDebtSum / d.aDebtN : 0)}</b><span>💚 Oldindan to‘lagan</span><b>${d.aPrepaidN} ta · ${sm(d.aPrepaidSum)}</b></div>
+      <div class="acts"><button class="btn pri" data-gd="active">🔴 Aktiv qarzdorlar</button><button class="btn ghost" data-gd="all">📋 Barcha qarzdorlar</button></div></div>
+    <div class="sec-t">Qarz miqdori bo‘yicha (aktivlar)</div>
+    <div class="card"><div class="bars">${d.buckets.map(b => `<div class="bar"><div class="bl"><b>${esc(b.label)}</b><span>${b.n} ta · ${sm(b.sum)}</span></div><div class="tk"><i data-w="${Math.round(100 * b.n / mx)}%"></i></div></div>`).join('')}</div></div>
+    ${d.groups.length ? `<div class="sec-t">Eng ko‘p qarzli guruhlar</div><div class="list">${d.groups.map((g, i) => `<div class="row static"><span class="k">${i + 1}</span><span><div class="nm">${esc(g.name)}</div><div class="mt">${g.n} ta qarzdor</div></span><span class="am">−${sm(g.sum)}</span></div>`).join('')}</div>` : ''}
+    <div class="kpis"><div class="kpi warn"><b>${mlnk(d.iDebtSum)}</b><span>🟤 ketganlar qarzi · ${d.iDebtN} ta</span></div><div class="kpi bad" style="animation-delay:.05s"><b>${mlnk(d.aDebtSum + d.iDebtSum)}</b><span>💰 umumiy qarz</span></div></div>
+    <p class="hintc">Ma’lumot Edutizim’dan har soatda yangilanadi.</p>`;
+  animBars();
+}
+
+// ---------- 🆕 Yangi talabalar ----------
+async function viewNew(arg, p = {}) {
+  hero('🆕 Yangi talabalar', 'Markazga birinchi marta qo‘shilganlar');
+  const w = p.which || S.nst.which;
+  S.nst.which = w;
+  const q = { which: w, ...(p.branch ? { branch: p.branch } : {}) };
+  if (S.nst.data[w] && !p.branch) drawNew(S.nst.data[w]); else $('view').innerHTML = (S.nst.last ? moChips({ ...S.nst.last, month: w }, 'nst') : '') + waitBox();
+  spin(true);
+  try { const d = await api('newStudents', q); S.nst.data[w] = d; S.nst.last = d; if (cur()[0] === 'new' && S.nst.which === w) drawNew(d); }
+  catch (e) { if (!S.nst.data[w]) fail(e); else toast('⚠️ ' + e.message); }
+  finally { spin(false); }
+}
+function drawNew(d) {
+  hero('🆕 Yangi talabalar', d.label);
+  const N = S.nst;
+  if (N.mgr && !d.byManager.some(m => m.name === N.mgr)) N.mgr = '';
+  const base = N.mgr ? d.list.filter(x => x.manager === N.mgr) : d.list;
+  const act = base.filter(x => x.state === 'active'), gone = base.filter(x => x.state !== 'active');
+  const L = N.tab === 'a' ? act : gone, shown = L.slice(0, N.show);
+  const ret = base.length ? Math.round(100 * act.length / base.length) : 0;
+  $('view').innerHTML = `${moChips(d, 'nst')}${brChips(d, 'nst')}
+    <div class="kpis"><div class="kpi"><b>🆕 ${d.svc ? base.length : d.total}</b><span>${d.svc ? `sizga biriktirilgan · markaz ${d.total}` : 'markazga yangi'}</span></div>
+    <div class="kpi ${ret >= 70 ? '' : 'warn'}" style="animation-delay:.05s"><b>${ret}%</b><span>qolish darajasi</span></div></div>
+    ${!d.svc && d.byManager.length ? `<div class="chips" data-mg="1"><button data-g="" class="${!N.mgr ? 'on' : ''}">Hammasi</button>${d.byManager.map(m => `<button data-g="${esc(m.name)}" class="${N.mgr === m.name ? 'on' : ''}">🎧 ${esc(m.name.split(/\s+/)[0])} · ${m.n}</button>`).join('')}</div>` : ''}
+    <div class="seg" data-tabs="nst"><button data-t="a" class="${N.tab === 'a' ? 'on' : ''}">✅ O‘qiyapti (${act.length})</button><button data-t="g" class="${N.tab === 'g' ? 'on' : ''}">🚪 Ketgan (${gone.length})</button></div>
+    ${L.length ? `<div class="list">${shown.map((x, i) => nRow(x, i, d.canOpen, N.tab === 'a' ? `🗓 ${esc(x.date)} · 👥 ${esc(x.group)}${x.teacher ? ' · ' + esc(x.teacher) : ''}${d.svc ? '' : `<br>🎧 ${esc(x.manager)}`}` : `🗓 ${esc(x.date)} → 🚪 ${esc(x.leftAt || '—')} · ${esc(x.group)}${d.svc ? '' : `<br>🎧 ${esc(x.manager)}`}${x.reason ? `<br><i>${esc(x.reason)}</i>` : ''}`)).join('')}</div>${L.length > shown.length ? `<button class="more" id="nmore">Yana ko‘rsatish (${L.length - shown.length})</button>` : ''}` : '<div class="card"><div class="empty" style="padding:18px">Ro‘yxat bo‘sh.</div></div>'}`;
+  if ($('nmore')) $('nmore').onclick = () => { N.show += 60; drawNew(d); };
+}
+$('view').addEventListener('click', e => {
+  const mo = e.target.closest('[data-mo] button'); if (mo) { haptic(); const v = mo.parentElement.dataset.mo, w = mo.dataset.m; if (v === 'my') return viewMy(null, { which: w }); N_reset(); return viewNew(null, { which: w }); }
+  const tb = e.target.closest('[data-tabs] button'); if (tb) { haptic(); const v = tb.parentElement.dataset.tabs; if (v === 'my') { S.my.tab = tb.dataset.t; return drawMy(S.my.data[S.my.which]); } S.nst.tab = tb.dataset.t; S.nst.show = 60; return drawNew(S.nst.data[S.nst.which]); }
+  const mg = e.target.closest('[data-mg] button'); if (mg) { haptic(); S.nst.mgr = mg.dataset.g; S.nst.show = 60; return drawNew(S.nst.data[S.nst.which]); }
+  const gd = e.target.closest('[data-gd]'); if (gd) { S.debt.scope = gd.dataset.gd; S.debt.show = 60; return go('#debt'); }
+});
+function N_reset() { S.nst.show = 60; }
 
 // ---------- Oyna va bezaklar ----------
 function openSheet(html) { $('sheet').innerHTML = html; $('sheet').classList.add('on'); $('sheetBg').classList.add('on'); try { tgw?.BackButton?.show(); } catch {} }
