@@ -1946,6 +1946,12 @@ VIEWS.settings = async () => {
         <div class="text-xs">Webhook manzili: <code id="jaas-hook" class="break-all bg-slate-100 px-1 rounded">…</code></div>
         <button class="btn btn-gold" onclick="saveJaas()">💾 Saqlash va tekshirish</button>
       </div>
+      <div class="card space-y-3 xl:col-span-2" id="ai-card">
+        <h3 class="font-black">🤖 AI dars konspekti (ixtiyoriy)</h3>
+        <p class="text-xs text-slate-600">Jonli darsda «🤖 Konspekt» tugmasi dars rejasi, savollar, testlar, matn izohlari va chiqish chiptalaridan konspekt yig‘adi. Bu yerga Anthropic (Claude) API kaliti kiritilsa, sun’iy intellekt undan chiroyli konspekt, takrorlash savollari va vazifa yozadi. Kalit faqat serverda saqlanadi. Kalitni <b>console.anthropic.com</b> → API Keys bo‘limida oling; har bir konspekt bir necha so‘m turadi.</p>
+        <div class="flex gap-2"><input id="s-ai-key" type="password" class="inp flex-1" placeholder="sk-ant-… (bo‘sh qoldirilsa — o‘zgarmaydi)" autocomplete="off">
+        <button class="btn btn-gold" onclick="saveAiKey()">💾 Saqlash</button><button class="btn" onclick="saveAiKey(true)" title="Kalitni o‘chirish">🗑</button></div>
+      </div>
       <div class="card space-y-3 xl:col-span-2" id="r2-card">
         <h3 class="font-black">☁️ Katta audio fayllar (20 MB dan katta) — Cloudflare R2</h3>
         <p class="text-xs text-slate-600">Telegram bot 20 MB dan katta faylni ilovaga bera olmaydi. Ulansa, botga yuklangan audio qismlar <b>bir marta</b> Cloudflare R2 omboriga ko‘chiriladi va Mini App pleyeri u yerdan ijro etadi. R2: 10 GB bepul, kitobxonlar trafigi tekin.</p>
@@ -2040,6 +2046,14 @@ window.saveR2 = async () => {
   $('r2-status').innerHTML = '⏳ R2 va Telegram ulanishi tekshirilmoqda…';
   const t = await syncFn('test');
   loadR2Status(t.ok ? `${esc(t.r2 || '')}<br>${esc(t.tg || '')}` : `❌ ${esc(t.error || '')}`);
+};
+window.saveAiKey = async del => {
+  const v = del ? '' : $('s-ai-key').value.trim();
+  if (!del && !/^sk-ant-/.test(v)) return toast('Kalit «sk-ant-» bilan boshlanadi', false);
+  if (del && !confirm('AI kaliti o‘chirilsinmi?')) return;
+  const { error } = await sb.rpc('ka_set_secret', { p_key: 'anthropic_api_key', p_value: v });
+  if (error) return toast(error.message, false);
+  $('s-ai-key').value = ''; toast(del ? 'O‘chirildi' : 'Saqlandi — endi konspekt AI bilan yoziladi');
 };
 window.r2Run = async () => { const r = await syncFn('run'); toast(r.ok ? 'Ko‘chirish boshlandi — fonda davom etadi' : r.error, r.ok); setTimeout(() => loadR2Status(), 3000); };
 window.r2Retry = async () => { const r = await syncFn('retry'); toast(r.ok ? 'Qayta urinilmoqda' : r.error, r.ok); setTimeout(() => loadR2Status(), 3000); };
