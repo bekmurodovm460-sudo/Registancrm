@@ -8,6 +8,8 @@ import { readingSummary, tashDay } from '../_shared/reading.ts';
 import { orgJoin, orgLeave, orgPremium, orgSummary } from '../_shared/corp.ts';
 import { mixAnswer, mixEvent, mixFinish, mixList, mixStart } from '../_shared/mixtest.ts';
 import { hwMy, hwSubmit } from '../_shared/homework.ts';
+import { listParts } from '../_shared/audioparts.ts';
+import { chapterSubmit, chapterTest, chapterVoiceViaBot, chaptersOf, myChecks, publicChapters } from '../_shared/chapters.ts';
 import { freezeEarn, journalGet, journals, journalSave, leagueView, noteAdd, noteEdit, sessionEnd, sessionStart, sessionStats } from '../_shared/hub.ts';
 
 // Daraja tizimi (ball bo'yicha)
@@ -173,7 +175,28 @@ Deno.serve(async req => {
       await admin.from('ka_reading').upsert({ member_id: member.id, book_id: b.id, status: 'reading', updated_at: new Date().toISOString() }, { onConflict: 'member_id,book_id', ignoreDuplicates: true });
       const { data: rd } = await admin.from('ka_reading').select('status,pdf_page,pdf_pages,audio_pos,audio_len').eq('member_id', member.id).eq('book_id', b.id).maybeSingle();
       if (rd?.status === 'want') await admin.from('ka_reading').update({ status: 'reading' }).eq('member_id', member.id).eq('book_id', b.id);
-      const meta = { title: b.title, author: b.author, cover: b.cover_url, progress: rd || null };
+      const meta: Record<string, unknown> = { title: b.title, author: b.author, cover: b.cover_url, progress: rd || null };
+      if (kind === 'audio') {
+        // 🎧 Boblar (ustoz belgilagan) va shaxsiy xatcho'plar
+        const [{ data: mk }, checks, parts] = await Promise.all([
+          admin.from('ka_audio_marks').select('id,pos,note,created_at').eq('member_id', member.id).eq('book_id', b.id).order('pos').limit(200),
+          myChecks(member.id, b.id),
+          listParts(b.id)
+        ]);
+        let chs = chaptersOf(b.audio_chapters);
+        if (parts.length > 1) {
+          // 🎧 Ko'p qismli kitob: har qism — alohida fayl; ustoz boblarni belgilamagan bo'lsa, har qism bitta bob
+          meta.parts = await Promise.all(parts.map(async (p, i) => ({
+            i, id: p.id, title: p.title || `${p.idx}-qism`, dur: p.duration || null,
+            url: p.path ? (await admin.storage.from('ka-books').createSignedUrl(p.path, 4 * 3600)).data?.signedUrl || null : null
+          })));
+          if (!chs.length) chs = parts.map((p, i) => ({ p: i, t: 0, title: p.title || `${p.idx}-qism`, q: [], w: '', v: '' }));
+          chs = chs.filter(c => c.p < parts.length);
+        }
+        meta.chapters = publicChapters(chs);
+        meta.marks = mk || [];
+        meta.checks = checks;
+      }
       if (b[`${kind}_path`]) {
         const { data: sig } = await admin.storage.from('ka-books').createSignedUrl(b[`${kind}_path`], 4 * 3600);
         if (sig?.signedUrl) return json({ ok: true, url: sig.signedUrl, ...meta });
@@ -185,7 +208,8 @@ Deno.serve(async req => {
       const kind = body.kind === 'audio' ? 'audio' : 'pdf';
       const { data: b } = await admin.from('ka_books').select('id,premium,pdf_file_id,audio_file_id').eq('id', Number(body.bookId)).eq('active', true).maybeSingle();
       if (!b || (b.premium && !paid)) return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
-      const fid = b[`${kind}_file_id`];
+      let fid = b[`${kind}_file_id`];
+      if (kind === 'audio' && body.part) fid = (await admin.from('ka_audio_parts').select('file_id').eq('id', Number(body.part)).eq('book_id', b.id).maybeSingle()).data?.file_id || null;
       if (!fid) return json({ ok: false, error: 'Fayl yo‘q' }, 404);
       const token = await botToken();
       const gf = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fid)}`).then(r => r.json()).catch(() => null);
@@ -204,6 +228,21 @@ Deno.serve(async req => {
       if (sec) await admin.rpc('ka_add_reading', { p_member: member.id, p_book: bookId, p_sec: sec, p_day: tashDay() });
       const { data: d } = await admin.from('ka_reading_days').select('seconds').eq('member_id', member.id).eq('day', tashDay()).maybeSingle();
       return json({ ok: true, todayMin: Math.round((d?.seconds || 0) / 60), goal: member.daily_goal_min || 15 });
+    }
+    // 🎧📝 Bob tekshiruvi
+    case 'chapter_test': return json(await chapterTest(member, Number(body.bookId), Number(body.ch), body.answers));
+    case 'chapter_submit': return json(await chapterSubmit(member, Number(body.bookId), Number(body.ch), body));
+    case 'chapter_voice_bot': return json(await chapterVoiceViaBot(member, Number(body.bookId), Number(body.ch)));
+    case 'chapter_checks': return json({ ok: true, checks: await myChecks(member.id, Number(body.bookId)) });
+    case 'audio_mark': {
+      // 🔖 Xatcho'p qo'shish / o'chirish
+      if (body.del) { await admin.from('ka_audio_marks').delete().eq('id', Number(body.del)).eq('member_id', member.id); return json({ ok: true }); }
+      const bookId = Number(body.bookId);
+      const { count } = await admin.from('ka_audio_marks').select('id', { count: 'exact', head: true }).eq('member_id', member.id).eq('book_id', bookId);
+      if ((count || 0) >= 200) return json({ ok: false, error: 'Xatcho‘plar ko‘payib ketdi (200 ta)' });
+      const { data, error } = await admin.from('ka_audio_marks').insert({ member_id: member.id, book_id: bookId, pos: Math.max(0, Math.round(Number(body.pos) || 0)), note: String(body.note || '').trim().slice(0, 300) || null })
+        .select('id,pos,note,created_at').single();
+      return json({ ok: !error, mark: data, error: error?.message });
     }
     case 'shelf': {
       const status = ['want', 'reading', 'finished'].includes(body.status) ? body.status : null;

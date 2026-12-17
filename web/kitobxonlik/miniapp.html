@@ -259,17 +259,96 @@
     .rd-bot input[type=range] { flex: 1; accent-color: #7c3aed; }
     .rd-pg { font-size: 12px; font-weight: 800; color: var(--hint); min-width: 64px; text-align: center; }
     .rd-msg { margin: auto; text-align: center; color: var(--hint); padding: 30px; }
-    #player { background: radial-gradient(120% 80% at 50% 0%, #4c1d95 0%, #1e1b4b 60%, #0b0a17 100%); color: #fff; }
-    #player .rd-top { background: transparent; border: 0; } #player .ib { background: rgba(255,255,255,.12); color: #fff; }
-    .pl-cv { width: min(68vw, 280px); aspect-ratio: 2/3; margin: 14px auto 0; border-radius: 18px; overflow: hidden; box-shadow: 0 30px 60px rgba(0,0,0,.45); background: var(--grad); display: grid; place-items: center; font-family: 'Playfair Display', serif; font-size: 22px; text-align: center; padding: 14px; }
-    .pl-cv img { width: 100%; height: 100%; object-fit: cover; }
-    .pl-t { text-align: center; margin-top: 18px; padding: 0 20px; } .pl-t b { font-family: 'Playfair Display', serif; font-size: 22px; display: block; } .pl-t span { opacity: .7; font-size: 13px; }
-    .pl-bar { padding: 16px 24px 0; } .pl-bar input { width: 100%; accent-color: #f59e0b; } .pl-time { display: flex; justify-content: space-between; font-size: 11px; opacity: .7; }
-    .pl-ctl { display: flex; justify-content: center; align-items: center; gap: 22px; margin-top: 10px; }
-    .pl-ctl button { border: 0; background: none; color: #fff; font-size: 15px; font-weight: 800; }
-    .pl-play { width: 74px; height: 74px; border-radius: 50%; background: linear-gradient(135deg, #f59e0b, #f97316) !important; font-size: 30px !important; box-shadow: 0 12px 30px rgba(249,115,22,.45); }
-    .pl-ext { display: flex; justify-content: center; gap: 10px; margin: 18px 0 calc(16px + env(safe-area-inset-bottom)); }
-    .pl-ext button { border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08); color: #fff; border-radius: 999px; padding: 8px 14px; font-weight: 800; font-size: 12px; }
+    /* ================= 🎧 Audio pleyer (musiqa ilovalari uslubida) ================= */
+    #player { --pl-c: #4c1d95; background: linear-gradient(180deg, var(--pl-c) 0%, color-mix(in srgb, var(--pl-c) 35%, #0d0d12) 45%, #0d0d12 85%); color: #fff; transition: background .8s; overflow: hidden; }
+    .pl-top { display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 12px 4px; }
+    .pl-top .ib, .pl-ib { width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255,255,255,.1); color: #fff; font-size: 18px; flex: none; display: grid; place-items: center; }
+    .pl-top .mid { flex: 1; text-align: center; min-width: 0; } .pl-top .mid small { display: block; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; opacity: .65; font-weight: 800; }
+    .pl-top .mid b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pl-main { flex: 1; overflow: auto; display: flex; flex-direction: column; padding: 0 22px; max-width: 520px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+    .pl-art { position: relative; width: min(72vw, 300px, 40vh); aspect-ratio: 2/3; margin: 10px auto 0; border-radius: 14px; overflow: hidden; box-shadow: 0 26px 60px rgba(0,0,0,.5); background: var(--grad); display: grid; place-items: center; font: 700 18px 'Playfair Display', serif; text-align: center; padding: 0; transition: transform .35s cubic-bezier(.2,.8,.2,1); }
+    #player:not(.playing) .pl-art { transform: scale(.92); }
+    .pl-art img { width: 100%; height: 100%; object-fit: cover; }
+    .pl-eq { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 3px; align-items: flex-end; height: 18px; padding: 5px 6px; border-radius: 8px; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .3s; }
+    .pl-eq i { width: 3px; background: #fff; border-radius: 2px; height: 30%; }
+    #player.playing .pl-eq { opacity: 1; } #player.playing .pl-eq i { animation: pl-eq .9s ease-in-out infinite; }
+    .pl-eq i:nth-child(2) { animation-delay: -.3s !important; } .pl-eq i:nth-child(3) { animation-delay: -.6s !important; } .pl-eq i:nth-child(4) { animation-delay: -.15s !important; }
+    @keyframes pl-eq { 0%, 100% { height: 25%; } 50% { height: 100%; } }
+    .pl-head { display: flex; align-items: center; gap: 10px; margin-top: 22px; }
+    .pl-head .grow { min-width: 0; } .pl-head b { display: block; font-size: 21px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pl-head span { display: block; opacity: .7; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pl-seek { position: relative; margin-top: 16px; height: 22px; }
+    .pl-seek .tr { position: absolute; left: 0; right: 0; top: 9px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.22); overflow: hidden; }
+    .pl-seek .tr i { position: absolute; left: 0; top: 0; bottom: 0; background: #fff; border-radius: 4px; }
+    .pl-seek .tr u { position: absolute; top: 0; bottom: 0; background: rgba(255,255,255,.18); }
+    .pl-seek .tk { position: absolute; top: 7px; width: 2px; height: 8px; background: rgba(0,0,0,.55); border-radius: 1px; pointer-events: none; }
+    .pl-seek .lk { position: absolute; top: 4px; font-size: 10px; transform: translateX(-50%); pointer-events: none; }
+    .pl-seek input { position: absolute; inset: 0; width: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .pl-seek .th { position: absolute; top: 4px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transform: translateX(-50%); box-shadow: 0 2px 6px rgba(0,0,0,.4); pointer-events: none; }
+    .pl-time { display: flex; justify-content: space-between; font-size: 11.5px; opacity: .7; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .pl-ctl { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+    .pl-ctl button { border: 0; background: none; color: #fff; font-size: 26px; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; }
+    .pl-ctl button small { font-size: 10px; font-weight: 800; display: block; margin-top: -6px; }
+    .pl-ctl button:active { background: rgba(255,255,255,.1); }
+    .pl-ctl .pl-play { width: 72px; height: 72px; background: #fff !important; color: #111; font-size: 30px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+    .pl-ctl button[disabled] { opacity: .3; }
+    .pl-chips { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin: 14px 0 8px; }
+    .pl-chips button { border: 0; background: rgba(255,255,255,.12); color: #fff; border-radius: 999px; padding: 8px 13px; font: 800 12px Inter, sans-serif; }
+    .pl-chips button.on { background: #fff; color: #111; }
+    .pl-chips .chk { background: linear-gradient(135deg, #f59e0b, #f97316); }
+    .pl-tabs { display: flex; justify-content: space-around; padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid rgba(255,255,255,.08); }
+    .pl-tabs button { border: 0; background: none; color: rgba(255,255,255,.75); font: 800 11.5px Inter, sans-serif; letter-spacing: .1em; text-transform: uppercase; padding: 8px 6px; }
+    /* Pastdan chiquvchi panel */
+    .pl-pn { position: absolute; left: 0; right: 0; bottom: 0; height: 78%; background: #17171d; border-radius: 22px 22px 0 0; transform: translateY(105%); transition: transform .32s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; z-index: 3; box-shadow: 0 -20px 50px rgba(0,0,0,.5); }
+    .pl-pn.on { transform: none; }
+    .pl-pn .hd { padding: 8px 14px 0; } .pl-pn .hd::before { content: ''; display: block; width: 38px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.3); margin: 0 auto 8px; }
+    .pl-pn .tb { display: flex; border-bottom: 1px solid rgba(255,255,255,.08); }
+    .pl-pn .tb button { flex: 1; border: 0; background: none; color: rgba(255,255,255,.55); font: 800 11.5px Inter, sans-serif; letter-spacing: .08em; text-transform: uppercase; padding: 10px 4px; border-bottom: 2px solid transparent; }
+    .pl-pn .tb button.on { color: #fff; border-color: #fff; }
+    .pl-pn .bd { flex: 1; overflow: auto; padding: 8px 12px calc(16px + env(safe-area-inset-bottom)); }
+    .pl-it { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-radius: 12px; }
+    .pl-it:active, .pl-it.cur { background: rgba(255,255,255,.07); }
+    .pl-it .n { width: 28px; text-align: center; font-weight: 800; opacity: .6; flex: none; font-size: 13px; }
+    .pl-it .grow { min-width: 0; flex: 1; } .pl-it .grow b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .pl-it .grow span { font-size: 12px; opacity: .6; }
+    .pl-it .st { font-size: 16px; flex: none; } .pl-it.lock { opacity: .45; }
+    .pl-it .x { border: 0; background: none; color: rgba(255,255,255,.5); font-size: 16px; padding: 6px; }
+    .pl-it.cur .n { opacity: 1; color: #fbbf24; }
+    .pl-add { display: flex; gap: 8px; margin: 6px 0 10px; } .pl-add input { flex: 1; min-width: 0; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.06); color: #fff; border-radius: 12px; padding: 10px 12px; font: 14px Inter, sans-serif; }
+    .pl-btn { border: 0; background: #fff; color: #111; border-radius: 999px; padding: 10px 16px; font: 800 13px Inter, sans-serif; white-space: nowrap; }
+    .pl-btn.gh { background: rgba(255,255,255,.12); color: #fff; } .pl-btn.or { background: linear-gradient(135deg, #f59e0b, #f97316); color: #fff; } .pl-btn[disabled] { opacity: .4; }
+    .pl-opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0 14px; }
+    .pl-opts button { border: 0; background: rgba(255,255,255,.08); color: #fff; border-radius: 14px; padding: 14px 4px; font: 800 14px Inter, sans-serif; }
+    .pl-opts button.on { background: #fff; color: #111; }
+    .pl-stat { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+    .pl-stat div { background: rgba(255,255,255,.06); border-radius: 14px; padding: 12px; } .pl-stat b { display: block; font-size: 20px; } .pl-stat span { font-size: 11.5px; opacity: .65; }
+    .pl-note { font-size: 12.5px; opacity: .6; text-align: center; margin: 12px 4px; line-height: 1.45; }
+    /* 📝 Bob tekshiruvi */
+    .pl-ck { position: absolute; inset: 0; z-index: 5; background: #101015; display: none; flex-direction: column; }
+    .pl-ck.on { display: flex; animation: mv-rise .35s both; }
+    .pl-ck .bd { flex: 1; overflow: auto; padding: 6px 20px calc(20px + env(safe-area-inset-bottom)); max-width: 520px; width: 100%; margin: 0 auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; }
+    .ck-steps { display: flex; gap: 6px; } .ck-steps i { flex: 1; height: 4px; border-radius: 4px; background: rgba(255,255,255,.15); } .ck-steps i.on { background: #fbbf24; } .ck-steps i.ok { background: #34d399; }
+    .ck-h { font: 800 20px Inter, sans-serif; } .ck-sub { opacity: .7; font-size: 13.5px; line-height: 1.5; }
+    .ck-card { background: rgba(255,255,255,.06); border-radius: 16px; padding: 14px; line-height: 1.5; }
+    .ck-o { display: flex; flex-direction: column; gap: 8px; }
+    .ck-o button { text-align: left; border: 1.5px solid rgba(255,255,255,.14); background: rgba(255,255,255,.04); color: #fff; border-radius: 14px; padding: 13px 14px; font: 600 14.5px Inter, sans-serif; display: flex; gap: 10px; align-items: center; }
+    .ck-o button em { font-style: normal; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.12); font-size: 12px; font-weight: 800; flex: none; }
+    .ck-o button.on { border-color: #fbbf24; background: rgba(251,191,36,.12); } .ck-o button.on em { background: #fbbf24; color: #111; }
+    .ck-ta { width: 100%; box-sizing: border-box; min-height: 160px; border: 1.5px solid rgba(255,255,255,.14); background: rgba(255,255,255,.04); color: #fff; border-radius: 14px; padding: 12px; font: 15px/1.5 Inter, sans-serif; resize: vertical; }
+    .ck-cnt { font-size: 12px; opacity: .6; text-align: right; } .ck-cnt.ok { color: #34d399; opacity: 1; }
+    .ck-rec { display: grid; place-items: center; gap: 10px; padding: 8px 0; }
+    .ck-mic { width: 92px; height: 92px; border-radius: 50%; border: 0; background: linear-gradient(135deg, #f43f5e, #f97316); color: #fff; font-size: 36px; box-shadow: 0 12px 30px rgba(244,63,94,.4); }
+    .ck-mic.rec { animation: ck-pulse 1.2s infinite; } @keyframes ck-pulse { 0% { box-shadow: 0 0 0 0 rgba(244,63,94,.6); } 100% { box-shadow: 0 0 0 26px rgba(244,63,94,0); } }
+    .ck-t { font: 800 26px Inter, sans-serif; font-variant-numeric: tabular-nums; }
+    .ck-acts { display: flex; gap: 8px; margin-top: auto; padding-top: 6px; } .ck-acts .pl-btn { flex: 1; padding: 14px; }
+    .ck-res { text-align: center; } .ck-res .big { font: 800 44px Inter, sans-serif; }
+    /* Mini pleyer */
+    .mp { position: fixed; left: 10px; right: 10px; bottom: calc(80px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; z-index: 11; display: none; align-items: center; gap: 10px; padding: 8px 8px 8px 8px; border-radius: 14px; background: color-mix(in srgb, var(--mp-c, #4c1d95) 55%, #111); color: #fff; box-shadow: 0 12px 30px rgba(0,0,0,.3); overflow: hidden; }
+    .mp.on { display: flex; animation: mv-rise .3s both; }
+    .mp .cv { width: 40px; height: 40px; border-radius: 8px; overflow: hidden; flex: none; background: var(--grad); } .mp .cv img { width: 100%; height: 100%; object-fit: cover; }
+    .mp .grow { min-width: 0; flex: 1; } .mp b { display: block; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mp span { display: block; font-size: 11.5px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mp button { border: 0; background: none; color: #fff; font-size: 22px; width: 40px; height: 40px; flex: none; }
+    .mp .pg { position: absolute; left: 0; bottom: 0; height: 2px; background: #fff; }
+    body.mp-on .app { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
     .fin { position: absolute; inset: auto 14px 80px; background: var(--bg2); color: var(--text); border-radius: 20px; padding: 16px; box-shadow: 0 20px 50px rgba(0,0,0,.3); text-align: center; animation: up .3s ease; }
     .ktoast { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 99; background: rgba(20,16,40,.92); color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; max-width: 90vw; text-align: center; animation: up .25s ease; }
     /* 🏢 Korporativ mutolaa */
@@ -338,15 +417,47 @@
   <div class="qz-body" id="qz-body"></div>
 </div>
 <div class="ovl" id="player">
-  <div class="rd-top"><button class="ib" onclick="closePlayer()">⌄</button><div class="t" style="text-align:center;opacity:.8">🎧 Audio kitob</div><button class="ib" onclick="plShelf()">✅</button></div>
-  <div style="flex:1;overflow:auto">
-    <div class="pl-cv" id="pl-cv"></div>
-    <div class="pl-t"><b id="pl-title"></b><span id="pl-author"></span></div>
-    <div class="pl-bar"><input type="range" id="pl-range" min="0" max="100" value="0" step="1" oninput="plSeeking=true" onchange="plSeek(+this.value)"><div class="pl-time"><span id="pl-cur">0:00</span><span id="pl-left">-0:00</span></div></div>
-    <div class="pl-ctl"><button onclick="plSkip(-15)">↺ 15</button><button class="pl-play" id="pl-play" onclick="plToggle()">▶</button><button onclick="plSkip(30)">30 ↻</button></div>
-    <div class="pl-ext"><button id="pl-speed" onclick="plSpeed()">1×</button><button id="pl-sleep" onclick="plSleep()">🌙 Taymer</button></div>
+  <div class="pl-top">
+    <button class="ib" onclick="minPlayer()" aria-label="Kichraytirish">⌄</button>
+    <div class="mid"><small>Tinglanmoqda</small><b id="pl-chn">🎧 Audio kitob</b></div>
+    <button class="ib" onclick="plPanel('more')" aria-label="Ko‘proq">⋮</button>
+  </div>
+  <div class="pl-main" id="pl-main">
+    <div class="pl-art" id="pl-cv"></div>
+    <div class="pl-head">
+      <div class="grow"><b id="pl-title"></b><span id="pl-author"></span></div>
+      <button class="pl-ib" onclick="plMarkQuick()" aria-label="Xatcho‘p">🔖</button>
+    </div>
+    <div class="pl-seek" id="pl-seek">
+      <div class="tr"><u id="pl-buf"></u><i id="pl-fill"></i></div>
+      <div id="pl-ticks"></div>
+      <div class="th" id="pl-th"></div>
+      <input type="range" id="pl-range" min="0" max="1000" value="0" step="1" oninput="plScrub(+this.value)" onchange="plSeek(+this.value)">
+    </div>
+    <div class="pl-time"><span id="pl-cur">0:00</span><span id="pl-left">-0:00</span></div>
+    <div class="pl-ctl">
+      <button id="pl-prev" onclick="plChap(-1)" aria-label="Oldingi bob">⏮</button>
+      <button onclick="plSkip(-15)" aria-label="15 soniya orqaga"><div>↺<small>15</small></div></button>
+      <button class="pl-play" id="pl-play" onclick="plToggle()">▶</button>
+      <button onclick="plSkip(30)" aria-label="30 soniya oldinga"><div>↻<small>30</small></div></button>
+      <button id="pl-next" onclick="plChap(1)" aria-label="Keyingi bob">⏭</button>
+    </div>
+    <div class="pl-chips" id="pl-chips"></div>
+  </div>
+  <div class="pl-tabs"><button onclick="plPanel('ch')">Boblar</button><button onclick="plPanel('mk')">Xatcho‘plar</button><button onclick="plPanel('st')">Statistika</button></div>
+  <div class="pl-pn" id="pl-pn"><div class="hd" onclick="plPanelClose()"></div><div class="tb" id="pl-pn-tb"></div><div class="bd" id="pl-pn-bd"></div></div>
+  <div class="pl-ck" id="pl-ck">
+    <div class="pl-top"><button class="ib" onclick="ckClose()" aria-label="Yopish">✕</button><div class="mid"><small>Bob tekshiruvi</small><b id="ck-t"></b></div><span style="width:40px"></span></div>
+    <div class="bd" id="ck-bd"></div>
   </div>
   <audio id="pl-audio" preload="metadata"></audio>
+</div>
+<div class="mp" id="mp" onclick="if(!event.target.closest('button'))openPlayer(P.id)">
+  <div class="cv" id="mp-cv"></div>
+  <div class="grow"><b id="mp-t"></b><span id="mp-s"></span></div>
+  <button id="mp-play" onclick="plToggle()">▶</button>
+  <button onclick="closePlayer()" aria-label="To‘xtatish">✕</button>
+  <i class="pg" id="mp-pg"></i>
 </div>
 <div class="chat" id="chat">
   <div class="chat-head">
@@ -734,50 +845,446 @@
   })();
   function closeReader() { if (R && !R.qa) { flushBeat(); api('progress', { bookId: R.id, page: R.page, pages: R.pages }); } R = null; stopBeat(); hideOvl('reader'); refreshMe(); }
 
-  // ================= 🎧 Audio pleyer =================
-  let P = null, plSeeking = false, sleepT = null;
-  const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75];
+  // ================= 🎧 Audio pleyer (musiqa ilovalari uslubida) =================
+  // Boblar · xatcho'plar · statistika · mini-pleyer · taymer · tezlik · har bob oxirida tekshiruv (test + yozma + ovoz)
+  let P = null, plSeeking = false, sleepT = null, sleepIv = null, posAt = 0, PN = '';
+  const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5];
+  const DONE_ST = ['pending', 'approved', 'auto'];
+  const $p = id => document.getElementById(id);
+  const AU = () => $p('pl-audio');
   const tfmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+  const hmin = s => { s = Math.round(s / 60); return s >= 60 ? `${Math.floor(s / 60)} soat ${s % 60} daq` : `${s} daq`; };
+
+  // --- Boblar va qulf ---
+  const chIdx = t => { if (!P?.ch.length) return -1; let i = -1; P.ch.forEach((c, k) => { if (t >= c.T - 0.3) i = k; }); return i; };
+  const chEnd = i => P.ch[i + 1]?.T ?? (gD() || Infinity);
+  const chDone = i => { const c = P.ch[i]; if (!c?.check) return true; return DONE_ST.includes(P.checks[i]?.status); };
+  /** Birinchi tekshirilmagan bob — undan keyingi qism qulf */
+  function gateCh() { if (!P) return -1; for (let i = 0; i < P.ch.length; i++) if (!chDone(i)) return i; return -1; }
+  const gateEnd = () => { const g = gateCh(); return g < 0 ? Infinity : chEnd(g); };
+  function clampGate(t) {
+    const ge = gateEnd();
+    if (t > ge - 0.5) { toast(`🔒 Avval ${gateCh() + 1}-bob tekshiruvidan o‘ting`); haptic('heavy'); return Math.max(0, ge - 1); }
+    return t;
+  }
+  function plGo(t, play) {
+    const a = AU(), D = gD(); if (!P || !D) return;
+    t = Math.max(0, Math.min(D - 0.2, clampGate(t)));
+    const k = partAt(t), local = t - P.parts[k].off;
+    if (k !== P.pi) return loadPart(k, local, play || !a.paused).catch(e => toast('⚠️ ' + e.message));
+    a.currentTime = local; plUi(); if (play) a.play().catch(() => {});
+  }
+
   async function openPlayer(id) {
     closeSheet(); haptic('medium');
-    const a = document.getElementById('pl-audio');
-    document.getElementById('pl-cv').innerHTML = '⏳'; document.getElementById('pl-title').textContent = ''; document.getElementById('pl-author').textContent = '';
+    if (P && P.id === id) { openOvl('player'); mpShow(false); return; }
+    if (P) stopAudio();
+    const a = AU();
+    $p('pl-cv').innerHTML = '<div class="shimmer" style="position:absolute;inset:0"></div>'; $p('pl-title').textContent = ''; $p('pl-author').textContent = ''; $p('pl-chn').textContent = '🎧 Audio kitob'; $p('pl-chips').innerHTML = '';
+    $p('player').classList.remove('playing'); plPanelClose(); $p('pl-ck').classList.remove('on');
     openOvl('player');
     const r = await api('file', { bookId: id, kind: 'audio' });
-    if (!r.ok) { document.getElementById('pl-cv').innerHTML = `<div style="font-size:14px">⚠️ ${esc(r.error)}</div>`; return; }
-    document.getElementById('pl-cv').innerHTML = r.cover ? `<img src="${esc(r.cover)}" alt="">` : esc(r.title);
-    document.getElementById('pl-title').textContent = r.title; document.getElementById('pl-author').textContent = r.author || '';
-    try { a.src = r.url || URL.createObjectURL(await fileBlob(id, 'audio')); } catch (e) { document.getElementById('pl-cv').innerHTML = `<div style="font-size:14px">⚠️ ${esc(e.message)}<br><br><button class="btn" onclick="closePlayer();go('audio:${id}','🎧 Audio')">🎧 Botda tinglash</button></div>`; return; }
-    P = { id, acc: 0, last: Date.now() };
-    a.playbackRate = prefs.speed || 1; document.getElementById('pl-speed').textContent = (prefs.speed || 1) + '×';
-    a.onloadedmetadata = () => { if (r.progress?.audio_pos > 5 && r.progress.audio_pos < a.duration - 5) { a.currentTime = r.progress.audio_pos; toast(`📌 ${tfmt(r.progress.audio_pos)} dan davom etyapsiz`); } plUi(); };
-    a.ontimeupdate = plUi;
-    a.onplay = a.onpause = () => { document.getElementById('pl-play').textContent = a.paused ? '▶' : '⏸'; if (P) P.last = Date.now(); if (a.paused) plSave(); };
-    a.onended = () => { plSave(); shelfSet(id, 'finished'); toast('🎉 Audio kitob tugadi! Endi test topshiring.'); };
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: r.title, artist: r.author || 'Kitobxonlik Akademiyasi', artwork: r.cover ? [{ src: r.cover, sizes: '512x512' }] : [] });
-      navigator.mediaSession.setActionHandler('seekbackward', () => plSkip(-15)); navigator.mediaSession.setActionHandler('seekforward', () => plSkip(30));
-    }
+    if (!r.ok) { $p('pl-cv').innerHTML = `<div style="font-size:14px;padding:16px">⚠️ ${esc(r.error)}</div>`; return; }
+    $p('pl-cv').innerHTML = (r.cover ? `<img src="${esc(r.cover)}" alt="" crossorigin="anonymous" onload="plTint(this)">` : `<div style="padding:16px">${esc(r.title)}</div>`) + '<div class="pl-eq"><i></i><i></i><i></i><i></i></div>';
+    $p('pl-title').textContent = r.title; $p('pl-author').textContent = r.author || '';
+    P = { id, acc: 0, last: Date.now(), title: r.title, author: r.author || '', cover: r.cover || '', ch: r.chapters || [], marks: r.marks || [], checks: {}, pausedAt: 0, curCh: -2, lastLen: r.progress?.audio_len || 0 };
+    (r.checks || []).forEach(c => { P.checks[c.ch] = c; });
+    // 🎧 Qismlar: bitta fayl — 1 qism; ko'p fayl — ketma-ket, umumiy vaqt chizig'ida
+    P.parts = (r.parts && r.parts.length ? r.parts : [{ i: 0, id: null, title: r.title, dur: null, url: r.url || null }]).map(x => ({ ...x, off: 0 }));
+    P.pi = 0; P.blobs = {};
+    a.playbackRate = prefs.speed || 1; a.volume = 1;
+    await partDurs();
+    if (!P || P.id !== id) return;
+    const pos = Number(r.progress?.audio_pos || 0), D = gD();
+    let start = pos > 5 && (!D || pos < D - 5) ? Math.min(pos, gateEnd() - 1) : 0;
+    const k = partAt(start);
+    try { await loadPart(k, start - P.parts[k].off, false); } catch (e) { $p('pl-cv').innerHTML = `<div style="font-size:14px;padding:16px">⚠️ ${esc(e.message)}<br><br><button class="pl-btn" onclick="closePlayer();go('audio:${id}','🎧 Audio')">🎧 Botda tinglash</button></div>`; return; }
+    if (start > 5) toast(`📌 ${tfmt(start)} dan davom etyapsiz`);
+    a.ontimeupdate = plTime;
+    a.onprogress = plBuf;
+    a.onplay = () => {
+      if (P?.pausedAt && Date.now() - P.pausedAt > 5 * 60000 && a.currentTime > 15) { a.currentTime -= 10; toast('↺ Eslab olish uchun 10 soniya orqaga'); }
+      if (P) P.pausedAt = 0;
+      plState();
+    };
+    a.onpause = () => { if (P) P.pausedAt = Date.now(); plState(); plSave(); };
+    a.onended = () => {
+      plSave();
+      if (P.pi < P.parts.length - 1) {
+        // Keyingi qism — agar u qulflanmagan bo'lsa
+        const nOff = P.parts[P.pi + 1].off;
+        if (gateEnd() <= nOff + 0.5) return ckOpen(gateCh(), true);
+        return loadPart(P.pi + 1, 0, true).catch(e => toast('⚠️ ' + e.message));
+      }
+      const g = gateCh();
+      if (g >= 0) return ckOpen(g, true);
+      shelfSet(id, 'finished'); toast('🎉 Audio kitob tugadi! Endi kitob testini topshiring.'); KAMotion.confetti(60);
+    };
+    mediaSess(r);
+    plTicks(); plUi(); plChips();
     a.play().catch(() => {});
     startBeat();
   }
+
+  // --- Qismlar: umumiy vaqt ⇄ (qism, ichki vaqt) ---
+  const gD = () => P?.parts ? P.D || 0 : 0;
+  const gT = () => P?.parts ? (P.parts[P.pi]?.off || 0) + (AU().currentTime || 0) : 0;
+  const partAt = t => { let k = 0; (P?.parts || []).forEach((x, i) => { if (t >= x.off - 0.01) k = i; }); return k; };
+  function partOffsets() {
+    let o = 0; P.parts.forEach(x => { x.off = o; o += x.dur || 0; }); P.D = o;
+    P.ch.forEach(c => { const pt = P.parts[Math.min(c.p || 0, P.parts.length - 1)]; c.T = pt.off + (c.t || 0); });
+  }
+  async function partSrc(k) {
+    const pt = P.parts[k];
+    if (pt.url) return pt.url;
+    if (!P.blobs[k]) P.blobs[k] = fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: window.KA_CONFIG.SUPABASE_KEY }, body: JSON.stringify({ action: 'stream', bookId: P.id, kind: 'audio', ...(pt.id ? { part: pt.id } : {}), initData: tgApp?.initData || '' }) })
+      .then(async res => { if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || 'Fayl olinmadi'); } return URL.createObjectURL(await res.blob()); })
+      .catch(e => { delete P.blobs[k]; throw e; });
+    return P.blobs[k];
+  }
+  /** Davomiyligi noma'lum qismlarni metadata orqali aniqlash (umumiy vaqt chizig'i uchun) */
+  async function partDurs() {
+    await Promise.all(P.parts.map(async (pt, k) => {
+      if (pt.dur) return;
+      try {
+        const src = await partSrc(k);
+        pt.dur = await new Promise(res => { const x = new Audio(); x.preload = 'metadata'; const t = setTimeout(() => res(0), 9000); x.onloadedmetadata = () => { clearTimeout(t); res(isFinite(x.duration) ? x.duration : 0); }; x.onerror = () => { clearTimeout(t); res(0); }; x.src = src; });
+      } catch (e) { pt.dur = 0; }
+    }));
+    if (P) partOffsets();
+  }
+  async function loadPart(k, local, play) {
+    const a = AU(), id = P.id;
+    const src = await partSrc(k);
+    if (!P || P.id !== id) return;
+    P.pi = k; P.curCh = -2;
+    await new Promise(res => { a.onloadedmetadata = res; a.onerror = res; a.src = src; a.playbackRate = prefs.speed || 1; });
+    // Haqiqiy davomiylik bilan aniqlashtirish
+    if (a.duration && isFinite(a.duration) && Math.abs((P.parts[k].dur || 0) - a.duration) > 0.5) { P.parts[k].dur = a.duration; partOffsets(); plTicks(); }
+    a.currentTime = Math.max(0, Math.min((a.duration || 1) - 0.3, local || 0));
+    plTime(); plUi();
+    if (play) a.play().catch(() => {});
+    // Keyingi qismni oldindan yuklab qo'yish (uzilishsiz o'tish)
+    if (P.parts[k + 1] && !P.parts[k + 1].url) partSrc(k + 1).catch(() => {});
+  }
+
+  // Muqova rangidan fon (musiqa ilovalaridagidek)
+  function plTint(img) {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 12; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 12, 12);
+      const d = x.getImageData(0, 0, 12, 12).data; let r = 0, g = 0, b = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) { const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]); const w = 1 + (mx - mn) / 40; r += d[i] * w; g += d[i + 1] * w; b += d[i + 2] * w; n += w; }
+      r /= n; g /= n; b /= n; const k = 150 / Math.max(r, g, b, 150);
+      const col = `rgb(${Math.round(r * k)},${Math.round(g * k)},${Math.round(b * k)})`;
+      $p('player').style.setProperty('--pl-c', col); $p('mp').style.setProperty('--mp-c', col);
+    } catch (e) { /* CORS — standart rang */ }
+  }
+
+  function plState() {
+    const a = AU(), on = !a.paused;
+    $p('pl-play').textContent = on ? '⏸' : '▶'; $p('mp-play').textContent = on ? '⏸' : '▶';
+    $p('player').classList.toggle('playing', on);
+    if (P) P.last = Date.now();
+    try { navigator.mediaSession.playbackState = on ? 'playing' : 'paused'; } catch (e) { /* */ }
+  }
+  function plTime() {
+    const a = AU(); if (!P || !gD()) return;
+    const ge = gateEnd();
+    // 🔒 Bob tugadi — tekshiruv
+    if (gT() >= ge - 0.35 && !a.paused) { a.pause(); a.currentTime = Math.max(0, ge - 0.4 - P.parts[P.pi].off); ckOpen(gateCh(), true); }
+    const i = chIdx(gT());
+    if (i !== P.curCh) {
+      // Taymer: «bob oxirigacha»
+      if (P.curCh >= 0 && i > P.curCh && prefs.sleepCh) { a.pause(); prefs.sleepCh = false; plChips(); toast('🌙 Bob tugadi — yaxshi dam oling'); }
+      P.curCh = i; $p('pl-chn').textContent = i >= 0 ? `${i + 1}. ${P.ch[i].title}` : P.title; $p('mp-s').textContent = i >= 0 ? `${i + 1}. ${P.ch[i].title}` : P.author;
+      mediaMeta(); plCtl(); if (PN === 'ch') plPanelBody();
+    }
+    plUi();
+  }
   function plUi() {
-    const a = document.getElementById('pl-audio'); if (!a.duration) return;
-    if (!plSeeking) document.getElementById('pl-range').value = Math.round(a.currentTime / a.duration * 100);
-    document.getElementById('pl-cur').textContent = tfmt(a.currentTime); document.getElementById('pl-left').textContent = '-' + tfmt(a.duration - a.currentTime);
+    const a = AU(); if (!gD()) return;
+    const f = gT() / gD();
+    if (!plSeeking) { $p('pl-range').value = Math.round(f * 1000); $p('pl-fill').style.width = f * 100 + '%'; $p('pl-th').style.left = f * 100 + '%'; $p('pl-cur').textContent = tfmt(gT()); }
+    $p('pl-left').textContent = '-' + tfmt((gD() - gT()) / (a.playbackRate || 1));
+    $p('mp-pg').style.width = f * 100 + '%';
+    if (Date.now() - posAt > 1000 && 'mediaSession' in navigator && navigator.mediaSession.setPositionState) { posAt = Date.now(); try { navigator.mediaSession.setPositionState({ duration: gD(), playbackRate: a.playbackRate, position: Math.min(gT(), gD()) }); } catch (e) { /* */ } }
   }
-  function plToggle() { const a = document.getElementById('pl-audio'); haptic(); a.paused ? a.play() : a.pause(); }
-  function plSkip(d) { const a = document.getElementById('pl-audio'); a.currentTime = Math.max(0, Math.min(a.duration || 0, a.currentTime + d)); haptic(); }
-  function plSeek(v) { const a = document.getElementById('pl-audio'); plSeeking = false; if (a.duration) a.currentTime = a.duration * v / 100; }
-  function plSpeed() { const a = document.getElementById('pl-audio'); const nx = SPEEDS[(SPEEDS.indexOf(a.playbackRate) + 1) % SPEEDS.length]; a.playbackRate = nx; prefs.speed = nx; savePrefs(); document.getElementById('pl-speed').textContent = nx + '×'; haptic(); }
-  function plSleep() {
-    const opts = [0, 15, 30, 60]; const cur = Number(document.getElementById('pl-sleep').dataset.m || 0); const nx = opts[(opts.indexOf(cur) + 1) % opts.length];
-    clearTimeout(sleepT); const btn = document.getElementById('pl-sleep'); btn.dataset.m = nx; btn.textContent = nx ? `🌙 ${nx} daq` : '🌙 Taymer';
-    if (nx) sleepT = setTimeout(() => { document.getElementById('pl-audio').pause(); btn.dataset.m = 0; btn.textContent = '🌙 Taymer'; }, nx * 60000);
+  function plBuf() { const a = AU(); try { if (gD() && a.buffered.length) $p('pl-buf').style.width = (P.parts[P.pi].off + a.buffered.end(a.buffered.length - 1)) / gD() * 100 + '%'; } catch (e) { /* */ } }
+  function plTicks() {
+    const a = AU(); if (!gD() || !P) return;
+    const g = gateCh();
+    $p('pl-ticks').innerHTML = P.ch.filter(c => c.T > 1).map(c => `<i class="tk" style="left:${c.T / gD() * 100}%"></i>`).join('') +
+      (g >= 0 && chEnd(g) < gD() ? `<span class="lk" style="left:${chEnd(g) / gD() * 100}%">🔒</span>` : '');
   }
-  function plSave() { const a = document.getElementById('pl-audio'); if (P && a.duration) api('progress', { bookId: P.id, pos: a.currentTime, len: a.duration }); }
-  function plShelf() { if (P) { shelfSet(P.id, 'finished'); toast('✅ «O‘qidim» ro‘yxatiga qo‘shildi'); } }
-  function closePlayer() { const a = document.getElementById('pl-audio'); flushBeat(); plSave(); a.pause(); P = null; clearTimeout(sleepT); stopBeat(); hideOvl('player'); refreshMe(); }
+  function plCtl() { const has = !!P?.ch.length; $p('pl-prev').style.visibility = $p('pl-next').style.visibility = has ? '' : 'hidden'; }
+  function plChips() {
+    if (!P) return;
+    const a = AU(), g = gateCh(), sl = !!(sleepT || prefs.sleepCh);
+    const ck = g >= 0 && P.checks[g]?.status === 'redo' ? `<button class="chk" onclick="ckOpen(${g})">🔁 ${g + 1}-bob: qayta topshirish</button>` : '';
+    $p('pl-chips').innerHTML = `<button onclick="plPanel('sp')">${a.playbackRate || 1}×</button><button id="pl-sl" class="${sl ? 'on' : ''}" onclick="plPanel('sl')">🌙 ${prefs.sleepCh ? 'Bob oxiri' : sleepT ? sleepLeft() : 'Taymer'}</button>${P.ch.some(c => c.check) ? `<button onclick="plPanel('ch')">📝 ${P.ch.filter((c, i) => c.check && chDone(i)).length}/${P.ch.filter(c => c.check).length}</button>` : ''}${ck}`;
+    plCtl(); plTicks();
+  }
+  function plToggle() { const a = AU(); haptic(); if (!a.src) return; a.paused ? a.play().catch(() => {}) : a.pause(); }
+  function plSkip(d) { const a = AU(); haptic(); plGo(gT() + d); }
+  function plScrub(v) { const a = AU(); plSeeking = true; if (!gD()) return; const t = gD() * v / 1000; $p('pl-fill').style.width = v / 10 + '%'; $p('pl-th').style.left = v / 10 + '%'; $p('pl-cur').textContent = tfmt(t); }
+  function plSeek(v) { const a = AU(); plSeeking = false; if (gD()) plGo(gD() * v / 1000); }
+  function plChap(d) {
+    const a = AU(); if (!P?.ch.length) return; haptic();
+    const i = chIdx(gT());
+    if (d < 0) return plGo(i >= 0 && gT() - P.ch[i].T > 3 ? P.ch[i].T : P.ch[Math.max(0, i - 1)]?.T || 0);
+    const n = P.ch[i + 1]; if (!n) return toast('Bu oxirgi bob');
+    if (!chDone(Math.max(0, i))) return ckOpen(Math.max(0, i));
+    plGo(n.T, true);
+  }
+  function plSave() { const a = AU(); if (P && gD()) api('progress', { bookId: P.id, pos: gT(), len: gD() }); }
+  function plShelf() { if (P) { shelfSet(P.id, 'finished'); toast('✅ «O‘qidim» ro‘yxatiga qo‘shildi'); plPanelClose(); } }
+
+  // --- Lock-screen / quloqchin tugmalari ---
+  function mediaSess(r) {
+    if (!('mediaSession' in navigator)) return;
+    mediaMeta();
+    const h = (k, f) => { try { navigator.mediaSession.setActionHandler(k, f); } catch (e) { /* */ } };
+    h('play', () => AU().play()); h('pause', () => AU().pause());
+    h('seekbackward', () => plSkip(-15)); h('seekforward', () => plSkip(30));
+    h('previoustrack', () => plChap(-1)); h('nexttrack', () => plChap(1));
+    h('seekto', e => plGo(e.seekTime));
+  }
+  function mediaMeta() {
+    if (!P || !('mediaSession' in navigator)) return;
+    const i = P.curCh;
+    try { navigator.mediaSession.metadata = new MediaMetadata({ title: i >= 0 ? `${i + 1}. ${P.ch[i].title}` : P.title, artist: P.author || 'Kitobxonlik Akademiyasi', album: P.title, artwork: P.cover ? [{ src: P.cover, sizes: '512x512' }] : [] }); } catch (e) { /* */ }
+  }
+
+  // --- Mini pleyer ---
+  function mpShow(on) {
+    const m = $p('mp'); m.classList.toggle('on', !!on && !!P); document.body.classList.toggle('mp-on', !!on && !!P);
+    if (on && P) { $p('mp-cv').innerHTML = P.cover ? `<img src="${esc(P.cover)}" alt="">` : ''; $p('mp-t').textContent = P.title; $p('mp-s').textContent = P.curCh >= 0 ? `${P.curCh + 1}. ${P.ch[P.curCh].title}` : P.author; }
+  }
+  function minPlayer() { if (!P) return closePlayer(); plPanelClose(); hideOvl('player'); mpShow(true); plSave(); refreshMe(); }
+  function stopAudio() { const a = AU(); flushBeat(); plSave(); a.pause(); clearTimeout(sleepT); clearInterval(sleepIv); sleepT = null; prefs.sleepCh = false; recStop(true); P = null; stopBeat(); }
+  function plBack() { if (K) return ckClose(); if (PN) return plPanelClose(); minPlayer(); }
+  function closePlayer() { stopAudio(); hideOvl('player'); mpShow(false); refreshMe(); }
+  (() => { // Pastga surish — kichraytirish
+    let y0 = null;
+    document.addEventListener('touchstart', e => { y0 = e.target.closest('#pl-main, #player .pl-top') && !e.target.closest('input') && $p('player').classList.contains('on') && !$p('pl-pn').classList.contains('on') && !$p('pl-ck').classList.contains('on') ? e.touches[0].clientY : null; }, { passive: true });
+    document.addEventListener('touchend', e => { if (y0 === null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy > 110 && $p('pl-main').scrollTop <= 0) minPlayer(); }, { passive: true });
+    document.addEventListener('keydown', e => { if ($p('player').classList.contains('on') && e.code === 'Space' && !e.target.closest('input,textarea')) { e.preventDefault(); plToggle(); } });
+  })();
+
+  // --- Uyqu taymeri ---
+  function sleepLeft() { const s = Math.max(0, Math.round((P?.sleepAt - Date.now()) / 1000)); return tfmt(s); }
+  function plSleepSet(m) {
+    clearTimeout(sleepT); clearInterval(sleepIv); sleepT = null; prefs.sleepCh = false; AU().volume = 1;
+    if (m === 'ch') { prefs.sleepCh = true; toast('🌙 Bob oxirida to‘xtaydi'); }
+    else if (m) {
+      P.sleepAt = Date.now() + m * 60000;
+      sleepT = setTimeout(() => { const a = AU(); a.pause(); a.volume = 1; sleepT = null; clearInterval(sleepIv); plChips(); }, m * 60000);
+      sleepIv = setInterval(() => { const left = P ? P.sleepAt - Date.now() : 0; if (left < 10000) AU().volume = Math.max(0.05, left / 10000); const b = $p('pl-sl'); if (b && sleepT) b.textContent = '🌙 ' + sleepLeft(); }, 1000);
+      toast(`🌙 ${m} daqiqadan so‘ng to‘xtaydi`);
+    }
+    haptic(); plChips(); plPanelClose();
+  }
+  function plSpeedSet(v) { const a = AU(); v = Math.round(Math.max(0.5, Math.min(3, v)) * 100) / 100; a.playbackRate = v; prefs.speed = v; savePrefs(); haptic(); plChips(); if (PN === 'sp') plPanelBody(); plUi(); }
+
+  // --- Xatcho'plar ---
+  async function plMarkQuick() { await plMarkAdd(''); }
+  async function plMarkAdd(note) {
+    if (!P) return; const a = AU(); haptic('medium');
+    const r = await api('audio_mark', { bookId: P.id, pos: gT(), note });
+    if (!r.ok) return toast('⚠️ ' + (r.error || 'Saqlanmadi'));
+    P.marks.push(r.mark); P.marks.sort((x, y) => x.pos - y.pos);
+    toast(`🔖 ${tfmt(gT())} saqlandi`); if (PN === 'mk') plPanelBody();
+  }
+  async function plMarkDel(id) { if (!P) return; P.marks = P.marks.filter(m => m.id !== id); plPanelBody(); api('audio_mark', { del: id }); }
+
+  // --- Pastdan chiquvchi panel ---
+  const TABS = { ch: 'Boblar', mk: 'Xatcho‘plar', st: 'Statistika' };
+  function plPanel(k) { if (!P) return; PN = k; haptic(); $p('pl-pn').classList.add('on'); plPanelBody(); }
+  function plPanelClose() { PN = ''; $p('pl-pn')?.classList.remove('on'); }
+  function plPanelBody() {
+    const a = AU(), k = PN; if (!P || !k) return;
+    $p('pl-pn-tb').innerHTML = TABS[k] ? Object.entries(TABS).map(([x, t]) => `<button class="${x === k ? 'on' : ''}" onclick="plPanel('${x}')">${t}</button>`).join('') : '';
+    let h = '';
+    if (k === 'ch') {
+      const cur = chIdx(gT()), g = gateCh();
+      h = P.ch.length ? P.ch.map((c, i) => {
+        const st = P.checks[i]?.status, lock = g >= 0 && i > g;
+        const ic = lock ? '🔒' : !c.check ? '' : st === 'approved' ? '✅' : st === 'pending' ? '⏳' : st === 'auto' ? '✅' : st === 'redo' ? '🔁' : i === g && cur >= i ? '📝' : '';
+        const len = chEnd(i) - c.T;
+        return `<div class="pl-it ${i === cur ? 'cur' : ''} ${lock ? 'lock' : ''}" onclick="${lock ? `toast('🔒 Avval ${g + 1}-bob tekshiruvidan o‘ting')` : `plGo(${c.T},true);plPanelClose()`}">
+          <div class="n">${i === cur && !a.paused ? '<div class="pl-eq" style="position:static;opacity:1;background:none;padding:0;height:14px"><i></i><i></i><i></i></div>' : i + 1}</div>
+          <div class="grow"><b>${esc(c.title)}</b><span>${tfmt(c.T)}${isFinite(len) ? ` · ${hmin(len)}` : ''}${c.check ? ` · 📝 ${[c.q.length ? c.q.length + ' savol' : '', c.w ? 'yozma' : '', c.v ? 'ovoz' : ''].filter(Boolean).join(', ')}` : ''}</span></div>
+          ${c.check && !lock && (i <= g || g < 0) && cur >= i ? `<button class="pl-btn ${DONE_ST.includes(st) ? 'gh' : 'or'}" style="padding:7px 11px;font-size:12px" onclick="event.stopPropagation();ckOpen(${i})">${st === 'approved' || st === 'auto' ? `${P.checks[i]?.score != null ? '⭐ ' + P.checks[i].score : 'Natija'}` : st === 'pending' ? 'Kutilmoqda' : 'Tekshiruv'}</button>` : `<span class="st">${ic}</span>`}
+        </div>`;
+      }).join('') + (P.ch.some(c => c.check) ? '<div class="pl-note">📝 Har bob oxirida qisqa tekshiruv bor: test, yozma javob va ovozli tushuntirish. Topshirmaguningizcha keyingi bob ochilmaydi.</div>' : '')
+        : `<div class="pl-note">${mascot('read', 90)}<br>Ustoz bu kitob uchun hali boblarni belgilamagan.<br>Joyni eslab qolish uchun 🔖 xatcho‘pdan foydalaning.</div>`;
+    } else if (k === 'mk') {
+      h = `<div class="pl-add"><input id="pl-mk-in" maxlength="300" placeholder="Izoh (ixtiyoriy): muhim fikr, iqtibos…"><button class="pl-btn" onclick="plMarkAdd(document.getElementById('pl-mk-in').value)">🔖 ${tfmt(gT())}</button></div>` +
+        (P.marks.length ? P.marks.map(m => { const i = chIdx(m.pos); return `<div class="pl-it" onclick="plGo(${m.pos},true);plPanelClose()"><div class="n">🔖</div><div class="grow"><b>${m.note ? esc(m.note) : tfmt(m.pos)}</b><span>${tfmt(m.pos)}${i >= 0 ? ` · ${i + 1}. ${esc(P.ch[i].title)}` : ''}</span></div><button class="x" onclick="event.stopPropagation();plMarkDel(${m.id})">✕</button></div>`; }).join('')
+          : '<div class="pl-note">Hali xatcho‘p yo‘q. Muhim joyda 🔖 tugmasini bosing — keyin bir bosishda qaytasiz.</div>');
+    } else if (k === 'st') {
+      const rd = state?.reading || {}, f = gD() ? gT() / gD() : 0, nck = P.ch.filter(c => c.check).length, dck = P.ch.filter((c, i) => c.check && chDone(i)).length;
+      const pts = Object.values(P.checks).reduce((s, c) => s + (c.status === 'approved' ? c.score || 0 : 0), 0);
+      h = `<div class="pl-stat">
+        <div><b>${rd.todayMin ?? 0}<small style="font-size:12px;opacity:.6">/${rd.goal ?? 15}</small></b><span>bugun, daqiqa</span></div>
+        <div><b>🔥 ${rd.streak ?? 0}</b><span>kunlik seriya</span></div>
+        <div><b>${Math.round(f * 100)}%</b><span>kitob tinglandi</span></div>
+        <div><b>${gD() ? hmin((gD() - gT()) / (a.playbackRate || 1)) : '—'}</b><span>qoldi (${a.playbackRate}× da)</span></div>
+        ${nck ? `<div><b>${dck}/${nck}</b><span>bob tekshiruvi</span></div><div><b>⭐ ${pts}</b><span>ustoz bahosi (ball)</span></div>` : ''}
+      </div><div class="pl-note">🎧 Tinglangan har daqiqa kunlik maqsad, seriya va ligadagi XP’ga qo‘shiladi.</div>`;
+    } else if (k === 'sp') {
+      const v = a.playbackRate || 1;
+      h = `<div class="ck-h" style="margin-top:4px">Tezlik: ${v}×</div><div class="pl-opts">${SPEEDS.map(s => `<button class="${s === v ? 'on' : ''}" onclick="plSpeedSet(${s})">${s}×</button>`).join('')}<button onclick="plSpeedSet(${v}+0.05)">+0.05</button></div>
+        <input type="range" min="50" max="300" step="5" value="${Math.round(v * 100)}" style="width:100%;accent-color:#fff" oninput="plSpeedSet(this.value/100)">
+        <div class="pl-note">Ovoz balandligi o‘zgarmaydi — faqat tezlik. Tushunib tinglash uchun 1–1.5× tavsiya qilinadi.</div>`;
+    } else if (k === 'sl') {
+      h = `<div class="ck-h" style="margin-top:4px">🌙 Uyqu taymeri</div><div class="pl-opts">${[[0, 'O‘chiq'], [5, '5 daq'], [15, '15 daq'], [30, '30 daq'], [45, '45 daq'], [60, '1 soat'], ['ch', 'Bob oxiri']].map(([m, t]) => `<button class="${(m === 'ch' ? prefs.sleepCh : m === 0 ? !sleepT && !prefs.sleepCh : false) ? 'on' : ''}" onclick="plSleepSet(${m === 'ch' ? "'ch'" : m})" ${m === 'ch' && !P.ch.length ? 'disabled style="opacity:.3"' : ''}>${t}</button>`).join('')}</div>
+        <div class="pl-note">So‘nggi 10 soniyada ovoz sekin pasayadi — uyg‘onib ketmaysiz.</div>`;
+    } else if (k === 'more') {
+      h = `<div class="pl-it" onclick="plShelf()"><div class="n">✅</div><div class="grow"><b>O‘qidim deb belgilash</b></div></div>
+        <div class="pl-it" onclick="closePlayer();go('audio:${P.id}','🎧 Audio')"><div class="n">📥</div><div class="grow"><b>Botga yuklab olish</b><span>Internetsiz tinglash uchun</span></div></div>
+        <div class="pl-it" onclick="plPanelClose();closePlayer();openJr(${P.id})"><div class="n">📓</div><div class="grow"><b>Kitob kundaligi</b><span>Fikr, iqtibos, so‘zlar</span></div></div>
+        <div class="pl-it" onclick="closePlayer()"><div class="n">⏹</div><div class="grow"><b>Tinglashni to‘xtatish</b></div></div>`;
+    }
+    $p('pl-pn-bd').innerHTML = h;
+  }
+
+  // ================= 📝 Bob tekshiruvi: test → yozma → ovoz → ustozga =================
+  let K = null, REC = null;
+  function ckOpen(i, auto) {
+    if (!P || i < 0 || !P.ch[i]?.check) return;
+    const a = AU(); if (!a.paused) a.pause();
+    plPanelClose();
+    const c = P.ch[i], st = P.checks[i] || {};
+    K = { i, c, step: 'intro', ans: [], qi: 0, w: (() => { try { return localStorage.getItem(`ka-ckw-${P.id}-${i}`) || ''; } catch (e) { return ''; } })(), voice: null, vsec: 0, vmime: '', botVoice: !!st.voice && !DONE_ST.includes(st.status), auto };
+    $p('ck-t').textContent = `${i + 1}. ${c.title}`;
+    $p('pl-ck').classList.add('on'); haptic('medium');
+    ckRender();
+  }
+  function ckClose() { recStop(true); $p('pl-ck').classList.remove('on'); K = null; plChips(); if (PN) plPanelBody(); }
+  const ckSteps = () => [K.c.q.length ? 'test' : '', K.c.w ? 'write' : '', K.c.v ? 'voice' : ''].filter(Boolean);
+  function ckBar() { const s = ckSteps(), cur = s.indexOf(K.step); return `<div class="ck-steps">${s.map((x, j) => `<i class="${j < cur || K.step === 'done' ? 'ok' : j === cur ? 'on' : ''}"></i>`).join('')}</div>`; }
+  function ckNext() {
+    const s = ckSteps(), st = P.checks[K.i] || {};
+    let j = K.step === 'intro' ? 0 : s.indexOf(K.step) + 1;
+    if (s[j] === 'test' && st.testPassed) j++;
+    K.step = s[j] || 'send'; K.qi = 0;
+    if (K.step === 'send') return ckSend();
+    ckRender();
+  }
+  function ckRender() {
+    if (!K) return; const c = K.c, st = P.checks[K.i] || {}, bd = $p('ck-bd');
+    if (K.step === 'intro') {
+      if (DONE_ST.includes(st.status)) {
+        bd.innerHTML = `<div class="ck-res" style="margin-top:20px">${mascot(st.status === 'pending' ? 'think' : 'party', 120)}</div>
+          <div class="ck-h" style="text-align:center">${st.status === 'pending' ? '⏳ Ustoz tekshirmoqda' : '✅ Bob tekshiruvi qabul qilingan'}</div>
+          <div class="ck-card">📝 Test: <b>${st.correct}/${st.total}</b>${st.written ? '<br>✍️ Yozma javob: yuborilgan' : ''}${st.voice ? '<br>🎙 Ovozli tushuntirish: yuborilgan' : ''}${st.score != null ? `<br>⭐ Baho: <b>${st.score}/10</b>` : ''}${st.note ? `<br><br>💬 <i>${esc(st.note)}</i>` : ''}</div>
+          <div class="ck-acts"><button class="pl-btn" onclick="ckClose();AU().play()">▶ Tinglashni davom ettirish</button></div>`;
+        return;
+      }
+      bd.innerHTML = `${ckBar()}<div style="text-align:center;margin-top:6px">${mascot(K.auto ? 'party' : 'think', 110)}</div>
+        <div class="ck-h">${K.auto ? '🎉 Bob tugadi!' : '📝 Bob tekshiruvi'}</div>
+        <div class="ck-sub">Keyingi bobga o‘tishdan oldin tushunganingizni tekshiramiz. Bu bilimni mustahkamlaydi.</div>
+        ${st.status === 'redo' ? `<div class="ck-card" style="background:rgba(244,63,94,.15)">🔁 <b>Ustoz qayta topshirishni so‘radi</b>${st.note ? `<br>💬 <i>${esc(st.note)}</i>` : ''}</div>` : ''}
+        <div class="ck-card">${c.q.length ? `📝 <b>Test</b> — ${c.q.length} ta savol${st.testPassed ? ' ✅' : ` (${70}% dan o‘tish)`}<br>` : ''}${c.w ? '✍️ <b>Yozma javob</b> — o‘z fikringiz<br>' : ''}${c.v ? '🎙 <b>Ovozli tushuntirish</b> — o‘z so‘zingiz bilan' : ''}</div>
+        <div class="ck-acts"><button class="pl-btn gh" onclick="ckRelisten()">🔁 Bobni qayta tinglash</button><button class="pl-btn or" onclick="ckNext()">Boshlash →</button></div>`;
+    } else if (K.step === 'test') {
+      const q = c.q[K.qi];
+      bd.innerHTML = `${ckBar()}<div class="ck-sub">Savol ${K.qi + 1} / ${c.q.length}</div><div class="ck-h" style="font-size:18px;line-height:1.4">${esc(q.q)}</div>
+        <div class="ck-o">${q.o.map((o, j) => `<button class="${K.ans[K.qi] === j ? 'on' : ''}" onclick="ckPick(${j})"><em>${'ABCDEF'[j]}</em><span>${esc(o)}</span></button>`).join('')}</div>
+        <div class="ck-acts">${K.qi ? '<button class="pl-btn gh" onclick="K.qi--;ckRender()">←</button>' : ''}<button class="pl-btn or" ${K.ans[K.qi] == null ? 'disabled' : ''} onclick="ckQNext()">${K.qi < c.q.length - 1 ? 'Keyingi →' : 'Tekshirish ✓'}</button></div>`;
+    } else if (K.step === 'write') {
+      bd.innerHTML = `${ckBar()}<div class="ck-h">✍️ Yozma javob</div><div class="ck-card">${esc(c.w)}</div>
+        <textarea class="ck-ta" id="ck-w" placeholder="O‘z so‘zlaringiz bilan yozing…" oninput="ckW(this.value)" onpaste="event.preventDefault();toast('✍️ O‘zingiz yozing — nusxa qo‘yish o‘chirilgan')" ondrop="event.preventDefault()">${esc(K.w)}</textarea>
+        <div class="ck-cnt" id="ck-cnt"></div>
+        <div class="ck-acts"><button class="pl-btn or" id="ck-wn" onclick="ckNext()">Davom →</button></div>`;
+      ckW(K.w);
+    } else if (K.step === 'voice') {
+      const has = K.voice || K.botVoice;
+      bd.innerHTML = `${ckBar()}<div class="ck-h">🎙 Ovozli tushuntirish</div><div class="ck-card">${esc(c.v)}</div>
+        <div class="ck-sub">20 soniyadan 5 daqiqagacha. Kitobga qaramasdan, o‘z so‘zingiz bilan gapiring.</div>
+        <div class="ck-rec"><div class="ck-t" id="ck-rt">${K.voice ? tfmt(K.vsec) : '0:00'}</div>
+          <button class="ck-mic ${REC ? 'rec' : ''}" id="ck-mic" onclick="recToggle()">${REC ? '⏹' : '🎙'}</button>
+          <div class="ck-sub" id="ck-rs">${REC ? 'Yozilmoqda… tugatish uchun bosing' : K.voice ? '✅ Yozib olindi — tinglab ko‘ring yoki qayta yozing' : K.botVoice ? '✅ Ovoz botdan qabul qilingan' : 'Boshlash uchun bosing'}</div>
+          ${K.voice ? `<audio controls src="${K.vurl}" style="width:100%"></audio>` : ''}</div>
+        <button class="pl-btn gh" style="align-self:center;font-size:12px" onclick="ckVoiceBot()">✈️ Mikrofon ishlamayaptimi? Botga ovozli xabar yuboring</button>
+        <div class="ck-acts"><button class="pl-btn or" ${has && !REC ? '' : 'disabled'} onclick="ckNext()">Yuborish ✓</button></div>`;
+    } else if (K.step === 'fail') {
+      bd.innerHTML = `${ckBar()}<div class="ck-res">${mascot('sad', 110)}<div class="big">${K.res.correct}/${K.res.total}</div><div class="ck-sub">To‘g‘ri javoblar ${K.res.pct}% — o‘tish uchun ${K.res.need}% kerak</div></div>
+        <div class="ck-card">❗ Xato savollar: ${K.res.wrong.map(j => j + 1).join(', ')}-savol. Bobni yana bir bor tinglab, qayta urinib ko‘ring — shunda yaxshi eslab qolasiz.</div>
+        <div class="ck-acts"><button class="pl-btn gh" onclick="ckRelisten()">🔁 Qayta tinglash</button><button class="pl-btn or" onclick="K.step='test';K.qi=0;K.ans=[];ckRender()">Qayta urinish</button></div>`;
+    } else if (K.step === 'busy') {
+      bd.innerHTML = `<div class="ck-res" style="margin-top:40px">${mascot('write', 110)}<div class="ck-sub">⏳ Yuborilmoqda…</div></div>`;
+    } else if (K.step === 'done') {
+      const review = !!(c.w || c.v), nx = P.ch[K.i + 1];
+      bd.innerHTML = `${ckBar()}<div class="ck-res" style="margin-top:10px">${mascot('party', 130)}</div>
+        <div class="ck-h" style="text-align:center">${review ? 'Ustozga yuborildi! 🎓' : 'Ajoyib, o‘tdingiz! 🎉'}</div>
+        <div class="ck-sub" style="text-align:center">${review ? 'Ustoz baholagach botga xabar keladi va ball qo‘shiladi.' : ''}${nx ? ` <b>${K.i + 2}-bob</b> ochildi.` : ' Kitob tugadi — endi kitob testini topshiring!'}</div>
+        <div class="ck-acts"><button class="pl-btn" onclick="ckGoOn()">${nx ? `▶ ${K.i + 2}. ${esc(nx.title)}` : '✅ Yopish'}</button></div>`;
+    }
+  }
+  function ckPick(j) { K.ans[K.qi] = j; haptic(); ckRender(); }
+  async function ckQNext() {
+    if (K.qi < K.c.q.length - 1) { K.qi++; return ckRender(); }
+    K.step = 'busy'; ckRender();
+    const r = await api('chapter_test', { bookId: P.id, ch: K.i, answers: K.ans });
+    if (!K) return;
+    if (!r.ok) { toast('⚠️ ' + (r.error || 'Xatolik')); K.step = 'test'; return ckRender(); }
+    P.checks[K.i] = { ...(P.checks[K.i] || {}), testPassed: r.passed || !!P.checks[K.i]?.testPassed, correct: r.correct, total: r.total };
+    if (!r.passed) { K.res = r; K.step = 'fail'; haptic('heavy'); return ckRender(); }
+    toast(`✅ Test: ${r.correct}/${r.total}`); K.step = 'test'; ckNext();
+  }
+  function ckW(v) {
+    K.w = v; try { localStorage.setItem(`ka-ckw-${P.id}-${K.i}`, v); } catch (e) { /* */ }
+    const n = v.trim().length, ok = n >= 40, el = $p('ck-cnt');
+    if (el) { el.textContent = ok ? `✓ ${n} belgi` : `${n} / 40 belgi`; el.className = 'ck-cnt' + (ok ? ' ok' : ''); }
+    const b = $p('ck-wn'); if (b) b.disabled = !ok;
+  }
+  function ckRelisten() { const c = K.c; ckClose(); plGo(c.T, true); }
+  function ckGoOn() { const nx = P.ch[K.i + 1]; ckClose(); plChips(); if (nx) plGo(nx.T, true); }
+  async function ckSend() {
+    K.step = 'busy'; ckRender();
+    let voice = '';
+    if (K.voice) voice = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => res(''); fr.readAsDataURL(K.voice); });
+    const r = await api('chapter_submit', { bookId: P.id, ch: K.i, written: K.w, voice, voiceSec: K.vsec, voiceMime: K.vmime });
+    if (!K) return;
+    if (!r.ok) { toast('⚠️ ' + (r.error || 'Yuborilmadi')); K.step = K.c.v ? 'voice' : K.c.w ? 'write' : 'intro'; return ckRender(); }
+    P.checks[K.i] = { ...(P.checks[K.i] || {}), status: r.status, written: !!K.c.w, voice: !!K.c.v, score: null, note: null };
+    try { localStorage.removeItem(`ka-ckw-${P.id}-${K.i}`); } catch (e) { /* */ }
+    K.step = 'done'; ckRender(); KAMotion.confetti(70); try { tgApp?.HapticFeedback?.notificationOccurred('success'); } catch (e) { /* */ }
+    plTicks();
+  }
+  async function ckVoiceBot() {
+    const r = await api('chapter_voice_bot', { bookId: P.id, ch: K.i });
+    if (!r.ok) return toast('⚠️ ' + (r.error || 'Xatolik'));
+    toast('✈️ Botga yo‘riqnoma yuborildi — ovozli xabar yuboring');
+    K.botVoice = true; ckRender();
+    try { tgApp?.openTelegramLink?.('https://t.me/Kitobchaxonbot'); } catch (e) { /* */ }
+  }
+  // 🎙 Ilova ichida ovoz yozish
+  async function recToggle() {
+    if (REC) return recStop();
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('Bu qurilmada yozib bo‘lmaydi — botga ovozli xabar yuboring');
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch (e) { return toast('🎙 Mikrofonga ruxsat berilmadi — botga ovozli xabar yuboring'); }
+    const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'].find(m => MediaRecorder.isTypeSupported?.(m)) || '';
+    const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined), parts = [];
+    REC = { mr, stream, t0: Date.now(), iv: 0 };
+    mr.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    mr.onstop = () => {
+      stream.getTracks().forEach(t => t.stop());
+      const rec = REC; REC = null; clearInterval(rec?.iv);
+      if (!K || rec?.cancel) return;
+      const sec = Math.round((Date.now() - rec.t0) / 1000);
+      if (sec < 20) { toast('⏱ Juda qisqa — kamida 20 soniya gapiring'); return ckRender(); }
+      K.voice = new Blob(parts, { type: mr.mimeType || mime || 'audio/webm' }); K.vmime = K.voice.type; K.vsec = sec;
+      if (K.vurl) URL.revokeObjectURL(K.vurl); K.vurl = URL.createObjectURL(K.voice);
+      ckRender();
+    };
+    mr.start(1000); haptic('heavy'); ckRender();
+    REC.iv = setInterval(() => { if (!REC) return; const s = Math.round((Date.now() - REC.t0) / 1000); const el = $p('ck-rt'); if (el) el.textContent = tfmt(s); if (s >= 300) recStop(); }, 250);
+  }
+  function recStop(cancel) { if (!REC) return; REC.cancel = !!cancel; try { REC.mr.stop(); } catch (e) { REC.stream?.getTracks().forEach(t => t.stop()); REC = null; } }
 
   // ================= ⏱ Vaqt hisobi (kunlik maqsad va seriya uchun) =================
   function activeSec() {
@@ -790,7 +1297,7 @@
   function flushBeat() {
     const sec = activeSec(); const id = R?.id || P?.id; if (!id || !sec) return;
     const a = document.getElementById('pl-audio');
-    api('progress', { bookId: id, sec, ...(R ? { page: R.page, pages: R.pages } : {}), ...(P && a.duration ? { pos: a.currentTime, len: a.duration } : {}) }).then(r => { if (r?.ok && state?.reading) { const was = state.reading.todayMin < state.reading.goal; state.reading.todayMin = r.todayMin; if (was && r.todayMin >= r.goal) { toast(`🔥 Bugungi maqsad bajarildi! (${r.goal} daqiqa)`); try { tgApp?.HapticFeedback?.notificationOccurred('success'); } catch (e) { /* */ } } } });
+    api('progress', { bookId: id, sec, ...(R ? { page: R.page, pages: R.pages } : {}), ...(P && gD() ? { pos: gT(), len: gD() } : {}) }).then(r => { if (r?.ok && state?.reading) { const was = state.reading.todayMin < state.reading.goal; state.reading.todayMin = r.todayMin; if (was && r.todayMin >= r.goal) { toast(`🔥 Bugungi maqsad bajarildi! (${r.goal} daqiqa)`); try { tgApp?.HapticFeedback?.notificationOccurred('success'); } catch (e) { /* */ } } } });
   }
   function startBeat() { stopBeat(); beat = setInterval(flushBeat, 30000); }
   function stopBeat() { clearInterval(beat); beat = null; }
@@ -1329,7 +1836,7 @@
   }
   function closeQuiz() { if (Q) { clearInterval(Q.timer); Q.done = true; } hideOvl('quiz'); Q = null; if (tab === 'home') { const el = document.getElementById('mix-slot'); if (el) el.innerHTML = mixCard(); } }
 
-  function backAny() { if (document.getElementById('sess').classList.contains('on')) return closeSess(); if (document.getElementById('jr').classList.contains('on')) return closeJr(); if (document.getElementById('jrl').classList.contains('on')) return hideOvl('jrl'); if (document.getElementById('quiz').classList.contains('on')) return closeQuiz(); if (document.getElementById('player').classList.contains('on')) return closePlayer(); if (document.getElementById('reader').classList.contains('on')) return closeReader(); if (document.getElementById('sheet').classList.contains('on')) return closeSheet(); if (tab === 'org' && !chat) { tab = 'home'; render(); return; } closeChat(); }
+  function backAny() { if (document.getElementById('sess').classList.contains('on')) return closeSess(); if (document.getElementById('jr').classList.contains('on')) return closeJr(); if (document.getElementById('jrl').classList.contains('on')) return hideOvl('jrl'); if (document.getElementById('quiz').classList.contains('on')) return closeQuiz(); if (document.getElementById('player').classList.contains('on')) return plBack(); if (document.getElementById('reader').classList.contains('on')) return closeReader(); if (document.getElementById('sheet').classList.contains('on')) return closeSheet(); if (tab === 'org' && !chat) { tab = 'home'; render(); return; } closeChat(); }
 
   // Bosh sahifa bloklari
   function streakCard() {

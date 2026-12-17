@@ -8,6 +8,7 @@ import {
   Membership, money, send, sha256Hex, sleep, SUPABASE_URL, tg, webhookSecret
 } from '../_shared/common.ts';
 import { gradeReview, publishContest, sendCertificate } from '../_shared/academy.ts';
+import { gradeChapter } from '../_shared/chapters.ts';
 import { simAnnounce, simCloseRound, simCreate, simFinalize, simGrade, simGradeQA, simOpenRound, simStart } from '../_shared/sim.ts';
 import { orgMonthlyReports } from '../_shared/corp.ts';
 import { deliverDm } from '../_shared/chat.ts';
@@ -19,7 +20,7 @@ import { battleDeadlines, battleFinish, fcFinish, fcStart, loanReminders, pledge
 const ROLES: Record<string, string[]> = {
   setup: ['admin'], status: ['admin'], tour_start: ['admin', 'moderator'], tour_announce: ['admin', 'moderator'], battle_close: ['admin', 'moderator'],
   fc_start: ['admin', 'moderator'], fc_finish: ['admin', 'moderator'], fc_announce: ['admin', 'moderator'], fc_pay: ['admin', 'kassir'], loan_remind: ['admin', 'moderator', 'kassir'], res_status: ['admin', 'moderator', 'kassir'], reader_create: ['admin', 'moderator', 'kassir'], fc_fund: ['admin', 'moderator', 'kassir'], admins: ['admin'], admin_code_rotate: ['admin'], admin_remove: ['admin'], broadcast: ['admin'], resend_cert: ['admin', 'moderator'],
-  media: ['admin', 'moderator', 'kassir'], grade_review: ['admin', 'moderator'], contest_publish: ['admin', 'moderator'],
+  media: ['admin', 'moderator', 'kassir'], grade_review: ['admin', 'moderator'], grade_chapter: ['admin', 'moderator'], chapter_voice: ['admin', 'moderator'], contest_publish: ['admin', 'moderator'],
   payment_decide: ['admin', 'kassir'], chat_dm: ['admin', 'moderator'],
   video_announce: ['admin', 'moderator'], sim_create: ['admin', 'moderator'], sim_announce: ['admin', 'moderator'], sim_start: ['admin', 'moderator'], sim_open: ['admin', 'moderator'],
   sim_close: ['admin', 'moderator'], sim_grade: ['admin', 'moderator'], sim_grade_qa: ['admin', 'moderator'], sim_finalize: ['admin', 'moderator'], payment_add: ['admin', 'kassir'], meeting_notify: ['admin', 'moderator']
@@ -376,6 +377,19 @@ Deno.serve(async req => {
         await admin.from('ka_members').update({ card_no: card }).eq('id', m.id);
         return json({ ok: true, id: m.id, card_no: card });
       }
+      // 🎧📝 Bob tekshiruvi: baho va ovozni tinglash
+      case 'grade_chapter': {
+        const dec = body.decision === 'redo' ? 'redo' : 'approved';
+        return json(await gradeChapter(staff.id, Number(body.id), dec, Number(body.score), String(body.note || '')));
+      }
+      case 'chapter_voice': {
+        const { data: r } = await admin.from('ka_chapter_checks').select('voice_path,voice_file_id').eq('id', Number(body.id)).maybeSingle();
+        if (r?.voice_path) {
+          const { data: sig } = await admin.storage.from('ka-books').createSignedUrl(r.voice_path, 3600);
+          return json({ ok: !!sig?.signedUrl, url: sig?.signedUrl });
+        }
+        return json({ ok: !!r?.voice_file_id, fileId: r?.voice_file_id || null });
+      }
       case 'media': {
         // Faqat bazada mavjud fayllar (taqriz ovozi yoki to'lov cheki) — bot tokeni brauzerga chiqmaydi
         const fileId = String(body.fileId || '');
@@ -393,6 +407,7 @@ Deno.serve(async req => {
           ]);
           rv = fe || pl;
         }
+        if (!rv && !pay) rv = (await admin.from('ka_chapter_checks').select('id').eq('voice_file_id', fileId).limit(1).maybeSingle()).data;
         if (!rv && !pay) {
           // Ovozli savol-javob: qatnashchi javobi yoki admin yozgan savol ovozi
           const [{ data: a1 }, { data: a2 }] = await Promise.all([

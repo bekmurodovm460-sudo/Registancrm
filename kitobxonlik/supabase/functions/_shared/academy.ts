@@ -1,6 +1,7 @@
 // Bot va CRM (ka-admin) uchun umumiy mantiq: sertifikat berish, tanlov natijalari, fayl yuborish
 import { admin, esc, fmtDay, getSetting, send, sendPhotoBytes, sleep, tg, DEFAULT_RULES, Rules } from './common.ts';
 import { certPng } from './cert.ts';
+import { listParts } from './audioparts.ts';
 
 export const CONTEST_BONUS: Record<number, number> = { 1: 30, 2: 20, 3: 10 };
 
@@ -158,6 +159,20 @@ export type BookFileKind = 'pdf' | 'audio' | 'guide' | 'qa' | 'testpdf' | 'trail
 export const BOOK_FILE_LABEL: Record<BookFileKind, string> = { pdf: '📄 PDF', audio: '🎧 Audio', guide: '📘 Qo‘llanma', qa: '❓ Savol-javob', testpdf: '📝 Test (PDF)', trailer: '🎬 Treyler' };
 /** Kitob faylini yuborish */
 export async function sendBookFile(chatId: number, book: any, kind: BookFileKind) {
+  if (kind === 'audio') {
+    // 🎧 Ko'p qismli audio kitob — har qism alohida, tartib bilan
+    const parts = await listParts(book.id);
+    if (parts.length > 1) {
+      let ok = 0;
+      for (const p of parts) {
+        const cap = `🎧 <b>${esc(book.title)}</b> — ${p.idx}/${parts.length}${p.title ? `\n${esc(p.title)}` : ''}`;
+        const r = await sendStored(chatId, { fileId: p.file_id, path: p.path, caption: cap, bucket: 'ka-books', type: 'audio' });
+        if (r.newFileId) await admin.from('ka_audio_parts').update({ file_id: r.newFileId }).eq('id', p.id);
+        if (r.ok) ok++;
+      }
+      return ok > 0;
+    }
+  }
   const sub: Record<string, string> = { guide: 'Qo‘llanma', qa: 'Savol-javoblar', testpdf: 'Test savollari (bosma variant)', trailer: 'Kitob treyleri' };
   const icon = kind === 'audio' ? '🎧' : kind === 'guide' ? '📘' : kind === 'qa' ? '❓' : kind === 'testpdf' ? '📝' : kind === 'trailer' ? '🎬' : '📄';
   const caption = `${icon} <b>${esc(book.title)}</b>${book.author ? ` — ${esc(book.author)}` : ''}${sub[kind] ? `\n${sub[kind]}` : ''}`;

@@ -153,6 +153,7 @@ const NAV = [
   { id: 'corporate', icon: '🏢', label: 'Korporativ mutolaa', roles: ['admin', 'moderator'] },
   { id: 'tests', icon: '📝', label: 'Kitob testlari', roles: ['admin', 'moderator'] },
   { id: 'reviews', icon: '🎙', label: 'Audio taqrizlar', roles: ['admin', 'moderator'], badge: 'reviews_new' },
+  { id: 'chapters', icon: '🎧', label: 'Bob tekshiruvlari', roles: ['admin', 'moderator'], badge: 'chk_new' },
   { id: 'groups', icon: '👥', label: 'Guruhlar va chat', roles: ['admin', 'moderator'] },
   { id: 'contests', icon: '🏆', label: 'Tanlovlar', roles: ['admin', 'moderator'] },
   { id: 'sim', icon: '🏁', label: 'Sinov tanlovi', roles: ['admin', 'moderator'] },
@@ -192,7 +193,9 @@ window.toggleNav = () => {
 };
 async function refreshBadges() {
   const { data } = await sb.rpc('ka_dashboard');
-  if (data) { badges = { ...data, tab_chats: badges.tab_chats }; buildNav(); }
+  let chk = 0;
+  if (is('admin', 'moderator')) chk = (await sb.from('ka_chapter_checks').select('id', { count: 'exact', head: true }).eq('status', 'pending')).count || 0;
+  if (data) { badges = { ...data, chk_new: chk, tab_chats: badges.tab_chats }; buildNav(); }
   return data;
 }
 window.go = v => {
@@ -278,7 +281,7 @@ VIEWS.dashboard = async () => {
 // 👤 A'zolar
 // =========================================================
 let mSearch = '';
-const F = { m: 'all', rv: 'Yangi', pay: 'Kutilmoqda' };
+const F = { m: 'all', rv: 'Yangi', pay: 'Kutilmoqda', ck: 'pending' };
 window.setFilter = (k, v) => { F[k] = v; render(); };
 window.render = () => render();
 window.toast = toast;
@@ -476,7 +479,8 @@ window.editBook = id => {
     </div>
     <div class="mt-3 space-y-2 p-3 rounded-xl bg-gold-50">
       ${fileRow('pdf', '📄 PDF', 'application/pdf')}
-      ${fileRow('audio', '🎧 Audio', 'audio/*')}
+      ${fileRow('audio', '🎧 Audio', 'audio/*').replace('id="bf-audio"', 'id="bf-audio" multiple')}
+      <div id="b-parts" class="text-xs pl-36 -mt-1"></div>
       ${fileRow('guide', '📘 Qo‘llanma PDF', 'application/pdf')}
       ${fileRow('qa', '❓ Savol-javob PDF', 'application/pdf')}
       ${fileRow('testpdf', '📝 Test PDF', 'application/pdf')}
@@ -485,6 +489,13 @@ window.editBook = id => {
       <div class="flex items-center gap-2 text-sm"><span class="w-36 font-bold">🖼 Muqova</span><span class="flex-1 text-xs text-slate-400">${b.cover_url ? 'bor' : 'yo‘q'}</span><input type="file" id="bf-cover" accept="image/*" class="text-xs w-48"></div>
       <p class="text-[11px] text-slate-500">🎬 Treyler — qisqa video (5 daqiqagacha). Saytdan 50 MB gacha. Kattaroq fayl (masalan uzun audio) — botga ulangan holda <b>/yukla</b> buyrug‘i bilan Telegram’ning o‘ziga yuklang.</p>
     </div>
+    <details class="mt-3 p-3 rounded-xl bg-violet-50" ${(b.audio_chapters || []).length ? 'open' : ''}>
+      <summary class="font-bold text-sm cursor-pointer">🎧 Audio boblari va bob oxiridagi tekshiruv <span class="text-xs font-normal text-slate-500">(${(b.audio_chapters || []).length} bob)</span></summary>
+      <textarea id="b-chap" rows="12" class="inp font-mono text-xs mt-2" placeholder="0:00 | Kirish&#10;&#10;12:30 | 1-bob. Otabek Marg‘ilonda&#10;? Otabek qaysi shaharga keldi? | *Marg‘ilon | Buxoro | Xiva | Qo‘qon&#10;? Otabekning otasi kim? | *Yusufbek hoji | Homid | Mirzakarim&#10;✍ Otabekning qarori haqida fikringizni yozing&#10;🎙 Bobni o‘z so‘zingiz bilan 1–2 daqiqada aytib bering">${esc(chapToText(b.audio_chapters))}</textarea>
+      <p class="text-[11px] text-slate-500 mt-1 leading-relaxed"><b>Qoidalar:</b> har bob <code>vaqt | nomi</code> qatori bilan boshlanadi (masalan <code>1:05:20 | 5-bob</code>).
+        Audio bir nechta fayl (qism) bo‘lsa: <code>2-qism | nomi</code> yoki <code>2-qism 5:30 | nomi</code>. Ostida: <code>? savol | *to‘g‘ri | variant | variant</code> — test (to‘g‘risi * bilan), <code>✍ topshiriq</code> — yozma javob, <code>🎙 topshiriq</code> — ovozli tushuntirish.
+        Savoli yo‘q bob tekshiruvsiz o‘tadi. Tekshiruv topshirilmaguncha keyingi bob qulflanadi; test 70% dan o‘tadi, yozma va ovozni siz baholaysiz (🎧 Bob tekshiruvlari).</p>
+    </details>
     <div class="flex gap-4 mt-3 text-sm">
       <label class="flex items-center gap-2"><input type="checkbox" id="b-premium" ${b.premium ? 'checked' : ''}> 🔒 Faqat pullik a’zolar</label>
       <label class="flex items-center gap-2"><input type="checkbox" id="b-active" ${b.active ? 'checked' : ''}> Botda ko‘rinadi</label>
@@ -494,7 +505,55 @@ window.editBook = id => {
       ${id && is('admin') ? `<button class="btn btn-red" onclick="deleteBook(${id})">🗑 O‘chirish</button>` : ''}
       <span id="b-progress" class="text-xs text-slate-500 self-center"></span>
     </div>`);
+  if (id) loadParts(id);
 };
+// 🎧 Ko'p qismli audio: ro'yxat, o'chirish
+async function loadParts(bookId) {
+  const el = $('b-parts'); if (!el) return;
+  const { data: parts } = await sb.from('ka_audio_parts').select('id,idx,title,duration,file_id,path').eq('book_id', bookId).order('idx');
+  S.parts = parts || [];
+  if (!S.parts.length) { el.innerHTML = '<span class="text-slate-400">Bir nechta fayl tanlasangiz (1-bob, 2-bob…) — bitta kitobning qismlari bo‘ladi.</span>'; return; }
+  const tot = S.parts.reduce((a, p) => a + (p.duration || 0), 0);
+  el.innerHTML = `<div class="font-bold text-slate-600 mb-1">📚 ${S.parts.length} ta qism${tot ? ` · ${fmtDur(tot)}` : ''} <span class="font-normal text-slate-400">— yangi fayl tanlasangiz oxiriga qo‘shiladi</span></div>` +
+    S.parts.map(p => `<div class="flex items-center gap-2 py-0.5"><span class="w-6 text-right text-slate-400">${p.idx}.</span><span class="flex-1 truncate">${esc(p.title || '—')}</span><span class="text-slate-400">${p.duration ? fmtDur(p.duration) : ''} ${p.path ? '☁️' : '✈️'}</span><button class="text-rose-500" onclick="delPart(${bookId},${p.id})">🗑</button></div>`).join('');
+  const ta = $('b-chap');
+  if (ta && !ta.value.trim() && S.parts.length > 1) ta.placeholder = S.parts.map((p, i) => `${i + 1}-qism | ${p.title || `${p.idx}-qism`}\n? Savol | *to‘g‘ri | variant\n✍ Yozma topshiriq\n🎙 Ovozli topshiriq`).slice(0, 3).join('\n\n');
+}
+window.delPart = async (bookId, partId) => {
+  if (!confirm('Bu qism o‘chirilsinmi?')) return;
+  await sb.from('ka_audio_parts').delete().eq('id', partId);
+  const { data: first } = await sb.from('ka_audio_parts').select('file_id,path').eq('book_id', bookId).order('idx').limit(1).maybeSingle();
+  await sb.from('ka_books').update({ audio_file_id: first?.file_id || null, audio_path: first?.path || null }).eq('id', bookId);
+  toast('Qism o‘chirildi'); loadParts(bookId);
+};
+// 🎧 Audio boblari: matn ⇄ JSON
+const secFmt = t => { t = Math.max(0, Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+function chapToText(chs) {
+  return (chs || []).map(c => [`${c.p ? `${c.p + 1}-qism${c.t ? ' ' + secFmt(c.t) : ''}` : secFmt(c.t)} | ${c.title}`,
+    ...(c.q || []).map(q => `? ${q.q} | ${q.o.map((o, i) => (i === q.a ? '*' : '') + o).join(' | ')}`),
+    ...(c.w ? [`✍ ${c.w}`] : []), ...(c.v ? [`🎙 ${c.v}`] : [])].join('\n')).join('\n\n');
+}
+function parseChapters(txt) {
+  const list = []; let cur = null, n = 0;
+  for (const raw of String(txt || '').split('\n')) {
+    n++; const l = raw.trim(); if (!l) continue;
+    // «12:30 | nomi», «1:05:20 | nomi», «3-qism | nomi», «3-qism 4:10 | nomi»
+    const tm = /^(?:(\d{1,3})\s*-?\s*qism\s*)?(?:((\d{1,2}):)?(\d{1,3}):(\d{2}))?(?:\s*[|—–]\s*|\s+-\s+)(.+)$/i.exec(l);
+    if (tm && (tm[1] || tm[5])) { cur = { p: tm[1] ? Number(tm[1]) - 1 : 0, t: tm[5] ? Number(tm[3] || 0) * 3600 + Number(tm[4]) * 60 + Number(tm[5]) : 0, title: tm[6].trim(), q: [], w: '', v: '' }; list.push(cur); continue; }
+    if (!cur) return { error: `${n}-qator: avval bob vaqtini yozing (masalan «0:00 | Kirish»)` };
+    if (/^\?/.test(l)) {
+      const parts = l.slice(1).split('|').map(x => x.trim()).filter(Boolean);
+      const q = parts.shift(), opts = parts.map(o => o.replace(/^\*/, '').trim()), a = parts.findIndex(o => o.startsWith('*'));
+      if (!q || opts.length < 2) return { error: `${n}-qator: savol va kamida 2 ta variant kerak` };
+      if (a < 0 || parts.filter(o => o.startsWith('*')).length > 1) return { error: `${n}-qator: bitta to‘g‘ri javobni * bilan belgilang` };
+      cur.q.push({ q, o: opts.slice(0, 6), a });
+    } else if (/^(✍️?|W:)/i.test(l)) cur.w = l.replace(/^(✍️?|W:)\s*/i, '');
+    else if (/^(🎙️?|V:)/i.test(l)) cur.v = l.replace(/^(🎙️?|V:)\s*/i, '');
+    else return { error: `${n}-qator tushunarsiz: «${l.slice(0, 40)}» — ? savol, ✍ yozma yoki 🎙 ovoz bilan boshlang` };
+  }
+  list.sort((a, b) => a.p - b.p || a.t - b.t);
+  return { list };
+}
 async function upload(bucket, file, prefix) {
   const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
   const path = `${prefix}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
@@ -513,12 +572,27 @@ window.saveBook = async id => {
     isbn: v('b-isbn') || null, udk: v('b-udk') || null, bbk: v('b-bbk') || null, shelf: v('b-shelf') || null, publisher: v('b-pub') || null,
     pub_year: Number(v('b-year')) || null, copies: Math.max(0, Number(v('b-copies')) || 0)
   };
+  const chp = parseChapters($('b-chap').value);
+  if (chp.error) return toast(chp.error, false);
+  row.audio_chapters = chp.list;
   if (row.trailer_url && !/^https?:\/\//i.test(row.trailer_url)) return toast('Treyler havolasi https:// bilan boshlansin', false);
   $('b-save').disabled = true;
+  let newParts = null;
   try {
+    const audios = [...$('bf-audio').files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const hasParts = id && (S.parts || []).length > 0;
+    if (audios.length > 1 || (audios.length && hasParts)) {
+      // 🎧 Bir nechta fayl — kitob qismlari
+      for (const f of audios) if (f.size > 50 * 1024 * 1024) throw new Error(`${f.name}: 50 MB dan katta — botda yuboring`);
+      newParts = [];
+      for (const [i, f] of audios.entries()) {
+        $('b-progress').textContent = `⏳ ${i + 1}/${audios.length}: ${f.name}`;
+        newParts.push({ path: await upload('ka-books', f, 'audio'), duration: await videoDuration(f), size: f.size, title: f.name.replace(/\.[a-z0-9]+$/i, '').replace(/_/g, ' ').slice(0, 150) });
+      }
+    }
     for (const kind of ['pdf', 'audio', 'guide', 'qa', 'testpdf', 'trailer']) {
       const f = $(`bf-${kind}`).files[0];
-      if (!f) continue;
+      if (!f || (kind === 'audio' && newParts)) continue;
       if (f.size > 50 * 1024 * 1024) throw new Error(`${kind}: 50 MB dan katta — botda /yukla dan foydalaning`);
       if (kind === 'trailer') { const d = await videoDuration(f); if (d && d > 300) throw new Error(`Treyler ${fmtDur(d)} — 5 daqiqadan oshmasin`); }
       $('b-progress').textContent = `⏳ ${f.name} yuklanmoqda…`;
@@ -532,8 +606,21 @@ window.saveBook = async id => {
       row.cover_url = sb.storage.from('ka-covers').getPublicUrl(p).data.publicUrl;
     }
   } catch (e) { $('b-save').disabled = false; $('b-progress').textContent = ''; return toast(e.message || String(e), false); }
-  const { error } = id ? await sb.from('ka_books').update(row).eq('id', id) : await sb.from('ka_books').insert(row);
-  if (chk(error, 'Kitob saqlandi')) { closeModal(); render(); } else $('b-save').disabled = false;
+  const { data: saved, error } = id ? await sb.from('ka_books').update(row).eq('id', id).select('id').single() : await sb.from('ka_books').insert(row).select('id').single();
+  if (!error && newParts?.length) {
+    const bid = saved.id;
+    let { data: ex } = await sb.from('ka_audio_parts').select('idx').eq('book_id', bid).order('idx');
+    ex = ex || [];
+    // Eski yagona audio bo'lsa — 1-qism bo'lib qoladi
+    const b0 = S.cache.books.find(x => x.id === bid);
+    if (!ex.length && (b0?.audio_path || b0?.audio_file_id)) { await sb.from('ka_audio_parts').insert({ book_id: bid, idx: 1, file_id: b0.audio_file_id, path: b0.audio_path }); ex = [{ idx: 1 }]; }
+    let n = ex.length ? ex[ex.length - 1].idx : 0;
+    const { error: pe } = await sb.from('ka_audio_parts').insert(newParts.map(p => ({ book_id: bid, idx: ++n, ...p })));
+    if (pe) { $('b-save').disabled = false; return toast('Qismlar saqlanmadi: ' + pe.message, false); }
+    const { data: first } = await sb.from('ka_audio_parts').select('file_id,path').eq('book_id', bid).order('idx').limit(1).maybeSingle();
+    await sb.from('ka_books').update({ audio_file_id: first?.file_id || null, audio_path: first?.path || null }).eq('id', bid);
+  }
+  if (chk(error, newParts?.length ? `Kitob saqlandi · ${newParts.length} ta audio qism qo‘shildi` : 'Kitob saqlandi')) { closeModal(); render(); } else $('b-save').disabled = false;
 };
 window.deleteBook = async id => { if (!confirm('Kitob, uning testlari va natijalardagi bog‘lanish o‘chiriladi. Davom etasizmi?')) return; const { error } = await sb.from('ka_books').delete().eq('id', id); if (chk(error, 'O‘chirildi')) { closeModal(); render(); } };
 
@@ -769,6 +856,61 @@ VIEWS.reviews = async () => {
         </div>` : ''}
       </div>`).join('') || '<div class="card text-slate-400 text-center py-10">🎉 Kutilayotgan taqriz yo‘q</div>'}
     </div>`;
+};
+// =========================================================
+// 🎧 Bob tekshiruvlari (audio kitob: test + yozma + ovoz)
+// =========================================================
+VIEWS.chapters = async () => {
+  let q = sb.from('ka_chapter_checks').select('*, member:ka_members(full_name,city), book:ka_books(title,audio_chapters)').order('submitted_at', { ascending: F.ck === 'pending', nullsFirst: false }).limit(100);
+  if (F.ck !== 'all') q = q.eq('status', F.ck); else q = q.neq('status', 'draft');
+  const { data: rows } = await q;
+  const ST = { pending: '⏳ Kutilmoqda', redo: '🔁 Qayta so‘ralgan', approved: '✅ Qabul qilingan', auto: '🤖 Faqat test', all: 'Hammasi' };
+  $('view').innerHTML = page('Bob tekshiruvlari', 'Audio kitobning har bobi oxirida kitobxon test yechadi, yozma javob va ovozli tushuntirish yuboradi. Qabul qilinsa — keyingi bob ochiq qoladi va bahoga teng ball qo‘shiladi; «Qayta» — bob yana qulflanadi.', `
+    <select class="inp w-48" onchange="setFilter('ck', this.value)">${Object.entries(ST).map(([v, l]) => `<option value="${v}" ${v === F.ck ? 'selected' : ''}>${l}</option>`).join('')}</select>`) + `
+    <div class="space-y-3">
+    ${(rows || []).map(r => {
+      const c = (r.book?.audio_chapters || [])[r.ch] || {};
+      return `<div class="card">
+        <div class="flex items-start gap-4 flex-wrap">
+          <div class="flex-1 min-w-[240px]">
+            <div class="font-black">${esc(r.member?.full_name)} <span class="text-xs font-normal text-slate-400">${esc(r.member?.city || '')}</span></div>
+            <div class="text-sm">🎧 ${esc(r.book?.title)} — <b>${r.ch + 1}. ${esc(r.ch_title || c.title || '')}</b></div>
+            <div class="text-xs text-slate-400">${r.submitted_at ? fmt(r.submitted_at) : ''} · #${r.id} · ${ST[r.status] || r.status}</div>
+            <div class="text-sm mt-1">📝 Test: <b>${r.test_correct}/${r.test_total}</b>${r.test_tries > 1 ? ` <span class="text-xs text-slate-400">(${r.test_tries}-urinishda)</span>` : ''}${r.score != null ? ` · ⭐ Baho: <b>${r.score}/10</b>` : ''}${r.teacher_note ? ` — <i>${esc(r.teacher_note)}</i>` : ''}</div>
+          </div>
+          ${r.voice_path || r.voice_file_id ? `<div class="w-full sm:w-auto"><button class="btn btn-soft btn-sm" id="ckp-${r.id}" onclick="playChk(${r.id})">▶️ Ovoz (${r.voice_sec || '?'} s)</button><div id="cka-${r.id}"></div></div>` : ''}
+        </div>
+        ${c.v ? `<div class="text-xs text-slate-500 mt-2">🎙 Topshiriq: ${esc(c.v)}</div>` : ''}
+        ${r.written ? `<div class="mt-2 p-3 rounded-xl bg-slate-50 text-sm"><div class="text-xs font-bold text-slate-500 mb-1">✍️ ${esc(c.w || 'Yozma javob')}</div><div class="whitespace-pre-wrap">${esc(r.written)}</div></div>` : ''}
+        ${r.status === 'pending' ? `
+        <div class="mt-3 flex items-end gap-2 flex-wrap">
+          <div><div class="text-xs font-bold text-slate-500 mb-1">Baho</div><div class="flex gap-1" id="sc-c${r.id}">${[...Array(11).keys()].map(n => `<button onclick="pickScore('c${r.id}',${n})" data-n="${n}" class="w-8 h-8 rounded-lg text-sm font-black ${n >= 6 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">${n}</button>`).join('')}</div></div>
+          <input id="ckn-${r.id}" class="inp flex-1 min-w-[200px]" placeholder="Izoh (kitobxonga yuboriladi)">
+          <button class="btn btn-gold" onclick="gradeChk(${r.id})">✅ Qabul qilish</button>
+          <button class="btn btn-soft" onclick="gradeChk(${r.id}, true)">🔁 Qayta topshirsin</button>
+        </div>` : ''}
+      </div>`;
+    }).join('') || '<div class="card text-slate-400 text-center py-10">🎉 Kutilayotgan bob tekshiruvi yo‘q</div>'}
+    </div>`;
+};
+window.playChk = async id => {
+  $(`ckp-${id}`).textContent = '⏳';
+  try {
+    const r = await fn('chapter_voice', { id });
+    if (!r.ok) throw new Error(r.error || 'Ovoz topilmadi');
+    const url = r.url || await mediaUrl(r.fileId);
+    $(`cka-${id}`).innerHTML = `<audio controls autoplay src="${url}" class="mt-2 w-72 max-w-full"></audio>`;
+    $(`ckp-${id}`).remove();
+  } catch (e) { $(`ckp-${id}`).textContent = '⚠️ Qayta urinish'; toast(e.message, false); }
+};
+window.gradeChk = async (id, redo = false) => {
+  const k = 'c' + id;
+  if (!redo && picked[k] === undefined) return toast('Avval bahoni tanlang (0–10)', false);
+  if (redo && !$(`ckn-${id}`).value.trim()) return toast('Nimani tuzatish kerakligini izohda yozing', false);
+  const r = await fn('grade_chapter', { id, decision: redo ? 'redo' : 'approved', score: picked[k] ?? 0, note: $(`ckn-${id}`).value });
+  if (!r.ok) return toast(r.error, false);
+  toast(redo ? 'Qayta topshirish so‘raldi — bob qulflandi' : 'Qabul qilindi, kitobxonga xabar yuborildi');
+  refreshBadges(); render();
 };
 const picked = {};
 window.pickScore = (id, n) => {
