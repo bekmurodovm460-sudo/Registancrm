@@ -8,7 +8,7 @@ import { readingSummary, tashDay } from '../_shared/reading.ts';
 import { orgJoin, orgLeave, orgPremium, orgSummary } from '../_shared/corp.ts';
 import { mixAnswer, mixEvent, mixFinish, mixList, mixStart } from '../_shared/mixtest.ts';
 import { hwMy, hwSubmit } from '../_shared/homework.ts';
-import { listParts } from '../_shared/audioparts.ts';
+import { fillDurations, listParts } from '../_shared/audioparts.ts';
 import { chapterSubmit, chapterTest, chapterVoiceViaBot, chaptersOf, myChecks, publicChapters } from '../_shared/chapters.ts';
 import { freezeEarn, journalGet, journals, journalSave, leagueView, noteAdd, noteEdit, sessionEnd, sessionStart, sessionStats } from '../_shared/hub.ts';
 
@@ -185,6 +185,7 @@ Deno.serve(async req => {
         ]);
         let chs = chaptersOf(b.audio_chapters);
         if (parts.length > 1) {
+          if (parts.some(p => !p.duration && p.file_id)) await fillDurations(parts, await botToken());
           // 🎧 Ko'p qismli kitob: har qism — alohida fayl; ustoz boblarni belgilamagan bo'lsa, har qism bitta bob
           meta.parts = await Promise.all(parts.map(async (p, i) => ({
             i, id: p.id, title: p.title || `${p.idx}-qism`, dur: p.duration || null,

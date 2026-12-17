@@ -13,7 +13,7 @@ import {
 import { orgJoin, orgPremium } from '../_shared/corp.ts';
 import { hwMy, hwSubmit } from '../_shared/homework.ts';
 import { chapterVoiceFromBot } from '../_shared/chapters.ts';
-import { addPart, durFmt, listParts, parsePart, syncFirst } from '../_shared/audioparts.ts';
+import { addPart, durFmt, fillDurations, listParts, parsePart, syncFirst } from '../_shared/audioparts.ts';
 import { dmIncoming, isDmReply } from '../_shared/chat.ts';
 import { attemptQs, drawAttempt, isBankTest, mistakes, scoreAttempt, seenKeys, testSize } from '../_shared/quiz.ts';
 import { BOOK_FILE_LABEL, BookFileKind, sendBookFile, sendCertificate, sendStored } from '../_shared/academy.ts';
@@ -1471,6 +1471,7 @@ Bu <b>qaysi kitobning</b> qismi?`, { reply_markup: { inline_keyboard: rows } });
 async function adminAddPart(chatId: number, bookId: number, pa: PendingAudio, created = false) {
   const r = await addPart(bookId, { idx: pa.n, title: pa.title, fileId: pa.fileId, duration: pa.dur, size: pa.size });
   if (!r.ok) return void send(chatId, `⚠️ Saqlanmadi: ${esc(r.error || '')}`);
+  if (r.unknown) { await fillDurations(await listParts(bookId), await botToken()); const all = await listParts(bookId); r.total = all.reduce((x, p) => x + (p.duration || 0), 0); r.unknown = all.some(p => !p.duration); }
   // Keyingi fayllar ham shu kitobga — 3 soat davomida (raqamsiz yoki boshqa nomli bo'lsa ham)
   await setSession(chatId, null, { partsBook: bookId, at: Date.now() });
   const { data: b } = await admin.from('ka_books').select('title,author').eq('id', bookId).maybeSingle();
