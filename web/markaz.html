@@ -177,6 +177,25 @@
   .wait { text-align: center; color: var(--muted); font-size: 13px; padding: 26px 12px; line-height: 1.5; }
   .wait .big { font-size: 34px; display: block; margin-bottom: 6px; animation: pulse 1.4s infinite; }
   @keyframes pulse { 50% { transform: scale(1.15); opacity: .6; } }
+  .slot { margin: 14px 2px 6px; font-size: 13px; font-weight: 800; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .slot::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .les { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; gap: 11px; align-items: stretch; background: var(--card); border-radius: 14px; padding: 11px 12px; box-shadow: var(--shadow); margin-bottom: 8px; }
+  .les .cl { border-radius: 4px; background: var(--line); }
+  .les.own .cl { background: var(--accent); }
+  .les .nm { font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
+  .les .mt { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.4; overflow-wrap: anywhere; }
+  .les .tm { text-align: right; font-size: 12px; color: var(--muted); font-weight: 700; white-space: nowrap; }
+  .les .tm b { display: block; font-size: 14px; color: var(--ink); }
+  .fld { margin-top: 14px; }
+  .fld > label { display: block; font-size: 12.5px; font-weight: 800; color: var(--muted); margin-bottom: 7px; }
+  .fld .chips { flex-wrap: wrap; overflow: visible; margin-bottom: 8px; }
+  .inp { width: 100%; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 12px; padding: 12px; font: 500 15px Inter, sans-serif; -webkit-appearance: none; }
+  .inp:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .stg { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .stg button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 12px; padding: 11px 8px; font: 700 13px Inter, sans-serif; cursor: pointer; }
+  .stg button.on { border-color: transparent; color: #fff; }
+  .stg button.on[data-s="new"] { background: #2A6BD9; } .stg button.on[data-s="start"] { background: #16A34A; } .stg button.on[data-s="mid"] { background: #D97706; } .stg button.on[data-s="end"] { background: #DC2626; }
+  .bar2 { position: sticky; bottom: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 30%); }
   .hintc { font-size: 12px; color: var(--muted); margin: 0 2px 10px; line-height: 1.45; }
   @media (prefers-reduced-motion: reduce) { *, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } .burst { display: none; } }
 </style>
@@ -200,7 +219,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const som = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 const haptic = (k = 'sel') => { try { const h = tgw?.HapticFeedback; if (!h) return; if (k === 'sel') h.selectionChanged(); else if (k === 'ok' || k === 'error') h.notificationOccurred(k === 'ok' ? 'success' : 'error'); else h.impactOccurred(k); } catch {} };
 const toast = (t, ms = 2600) => { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms); };
-const S = { home: null, tasks: null, ttask: {}, busy: false, find: { q: '', list: null }, stu: {}, debt: { scope: 'active', data: {}, show: 60, f: '' }, dteach: null, dt: {}, risk: null, my: { which: 'm', data: {}, tab: 'a' }, stats: null, nst: { which: 'm', data: {}, tab: 'a', mgr: '', show: 60 } };
+const S = { home: null, tasks: null, ttask: {}, busy: false, find: { q: '', list: null }, stu: {}, debt: { scope: 'active', data: {}, show: 60, f: '' }, dteach: null, dt: {}, risk: null, my: { which: 'm', data: {}, tab: 'a' }, stats: null, sch: { data: null, day: 0, mine: true, br: '', q: '' }, dj: null, djg: {}, nst: { which: 'm', data: {}, tab: 'a', mgr: '', show: 60 } };
 const sm = n => som(Math.abs(Number(n) || 0)) + ' so‘m';
 const smk = n => `${som(Math.abs(Number(n) || 0))}<small>so‘m</small>`;
 const mlnk = n => { const v = Math.abs(Number(n) || 0); return v >= 1e6 ? `${(Math.round(v / 1e5) / 10).toString().replace('.', ',')}<small>mln so‘m</small>` : smk(v); };
@@ -234,7 +253,7 @@ function heroHome(d) {
 }
 
 // ---------- Router: #home · #tasks · #ttask/<id> ----------
-const routes = { home: viewHome, tasks: viewTasks, ttask: viewTTask, find: viewFind, st: viewStudent, debt: viewDebt, dteach: viewDTeach, dt: viewDT, mydebt: () => viewDT('me'), risk: viewRisk, my: viewMy, stats: viewStats, new: viewNew };
+const routes = { home: viewHome, tasks: viewTasks, ttask: viewTTask, find: viewFind, st: viewStudent, debt: viewDebt, dteach: viewDTeach, dt: viewDT, mydebt: () => viewDT('me'), risk: viewRisk, my: viewMy, stats: viewStats, new: viewNew, jadval: viewSched, dj: viewDj };
 // Birinchi ochilishda hash'da Telegram ma'lumoti bo'ladi (#tgWebAppData=…) — bu bosh sahifa
 const cur = () => { const [n, a] = location.hash.replace(/^#/, '').split('/'); return routes[n] ? [n, a] : ['home', '']; };
 function route() {
@@ -247,7 +266,7 @@ function route() {
 const go = h => { haptic(); if (location.hash === h) route(); else location.hash = h; };
 try { tgw?.BackButton?.onClick(() => { if ($('sheet').classList.contains('on')) return closeSheet(); history.length > 1 ? history.back() : (location.hash = ''); }); } catch {}
 window.addEventListener('hashchange', route);
-$('refresh').onclick = () => { haptic(); Object.assign(S, { home: null, tasks: null, ttask: {}, stu: {}, dteach: null, dt: {}, risk: null, stats: null }); S.debt.data = {}; S.my.data = {}; S.nst.data = {}; if (S.find.q) S.find.list = null; route(); };
+$('refresh').onclick = () => { haptic(); Object.assign(S, { home: null, tasks: null, ttask: {}, stu: {}, dteach: null, dt: {}, risk: null, stats: null }); S.debt.data = {}; S.my.data = {}; S.nst.data = {}; S.sch.data = null; S.dj = null; S.djg = {}; if (S.find.q) S.find.list = null; route(); };
 const spin = on => $('refresh').classList.toggle('spin', on);
 
 function fail(e) {
@@ -286,7 +305,7 @@ $('view').addEventListener('click', e => {
   const t = e.target.closest('.tile'); if (t) return openTile(t.dataset.c, t.dataset.n === '1');
 });
 // Ilovada ishlaydigan bo'limlar
-const NATIVE = { dmy: () => go('#tasks'), myvazifa: () => go('#tasks'), qidir: () => go('#find'), qarz: () => go('#debt'), xavf: () => go('#risk'), myqarz: () => go('#mydebt'), natijam: () => go('#my'), stat: () => go('#stats'), yangi: () => go('#new'), davomat: () => { haptic(); location.href = 'davomat.html?from=markaz'; }, kassa: () => { haptic(); location.href = 'davomat.html?from=markaz#kassa'; } };
+const NATIVE = { dmy: () => go('#tasks'), myvazifa: () => go('#tasks'), qidir: () => go('#find'), qarz: () => go('#debt'), xavf: () => go('#risk'), myqarz: () => go('#mydebt'), natijam: () => go('#my'), stat: () => go('#stats'), yangi: () => go('#new'), jadval: () => go('#jadval'), djadval: () => go('#dj'), davomat: () => { haptic(); location.href = 'davomat.html?from=markaz'; }, kassa: () => { haptic(); location.href = 'davomat.html?from=markaz#kassa'; } };
 async function openTile(code, native) {
   if (native && NATIVE[code]) return NATIVE[code]();
   if (S.busy) return;
@@ -698,6 +717,106 @@ $('view').addEventListener('click', e => {
   const gd = e.target.closest('[data-gd]'); if (gd) { S.debt.scope = gd.dataset.gd; S.debt.show = 60; return go('#debt'); }
 });
 function N_reset() { S.nst.show = 60; }
+
+// ---------- 🗓 Dars jadvali ----------
+const WD = { 1: 'Ya', 2: 'Du', 3: 'Se', 4: 'Ch', 5: 'Pa', 6: 'Ju', 7: 'Sh' };
+async function viewSched() {
+  hero('🗓 Dars jadvali', 'Edutizim guruhlari · har soatda yangilanadi');
+  if (S.sch.data) drawSched(); else $('view').innerHTML = '<div class="sk" style="height:46px"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div>';
+  spin(true);
+  try { const d = await api('schedule'); const first = !S.sch.data; S.sch.data = d; if (first) { S.sch.day = d.today === 1 ? 2 : d.today; S.sch.mine = d.teacher && d.linked; } if (cur()[0] === 'jadval') drawSched(); }
+  catch (e) { if (!S.sch.data) fail(e); else toast('⚠️ ' + e.message); }
+  finally { spin(false); }
+}
+function drawSched() {
+  const d = S.sch.data, Z = S.sch;
+  hero('🗓 Dars jadvali', Z.mine ? 'Mening darslarim' : 'Butun markaz', d.stamp ? ['📌 ' + d.stamp] : []);
+  const brs = [...new Set(d.lessons.map(l => l.branch).filter(Boolean))].sort();
+  const q = Z.q.trim().toLowerCase();
+  const L = d.lessons.filter(l => l.days.includes(Z.day) && (!Z.mine || l.own) && (Z.mine || !Z.br || l.branch === Z.br) && (!q || `${l.name} ${l.teacher} ${l.room} ${l.course}`.toLowerCase().includes(q)))
+    .sort((a, b) => a.start.localeCompare(b.start) || a.room.localeCompare(b.room, undefined, { numeric: true }));
+  const slots = new Map(); L.forEach(l => { const k = l.start || '—'; if (!slots.has(k)) slots.set(k, []); slots.get(k).push(l); });
+  const cnt = dd => d.lessons.filter(l => l.days.includes(dd) && (!Z.mine || l.own) && (Z.mine || !Z.br || l.branch === Z.br)).length;
+  $('view').innerHTML = `${d.teacher && d.linked ? `<div class="seg" data-sch="mine"><button data-v="1" class="${Z.mine ? 'on' : ''}">👩‍🏫 Mening darslarim</button><button data-v="0" class="${!Z.mine ? 'on' : ''}">🏫 Butun markaz</button></div>` : ''}
+    <div class="chips" data-sch="day">${[2, 3, 4, 5, 6, 7, 1].map(n => `<button data-v="${n}" class="${Z.day === n ? 'on' : ''}">${WD[n]}${n === d.today ? ' • bugun' : ''} · ${cnt(n)}</button>`).join('')}</div>
+    ${!Z.mine && brs.length > 1 ? `<div class="chips" data-sch="br"><button data-v="" class="${!Z.br ? 'on' : ''}">Hammasi</button>${brs.map(b => `<button data-v="${esc(b)}" class="${Z.br === b ? 'on' : ''}">🏫 ${esc(b)}</button>`).join('')}</div>` : ''}
+    ${Z.mine ? '' : `<div class="search"><input id="sq" type="search" autocomplete="off" placeholder="Guruh, ustoz yoki xona" value="${esc(Z.q)}"></div>`}
+    ${L.length ? [...slots.entries()].map(([k, ls]) => `<div class="slot">🕒 ${esc(k)} · ${ls.length} ta</div>${ls.map(l => `<div class="les ${l.own ? 'own' : ''}"><span class="cl"></span><div><div class="nm">${esc(l.name)}</div><div class="mt">🚪 ${esc(l.room)}${Z.mine ? '' : ` · 👩‍🏫 ${esc(l.teacher || '—')}`} · 👥 ${l.students}${l.sub ? ` · ${esc(l.sub)}` : ''}${!Z.mine && brs.length > 1 && !Z.br ? ` · 🏫 ${esc(l.branch)}` : ''}</div></div><div class="tm"><b>${esc(l.start)}</b>${esc(l.end)}</div></div>`).join('')}`).join('')
+      : `<div class="card"><div class="empty"><span class="big">🌤</span>${Z.day === 1 ? 'Yakshanba — dam olish kuni.' : q ? 'Topilmadi.' : 'Bu kuni dars yo‘q.'}</div></div>`}
+    <div class="acts" style="margin-top:14px"><button class="btn ghost" data-open="jadval">📄 PDF jadval (botga) ↗</button>${d.teacher ? '<button class="btn pri" data-go2="#dj">✍️ Jadvalni to‘ldirish</button>' : ''}</div>`;
+  const inp = $('sq');
+  if (inp) inp.oninput = () => { clearTimeout(S.sqT); S.sqT = setTimeout(() => { Z.q = inp.value; const pos = inp.selectionStart; drawSched(); const n = $('sq'); n.focus(); try { n.setSelectionRange(pos, pos); } catch {} }, 250); };
+}
+
+// ---------- ✍️ Jadvalni to'ldirish ----------
+async function viewDj(gid) {
+  if (gid) return viewDjG(gid);
+  hero('✍️ Jadvalni to‘ldirish', 'Har guruh: daraja → bosqich → qayergacha → mavzu');
+  if (S.dj) drawDj(S.dj); else $('view').innerHTML = '<div class="sk" style="height:130px"></div><div class="sk"></div><div class="sk"></div>';
+  spin(true);
+  try { const d = await api('djList'); S.dj = d; if (cur()[0] === 'dj' && !cur()[1]) drawDj(d); }
+  catch (e) { if (!S.dj) fail(e); else toast('⚠️ ' + e.message); }
+  finally { spin(false); }
+}
+function drawDj(d) {
+  const done = d.list.filter(x => x.filled).length, pct = d.list.length ? Math.round(100 * done / d.list.length) : 0;
+  hero('✍️ Jadvalni to‘ldirish', d.branch, [`✅ ${done}/${d.list.length}`]);
+  $('view').innerHTML = d.list.length ? `<div class="card sum">${ring(pct, 'to‘ldirildi')}<div><h2>${done} / ${d.list.length} guruh</h2><p>${done === d.list.length ? '🎉 Hammasi to‘ldirilgan! Mavzu o‘zgarsa yangilab turing.' : `⚪ Qoldi: <b>${d.list.length - done}</b> ta. Vaqt va xona Edutizim’dan o‘zi olinadi.`}</p></div></div>
+    ${d.list.map((x, i) => `<button class="card task ${x.filled ? 'done' : 'open'}" data-djg="${esc(x.id)}" style="display:grid;width:100%;text-align:left;border:0;color:inherit;cursor:pointer;animation-delay:${Math.min(i * .04, .5)}s"><span class="st">${x.filled ? '✅' : '✍️'}</span><div>
+      <div class="tt">${x.manual ? '📝 ' : ''}${esc(x.name)}</div><div class="sub">${esc(x.day)} ${esc(x.start)}–${esc(x.end)} · 🚪 ${esc(x.room)} · 👥 ${x.students}</div>
+      ${x.filled ? `<div class="rep" style="font-style:normal">${esc(x.summary)}${x.updated ? `<br><small style="color:var(--muted)">🕒 ${esc(x.updated)}</small>` : ''}</div>` : '<div class="sub" style="color:var(--warn);font-weight:700;margin-top:6px">⚪ to‘ldirilmagan</div>'}</div></button>`).join('')}
+    <div class="acts" style="margin-top:6px"><button class="btn ghost" data-open="djadval">➕ Edutizim’da yo‘q guruh (botda) ↗</button></div>`
+    : `<div class="card"><div class="empty"><span class="big">🗂</span>${esc(d.branch)}da aktiv guruhingiz yo‘q.<br><small>Edutizim’da yo‘q guruh (masalan SAT) bo‘lsa — botda qo‘shing.</small></div><div class="acts" style="justify-content:center"><button class="btn pri" data-open="djadval">➕ Botda qo‘shish ↗</button></div></div>`;
+  animBars();
+}
+async function viewDjG(gid) {
+  hero('✍️ Guruh', 'Daraja, bosqich, qayergacha va mavzu');
+  const c = S.djg[gid];
+  if (c) drawDjG(c); else $('view').innerHTML = '<div class="sk" style="height:90px"></div><div class="sk" style="height:300px"></div>';
+  spin(true);
+  try { const d = await api('djGet', { gid }); S.djg[gid] = { ...d, f: { level: d.level, stage: d.stage, unit: d.unit, unitKind: d.unitKind, topic: d.topic } }; if (cur()[0] === 'dj' && cur()[1] === gid) drawDjG(S.djg[gid]); }
+  catch (e) { if (!c) fail(e); else toast('⚠️ ' + e.message); }
+  finally { spin(false); }
+}
+function drawDjG(d) {
+  const g = d.g, f = d.f;
+  hero('✍️ ' + g.name, `${g.day} ${g.start}–${g.end} · 🚪 ${g.room}`, [`👥 ${g.students}`, ...(d.type ? ['🏷 ' + d.type] : [])]);
+  const lvOn = d.opts.includes(f.level);
+  $('view').innerHTML = `<div class="card">
+    ${d.updated ? `<p class="hintc" style="margin:0 0 4px">🕒 Oxirgi yangilanish: ${esc(d.updated)}</p>` : ''}
+    <div class="fld"><label>🎚 Daraja${d.type ? ` <span style="font-weight:600">(guruh turi: ${esc(d.type)})</span>` : ''}</label>
+      <div class="chips" id="lvc">${d.opts.map(o => `<button data-lv="${esc(o)}" class="${f.level === o ? 'on' : ''}">${esc(o)}</button>`).join('')}</div>
+      <input class="inp" id="lvi" maxlength="40" placeholder="Yoki yozing: masalan A2, 2-kitob" value="${lvOn ? '' : esc(f.level)}"></div>
+    <div class="fld"><label>🚦 Bosqich</label><div class="stg">${Object.entries(d.stages).map(([k, v]) => `<button data-s="${k}" class="${f.stage === k ? 'on' : ''}">${{ new: '🔵', start: '🟢', mid: '🟡', end: '🔴' }[k] || ''} ${esc(v)}</button>`).join('')}</div></div>
+    <div class="fld"><label>📖 ${esc((d.kindQ[f.unitKind] || 'qayergacha').replace(/^./, c => c.toUpperCase()))} keldingiz?</label>
+      <div class="chips" id="ukc">${Object.entries(d.kinds).map(([k, v]) => `<button data-uk="${k}" class="${f.unitKind === k ? 'on' : ''}">${esc(v)}</button>`).join('')}</div>
+      <input class="inp" id="uni" maxlength="40" inputmode="text" placeholder="${f.unitKind === 'unit' ? 'Masalan: 9' : 'Masalan: 12 yoki 2-kitob, 5-dars'}" value="${esc(f.unit)}"></div>
+    <div class="fld"><label>📝 Hozirgi mavzu nomi</label><input class="inp" id="tpi" maxlength="120" placeholder="Masalan: ${esc(d.topicEx)}" value="${esc(f.topic)}"></div>
+  </div>
+  <div class="bar2"><button class="go" id="djSave">💾 Saqlash</button></div>`;
+  const sync = () => { f.level = $('lvi').value.trim() || document.querySelector('#lvc button.on')?.dataset.lv || ''; f.unit = $('uni').value; f.topic = $('tpi').value; };
+  $('lvc').onclick = e => { const b = e.target.closest('button'); if (!b) return; haptic(); const on = b.classList.contains('on'); document.querySelectorAll('#lvc button').forEach(x => x.classList.remove('on')); if (!on) { b.classList.add('on'); $('lvi').value = ''; } };
+  $('lvi').oninput = () => { if ($('lvi').value.trim()) document.querySelectorAll('#lvc button').forEach(x => x.classList.remove('on')); };
+  document.querySelector('.stg').onclick = e => { const b = e.target.closest('button'); if (!b) return; haptic(); const on = b.classList.contains('on'); document.querySelectorAll('.stg button').forEach(x => x.classList.remove('on')); if (!on) b.classList.add('on'); f.stage = on ? '' : b.dataset.s; };
+  $('ukc').onclick = e => { const b = e.target.closest('button'); if (!b) return; haptic(); sync(); f.unitKind = b.dataset.uk; drawDjG(d); };
+  $('djSave').onclick = async () => {
+    sync();
+    if (!f.stage && !f.unit.trim() && !f.topic.trim()) { haptic('error'); return toast('Kamida bosqich, qayergacha yoki mavzuni kiriting.'); }
+    const btn = $('djSave'); btn.disabled = true; btn.textContent = 'Saqlanmoqda…';
+    try {
+      const r = await api('djSet', { gid: g.id, level: f.level, stage: f.stage, unit: f.unit, unitKind: f.unitKind, topic: f.topic });
+      haptic('ok'); burst(); toast('✅ Saqlandi: ' + r.summary, 3200);
+      delete S.djg[g.id]; S.dj = null;
+      setTimeout(() => go('#dj'), 700);
+    } catch (e) { haptic('error'); toast('⚠️ ' + e.message); btn.disabled = false; btn.textContent = '💾 Saqlash'; }
+  };
+}
+$('view').addEventListener('click', e => {
+  const sc = e.target.closest('[data-sch] button'); if (sc) { haptic(); const k = sc.parentElement.dataset.sch, v = sc.dataset.v; if (k === 'mine') S.sch.mine = v === '1'; else if (k === 'day') S.sch.day = Number(v); else S.sch.br = v; return drawSched(); }
+  const dg = e.target.closest('[data-djg]'); if (dg) return go('#dj/' + dg.dataset.djg);
+  const g2 = e.target.closest('[data-go2]'); if (g2) return go(g2.dataset.go2);
+  const op = e.target.closest('[data-open]'); if (op) return openTile(op.dataset.open, false);
+});
 
 // ---------- Oyna va bezaklar ----------
 function openSheet(html) { $('sheet').innerHTML = html; $('sheet').classList.add('on'); $('sheetBg').classList.add('on'); try { tgw?.BackButton?.show(); } catch {} }
