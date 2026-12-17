@@ -272,6 +272,7 @@ Deno.serve(async req => {
       if (sec) qb = sec.includes(':') ? qb.contains('sections', [sec]) : qb.overlaps('sections', [sec, ...(CATALOG.find(c => c.key === sec)?.subs || []).map(([k]) => `${sec}:${k}`)]);
       if (q) qb = qb.or(`title.ilike.%${q}%,author.ilike.%${q}%`);
       if (body.idsList) qb = qb.in('id', body.idsList.length ? body.idsList : [0]);
+      if (body.audio) qb = qb.or('audio_path.not.is.null,audio_file_id.not.is.null');
       const [{ data: books }, { data: done }, { data: tests }] = await Promise.all([
         qb.order('sort').order('id', { ascending: false }).limit(60),
         admin.from('ka_completions').select('book_id').eq('member_id', member.id).eq('kind', 'book'),

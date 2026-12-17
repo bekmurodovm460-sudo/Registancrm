@@ -558,7 +558,7 @@
   async function loadBooks(key) {
     if (!books[key]) {
       const col = key.startsWith('col:') ? (state.collections || []).find(c => 'col:' + c.id === key) : null;
-      const r = await api('books', col ? { ids: col.book_ids } : key.startsWith('q:') ? { q: key.slice(2) } : { sec: key });
+      const r = await api('books', col ? { ids: col.book_ids } : key === 'audio' ? { audio: true } : key.startsWith('q:') ? { q: key.slice(2) } : { sec: key });
       books[key] = r.ok ? (col ? col.book_ids.map(i => r.books.find(b => b.id === i)).filter(Boolean) : r.books) : [];
     }
     return books[key];
@@ -673,14 +673,14 @@
       const segB = `<div style="height:12px"></div><div class="seg"><button class="${sec !== 'shelf' ? 'on' : ''}" onclick="sec='';render()">📚 Katalog</button><button class="${sec === 'shelf' ? 'on' : ''}" onclick="sec='shelf';render()">🔖 Javonim</button></div>`;
       if (sec === 'shelf') { main.innerHTML = segB + shelfView(); return; }
       const colm = sec.startsWith('col:') ? (state.collections || []).find(c => 'col:' + c.id === sec) : null;
-      main.innerHTML = `${segB}${!sec ? mascotSay('read', 'Qaysi kitobni o‘qiymiz?', 'O‘qing → test → 🎙 taqriz → 🎓 sertifikat. Har kitob — yangi dunyo!', 80) : ''}${colm ? `<div class="col" style="width:auto;margin-bottom:12px;background:linear-gradient(135deg, ${esc(colm.color || '#7c3aed')}, #1e1b4b)"><b style="font-size:18px">${esc(colm.emoji || '📚')} ${esc(colm.title)}</b><span>${esc(colm.description || '')}</span><div class="e">${esc(colm.emoji || '📚')}</div></div>` : ''}
+      main.innerHTML = `${segB}${sec === 'audio' ? mascotSay('read', 'Quloq bilan o‘qiymiz! 🎧', 'Yo‘lda, uyda, sportda — bob-bob tinglang, har bob oxirida qisqa tekshiruv.', 80) : ''}${!sec ? mascotSay('read', 'Qaysi kitobni o‘qiymiz?', 'O‘qing → test → 🎙 taqriz → 🎓 sertifikat. Har kitob — yangi dunyo!', 80) : ''}${colm ? `<div class="col" style="width:auto;margin-bottom:12px;background:linear-gradient(135deg, ${esc(colm.color || '#7c3aed')}, #1e1b4b)"><b style="font-size:18px">${esc(colm.emoji || '📚')} ${esc(colm.title)}</b><span>${esc(colm.description || '')}</span><div class="e">${esc(colm.emoji || '📚')}</div></div>` : ''}
         <form class="search" onsubmit="event.preventDefault();const v=document.getElementById('bq').value.trim();if(v){sec='q:'+v;render()}"><input id="bq" placeholder="🔎 Kitob yoki muallif…" value="${sec.startsWith('q:') ? esc(sec.slice(2)) : ''}"></form>
-        <div class="chips"><button class="chip ${!sec ? 'on' : ''}" onclick="sec='';render()">✨ Hammasi</button>${cat.map(c => `<button class="chip ${cur?.key === c.key ? 'on' : ''}" onclick="sec='${c.key}';render()">${c.icon} ${esc(c.name)}</button>`).join('')}</div>
+        <div class="chips"><button class="chip ${!sec ? 'on' : ''}" onclick="sec='';render()">✨ Hammasi</button><button class="chip ${sec === 'audio' ? 'on' : ''}" onclick="sec='audio';render()">🎧 Audio kitoblar</button>${cat.map(c => `<button class="chip ${cur?.key === c.key ? 'on' : ''}" onclick="sec='${c.key}';render()">${c.icon} ${esc(c.name)}</button>`).join('')}</div>
         ${cur?.subs ? `<div class="chips">${cur.subs.map(([k, l]) => `<button class="chip ${sec === cur.key + ':' + k ? 'on' : ''}" onclick="sec='${cur.key}:${k}';render()">${esc(l)}</button>`).join('')}</div>` : ''}
         <div class="books" id="grid">${'<div class="shimmer" style="aspect-ratio:2/3"></div>'.repeat(6)}</div>`;
       const list = await loadBooks(sec);
       const grid = document.getElementById('grid');
-      if (grid) grid.innerHTML = list.map(bookCard).join('') || `<div style="grid-column:1/-1">${mascotEmpty('sleep', 'Bu bo‘limga hali kitob qo‘shilmagan.<br>Tez orada!')}</div>`;
+      if (grid) grid.innerHTML = list.map(bookCard).join('') || `<div style="grid-column:1/-1">${mascotEmpty('sleep', sec === 'audio' ? 'Hali audio kitob qo‘shilmagan.<br>Tez orada!' : 'Bu bo‘limga hali kitob qo‘shilmagan.<br>Tez orada!')}</div>`;
     } else if (tab === 'top') {
       if (topPeriod === 'league') return leagueTab(main);
       main.innerHTML = `<div style="height:14px"></div><div class="seg">${[['league', '🏅 Liga'], ['week', 'Hafta'], ['month', 'Oy'], ['all', 'Umumiy']].map(([k, l]) => `<button class="${topPeriod === k ? 'on' : ''}" onclick="topPeriod='${k}';render()">${l}</button>`).join('')}</div>${mascotSay('trophy', 'Kim eng ko‘p o‘qiydi?', 'Kitob va testlar uchun ball to‘plang — podiumga chiqing! 🏆', 80)}<div id="lbx"><div class="shimmer" style="height:200px"></div></div>`;
