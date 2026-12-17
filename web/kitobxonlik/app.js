@@ -1946,6 +1946,29 @@ VIEWS.settings = async () => {
         <div class="text-xs">Webhook manzili: <code id="jaas-hook" class="break-all bg-slate-100 px-1 rounded">…</code></div>
         <button class="btn btn-gold" onclick="saveJaas()">💾 Saqlash va tekshirish</button>
       </div>
+      <div class="card space-y-3 xl:col-span-2" id="r2-card">
+        <h3 class="font-black">☁️ Katta audio fayllar (20 MB dan katta) — Cloudflare R2</h3>
+        <p class="text-xs text-slate-600">Telegram bot 20 MB dan katta faylni ilovaga bera olmaydi. Ulansa, botga yuklangan audio qismlar <b>bir marta</b> Cloudflare R2 omboriga ko‘chiriladi va Mini App pleyeri u yerdan ijro etadi. R2: 10 GB bepul, kitobxonlar trafigi tekin.</p>
+        <div class="text-sm" id="r2-status">⏳ tekshirilmoqda…</div>
+        <details class="text-xs text-slate-600"><summary class="font-bold cursor-pointer">📘 Kalitlarni qanday olish (10 daqiqa)</summary>
+        <ol class="list-decimal pl-5 space-y-1 mt-2">
+          <li><a class="text-sky-600" href="https://my.telegram.org" target="_blank" rel="noopener">my.telegram.org</a> → telefon raqamingiz bilan kiring → <b>API development tools</b> → istalgan nom bilan ilova yarating → <b>api_id</b> va <b>api_hash</b> ni ko‘chiring.</li>
+          <li><a class="text-sky-600" href="https://dash.cloudflare.com" target="_blank" rel="noopener">dash.cloudflare.com</a> da bepul hisob oching → chap menyu <b>R2 Object Storage</b> → yoqing (karta so‘rashi mumkin, 10 GB gacha pul yechilmaydi).</li>
+          <li><b>Create bucket</b> → nomi masalan <code>kitobxon-audio</code> (Location: Automatic).</li>
+          <li>R2 sahifasida <b>Account ID</b> ni ko‘chiring (o‘ng tomonda).</li>
+          <li><b>Manage R2 API Tokens → Create API token</b> → ruxsat: <b>Object Read &amp; Write</b>, faqat shu bucket → <b>Access Key ID</b> va <b>Secret Access Key</b> ni ko‘chiring (secret faqat bir marta ko‘rsatiladi).</li>
+        </ol></details>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label class="f">Telegram api_id<input id="s-tg-id" class="inp font-mono" inputmode="numeric" placeholder="12345678"></label>
+          <label class="f">Telegram api_hash<input id="s-tg-hash" class="inp font-mono" placeholder="0123abcd…" autocomplete="off"></label>
+          <label class="f">R2 Account ID<input id="s-r2-acc" class="inp font-mono" placeholder="a1b2c3…"></label>
+          <label class="f">R2 bucket nomi<input id="s-r2-bucket" class="inp font-mono" placeholder="kitobxon-audio"></label>
+          <label class="f">R2 Access Key ID<input id="s-r2-kid" class="inp font-mono" autocomplete="off"></label>
+          <label class="f">R2 Secret Access Key<input id="s-r2-sec" type="password" class="inp font-mono" autocomplete="new-password"></label>
+        </div>
+        <p class="text-[11px] text-slate-400">Kalitlar faqat serverda saqlanadi, brauzerga qaytarilmaydi. Bo‘sh qoldirilgan maydon o‘zgarmaydi.</p>
+        <div class="flex flex-wrap gap-2"><button class="btn btn-gold" onclick="saveR2()">💾 Saqlash va tekshirish</button><button class="btn" onclick="r2Run()">☁️ Hammasini ko‘chirish</button><button class="btn" onclick="r2Retry()">🔁 Xatolarni qayta urinish</button></div>
+      </div>
       <div class="card">
         <h3 class="font-black mb-1">➕ Admin qo‘shish</h3>
         <p class="text-xs text-slate-500 mb-2">Havolani yangi adminga yuboring: u bosib botga kiradi va admin bo‘ladi. So‘ng botdagi «📱 Ilovaga kirish» tugmasi orqali shu ilovaga parolsiz kiradi.</p>
@@ -1962,7 +1985,7 @@ VIEWS.settings = async () => {
         </tbody></table>
       </div>
     </div>`;
-  loadJaasStatus(); loadAdmins();
+  loadJaasStatus(); loadAdmins(); loadR2Status();
 };
 async function loadAdmins(action = 'admins', body = {}) {
   const r = await fn(action, body), el = $('adm-box'); if (!el) return;
@@ -1981,6 +2004,45 @@ async function loadAdmins(action = 'admins', body = {}) {
 window.copyAdmLink = async () => { try { await navigator.clipboard.writeText(S.admLink); toast('Nusxa olindi'); } catch { prompt('Havola:', S.admLink); } };
 window.rotateAdmCode = () => { if (confirm('Eski havola va kod ishlamay qoladi. Yangilansinmi?')) loadAdmins('admin_code_rotate'); };
 window.removeAdm = id => { if (confirm('Admin huquqi olib tashlansinmi? (ilovaga kirishi ham yopiladi)')) loadAdmins('admin_remove', { tg_user_id: id }); };
+// ☁️ Katta audio: Telegram (MTProto) → Cloudflare R2
+async function syncFn(action) {
+  const { data, error } = await sb.functions.invoke('ka-audio-sync', { body: { action } });
+  if (error) { let msg = error.message; try { const j = await error.context.json(); msg = j.error || msg; } catch (e) { /* */ } return { ok: false, error: msg }; }
+  return data;
+}
+let r2Poll = null;
+async function loadR2Status(extra) {
+  const el = $('r2-status'); if (!el) { clearInterval(r2Poll); r2Poll = null; return; }
+  const st = await syncFn('status');
+  if (!st.ok) { el.innerHTML = `<b class="text-rose-600">✗</b> ${esc(st.error || '')}`; return; }
+  const need = Object.entries(st.set).filter(([, v]) => !v).map(([k]) => k);
+  const gb = (st.bytes / 1073741824).toFixed(2);
+  el.innerHTML = (need.length ? `<b class="text-rose-600">✗ Ulanmagan</b> — kiritilmagan: <span class="font-mono text-xs">${need.join(', ')}</span>` : `<b class="text-emerald-700">✅ Kalitlar kiritilgan</b>`) +
+    `<div class="mt-1 text-xs">🎧 Telegram audio qismlari: <b>${st.total}</b> · ☁️ ko‘chirilgan: <b>${st.done}</b> (${gb} GB) · ⏳ jarayonda: ${st.copying} · navbatda: ${st.waiting}${st.error ? ` · <span class="text-rose-600">❌ xato: ${st.error}</span>` : ''}</div>` +
+    (st.errors?.length ? `<ul class="mt-1 text-[11px] text-rose-600 list-disc pl-5">${st.errors.map(e => `<li>${esc(e.book || '')} · ${e.idx}-qism: ${esc(e.err || '')}</li>`).join('')}</ul>` : '') +
+    (extra ? `<div class="mt-2 text-xs">${extra}</div>` : '');
+  // Ko'chirish ketayotganda har 10 soniyada yangilab turamiz
+  if ((st.copying || st.waiting) && !need.length && !r2Poll) r2Poll = setInterval(() => loadR2Status(), 10000);
+  if (!st.copying && !st.waiting && r2Poll) { clearInterval(r2Poll); r2Poll = null; }
+}
+window.saveR2 = async () => {
+  const pairs = [['tg_api_id', $('s-tg-id').value.trim()], ['tg_api_hash', $('s-tg-hash').value.trim()], ['r2_account_id', $('s-r2-acc').value.trim()],
+    ['r2_bucket', $('s-r2-bucket').value.trim()], ['r2_access_key_id', $('s-r2-kid').value.trim()], ['r2_secret_access_key', $('s-r2-sec').value.trim()]];
+  if (pairs[0][1] && !/^\d{3,12}$/.test(pairs[0][1])) return toast('api_id faqat raqamlardan iborat', false);
+  if (pairs[1][1] && !/^[0-9a-f]{32}$/i.test(pairs[1][1])) return toast('api_hash 32 belgili (0-9, a-f) bo‘lishi kerak', false);
+  for (const [k, v] of pairs) {
+    if (!v) continue;
+    const { error } = await sb.rpc('ka_set_secret', { p_key: k, p_value: v });
+    if (error) return toast(error.message, false);
+  }
+  ['s-tg-hash', 's-r2-kid', 's-r2-sec'].forEach(id => { $(id).value = ''; });
+  toast('Saqlandi — tekshirilmoqda…');
+  $('r2-status').innerHTML = '⏳ R2 va Telegram ulanishi tekshirilmoqda…';
+  const t = await syncFn('test');
+  loadR2Status(t.ok ? `${esc(t.r2 || '')}<br>${esc(t.tg || '')}` : `❌ ${esc(t.error || '')}`);
+};
+window.r2Run = async () => { const r = await syncFn('run'); toast(r.ok ? 'Ko‘chirish boshlandi — fonda davom etadi' : r.error, r.ok); setTimeout(() => loadR2Status(), 3000); };
+window.r2Retry = async () => { const r = await syncFn('retry'); toast(r.ok ? 'Qayta urinilmoqda' : r.error, r.ok); setTimeout(() => loadR2Status(), 3000); };
 async function loadJaasStatus() {
   const [st, hook] = await Promise.all([meetFn('status'), sb.rpc('ka_jaas_webhook_url')]);
   const el = $('jaas-status'); if (!el) return;

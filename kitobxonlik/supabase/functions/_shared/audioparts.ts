@@ -5,7 +5,7 @@
 // =========================================================
 import { admin } from './common.ts';
 
-export type Part = { id: number; idx: number; title: string | null; file_id: string | null; path: string | null; duration: number | null; size?: number | null };
+export type Part = { id: number; idx: number; title: string | null; file_id: string | null; path: string | null; duration: number | null; size?: number | null; r2_key?: string | null; sync?: string | null };
 /** Telegram Bot API faqat ≤20 MB faylni yuklab bera oladi — kattasi Mini App pleyerida ochilmaydi */
 export const TG_MAX = 20 * 1024 * 1024;
 
@@ -35,7 +35,7 @@ export function parsePart(name: string): { n: number; base: string } | null {
 }
 
 export async function listParts(bookId: number): Promise<Part[]> {
-  const { data, error } = await admin.from('ka_audio_parts').select('id,idx,title,file_id,path,duration,size').eq('book_id', bookId).order('idx');
+  const { data, error } = await admin.from('ka_audio_parts').select('id,idx,title,file_id,path,duration,size,r2_key,sync').eq('book_id', bookId).order('idx');
   return error ? [] : (data || []) as Part[];
 }
 

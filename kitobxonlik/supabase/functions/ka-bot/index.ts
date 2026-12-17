@@ -14,6 +14,7 @@ import { orgJoin, orgPremium } from '../_shared/corp.ts';
 import { hwMy, hwSubmit } from '../_shared/homework.ts';
 import { chapterVoiceFromBot } from '../_shared/chapters.ts';
 import { addPart, durFmt, fillDurations, listParts, parsePart, syncFirst, TG_MAX, type Part } from '../_shared/audioparts.ts';
+import { kickAudioSync, r2 } from '../_shared/r2.ts';
 import { dmIncoming, isDmReply } from '../_shared/chat.ts';
 import { attemptQs, drawAttempt, isBankTest, mistakes, scoreAttempt, seenKeys, testSize } from '../_shared/quiz.ts';
 import { BOOK_FILE_LABEL, BookFileKind, sendBookFile, sendCertificate, sendStored } from '../_shared/academy.ts';
@@ -1470,11 +1471,13 @@ const auKb = (bookId: number) => ({ inline_keyboard: [[{ text: '✅ Tayyor', cal
 async function auStatus(bookId: number, parts: Part[], mode: 'wait' | 'add' | 'done') {
   const { data: b } = await admin.from('ka_books').select('title,author,cover_url').eq('id', bookId).maybeSingle();
   const total = parts.reduce((x, p) => x + (p.duration || 0), 0), unk = parts.some(p => !p.duration);
-  const big = parts.filter(p => (p.size || 0) > TG_MAX && !p.path);
+  const cloud = !!(await r2());
+  const big = parts.filter(p => (p.size || 0) > TG_MAX && !p.path && !p.r2_key);
   const list = parts.length > 14 ? [...parts.slice(0, 5), null, ...parts.slice(-8)] : parts;
   return `🎧 <b>${esc(b?.title || '')}</b>${b?.author ? ` — ${esc(b.author)}` : ''} <i>(#${bookId})</i>\n\n` +
-    (parts.length ? `📚 <b>${parts.length} ta qism</b>${total ? ` · ${durFmt(total)}${unk ? '+' : ''}` : ''}\n` + list.map(p => p ? `${p.idx}. ${esc(p.title || `${p.idx}-qism`)}${p.duration ? ` · ${durFmt(p.duration)}` : ''}${(p.size || 0) > TG_MAX && !p.path ? ' ⚠️' : ''}` : '   …').join('\n') : '📭 Hali qism yo‘q.') +
-    (big.length ? `\n\n⚠️ <b>${big.length} ta fayl 20 MB dan katta</b> — Telegram ularni ilova pleyeriga bermaydi (botda yuklab olinadi). Ilovada ham eshitilishi uchun shu qismni CRM → Kitoblar → ✏️ → Audio orqali yuklang.` : '') +
+    (parts.length ? `📚 <b>${parts.length} ta qism</b>${total ? ` · ${durFmt(total)}${unk ? '+' : ''}` : ''}\n` + list.map(p => p ? `${p.idx}. ${esc(p.title || `${p.idx}-qism`)}${p.duration ? ` · ${durFmt(p.duration)}` : ''}${p.r2_key ? ' ☁️' : (p.size || 0) > TG_MAX && !p.path ? cloud ? ' ⏳' : ' ⚠️' : ''}` : '   …').join('\n') : '📭 Hali qism yo‘q.') +
+    (big.length && cloud ? `\n\n⏳ <b>${big.length} ta katta fayl</b> ilova uchun bulutga (R2) ko‘chirilmoqda — har biri 1–3 daqiqa. ☁️ — tayyor.` : '') +
+    (big.length && !cloud ? `\n\n⚠️ <b>${big.length} ta fayl 20 MB dan katta</b> — Telegram ularni ilova pleyeriga bermaydi (botda yuklab olinadi). Ilovada ham eshitilishi uchun shu qismni CRM → Kitoblar → ✏️ → Audio orqali yuklang.` : '') +
     (mode === 'done' ? '' : `\n\n📎 <b>Audio fayllarni yuboring</b> — bittalab yoki hammasini birdan belgilab. Tartib: fayl nomidagi raqam («3-bob», «04 …») bo‘lmasa — yuborilgan tartib. Shu raqam bilan qayta yuborsangiz — qism almashtiriladi.`) +
     (mode === 'add' ? `\n\n<i>Hammasi yuborilgach «✅ Tayyor» ni bosing.</i>` : '');
 }
@@ -1534,6 +1537,7 @@ async function adminAddPart(chatId: number, bookId: number, pa: PendingAudio, cr
   let parts = r.parts as Part[];
   const todo = parts.filter(p => !p.duration && p.file_id && (!p.size || p.size <= TG_MAX));
   if (todo.length) { await fillDurations(todo, await botToken()); parts = await listParts(bookId); }
+  if (await r2()) kickAudioSync();   // ☁️ ilova uchun bulutga ko'chirish (fonda)
   // Holat xabarini yangilash (bir yo'la 20 ta fayl kelsa ham chat to'lib ketmaydi)
   const s = await getSession(chatId);
   const ctx = partsCtx(s);
