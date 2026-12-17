@@ -171,11 +171,27 @@ export async function schedulePdf(lessons: Lesson[], opts: { stamp: string; titl
 // kun · vaqt | guruh · xona | daraja | unit · mavzu | bosqich (Boshi → O'rtasi → Oxiri) | o'quvchi | yangilangan.
 // Daraja/bosqich/unit/mavzu — ustoz Markaz botida kiritadi; vaqt, xona, o'quvchi soni — Edutizim.
 // =========================================================
-export type Progress = { level?: string | null; stage?: string | null; unit?: string | null; topic?: string | null; note?: string | null; updated_at?: string | null };
+export type Progress = { level?: string | null; stage?: string | null; unit?: string | null; unit_kind?: string | null; topic?: string | null; note?: string | null; updated_at?: string | null };
 export const STAGE_UZ: Record<string, string> = { new: 'Yangi ochilgan', start: 'Boshi', mid: 'O‘rtasi', end: 'Oxiri' };
 const STAGE_C: Record<string, any> = { new: rgb(0.16, 0.42, 0.85), start: rgb(0.1, 0.56, 0.3), mid: rgb(0.86, 0.52, 0.02), end: rgb(0.85, 0.2, 0.14), none: rgb(0.66, 0.68, 0.72) };
 const STAGE_N: Record<string, number> = { new: 0, start: 1, mid: 2, end: 3 };
-export const unitLabel = (u?: string | null) => { const s = String(u || '').trim(); return !s ? '' : /^\d+$/.test(s) ? `Unit ${s}` : s; };
+// Fan profili: ingliz tili → Unit; boshqa tillar va SAT → Dars; abituriyent fanlari → Mavzu (ustoz Bob'ga ham almashtira oladi)
+export type SubjProfile = 'eng' | 'lang' | 'sat' | 'abit';
+export const subjectProfile = (course: string, name = ''): SubjProfile => {
+  const s = `${course || ''} ${name || ''}`;
+  if (/\bsat\b/i.test(s)) return 'sat';
+  if (/ingliz|english|ielts|cefr/i.test(course || s)) return 'eng';
+  if (/\brus\b|turk|nemis|koreys|arab|fransuz|xitoy|yapon|ispan/i.test(s)) return 'lang';
+  return 'abit';
+};
+export const UNIT_KINDS: Record<string, string> = { unit: 'Unit', dars: 'Dars', mavzu: 'Mavzu', bob: 'Bob' };
+export const unitKindOf = (course: string, name = '') => ({ eng: 'unit', lang: 'dars', sat: 'dars', abit: 'mavzu' } as Record<SubjProfile, string>)[subjectProfile(course, name)];
+export const unitLabel = (u?: string | null, kind?: string | null) => {
+  const s = String(u || '').trim();
+  if (!s || !/^\d+$/.test(s)) return s;
+  const k = kind && UNIT_KINDS[kind] ? kind : 'unit';
+  return k === 'unit' ? `Unit ${s}` : `${s}-${k}`;
+};
 export const isFilled = (p?: Progress | null) => !!(p && (p.stage || p.unit || p.topic));
 const DAYC = { toq: rgb(0.03, 0.52, 0.58), juft: rgb(0.44, 0.29, 0.74), other: rgb(0.42, 0.45, 0.5) };
 const dayKind = (days: number[]): [string, any] => { const lb = daysLabel(days); if ([2, 3, 4, 5, 6, 7].every(d => days.includes(d))) return ['Har kuni', DAYC.other]; return lb === 'Du·Ch·Ju' ? ['Toq', DAYC.toq] : lb === 'Se·Pa·Sh' ? ['Juft', DAYC.juft] : [lb || '—', DAYC.other]; };
@@ -207,7 +223,7 @@ export async function teacherBoardPdf(lessons: Lesson[], prog: Map<string, Progr
   const keys = ['time', 'grp', 'lvl', 'topic', 'stage', 'cnt', 'upd'] as const;
   const X: Record<string, number> = {};
   keys.reduce((x, k) => (X[k] = x, x + widths[k]), M);
-  const TITLES: Record<string, string> = { time: 'KUN · VAQT', grp: 'GURUH · XONA', lvl: 'DARAJA', topic: 'UNIT · MAVZU', stage: 'BOSQICH', cnt: 'O‘QUVCHI', upd: 'YANGILANDI' };
+  const TITLES: Record<string, string> = { time: 'KUN · VAQT', grp: 'GURUH · XONA', lvl: 'DARAJA', topic: 'QAYERGACHA · MAVZU', stage: 'BOSQICH', cnt: 'O‘QUVCHI', upd: 'YANGILANDI' };
   const RH = 26, SH = 24, CH = 17, TOP = PH - 62, BOT = 40;
   const pages: PDFPage[] = [];
   let page!: PDFPage, y = 0;
@@ -239,7 +255,7 @@ export async function teacherBoardPdf(lessons: Lesson[], prog: Map<string, Progr
   if (!opts.teacherId || list.length) {
     const tw = (W - 10) / 2;
     const pct = list.length ? Math.round(filledN / list.length * 100) : 0;
-    tile(M, tw, 'TO‘LDIRILGAN', `${pct}%`, 'ustozlar kiritgan daraja · unit · mavzu');
+    tile(M, tw, 'TO‘LDIRILGAN', `${pct}%`, 'daraja · qayergacha · mavzu (ustozlar kiritadi)');
     const bx = M + 12, bw = tw - 24;
     page.drawSvgPath(rrect(bw, 4, 2), { x: bx, y: y - 41, color: rgb(0.88, 0.89, 0.92) });
     if (pct) page.drawSvgPath(rrect(Math.max(4, bw * pct / 100), 4, 2), { x: bx, y: y - 41, color: pct === 100 ? STAGE_C.start : C.orange });
@@ -307,7 +323,7 @@ export async function teacherBoardPdf(lessons: Lesson[], prog: Map<string, Progr
     page.drawText(lv, { x: X.lvl + 14, y: y - 16, size: 7.6, font: F.b, color: C.navy });
     // Unit · mavzu
     const tw = widths.topic - 14;
-    const un = unitLabel(p.unit), tp = String(p.topic || '').trim();
+    const un = unitLabel(p.unit, p.unit_kind || unitKindOf(l.course, l.name)), tp = String(p.topic || '').trim();
     if (un || tp) {
       page.drawText(fit(un || tp, F.b, 8.2, tw), { x: X.topic + 8, y: y - 11, size: 8.2, font: F.b, color: C.navy });
       if (un) page.drawText(fit(tp || 'mavzu yozilmagan', F.r, 7.2, tw), { x: X.topic + 8, y: y - 20.5, size: 7.2, font: F.r, color: tp ? C.text : STAGE_C.none });
@@ -339,7 +355,7 @@ export async function teacherBoardPdf(lessons: Lesson[], prog: Map<string, Progr
   pages.forEach((pg, i) => {
     pg.drawLine({ start: { x: M, y: 30 }, end: { x: PW - M, y: 30 }, thickness: 0.6, color: C.orange });
     pg.drawText(fit(`USHBU JADVAL ${up}GA TEGISHLI HISOBLANADI.`, F.b, 7.8, PW - 2 * M - 60), { x: M, y: 19, size: 7.8, font: F.b, color: C.navy });
-    pg.drawText(fit(`Izoh: ayrim guruhlar aytilgan vaqt yoki mavzuga nisbatan biroz farq qilishi mumkin — ${opts.branch} menejerlaridan aniqlashtirilsin. Daraja, unit va mavzuni ustozlar Markaz botida kiritadi; vaqt, xona, o‘quvchi soni — Edutizim.`, F.r, 6.8, PW - 2 * M - 60), { x: M, y: 9, size: 6.8, font: F.r, color: C.muted });
+    pg.drawText(fit(`Izoh: ayrim guruhlar aytilgan vaqt yoki mavzuga nisbatan biroz farq qilishi mumkin — ${opts.branch} menejerlaridan aniqlashtirilsin. Daraja, qayergacha kelgani va mavzuni ustozlar Markaz botida kiritadi; vaqt, xona, o‘quvchi soni — Edutizim.`, F.r, 6.8, PW - 2 * M - 60), { x: M, y: 9, size: 6.8, font: F.r, color: C.muted });
     const pn = `${i + 1} / ${pages.length}`;
     pg.drawText(pn, { x: PW - M - F.b.widthOfTextAtSize(pn, 8), y: 14, size: 8, font: F.b, color: C.navy });
   });

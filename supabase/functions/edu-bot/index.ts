@@ -7,7 +7,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.8.0';
 import { betaTool } from 'npm:@anthropic-ai/sdk@1.8.0/helpers/beta/json-schema';
 import { Mp3Encoder } from 'npm:@breezystack/lamejs@1.2.7';
-import { daysLabel, isFilled, schedulePdf, STAGE_UZ, teacherBoardPdf, toLessons, unitLabel, type Lesson, type Progress } from '../_shared/schedule.ts';
+import { daysLabel, isFilled, schedulePdf, STAGE_UZ, subjectProfile, teacherBoardPdf, toLessons, UNIT_KINDS, unitKindOf, unitLabel, type Lesson, type Progress, type SubjProfile } from '../_shared/schedule.ts';
 import { approveProctor, examSend, olqLine, OLQ_ST, proctorRequests, PR_ROLE, rejectProctor, schoolsList } from '../_shared/proctors.ts';
 import { cycleOf, inkassaReport, inkNet, inkTx, isInkRev, isMoveOut, P_INK, type InkP } from '../_shared/inkassa.ts';
 import { smsDirectors } from '../_shared/sms.ts';
@@ -2524,7 +2524,7 @@ async function scheduleSend(chatId: number, refresh: boolean, all = false) {
   form.append('document', new Blob([pdf.bytes as BlobPart], { type: 'application/pdf' }), `Dars_jadvali_${stamp.slice(0, 10).replace(/\./g, '-') || 'joriy'}.pdf`);
   form.append('caption', caption);
   const kb = [[{ text: '🔄 Yangilash (Edutizim’dan hozir)', callback_data: 'sch:r' }]];
-  if (own) kb.push([{ text: '🏫 Butun markaz jadvali', callback_data: 'sch:a' }], [{ text: '✍️ Daraja/unitni to‘ldirish', callback_data: 'dj:s' }, { text: '📄 Mening jadvalim', callback_data: 'dj:me' }]);
+  if (own) kb.push([{ text: '🏫 Butun markaz jadvali', callback_data: 'sch:a' }], [{ text: '✍️ Jadvalni to‘ldirish', callback_data: 'dj:s' }, { text: '📄 Mening jadvalim', callback_data: 'dj:me' }]);
   else if (['top', 'senior', 'service'].includes(role())) kb.push([{ text: '👩‍🏫 Globus — ustozlar jadvali (PDF)', callback_data: 'dj:m' }]);
   form.append('reply_markup', JSON.stringify({ inline_keyboard: kb }));
   const res = await tg(await token(), 'sendDocument', form);
@@ -7943,7 +7943,8 @@ async function grStep(chatId: number, s: any, m: any, text: string): Promise<boo
 }
 
 // =========================================================
-// ✍️ Dars jadvalini to'ldirish — ustoz: guruh → 🎚 daraja → 🚦 bosqich → 📖 unit → 📝 mavzu nomi
+// ✍️ Dars jadvalini to'ldirish — ustoz: guruh → 🎚 daraja → 🚦 bosqich → 📖 qayergacha (unit/dars/mavzu/bob) → 📝 mavzu nomi
+// Fan profili (subjectProfile): ingliz tili · boshqa tillar · SAT · abituriyent fanlari — darajalar, o'lchov va misollar shunga qarab.
 // Menejer: "o'quv jarayoni" PDF (teacherBoardPdf), to'ldirmaganlarga eslatma.
 // Faqat Globus filiali: ikkala filialda ishlaydigan ustoz ham faqat Globus guruhlarini ko'radi; Imperial yo'q.
 // Vaqt, kun, xona, o'quvchi soni — Edutizim (crm_edu_groups); faqat o'qiladi.
@@ -7951,10 +7952,35 @@ async function grStep(chatId: number, s: any, m: any, text: string): Promise<boo
 const DJ_MGR: Role[] = ['top', 'senior', 'service'];
 const DJ_BRANCH_ID = '668bda61c41ca0f9aa5e4b72'; // Qarshi Globus filiali (Edutizim)
 const DJ_BRANCH_NAME = 'Globus filiali';
-const DJ_OTHER_LV = ['Kids', 'Boshlang‘ich', 'O‘rta guruh', 'Katta guruh', 'Milliy sertifikat', 'A1', 'A2', 'B1', 'B2'];
+const DJ_LV: Record<SubjProfile, string[]> = {
+  eng: LU_LEVELS,
+  lang: ['A1', 'A2', 'B1', 'B2', 'C1', 'Kids', 'Boshlang‘ich', 'Razgovor', 'Milliy sertifikat'],
+  sat: ['SAT', 'SAT Math', 'SAT English', 'Boshlang‘ich', 'O‘rta guruh', 'Katta guruh'],
+  abit: ['Abituriyent', 'Milliy sertifikat', 'DTM test', '5–6-sinf', '7–9-sinf', '10–11-sinf', 'Kids', 'Boshlang‘ich', 'O‘rta guruh', 'Katta guruh']
+};
+const djProfile = (d: { course?: string; name?: string }) => subjectProfile(String(d.course || ''), String(d.name || ''));
+const djLevels = (d: { course?: string; name?: string }) => {
+  const pr = djProfile(d);
+  return pr === 'lang' && /koreys|korean/i.test(`${d.course} ${d.name}`) ? [...DJ_LV.lang, 'TOPIK I', 'TOPIK II'] : DJ_LV[pr];
+};
+const djKind = (d: any) => (d.unitKind && UNIT_KINDS[d.unitKind]) ? d.unitKind : unitKindOf(String(d.course || ''), String(d.name || ''));
+const DJ_KIND_Q: Record<string, string> = { unit: 'qaysi unitgacha', dars: 'nechanchi darsgacha', mavzu: 'nechanchi mavzugacha', bob: 'nechanchi bobgacha' };
+const DJ_TOPIC_EX: Record<SubjProfile, string> = {
+  eng: '<i>Present Perfect</i>, <i>Travel and holidays</i>',
+  lang: '<i>Kelishiklar</i>, <i>O‘tgan zamon</i>, <i>Tanishuv</i>',
+  sat: '<i>Linear equations</i>, <i>Reading: main idea</i>',
+  abit: '<i>Logarifmlar</i>, <i>Amir Temur davlati</i>, <i>Hujayra tuzilishi</i>'
+};
+// "9", "unit 9", "12-dars", "mavzu 15", "3 bob" → raqam + o'lchov; boshqasi (masalan "2-kitob, 5-dars") — matnning o'zi
+const DJ_KW: Record<string, string> = { unit: 'unit', 'юнит': 'unit', dars: 'dars', 'урок': 'dars', mavzu: 'mavzu', 'тема': 'mavzu', bob: 'bob', 'глава': 'bob' };
+function djParseUnit(t: string): { unit: string; kind?: string } {
+  const m = String(t || '').trim().match(/^(unit|юнит|dars|урок|mavzu|тема|bob|глава)?\s*[-.:#№]?\s*(\d{1,3})\s*[-.]?\s*(unit|dars|mavzu|bob|урок|тема|глава)?$/i);
+  if (!m) return { unit: String(t || '').trim().slice(0, 40) };
+  return { unit: String(Number(m[2])), kind: DJ_KW[String(m[1] || m[3] || '').toLowerCase()] };
+}
 const djDay = (l: Lesson) => { const k = daysLabel(l.days); return k === 'Du·Ch·Ju' ? 'Toq' : k === 'Se·Pa·Sh' ? 'Juft' : k; };
 const djOrd = (a: Lesson, b: Lesson) => { const o = (l: Lesson) => ({ Toq: 0, Juft: 1 } as Record<string, number>)[djDay(l)] ?? 2; return o(a) - o(b) || a.start.localeCompare(b.start); };
-const djSummary = (l: Lesson | null, p: Progress) => [p.level || l?.sub || '', unitLabel(p.unit), p.stage ? STAGE_UZ[p.stage] || '' : '', p.topic ? `«${p.topic}»` : ''].filter(Boolean).join(' · ');
+const djSummary = (l: Lesson | null, p: Progress) => [p.level || l?.sub || '', unitLabel(p.unit, p.unit_kind || (l ? unitKindOf(l.course, l.name) : 'unit')), p.stage ? STAGE_UZ[p.stage] || '' : '', p.topic ? `«${p.topic}»` : ''].filter(Boolean).join(' · ');
 // ➕ Edutizim'da yo'q guruh (SAT va h.k.) — crm_manual_groups; id 'm<raqam>' (Edutizim id'lari hex, to'qnashmaydi)
 const djManualLesson = (r: any): Lesson => ({
   id: `m${r.id}`, name: String(r.name || 'Guruh'), room: String(r.room || 'Xonasiz'), start: String(r.start_hour || ''), end: String(r.end_hour || ''),
@@ -8038,8 +8064,8 @@ async function djAddSave(chatId: number, d: any, n: number, from: any) {
   await setSession(chatId, null);
   if (error || !r) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error?.message || '')}`);
   const l = djManualLesson(r);
-  await send(chatId, `✅ Guruh qo‘shildi: <b>${esc(l.name)}</b>\n${djDay(l)} ${l.start}–${l.end} · ${esc(l.room)} · ${l.students} o‘quvchi\n\nEndi daraja, bosqich, unit va mavzuni kiriting 👇`);
-  return djAskLevel(chatId, { gid: l.id, name: l.name, course: l.course, sub: '', branchId: l.branchId, teacherId: l.teacherId, level: '', stage: '', unit: '', topic: '' });
+  await send(chatId, `✅ Guruh qo‘shildi: <b>${esc(l.name)}</b>\n${djDay(l)} ${l.start}–${l.end} · ${esc(l.room)} · ${l.students} o‘quvchi\n\nEndi daraja, bosqich, qayergacha kelganingiz va mavzuni kiriting 👇`);
+  return djAskLevel(chatId, { gid: l.id, name: l.name, course: l.course, sub: '', branchId: l.branchId, teacherId: l.teacherId, level: '', stage: '', unit: '', unitKind: '', topic: '' });
 }
 async function djSetCount(chatId: number, gid: string, n: number) {
   const l = await djLesson(gid);
@@ -8064,7 +8090,7 @@ async function djLoad(f: { empId?: string } = {}) {
   const prog = new Map<string, Progress>();
   const ids = lessons.map(l => l.id);
   for (let i = 0; i < ids.length; i += 200) {
-    const { data } = await admin.from('crm_lesson_progress').select('group_id,level,stage,unit,topic,note,updated_at').in('group_id', ids.slice(i, i + 200));
+    const { data } = await admin.from('crm_lesson_progress').select('group_id,level,stage,unit,unit_kind,topic,note,updated_at').in('group_id', ids.slice(i, i + 200));
     (data || []).forEach((p: any) => prog.set(String(p.group_id), p));
   }
   return { lessons, prog, stamp };
@@ -8078,7 +8104,7 @@ async function djStart(chatId: number) {
   if (!lessons.length) return void send(chatId, `✍️ Dars jadvali faqat <b>${DJ_BRANCH_NAME}</b> guruhlari uchun — sizda ${DJ_BRANCH_NAME}da aktiv guruh yo‘q.\nGuruh yaqinda ochilgan bo‘lsa, Edutizim ma’lumoti har soatda yangilanadi.\n\n${DJ_BRANCH_NAME}da Edutizim’da yo‘q guruhingiz (masalan SAT) bo‘lsa — qo‘lda qo‘shing 👇`, { reply_markup: { inline_keyboard: [addBtn] } });
   const done = lessons.filter(l => isFilled(prog.get(l.id))).length;
   const lines = lessons.map(l => { const p = prog.get(l.id); return `${isFilled(p) ? '✅' : '⚪'} ${l.manual ? '📝 ' : ''}<b>${esc(l.name)}</b>${l.manual ? ' <i>(qo‘lda)</i>' : ''} · ${djDay(l)} ${l.start}\n   ${isFilled(p) ? esc(djSummary(l, p!)) + (p!.updated_at ? ` <i>(${tsUz(p!.updated_at).slice(0, 5)})</i>` : '') : '<i>to‘ldirilmagan</i>'}`; });
-  await sendLong(chatId, `✍️ <b>Dars jadvalini to‘ldirish</b> · ${done}/${lessons.length}\n\nHar guruh uchun: 🎚 daraja → 🚦 bosqich (boshi / o‘rtasi / oxiri) → 📖 qaysi unitgacha keldingiz → 📝 mavzu nomi.\nVaqt va xona Edutizim’dan o‘zi olinadi. Edutizim’da yo‘q guruh (masalan SAT) — «➕» bilan qo‘shing.\n\n${lines.join('\n')}`, {
+  await sendLong(chatId, `✍️ <b>Dars jadvalini to‘ldirish</b> · ${done}/${lessons.length}\n\nHar guruh uchun: 🎚 daraja → 🚦 bosqich (boshi / o‘rtasi / oxiri) → 📖 qayergacha keldingiz (unit / dars / mavzu) → 📝 mavzu nomi.\nVaqt va xona Edutizim’dan o‘zi olinadi. Edutizim’da yo‘q guruh (masalan SAT) — «➕» bilan qo‘shing.\n\n${lines.join('\n')}`, {
     reply_markup: { inline_keyboard: [...lessons.slice(0, 40).map(l => [ib(`${isFilled(prog.get(l.id)) ? '✅' : '✍️'} ${l.manual ? '📝 ' : ''}${l.name} · ${djDay(l)} ${l.start}`.slice(0, 60), `dj:g:${l.id}`)]), addBtn, [ib('📄 Mening jadvalim (PDF)', 'dj:me')]] }
   });
 }
@@ -8088,54 +8114,56 @@ async function djGroup(chatId: number, gid: string, mode?: string) {
   if (l.branchId !== DJ_BRANCH_ID) return void send(chatId, `ℹ️ Dars jadvali faqat ${DJ_BRANCH_NAME} guruhlari uchun.`);
   if (l.teacherId !== String(me()?.employee_id || '') && role() !== 'top') return void send(chatId, '⛔ Bu guruh sizniki emas.');
   const { data: p } = await admin.from('crm_lesson_progress').select('*').eq('group_id', gid).maybeSingle();
-  const d = { gid, name: l.name, course: l.course, sub: l.sub, branchId: l.branchId, teacherId: l.teacherId, level: p?.level || '', stage: p?.stage || '', unit: p?.unit || '', topic: p?.topic || '' };
+  const d = { gid, name: l.name, course: l.course, sub: l.sub, branchId: l.branchId, teacherId: l.teacherId, level: p?.level || '', stage: p?.stage || '', unit: p?.unit || '', unitKind: p?.unit_kind || '', topic: p?.topic || '' };
   if (mode === 'u') return djAskUnit(chatId, d);
   if (mode === 'b') return djAskStage(chatId, d);
   const filled = isFilled(p);
   if (mode === 'l' || (!filled && !l.manual)) return djAskLevel(chatId, d);
   const kb: any[][] = filled
-    ? [[ib('📖 Unit va mavzu', `dj:u:${gid}`)], [ib('🚦 Bosqich, unit va mavzu', `dj:b:${gid}`)], [ib('🎚 Hammasini (darajadan boshlab)', `dj:l:${gid}`)]]
-    : [[ib('✍️ Daraja, unit va mavzuni kiritish', `dj:l:${gid}`)]];
+    ? [[ib('📖 Qayergacha keldi va mavzu', `dj:u:${gid}`)], [ib('🚦 Bosqich, qayergacha va mavzu', `dj:b:${gid}`)], [ib('🎚 Hammasini (darajadan boshlab)', `dj:l:${gid}`)]]
+    : [[ib('✍️ Daraja, bosqich va mavzuni kiritish', `dj:l:${gid}`)]];
   if (l.manual) kb.push([ib(`👥 O‘quvchi soni (${l.students})`, `dj:mc:${gid}`), ib('🗑 O‘chirish', `dj:md:${gid}`)]);
   kb.push([ib('⬅️ Guruhlarim', 'dj:s')]);
   await send(chatId, `✍️ ${l.manual ? '📝 ' : ''}<b>${esc(l.name)}</b>${l.manual ? ' <i>(qo‘lda qo‘shilgan)</i>' : ''} · ${djDay(l)} ${l.start}–${l.end} · ${esc(l.room)}\n\n${filled ? `Hozir: <b>${esc(djSummary(l, p))}</b>${p.updated_at ? `\n<i>Yangilangan: ${tsUz(p.updated_at)}</i>` : ''}\n\nNimani yangilaysiz?` : '<i>Hali to‘ldirilmagan.</i>'}`, { reply_markup: { inline_keyboard: kb } });
 }
 async function djAskLevel(chatId: number, d: any) {
-  const base = /\bsat\b/i.test(`${d.course} ${d.name}`) ? ['SAT', 'SAT Math', 'SAT English', 'Boshlang‘ich', 'O‘rta guruh', 'Katta guruh']
-    : isEnglishCourse(d.course) ? LU_LEVELS : [...(d.sub ? [d.sub] : []), ...DJ_OTHER_LV];
-  const opts = [...new Set([...(d.level && !base.includes(d.level) ? [d.level] : []), ...base])];
+  const base = djLevels(d);
+  const opts = [...new Set([...[d.level, d.sub].filter(x => x && !base.includes(x)), ...base])].slice(0, 16);
   const cur = d.level || d.sub;
   await setSession(chatId, 'dj_lv', { ...d, opts });
-  await send(chatId, `🎚 <b>${esc(d.name)}</b> — qaysi daraja?\nTanlang yoki yozing (masalan: <i>Katta guruh, 2-kitob</i>).`, { reply_markup: { inline_keyboard: pairs(opts.map((o, i) => ib(`${o === cur ? '✅ ' : ''}${o}`.slice(0, 40), `dj:lv:${i}`))) } });
+  await send(chatId, `🎚 <b>${esc(d.name)}</b> — qaysi daraja?\nTanlang yoki yozing (masalan: <i>${djProfile(d) === 'abit' ? 'Abituriyent, 2-yil' : djProfile(d) === 'lang' ? 'A2, 2-kitob' : 'Katta guruh, 2-kitob'}</i>).`, { reply_markup: { inline_keyboard: pairs(opts.map((o, i) => ib(`${o === cur ? '✅ ' : ''}${o}`.slice(0, 40), `dj:lv:${i}`))) } });
 }
 async function djAskStage(chatId: number, d: any) {
   const { opts: _o, ...rest } = d;
   await setSession(chatId, 'dj_st', rest);
   const b = (k: string, t: string) => ib(`${d.stage === k ? '✅ ' : ''}${t}`, `dj:st:${k}`);
-  await send(chatId, `🚦 <b>${esc(d.name)}</b>${d.level ? ' · ' + esc(d.level) : ''}\n\nDaraja (kitob) bo‘yicha guruh qayerda?`, { reply_markup: { inline_keyboard: [[b('new', '🔵 Yangi ochilgan')], [b('start', '🟢 Boshi'), b('mid', '🟡 O‘rtasi')], [b('end', '🔴 Oxiri (bitiryapti)')]] } });
+  await send(chatId, `🚦 <b>${esc(d.name)}</b>${d.level ? ' · ' + esc(d.level) : ''}\n\n${djProfile(d) === 'eng' ? 'Daraja (kitob)' : 'Shu daraja / kurs dasturi'} bo‘yicha guruh qayerda?`, { reply_markup: { inline_keyboard: [[b('new', '🔵 Yangi ochilgan')], [b('start', '🟢 Boshi'), b('mid', '🟡 O‘rtasi')], [b('end', '🔴 Oxiri (bitiryapti)')]] } });
 }
 async function djAskUnit(chatId: number, d: any) {
+  const kind = djKind(d);
   await setSession(chatId, 'dj_un', d);
-  const prev = /^\d+$/.test(String(d.unit || '')) ? Number(d.unit) : 0;
+  const prev = Number(String(d.unit || '').match(/^\d+$/)?.[0] || 0);
   const from = prev > 18 ? prev - 6 : 1;
   const rows: any[][] = [];
   for (let i = 0; i < 24; i += 6) rows.push(Array.from({ length: 6 }, (_, k) => from + i + k).map(n => ib(`${n === prev ? '✅' : ''}${n}`, `dj:un:${n}`)));
-  rows.push([ib('— Unit yo‘q', 'dj:un:-')]);
-  await send(chatId, `📖 <b>${esc(d.name)}</b> — qaysi unitgacha keldingiz?${d.unit ? `\nOldingi: <b>${esc(unitLabel(d.unit))}</b>` : ''}\n\nRaqamni bosing yoki yozing (masalan: <i>9</i> yoki <i>2-kitob, 5-dars</i>).`, { reply_markup: { inline_keyboard: rows } });
+  rows.push(Object.entries(UNIT_KINDS).map(([k, v]) => ib(`${k === kind ? '✅ ' : ''}${v}`, `dj:uk:${k}`)));
+  rows.push([ib(`— ${UNIT_KINDS[kind]} yo‘q`, 'dj:un:-')]);
+  const ex = kind === 'unit' ? '9' : `12-${kind}`;
+  await send(chatId, `📖 <b>${esc(d.name)}</b> — ${DJ_KIND_Q[kind]} keldingiz?${d.unit ? `\nOldingi: <b>${esc(unitLabel(d.unit, kind))}</b>` : ''}\n\nRaqamni bosing yoki yozing (masalan: <i>${ex}</i> yoki <i>2-kitob, 5-dars</i>).\n<i>O‘lchov: ${UNIT_KINDS[kind]} — kerak bo‘lsa pastdan almashtiring.</i>`, { reply_markup: { inline_keyboard: rows } });
 }
 async function djAskTopic(chatId: number, d: any) {
   await setSession(chatId, 'dj_tp', d);
   const kb: any[][] = [];
   if (d.topic) kb.push([ib(`↩️ O‘zgarmagan: ${d.topic}`.slice(0, 60), 'dj:tp:keep')]);
   if (d.stage === 'new' || !d.unit) kb.push([ib('— Hali mavzu yo‘q', 'dj:tp:-')]);
-  await send(chatId, `📝 <b>${esc(d.name)}</b>${d.unit ? ' · ' + esc(unitLabel(d.unit)) : ''}\n\nHozir o‘tayotgan <b>mavzu nomini</b> yozing (masalan: <i>Present Perfect</i>, <i>Travel and holidays</i>).`, kb.length ? { reply_markup: { inline_keyboard: kb } } : {});
+  await send(chatId, `📝 <b>${esc(d.name)}</b>${d.unit ? ' · ' + esc(unitLabel(d.unit, djKind(d))) : ''}\n\nHozir o‘tayotgan <b>mavzu nomini</b> yozing (masalan: ${DJ_TOPIC_EX[djProfile(d)]}).`, kb.length ? { reply_markup: { inline_keyboard: kb } } : {});
 }
 async function djSave(chatId: number, d: any, from: any) {
   const who = String(me()?.full_name || from?.first_name || '').split('|')[0].trim() || null;
-  const row = { group_id: d.gid, branch_id: d.branchId || null, teacher_id: d.teacherId || null, teacher_tg: from?.id || null, teacher_name: who, group_name: d.name, level: d.level || null, stage: d.stage || null, unit: d.unit || null, topic: d.topic || null, updated_at: new Date().toISOString() };
+  const row = { group_id: d.gid, branch_id: d.branchId || null, teacher_id: d.teacherId || null, teacher_tg: from?.id || null, teacher_name: who, group_name: d.name, level: d.level || null, stage: d.stage || null, unit: d.unit || null, unit_kind: d.unit ? djKind(d) : null, topic: d.topic || null, updated_at: new Date().toISOString() };
   const { error } = await admin.from('crm_lesson_progress').upsert(row, { onConflict: 'group_id' });
   if (error) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error.message)}`);
-  await admin.from('crm_lesson_progress_log').insert({ group_id: d.gid, level: row.level, stage: row.stage, unit: row.unit, topic: row.topic, by_tg: from?.id || null, by_name: who });
+  await admin.from('crm_lesson_progress_log').insert({ group_id: d.gid, level: row.level, stage: row.stage, unit: row.unit, unit_kind: row.unit_kind, topic: row.topic, by_tg: from?.id || null, by_name: who });
   await setSession(chatId, null);
   const { lessons, prog } = await djLoad({ empId: d.teacherId });
   const next = lessons.find(l => l.id !== d.gid && !isFilled(prog.get(l.id)));
@@ -8190,7 +8218,7 @@ async function djRemind(chatId: number, from: any) {
   for (const u of us || []) {
     const n = miss.get(String(u.employee_id));
     if (!n) continue;
-    const r = await send(u.tg_id, `✍️ <b>Dars jadvalini to‘ldiring</b> (${DJ_BRANCH_NAME})\n${n} ta guruhingizda daraja, unit va mavzu kiritilmagan.\n— ${esc(whoOf(from))}`, { reply_markup: { inline_keyboard: [[ib('✍️ To‘ldirish', 'dj:s')]] } }).catch(() => null);
+    const r = await send(u.tg_id, `✍️ <b>Dars jadvalini to‘ldiring</b> (${DJ_BRANCH_NAME})\n${n} ta guruhingizda daraja, qayergacha kelgani va mavzu kiritilmagan.\n— ${esc(whoOf(from))}`, { reply_markup: { inline_keyboard: [[ib('✍️ To‘ldirish', 'dj:s')]] } }).catch(() => null);
     if (r?.ok) reached.add(String(u.employee_id));
   }
   const notIn = [...new Set(lessons.filter(l => miss.has(l.teacherId) && !reached.has(l.teacherId)).map(l => l.teacher))];
@@ -8203,7 +8231,7 @@ async function djStep(chatId: number, s: any, m: any, text: string): Promise<boo
   switch (s.step) {
     case 'dj_lv': await djAskStage(chatId, { ...d, level: t.slice(0, 40) }); return true;
     case 'dj_st': await send(chatId, '🚦 Bosqichni tugmadan tanlang 👆'); return true;
-    case 'dj_un': { const mm = t.match(/^(?:unit|юнит)?\s*[-.:#№]?\s*(\d{1,3})$/i); await djAskTopic(chatId, { ...d, unit: mm ? String(Number(mm[1])) : t.slice(0, 40) }); return true; }
+    case 'dj_un': { const u = djParseUnit(t); await djAskTopic(chatId, { ...d, unit: u.unit, unitKind: u.kind || d.unitKind || '' }); return true; }
     case 'dj_tp': {
       if (t.length < 2) { await send(chatId, '📝 Mavzu nomini to‘liqroq yozing.'); return true; }
       await djSave(chatId, { ...d, topic: t.slice(0, 120) }, m.from);
@@ -8265,6 +8293,7 @@ async function djCallback(chatId: number, data: string, s: any, q: any) {
   if (['g', 'u', 'b', 'l'].includes(p[1])) { if (!own) return; return djGroup(chatId, p[2], p[1] === 'g' ? undefined : p[1]); }
   if (p[1] === 'lv') { if (s.step !== 'dj_lv') return djStart(chatId); const lv = s.data.opts?.[Number(p[2])]; if (!lv) return; return djAskStage(chatId, { ...s.data, level: lv }); }
   if (p[1] === 'st') { if (s.step !== 'dj_st' || !STAGE_UZ[p[2]]) return djStart(chatId); return djAskUnit(chatId, { ...s.data, stage: p[2] }); }
+  if (p[1] === 'uk') { if (s.step !== 'dj_un' || !UNIT_KINDS[p[2]]) return djStart(chatId); return djAskUnit(chatId, { ...s.data, unitKind: p[2] }); }
   if (p[1] === 'un') { if (s.step !== 'dj_un') return djStart(chatId); return djAskTopic(chatId, { ...s.data, unit: p[2] === '-' ? '' : p[2] }); }
   if (p[1] === 'tp') { if (s.step !== 'dj_tp') return djStart(chatId); return djSave(chatId, { ...s.data, topic: p[2] === '-' ? '' : s.data.topic }, from); }
   if (!DJ_MGR.includes(r)) return void send(chatId, '⛔ Faqat menejerlar.');
