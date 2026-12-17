@@ -1130,10 +1130,12 @@ function drawLvupG(gid) {
       <div class="chips" data-lw="1"><button data-v="" class="${!F.winner ? 'on' : ''}">— yo‘q</button>${P.map(x => `<button data-v="${esc(x.id)}" class="${F.winner === x.id ? 'on' : ''}">🥇 ${esc(x.name)}</button>`).join('')}</div></div>
       <div id="luchk">${luChkHtml(F)}</div></div>
     <div class="bar2"><button class="go" id="luGo">✅ Menejerlarga yuborish</button></div>`;
+  // Qadamlar chizig'i — daraja yozilganda yoki fayl yuklanganda ham yangilanadi
+  const luStep = () => { const el = document.querySelector('#view .steps'); if (el && cur()[0] === 'lvup' && cur()[1] === gid) el.outerHTML = stepper(LU_STEPS, 1 + (F.from && F.to ? 1 : 0) + (UP[F.scope]?.files.length ? 1 : 0)); };
   document.querySelectorAll('[data-lvi]').forEach(inp => {
-    inp.oninput = () => { const k = inp.dataset.lvi; F[k] = inp.value.replace(/\s+/g, ' ').trim(); document.querySelectorAll(`[data-lvk="${k}"] button`).forEach(b => b.classList.toggle('on', !!F[k] && b.dataset.v === F[k])); clearTimeout(F.it); F.it = setTimeout(() => luDry(gid), 300); };
+    inp.oninput = () => { const k = inp.dataset.lvi; F[k] = inp.value.replace(/\s+/g, ' ').trim(); document.querySelectorAll(`[data-lvk="${k}"] button`).forEach(b => b.classList.toggle('on', !!F[k] && b.dataset.v === F[k])); luStep(); clearTimeout(F.it); F.it = setTimeout(() => luDry(gid), 300); };
   });
-  UP[F.scope].onChange = U => { const b = $('luGo'); if (b) b.textContent = U.busy.length ? '⏳ Fayl yuklanmoqda…' : '✅ Menejerlarga yuborish'; };
+  UP[F.scope].onChange = U => { const b = $('luGo'); if (b) b.textContent = U.busy.length ? '⏳ Fayl yuklanmoqda…' : '✅ Menejerlarga yuborish'; luStep(); };
   $('luGo').onclick = () => luConfirm(gid);
 }
 function luConfirm(gid) {

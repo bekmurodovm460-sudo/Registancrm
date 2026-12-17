@@ -7446,8 +7446,8 @@ async function grCreate(d: any, from: any, chatId: number): Promise<{ x?: any; d
 }
 async function grSubmit(chatId: number, d: any, from: any) {
   if (!(d.files || []).length) return grAskFile(chatId, d);
+  await setSession(chatId, null); // ikki marta bosilsa — ikkinchisida sessiya yo'q
   const R = await grCreate(d, from, chatId);
-  await setSession(chatId, null);
   if (R.dup) return void send(chatId, `ℹ️ <b>${esc(d.student.name)}</b> uchun bu guruhdan so‘rov allaqachon yuborilgan. “📋 Mening so‘rovlarim” da holatini ko‘ring.`, { reply_markup: menu() });
   if (R.error !== undefined || !R.x) return void send(chatId, `⚠️ Saqlanmadi: ${esc(R.error || '')}`, { reply_markup: menu() });
   await send(chatId, `✅ So‘rov <b>#${R.x.id}</b> yuborildi — ${R.refs} ta menejerga.\nHolati o‘zgarsa shu yerga xabar keladi.`, { reply_markup: menu() });
@@ -7797,8 +7797,8 @@ async function luCreate(d: any, from: any, chatId: number): Promise<{ x?: any; e
   return { x, refs: refs.length, chk };
 }
 async function luSubmit(chatId: number, d: any, from: any) {
+  await setSession(chatId, null); // ikki marta bosilsa — ikkinchisida sessiya yo'q
   const R = await luCreate(d, from, chatId);
-  await setSession(chatId, null);
   if (R.error !== undefined || !R.x) return void send(chatId, `⚠️ Saqlanmadi: ${esc(R.error || '')}`, { reply_markup: menu() });
   const x = R.x, chk = R.chk!;
   await send(chatId, `✅ <b>Daraja ko‘tarish #${x.id}</b> — 📚 kitob va 📜 sertifikat so‘rovi ${R.refs} ta menejerga yuborildi.\nTasdiqlangach shu yerga xabar keladi, keyin jamoaviy rasm yuborasiz.${chk.ok ? '' : `\n\nℹ️ Vaucher sharti hozircha bajarilmagan: ${esc(chk.reason)}`}`, { reply_markup: menu() });
