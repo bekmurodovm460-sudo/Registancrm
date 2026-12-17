@@ -5,7 +5,9 @@
 // =========================================================
 import { admin } from './common.ts';
 
-export type Part = { id: number; idx: number; title: string | null; file_id: string | null; path: string | null; duration: number | null };
+export type Part = { id: number; idx: number; title: string | null; file_id: string | null; path: string | null; duration: number | null; size?: number | null; r2_key?: string | null; sync?: string | null };
+/** Telegram Bot API faqat ≤20 MB faylni yuklab bera oladi — kattasi Mini App pleyerida ochilmaydi */
+export const TG_MAX = 20 * 1024 * 1024;
 
 const WORD = "bob|qism|qisim|fasl|bo['‘’`ʻ]?lim|qism|part|chapter|ch|pt|track|глава|часть|гл|ч";
 const RX = [
@@ -33,12 +35,12 @@ export function parsePart(name: string): { n: number; base: string } | null {
 }
 
 export async function listParts(bookId: number): Promise<Part[]> {
-  const { data, error } = await admin.from('ka_audio_parts').select('id,idx,title,file_id,path,duration').eq('book_id', bookId).order('idx');
+  const { data, error } = await admin.from('ka_audio_parts').select('id,idx,title,file_id,path,duration,size,r2_key,sync').eq('book_id', bookId).order('idx');
   return error ? [] : (data || []) as Part[];
 }
 
 /** Qism qo'shish (idx berilmasa — oxiriga). Eski yagona audio bo'lsa — u 1-qismga aylanadi. */
-export async function addPart(bookId: number, p: { idx?: number | null; title?: string | null; fileId?: string | null; path?: string | null; duration?: number | null; size?: number | null }) {
+export async function addPart(bookId: number, p: { idx?: number | null; title?: string | null; fileId?: string | null; path?: string | null; duration?: number | null; size?: number | null; seq?: number | null }) {
   let parts = await listParts(bookId);
   if (!parts.length) {
     const { data: b } = await admin.from('ka_books').select('audio_file_id,audio_path').eq('id', bookId).maybeSingle();
@@ -49,15 +51,16 @@ export async function addPart(bookId: number, p: { idx?: number | null; title?: 
       parts = await listParts(bookId);
     }
   }
-  const idx = p.idx && p.idx > 0 ? p.idx : (parts.at(-1)?.idx || 0) + 1;
-  const row = { book_id: bookId, idx, title: p.title?.slice(0, 150) || null, file_id: p.fileId || null, path: p.path || null, duration: p.duration ? Math.round(p.duration) : null, size: p.size || null };
-  const { error } = await admin.from('ka_audio_parts').upsert(row, { onConflict: 'book_id,idx' });
+  // Raqamli — o'z o'rniga; raqamsiz — oxiriga, bir yo'la yuborilganlar yuborilgan tartibda (bazada qulf bilan)
+  const { data: idx, error } = await admin.rpc('ka_audio_add_part', {
+    p_book: bookId, p_idx: p.idx && p.idx > 0 ? p.idx : null, p_title: p.title?.slice(0, 150) || null, p_file: p.fileId || null, p_path: p.path || null,
+    p_dur: p.duration ? Math.round(p.duration) : null, p_size: p.size || null, p_seq: p.seq ?? null
+  });
   if (error) return { ok: false, error: error.message };
   await syncFirst(bookId);
   const all = await listParts(bookId);
-  return { ok: true, idx, count: all.length, total: all.reduce((s, x) => s + (x.duration || 0), 0), unknown: all.some(x => !x.duration), replaced: parts.some(x => x.idx === idx) };
+  return { ok: true, idx: Number(idx), count: all.length, total: all.reduce((s, x) => s + (x.duration || 0), 0), unknown: all.some(x => !x.duration), replaced: !!p.idx && parts.some(x => x.idx === p.idx), parts: all };
 }
-
 /** ka_books.audio_* ← 1-qism (bo'lmasa tozalanadi) */
 export async function syncFirst(bookId: number) {
   const parts = await listParts(bookId);

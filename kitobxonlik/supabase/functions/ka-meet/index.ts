@@ -10,6 +10,7 @@
 // Shaxsiy kalit faqat serverda (ka_secrets) — brauzerga hech qachon chiqmaydi.
 // =========================================================
 import { drawAttempt } from '../_shared/quiz.ts';
+import { catchup, CTX, PLUS, plusAction, plusState, spoke } from './plus.ts';
 import { mixBank } from '../_shared/mixtest.ts';
 import { hwGraded, hwMissing, hwNudge, hwSubmit, notifyHomework } from '../_shared/homework.ts';
 import { admin, botToken, callerStaff, cors, esc, fmtDate, getSecret, getSetting, guestCode, json, jitsiUrl, meetButton, notifyStaff, send, siteBase } from '../_shared/common.ts';
@@ -90,6 +91,13 @@ async function jaasJwt(cfg: Jaas, room: string, user: { id: string; name: string
   const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', await signingKey(cfg.pem), enc.encode(data)));
   return `${data}.${b64u(sig)}`;
 }
+
+// Kichik guruh xonalari uchun token (plus.ts)
+CTX.token = async (room, user) => {
+  const cfg = await jaasConfig();
+  if (!cfg) return null;
+  return { domain: '8x8.vc', roomName: `${cfg.appId}/${room}`, jwt: await jaasJwt(cfg, room, user, 3600) };
+};
 
 // ---------------- Davomat tokeni ----------------
 type Att = { m: number; mb?: number; st?: string; g?: string; n: string; e: number };
@@ -244,7 +252,7 @@ async function rankedSlots(m: number) {
 async function lessonState(a: Att, host: boolean) {
   const me = voterOf(a);
   const [{ data: mt }, { data: polls }, { data: qa }, { data: hands }] = await Promise.all([
-    admin.from('ka_meetings').select('id,title,notes,status,starts_at,started_at,duration_min,group_id,agenda,agenda_step,materials,announce,timer_end,timer_label,rev,game_pin,game,f2f,slots,slots_open,drill,book:ka_books(id,title,author,cover_url)').eq('id', a.m).maybeSingle(),
+    admin.from('ka_meetings').select('id,title,notes,status,starts_at,started_at,duration_min,group_id,agenda,agenda_step,materials,announce,timer_end,timer_label,rev,game_pin,game,f2f,slots,slots_open,drill,confuse_reset,wheel,exit_ticket,breakout,roles,debate,passage,mvp,replay_url,konspekt,ready_polls,book:ka_books(id,title,author,cover_url)').eq('id', a.m).maybeSingle(),
     admin.from('ka_lesson_polls').select('*').eq('meeting_id', a.m).order('id', { ascending: false }).limit(30),
     admin.from('ka_lesson_qa').select('*').eq('meeting_id', a.m).order('id').limit(200),
     admin.from('ka_lesson_hands').select('voter,name,raised_at').eq('meeting_id', a.m).order('raised_at')
@@ -310,6 +318,7 @@ async function lessonState(a: Att, host: boolean) {
     board: board.slice(0, 10).map(([v, r], i) => ({ rank: i + 1, name: r.name, points: r.points, correct: r.correct, me: v === me })),
     my: { points: sc.get(me)?.points || 0, rank: myRank, quizzes: P.filter(p => p.kind === 'quiz').length }
   };
+  Object.assign(out, await plusState(mt, a, host, me, now));
   if (host) {
     const [{ data: att }, { data: fb }, roster] = await Promise.all([
       admin.from('ka_attendance').select('member_id,staff_id,name,joined_at,left_at,seconds,last_seen').eq('meeting_id', a.m).order('joined_at'),
@@ -372,7 +381,11 @@ async function classroom(action: string, a: Att, body: any) {
     case 'hand_lower': {
       if (!host) return deny();
       let q = admin.from('ka_lesson_hands').delete().eq('meeting_id', m);
-      if (body.voter) q = q.eq('voter', String(body.voter));
+      if (body.voter) {
+        q = q.eq('voter', String(body.voter));
+        const { data: hd } = await admin.from('ka_lesson_hands').select('name').eq('meeting_id', m).eq('voter', String(body.voter)).maybeSingle();
+        if (hd) await spoke(m, String(body.voter), hd.name);
+      }
       await q;
       break;
     }
@@ -458,6 +471,7 @@ async function classroom(action: string, a: Att, body: any) {
     // 🎙 Yuzma-yuz savol-javob — alohida xonada (boshqalar ko'rmaydi/eshitmaydi)
     case 'f2f_start': {
       if (!host) return deny();
+      { const { data: b } = await admin.from('ka_meetings').select('breakout').eq('id', m).single(); if (b?.breakout && new Date(b.breakout.until).getTime() > Date.now()) return json({ ok: false, error: 'Avval kichik guruhlarni yakunlang' }); }
       const ranked = await rankedSlots(m);
       // Navbat vaqti kelgan bo'lsa — o'sha vaqtdagi (viktorina reytingi bo'yicha) o'quvchi
       // deno-lint-ignore no-explicit-any
@@ -604,6 +618,12 @@ async function classroom(action: string, a: Att, body: any) {
       const patch: Record<string, unknown> = {};
       if (Array.isArray(body.agenda)) patch.agenda = body.agenda.map((x: any) => ({ t: clip(x?.t ?? x, 160) })).filter((x: any) => x.t).slice(0, 20);
       if (body.step !== undefined) patch.agenda_step = Math.max(0, Number(body.step) || 0);
+      if (body.step !== undefined) {
+        const { data: cur } = await admin.from('ka_meetings').select('agenda_log,started_at,starts_at').eq('id', m).single();
+        const sec = Math.max(0, Math.round((Date.now() - new Date(cur?.started_at || cur?.starts_at || Date.now()).getTime()) / 1000));
+        patch.agenda_log = [...(cur?.agenda_log || []).filter((x: any) => x.step !== patch.agenda_step), { step: patch.agenda_step, sec }].slice(-40);
+      }
+      if (body.replayUrl !== undefined) patch.replay_url = /^https?:\/\//.test(String(body.replayUrl || '')) ? clip(body.replayUrl, 500) : null;
       if (Array.isArray(body.materials)) patch.materials = body.materials.map((x: any) => ({ title: clip(x?.title, 120), url: /^https?:\/\//.test(String(x?.url || '')) ? clip(x.url, 500) : '' })).filter((x: any) => x.title && x.url).slice(0, 15);
       if (body.announce !== undefined) patch.announce = clip(body.announce, 300) || null;
       if (body.timerSec !== undefined) { const t = Number(body.timerSec) || 0; patch.timer_end = t > 0 ? new Date(Date.now() + Math.min(t, 7200) * 1000).toISOString() : null; patch.timer_label = t > 0 ? clip(body.timerLabel, 80) || null : null; }
@@ -649,7 +669,10 @@ async function classroom(action: string, a: Att, body: any) {
       return json({ ok: true, minutes: Math.round((att?.seconds || 0) / 60), points: st?.my.points || 0, rank: st?.my.rank || 0, answered: (my || []).length,
         correct: (my || []).filter((x: any) => x.points > 0).length, quizzes: st?.my.quizzes || 0, rated: fb?.stars || null, board: st?.board || [] });
     }
-    default: return json({ ok: false, error: 'Noma’lum amal' }, 400);
+    default: {
+      const r = await plusAction(action, a, body, host, me, m);
+      if (r) return r;
+    }
   }
   return json(await lessonState(a, host) || { ok: false, error: 'Dars topilmadi' });
 }
@@ -746,6 +769,13 @@ Deno.serve(async req => {
       return tokenResponse(cfg, mt, { id: `g${gid}`, name, moderator: false }, { m: mt.id, g: gid, n: `${name} (mehmon)` });
     }
 
+    if (action === 'catchup' || action === 'catchup_done') {
+      const user = await verifyInitData(String(body.initData || ''), await botToken());
+      if (!user?.id) return json({ ok: false, error: 'Ilovani Telegram bot ichidan oching' }, 401);
+      const { data: member } = await admin.from('ka_members').select('id,full_name,status').eq('tg_user_id', user.id).maybeSingle();
+      if (!member || member.status !== 'active') return json({ ok: false, error: 'Avval botda ro‘yxatdan o‘ting' }, 403);
+      return catchup(action, member, Number(body.meetingId), body);
+    }
     if (action === 'diag') {
       const a = await readAttend(body.t);
       if (a) console.log('meet-diag', JSON.stringify({ m: a.m, who: a.n, ev: String(body.ev || '').slice(0, 20), d: String(body.d || '').slice(0, 400), ua: String(body.ua || '').slice(0, 160) }));
@@ -753,7 +783,7 @@ Deno.serve(async req => {
     }
 
     // Interaktiv sinf (davomat tokeni bilan)
-    const CLASS = ['drill_q', 'drill_answer', 'hw_submit', 'hw_give', 'hw_list', 'hw_grade', 'hw_nudge', 'f2f_start', 'f2f_more', 'f2f_stop', 'f2f_token', 'slot_set', 'slot_book', 'slot_free', 'slots_open', 'game_books', 'game_start', 'game_next', 'game_end', 'state', 'ask', 'qvote', 'qmod', 'hand', 'hand_lower', 'answer', 'poll_open', 'poll_close', 'set', 'feedback', 'remind', 'summary'];
+    const CLASS = ['drill_q', 'drill_answer', 'hw_submit', 'hw_give', 'hw_list', 'hw_grade', 'hw_nudge', 'f2f_start', 'f2f_more', 'f2f_stop', 'f2f_token', 'slot_set', 'slot_book', 'slot_free', 'slots_open', 'game_books', 'game_start', 'game_next', 'game_end', 'state', 'ask', 'qvote', 'qmod', 'hand', 'hand_lower', 'answer', 'poll_open', 'poll_close', 'set', 'feedback', 'remind', 'summary', ...PLUS];
     if (CLASS.includes(action)) {
       const a = await readAttend(body.t);
       if (!a) return json({ ok: false, error: 'Sessiya tugadi — darsga qayta kiring' }, 401);

@@ -525,6 +525,8 @@
     if (!shown || (tab === tab0 && !chat)) render();
     const g = new URLSearchParams(location.search).get('g') || tgApp?.initDataUnsafe?.start_param?.replace(/^g/, '');
     if (g && state.groups.some(x => String(x.id) === String(g))) openChat(Number(g));
+    // 📼 Ota-ona xabaridan: «Darsni to'ldirish»
+    if (location.hash === '#missed' && (state.missed || []).length) { history.replaceState(null, '', location.pathname + location.search); tab = 'groups'; render(); setTimeout(() => document.getElementById('missed')?.scrollIntoView({ behavior: 'smooth' }), 300); }
   }
   function hero() {
     const L = state.level, p = state.stats.points;
@@ -694,6 +696,7 @@
     } else {
       main.innerHTML = `${mascotSay('wave', 'Birga o‘qish qiziqroq!', 'Guruhda muhokama qiling, onlayn darslarga qo‘shiling. 👥', 80)}<div class="h"><b>Guruhlarim</b></div>${groupList()}
         <div class="h"><b>Uchrashuvlar</b></div>${state.meetings.map(meetingCard).join('') || mascotEmpty('sleep', '📅 Hozircha uchrashuv yo‘q.', 100)}
+        ${missedHtml()}
         <div class="h"><b>Kod bilan qo‘shilish</b></div>
         <div class="card"><form class="row" onsubmit="joinCode(event)"><input id="code" placeholder="Masalan: A1B2C3" maxlength="12" style="text-transform:uppercase"><button class="btn">＋</button></form></div>
         ${state.openGroups.length ? `<div class="h"><b>Ochiq guruhlar</b></div>${state.openGroups.map(g => `
@@ -728,6 +731,12 @@
   }
   function closeSheet() { document.getElementById('sheet').classList.remove('on'); document.getElementById('sheet-bg').classList.remove('on'); }
 
+  // 📼 O'tkazib yuborilgan darslar — ko'rib, test bilan to'ldirish
+  function missedHtml() {
+    const M = state.missed || [];
+    if (!M.length) return '';
+    return `<div class="h" id="missed"><b>📼 O‘tkazib yuborilgan darslar</b></div>${M.map(m => `<div class="card fade row" onclick="location.href='${esc(m.url)}'" style="cursor:pointer"><div style="font-size:26px">${m.done ? '✅' : '📼'}</div><div class="grow"><div class="title">${esc(m.title)}</div><div class="muted">${esc(state.groups.find(g => g.id === m.group_id)?.name || '')} · ${fmt(m.at)}</div><div class="muted">${m.done ? 'To‘ldirilgan' : 'Ko‘ring, qisqa test — davomatga yozilasiz (+3 ball)'}</div></div>${m.done ? '' : '<button class="btn">To‘ldirish</button>'}</div>`).join('')}`;
+  }
   function meetingCard(m) {
     const g = state.groups.find(x => x.id === m.group_id);
     const start = new Date(m.starts_at).getTime();

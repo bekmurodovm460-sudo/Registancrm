@@ -8,7 +8,8 @@ import { readingSummary, tashDay } from '../_shared/reading.ts';
 import { orgJoin, orgLeave, orgPremium, orgSummary } from '../_shared/corp.ts';
 import { mixAnswer, mixEvent, mixFinish, mixList, mixStart } from '../_shared/mixtest.ts';
 import { hwMy, hwSubmit } from '../_shared/homework.ts';
-import { fillDurations, listParts } from '../_shared/audioparts.ts';
+import { fillDurations, listParts, TG_MAX } from '../_shared/audioparts.ts';
+import { kickAudioSync, r2, r2Url } from '../_shared/r2.ts';
 import { chapterSubmit, chapterTest, chapterVoiceViaBot, chaptersOf, myChecks, publicChapters } from '../_shared/chapters.ts';
 import { freezeEarn, journalGet, journals, journalSave, leagueView, noteAdd, noteEdit, sessionEnd, sessionStart, sessionStats } from '../_shared/hub.ts';
 
@@ -103,6 +104,19 @@ Deno.serve(async req => {
           .neq('status', 'ended').gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('starts_at').limit(30),
         readingSummary(member, { books: (comps || []).filter(c => c.kind === 'book').length, wins: (bt || []).filter(b => b.winner_id === member.id).length, family: rels || 0, contests: (comps || []).filter(c => c.kind === 'contest').length })
       ]);
+      // 📼 O'tkazib yuborilgan darslar (oxirgi 21 kun, guruh darslari)
+      let missed: unknown[] = [];
+      if (groups.length) {
+        const { data: past } = await admin.from('ka_meetings').select('id,group_id,title,started_at,starts_at')
+          .in('group_id', groups.map(g => g.id)).eq('status', 'ended').is('invite_member_id', null).not('started_at', 'is', null)
+          .gte('started_at', new Date(Date.now() - 21 * 86400_000).toISOString()).order('started_at', { ascending: false }).limit(15);
+        if (past?.length) {
+          const { data: att } = await admin.from('ka_attendance').select('meeting_id,source').eq('member_id', member.id).in('meeting_id', past.map(x => x.id));
+          const seen = new Map((att || []).map(x => [x.meeting_id, x.source]));
+          missed = past.filter(x => seen.get(x.id) !== 'app' && seen.get(x.id) !== 'webhook')
+            .map(x => ({ id: x.id, group_id: x.group_id, title: x.title, at: x.started_at || x.starts_at, done: seen.get(x.id) === 'catchup', url: `meet.html?catchup=${x.id}` }));
+        }
+      }
       if (await freezeEarn(member, rsum.streak)) { rsum.freezes = (member.freezes ?? 0) + 1; (rsum as Record<string, unknown>).freezeNew = true; }
       const joined = new Set(groups.map(g => g.id));
       return json({
@@ -121,6 +135,7 @@ Deno.serve(async req => {
         stats: { points: pts, books: (comps || []).filter(c => c.kind === 'book').length, contests: (comps || []).filter(c => c.kind === 'contest').length },
         groups: groups.map(g => ({ ...g, locked: g.premium && !paid })),
         openGroups: (openGroups || []).filter(g => !joined.has(g.id)),
+        missed,
         meetings: (meets || []).filter(x => !x.invite_member_id || x.invite_member_id === member.id).filter(x => new Date(x.starts_at).getTime() + (x.duration_min + (x.status === 'live' ? 60 : 0)) * 60000 > Date.now())
           .map(x => ({ ...x, url: `meet.html?m=${x.id}`, inApp: true, jaas: !!jaas, room: undefined, invite_member_id: undefined }))
       });
@@ -184,12 +199,15 @@ Deno.serve(async req => {
           listParts(b.id)
         ]);
         let chs = chaptersOf(b.audio_chapters);
-        if (parts.length > 1) {
-          if (parts.some(p => !p.duration && p.file_id)) await fillDurations(parts, await botToken());
+        const rc = await r2();
+        // ☁️ R2 ulangan bo'lsa: hali ko'chirilmagan Telegram fayllarini fonda ko'chirishni boshlaymiz
+        if (rc && (parts.some(p => p.file_id && !p.r2_key) || (!parts.length && b.audio_file_id && !b.audio_path))) kickAudioSync();
+        if (parts.length > 1 || parts.some(p => p.r2_key)) {
+          if (parts.some(p => !p.duration && p.file_id && !p.r2_key && (!p.size || p.size <= TG_MAX))) await fillDurations(parts.filter(p => !p.r2_key && (!p.size || p.size <= TG_MAX)), await botToken());
           // 🎧 Ko'p qismli kitob: har qism — alohida fayl; ustoz boblarni belgilamagan bo'lsa, har qism bitta bob
           meta.parts = await Promise.all(parts.map(async (p, i) => ({
             i, id: p.id, title: p.title || `${p.idx}-qism`, dur: p.duration || null,
-            url: p.path ? (await admin.storage.from('ka-books').createSignedUrl(p.path, 4 * 3600)).data?.signedUrl || null : null
+            url: p.r2_key && rc ? await r2Url(rc, p.r2_key) : p.path ? (await admin.storage.from('ka-books').createSignedUrl(p.path, 4 * 3600)).data?.signedUrl || null : null
           })));
           if (!chs.length) chs = parts.map((p, i) => ({ p: i, t: 0, title: p.title || `${p.idx}-qism`, q: [], w: '', v: '' }));
           chs = chs.filter(c => c.p < parts.length);
@@ -214,7 +232,10 @@ Deno.serve(async req => {
       if (!fid) return json({ ok: false, error: 'Fayl yo‘q' }, 404);
       const token = await botToken();
       const gf = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fid)}`).then(r => r.json()).catch(() => null);
-      if (!gf?.ok) return json({ ok: false, error: 'Fayl juda katta (20 MB dan ortiq) — botda oching' }, 413);
+      if (!gf?.ok) {
+        if (kind === 'audio' && await r2()) { kickAudioSync(); return json({ ok: false, error: '⏳ Bu katta fayl ilova uchun tayyorlanmoqda — bir necha daqiqadan keyin qayta oching' }, 413); }
+        return json({ ok: false, error: 'Fayl juda katta (20 MB dan ortiq) — botda oching' }, 413);
+      }
       const f = await fetch(`https://api.telegram.org/file/bot${token}/${gf.result.file_path}`);
       if (!f.ok || !f.body) return json({ ok: false, error: 'Fayl olinmadi' }, 502);
       return new Response(f.body, { headers: { ...cors, 'Content-Type': kind === 'audio' ? 'audio/mpeg' : 'application/pdf', 'Cache-Control': 'private, max-age=3600' } });
