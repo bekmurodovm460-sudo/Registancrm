@@ -1404,14 +1404,31 @@
     if (r.roles && !r.host) { const c = r.roles.list[r.roles.cur]; const pc = prev?.roles?.list?.[prev.roles.cur]; if (c?.mine && (!pc || !pc.mine || prev.roles.cur !== r.roles.cur)) { vib([60, 40, 60]); toast(`🎭 Sizning navbatingiz! «${h(c.role)}» rolini o‘qing`, 5000); } }
     // 👥 Guruh boshlandi
     if (r.breakout && !prev?.breakout && !r.host) { toast(`👥 Kichik guruhlarga bo‘lindingiz${r.breakout.task ? `: ${h(r.breakout.task)}` : ''}`, 6000); }
+    // 🎮 O'yin boshlandi
+    if (r.play && r.play.id !== prev?.play?.id && prev && !r.host) { vib([50, 40, 50]); toast(`🎮 Ustoz o‘yin boshladi: <b>${h(r.play.title || '')}</b> — tepadagi «Qo‘shilish» tugmasini bosing`, 6000); }
+    if (!r.play && prev?.play && gamesOpen && !J.moderator) toast('🏁 O‘yin yakunlandi');
     // 📖 Matn ochildi
     if (r.passage && prev && !prev.passage && !r.host) toast('📖 Ustoz matn ochdi — «📖 Matn» bo‘limida belgilang va izoh yozing');
   }
+
+  // 🎮 O'yinlar oynasi (games.html, dars tokeni bilan)
+  let gamesOpen = false;
+  window.openGames = gid => {
+    closeGames();
+    const f = document.createElement('div'); f.id = 'gamesOv';
+    f.style.cssText = 'position:fixed;inset:0;z-index:80;background:#0f0c1f;display:flex;flex-direction:column';
+    f.innerHTML = `<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:#1a1633;color:#fff;font-weight:800"><span style="flex:1">🎮 O‘yin · video orqada davom etmoqda</span><button style="background:#2a2350;color:#fff;border:0;border-radius:10px;padding:7px 12px;font-weight:800" onclick="closeGames()">🎥 Darsga qaytish</button></div>
+      <iframe style="flex:1;border:0;width:100%" allow="clipboard-write" src="games.html?embed=1${gid ? '&g=' + gid : ''}#a=${encodeURIComponent(J.attend)}"></iframe>`;
+    document.body.appendChild(f); gamesOpen = true; f2fTick();
+  };
+  window.closeGames = () => { $('gamesOv')?.remove(); gamesOpen = false; if (S) f2fTick(); };
+  addEventListener('message', e => { if (e.data?.type === 'ka-games-close') closeGames(); });
 
   // Sahna ustidagi jonli chiplar (f2fTick har soniyada chaqiradi)
   function plusBar() {
     if (!S) return '';
     let out = '';
+    if (S.play && !gamesOpen) out += `<div class="f2fChip" style="background:linear-gradient(135deg,#7c3aed,#db2777)">🎮 ${h(S.play.title || 'O‘yin')}<button onclick="openGames(${S.play.id})">${J.moderator ? 'Ochish' : 'Qo‘shilish'}</button></div>`;
     const b = S.breakout;
     if (b) {
       const l = left(b.until);
@@ -1531,7 +1548,11 @@
     const c = S.confuse || {}, b = S.breakout, ro = S.roles, d = S.debate, ex = S.exit, mv = S.mvp, onl = (S.online || []).length;
     const sp = new Map((S.speak || []).map(x => [x.voter, x.n]));
     const silent = (S.online || []).filter(x => !sp.get(x.voter));
-    return `<div class="card row"><div class="meter" style="--p:${c.pct || 0}"><b>${c.pct || 0}%</b></div><div class="grow"><b>😕 Tushunmadim</b><div class="muted">${c.n || 0} / ${onl} onlayn · anonim · 5 daqiqa amal qiladi</div></div><button class="btn sm" onclick="act('confuse_reset',{},'✓ Tozalandi')">✓</button></div>
+    const pl = S.play;
+    return `<div class="h3">🎮 O‘yinlar</div>
+      <div class="card">${pl ? `<div class="row"><div class="grow"><b>${{ chess: '♟', mafia: '🕵️', zakovat: '🧠' }[pl.kind] || '🎮'} ${h(pl.title || '')}</b><div class="muted">Kod: ${h(pl.code || '')} · o‘quvchilarda «Qo‘shilish» tugmasi chiqdi</div></div><button class="btn sm g" onclick="openGames(${pl.id})">Ochish</button></div>`
+        : `<div class="row" style="gap:6px"><button class="btn sm grow" onclick="openGames()">🕵️ Mafiya</button><button class="btn sm grow" onclick="openGames()">🧠 Zakovat</button><button class="btn sm grow" onclick="openGames()">♟ Shahmat</button></div><div class="muted" style="margin-top:6px">O‘yin yaratilishi bilan hamma o‘quvchiga taklif boradi. Mafiya muhokamasi — shu videoda ovoz bilan.</div>`}</div>
+      <div class="card row"><div class="meter" style="--p:${c.pct || 0}"><b>${c.pct || 0}%</b></div><div class="grow"><b>😕 Tushunmadim</b><div class="muted">${c.n || 0} / ${onl} onlayn · anonim · 5 daqiqa amal qiladi</div></div><button class="btn sm" onclick="act('confuse_reset',{},'✓ Tozalandi')">✓</button></div>
 
       <div class="h3 sec">🎡 Tasodifiy tanlash</div>
       <div class="card"><button class="btn g w" onclick="act('wheel')">🎡 G‘ildirakni aylantirish</button>

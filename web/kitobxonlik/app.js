@@ -158,6 +158,7 @@ const NAV = [
   { id: 'contests', icon: '🏆', label: 'Tanlovlar', roles: ['admin', 'moderator'] },
   { id: 'sim', icon: '🏁', label: 'Sinov tanlovi', roles: ['admin', 'moderator'] },
   { id: 'battle', icon: '⚔️', label: 'Jang turnirlari', roles: ['admin', 'moderator'] },
+  { id: 'zakovat', icon: '🧠', label: 'O‘yinlar: Zakovat savollari', roles: ['admin', 'moderator'] },
   { id: 'fcontest', icon: '👨‍👩‍👧', label: 'Oilaviy tanlov', roles: ['admin', 'moderator', 'kassir'] },
   { sep: 'KUTUBXONA', roles: ['admin', 'moderator', 'kassir'] },
   { id: 'library', icon: '🏛', label: 'Kutubxona', roles: ['admin', 'moderator', 'kassir'] },
@@ -3364,6 +3365,60 @@ window.exportFamily = async () => {
 // =========================================================
 // ⚔️ Jang: turnirlar va setka (jonli)
 // =========================================================
+// 🧠 Zakovat savollari banki (o'yin: games.html). Yozish — ka-games orqali (xodim tokeni)
+async function gamesFn(action, body = {}) {
+  const { data: { session } } = await sb.auth.getSession();
+  try {
+    const r = await fetch(`${SUPABASE_URL}/functions/v1/ka-games`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${session?.access_token}` }, body: JSON.stringify({ action, ...body }) });
+    return await r.json();
+  } catch (e) { return { ok: false, error: 'Internet bilan aloqa yo‘q' }; }
+}
+VIEWS.zakovat = async () => {
+  const [r, { data: games }, { data: top }] = await Promise.all([
+    gamesFn('zq_admin_list'),
+    sb.from('ka_games').select('id,kind,status,title,host_name,created_at,meeting_id').order('id', { ascending: false }).limit(12),
+    sb.from('ka_game_stats').select('kind,played,won,rating,member:ka_members(full_name)').order('won', { ascending: false }).limit(10)
+  ]);
+  const items = r.ok ? r.items : [];
+  S.cache.zq = items;
+  const f = (S.zqFilter || '').toLowerCase();
+  const list = items.filter(x => !f || (x.question + ' ' + x.answer + ' ' + (x.topic || '')).toLowerCase().includes(f));
+  $('view').innerHTML = page('O‘yinlar: Zakovat savollari', 'Jamoaviy savol-javob o‘yini uchun savollar banki · o‘yinlar Mini App’da va jonli darsda («✨ Faol» → 🎮)', '<button class="btn btn-gold" onclick="zqEdit()">＋ Savol</button>') + `
+    ${r.ok ? '' : `<div class="card text-rose-600 mb-3">⚠️ ${esc(r.error || 'Yuklab bo‘lmadi')}</div>`}
+    <div class="grid md:grid-cols-3 gap-3 mb-4">
+      <div class="card"><div class="text-3xl font-black">${items.filter(x => x.active).length}</div><div class="text-xs text-slate-500">faol savol (jami ${items.length})</div></div>
+      <div class="card"><div class="text-3xl font-black">${(games || []).filter(g => g.status !== 'done').length}</div><div class="text-xs text-slate-500">hozir ochiq o‘yin</div></div>
+      <div class="card text-xs"><b class="text-sm">🏆 Faol o‘yinchilar</b>${(top || []).slice(0, 5).map(t => `<div class="flex justify-between"><span>${esc(t.member?.full_name || '—')} · ${{ chess: '♟', mafia: '🕵️', zakovat: '🧠' }[t.kind]}</span><b>${t.won}/${t.played}${t.kind === 'chess' ? ` · ${t.rating}` : ''}</b></div>`).join('') || '<div class="text-slate-400">hali yo‘q</div>'}</div>
+    </div>
+    <input class="inp mb-3" placeholder="🔍 Savol, javob yoki mavzu bo‘yicha qidirish" value="${esc(S.zqFilter || '')}" oninput="S.zqFilter=this.value;clearTimeout(window._zq);window._zq=setTimeout(render,300)">
+    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>#</th><th>Savol</th><th>Javob</th><th>Mavzu</th><th></th></tr></thead><tbody>
+      ${list.map(x => `<tr class="${x.active ? '' : 'opacity-50'}"><td class="text-xs text-slate-400">${x.id}</td><td class="text-sm" style="max-width:420px">${esc(x.question)}</td><td><b>${esc(x.answer)}</b>${(x.alts || []).length ? `<div class="text-[11px] text-slate-500">${x.alts.map(esc).join(', ')}</div>` : ''}</td><td class="text-xs">${esc(x.topic || '')}</td>
+        <td class="whitespace-nowrap"><button class="btn btn-soft text-xs" onclick="zqEdit(${x.id})">✏️</button><button class="btn btn-soft text-xs" onclick="zqDel(${x.id})">🗑</button></td></tr>`).join('') || '<tr><td colspan="5" class="text-center text-slate-400 py-6">Savol yo‘q</td></tr>'}
+    </tbody></table></div>`;
+};
+window.zqEdit = id => {
+  const x = (S.cache.zq || []).find(q => q.id === id) || { active: true };
+  modal(`<h3 class="font-black text-lg mb-3">🧠 ${id ? 'Savolni tahrirlash' : 'Yangi savol'}</h3>
+    <label class="text-xs font-bold">Savol</label><textarea id="zq-q" class="inp mb-2" rows="4" maxlength="1200">${esc(x.question || '')}</textarea>
+    <label class="text-xs font-bold">To‘g‘ri javob</label><input id="zq-a" class="inp mb-2" maxlength="200" value="${esc(x.answer || '')}">
+    <label class="text-xs font-bold">Qabul qilinadigan boshqa javoblar (vergul bilan)</label><input id="zq-alt" class="inp mb-2" value="${esc((x.alts || []).join(', '))}">
+    <label class="text-xs font-bold">Izoh (javob ochilganda ko‘rinadi)</label><input id="zq-c" class="inp mb-2" maxlength="800" value="${esc(x.comment || '')}">
+    <label class="text-xs font-bold">Mavzu</label><input id="zq-t" class="inp mb-2" maxlength="80" value="${esc(x.topic || '')}" placeholder="Masalan: O‘zbek mumtoz adabiyoti">
+    <label class="flex items-center gap-2 text-sm mb-3"><input type="checkbox" id="zq-on" ${x.active ? 'checked' : ''}> Faol (o‘yinlarda chiqadi)</label>
+    <div class="text-xs text-slate-500 mb-3">Javob tekshiruvi kichik imlo xatolarini kechiradi (masalan, «Qodiriy» = «Abdulla Qodiriy»).</div>
+    <button class="btn btn-gold w-full" onclick="zqSave(${id || 0})">💾 Saqlash</button>`);
+};
+window.zqSave = async id => {
+  const r = await gamesFn('zq_admin_save', { id: id || undefined, question: $('zq-q').value, answer: $('zq-a').value, alts: $('zq-alt').value, comment: $('zq-c').value, topic: $('zq-t').value, active: $('zq-on').checked });
+  if (!r.ok) return toast(r.error || 'Xatolik', false);
+  closeModal(); toast('Saqlandi'); render();
+};
+window.zqDel = async id => {
+  if (!confirm('Savol o‘chirilsinmi?')) return;
+  const r = await gamesFn('zq_admin_del', { id });
+  r.ok ? (toast('O‘chirildi'), render()) : toast(r.error || 'Xatolik', false);
+};
+
 VIEWS.battle = async () => {
   const [{ data: tours }, { data: free }] = await Promise.all([
     sb.from('ka_tournaments').select('*').order('id', { ascending: false }),

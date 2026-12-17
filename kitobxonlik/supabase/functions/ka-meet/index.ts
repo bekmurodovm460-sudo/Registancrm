@@ -252,7 +252,7 @@ async function rankedSlots(m: number) {
 async function lessonState(a: Att, host: boolean) {
   const me = voterOf(a);
   const [{ data: mt }, { data: polls }, { data: qa }, { data: hands }] = await Promise.all([
-    admin.from('ka_meetings').select('id,title,notes,status,starts_at,started_at,duration_min,group_id,agenda,agenda_step,materials,announce,timer_end,timer_label,rev,game_pin,game,f2f,slots,slots_open,drill,confuse_reset,wheel,exit_ticket,breakout,roles,debate,passage,mvp,replay_url,konspekt,ready_polls,book:ka_books(id,title,author,cover_url)').eq('id', a.m).maybeSingle(),
+    admin.from('ka_meetings').select('id,title,notes,status,starts_at,started_at,duration_min,group_id,agenda,agenda_step,materials,announce,timer_end,timer_label,rev,game_pin,game,f2f,slots,slots_open,drill,confuse_reset,wheel,exit_ticket,breakout,roles,debate,passage,mvp,replay_url,konspekt,ready_polls,play,book:ka_books(id,title,author,cover_url)').eq('id', a.m).maybeSingle(),
     admin.from('ka_lesson_polls').select('*').eq('meeting_id', a.m).order('id', { ascending: false }).limit(30),
     admin.from('ka_lesson_qa').select('*').eq('meeting_id', a.m).order('id').limit(200),
     admin.from('ka_lesson_hands').select('voter,name,raised_at').eq('meeting_id', a.m).order('raised_at')

@@ -85,6 +85,15 @@ async function mutate(id: number, fn: (g: Game, ps: Player[]) => Promise<string 
   return { g: null as unknown as Game, ps: [], error: 'Band — qayta urinib ko‘ring' };
 }
 
+// ---------------- Darsga ulash: ka_meetings.play → o'quvchilar dars holatida ko'radi ----------------
+async function lessonPin(g: Game, on: boolean) {
+  if (!g.meeting_id) return;
+  const { data: m } = await admin.from('ka_meetings').select('rev,play').eq('id', g.meeting_id).maybeSingle();
+  if (!m) return;
+  if (!on && m.play?.id !== g.id) return;
+  await admin.from('ka_meetings').update({ play: on ? { id: g.id, kind: g.kind, title: g.title, code: g.code } : null, rev: (m.rev || 0) + 1 }).eq('id', g.meeting_id);
+}
+
 // ---------------- Ball va reyting ----------------
 async function award(memberId: number | null, title: string, points: number, ref: string) {
   if (!memberId || points <= 0) return;
@@ -288,6 +297,7 @@ Deno.serve(async req => {
     if (!g) return err('Yaratib bo‘lmadi');
     // Mini App'da yaratuvchi o'yinchi ham; darsda ustoz — boshlovchi (o'ynamaydi)
     if (!(me.staff && kind !== 'chess')) await join(g.id, me);
+    if (g.meeting_id && me.staff) await lessonPin(g, true);
     const L = await load(g.id);
     return json({ ok: true, game: view(L.g!, L.ps, me) });
   }
@@ -311,10 +321,15 @@ Deno.serve(async req => {
   if (L0.g.meeting_id && L0.g.meeting_id !== me.meetingId) return err('Bu o‘yin darsda o‘ynalmoqda', 403);
   const isHost = L0.g.host === me.voter || (me.staff && L0.g.meeting_id === me.meetingId);
   const inGame = L0.ps.some(p => p.voter === me.voter);
-  const reply = (r: { g: Game; ps: Player[]; error?: string }) => r.error ? err(r.error) : json({ ok: true, game: view(r.g, r.ps, me) });
+  const reply = async (r: { g: Game; ps: Player[]; error?: string }) => {
+    if (r.error) return err(r.error);
+    if (r.g.status === 'done' && L0.g!.status !== 'done') await lessonPin(r.g, false);
+    return json({ ok: true, game: view(r.g, r.ps, me) });
+  };
 
   if (action === 'state') {
     const r = await tick(id);
+    if (r.g?.status === 'done' && L0.g.status !== 'done') await lessonPin(r.g, false);
     if (inGame) admin.from('ka_game_players').update({ seen_at: new Date().toISOString() }).eq('game_id', id).eq('voter', me.voter).then(() => {}, () => {});
     return json({ ok: true, game: view(r.g!, r.ps, me) });
   }
