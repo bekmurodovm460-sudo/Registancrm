@@ -14,6 +14,7 @@ import { smsDirectors } from '../_shared/sms.ts';
 import { svgPng } from '../_shared/card.ts';
 import { cardsPdf } from '../_shared/cards.ts';
 import { admin, getSecret, getSetting, ownerAdminChat, SUPABASE_URL, tg, webhookSecret } from '../_shared/common.ts';
+import { verifyInitData } from '../_shared/tginit.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as XLSX from 'npm:xlsx@0.18.5';
 
@@ -3580,11 +3581,8 @@ const CMDS: Record<string, any[]> = {
 };
 async function syncCommands(chatId: number | string, r: Role) {
   await tg(await token(), 'setMyCommands', { commands: CMDS[r] || CMDS.none, scope: { type: 'chat', chat_id: Number(chatId) } }).catch(() => {});
-  // Pastki chapdagi Mini App tugmasi: xodimlarga — 📊 Davomat, qolganlarga — buyruqlar
-  const media = r === 'media';
-  const url = media ? await getSetting<string>('eduMontajAppUrl', '') : ['top', 'senior', 'service', 'teacher', 'finance'].includes(r) ? await getSetting<string>('eduAttendanceAppUrl', '') : '';
-  const fin = r === 'finance';
-  await tg(await token(), 'setChatMenuButton', { chat_id: Number(chatId), menu_button: url ? { type: 'web_app', text: media ? '🎬 Montaj' : fin ? '💰 Kassa' : '📊 Davomat', web_app: { url: fin ? `${url.split('#')[0]}#kassa` : url } } : { type: 'commands' } }).catch(() => {});
+  // Pastki chapdagi Mini App tugmasi: xodimlarga — 📱 Markaz (yoki 📊 Davomat / 🎬 Montaj), qolganlarga — buyruqlar
+  await tg(await token(), 'setChatMenuButton', { chat_id: Number(chatId), menu_button: await menuButtonFor(r) }).catch(() => {});
 }
 
 async function resolveUser(from: any): Promise<{ role: Role; user: any }> {
@@ -5320,6 +5318,17 @@ async function dtCallback(chatId: number, data: string, s: Session, from: any) {
   if (k === 'ed') { await setSession(chatId, 'dt_cfg', {}); return void send(chatId, 'Yozing: <code>jarima 50000</code>, <code>qongiroq 40</code>, <code>soat 9-19</code>, <code>ai 12,17</code> (bir nechtasini bitta xabarda ham yozish mumkin):', { reply_markup: CANCEL_KB }); }
   if (k === 'run') { await typing(chatId); const g = await dtGenerate(); await send(chatId, `▶️ Yaratildi: ${g.created} ta avto vazifa · ${g.sent} ta xodimga yuborildi.`); return dtBoss(chatId); }
 }
+// ✅ Qo'lda berilgan vazifani yopish (bot va Mini App uchun bitta): hisobot + rahbar(lar)ga xabar + menejerlar guruhi
+async function dtDone(task: any, report: string, chatId: number) {
+  const t = report.trim();
+  // Faqat hali ochiq bo'lsa yopiladi (ikki marta bosilsa — xabar ikki marta ketmaydi)
+  const { data: upd } = await admin.from('crm_daily_tasks').update({ status: 'done', report: t.slice(0, 1000), done_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', task.id).eq('status', 'open').select('id');
+  if (!upd?.length) return false;
+  await notifyTops(`✅ <b>${esc(task.user_name)}</b> vazifani bajardi\n📌 ${esc(task.title)}\n📝 ${esc(t.slice(0, 500))}`, {}, chatId).catch(() => {});
+  if (task.created_by && !(await topIds()).includes(String(task.created_by))) await send(task.created_by, `✅ <b>${esc(task.user_name)}</b> vazifani bajardi\n📌 ${esc(task.title)}\n📝 ${esc(t.slice(0, 500))}`).catch(() => {});
+  await mgrTaskDonePost(task, t).catch(e => console.error('mgr done post', e));
+  return true;
+}
 async function dtStep(chatId: number, s: Session, text: string, from: any): Promise<boolean> {
   const t = text.trim();
   if (s.step === 'dt_rep') {
@@ -5327,10 +5336,7 @@ async function dtStep(chatId: number, s: Session, text: string, from: any): Prom
     const { data: task } = await admin.from('crm_daily_tasks').select('*').eq('id', s.data.id).maybeSingle();
     await setSession(chatId, null);
     if (!task || task.status !== 'open') { await send(chatId, 'ℹ️ Vazifa allaqachon yopilgan.', { reply_markup: menu() }); return true; }
-    await admin.from('crm_daily_tasks').update({ status: 'done', report: t.slice(0, 1000), done_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', task.id);
-    await notifyTops(`✅ <b>${esc(task.user_name)}</b> vazifani bajardi\n📌 ${esc(task.title)}\n📝 ${esc(t.slice(0, 500))}`, {}, chatId).catch(() => {});
-    if (task.created_by && !(await topIds()).includes(String(task.created_by))) await send(task.created_by, `✅ <b>${esc(task.user_name)}</b> vazifani bajardi\n📌 ${esc(task.title)}\n📝 ${esc(t.slice(0, 500))}`).catch(() => {});
-    await mgrTaskDonePost(task, t).catch(e => console.error('mgr done post', e));
+    await dtDone(task, t, chatId);
     await send(chatId, '✅ Qabul qilindi, rahbarga yuborildi.', { reply_markup: menu() });
     await dtPanel(chatId);
     return true;
@@ -7148,22 +7154,27 @@ async function taskItemAsk(chatId: number, id: number, idx: number) {
 async function taskItemSave(chatId: number, s: Session, text: string, from: any) {
   if (text.length < 3) return void send(chatId, 'Izohni to‘liqroq yozing.');
   const { data: t } = await admin.from('crm_edu_tasks').select('*').eq('id', s.data.id).maybeSingle();
-  if (!t) return;
-  const items = [...(t.items || [])];
-  const x = items[s.data.idx];
-  const r = await edu('comment', { studentId: x.studentId, text: text.slice(0, 900), prefix: `[Ustoz ${t.teacher_name}] `, asTg: chatId });
-  items[s.data.idx] = { ...x, comment: text.slice(0, 500), doneAt: new Date().toISOString() };
-  const allDone = items.every((i: any) => i.doneAt);
-  await admin.from('crm_edu_tasks').update({ items, ...(allDone ? { status: 'done', done_at: new Date().toISOString() } : {}) }).eq('id', t.id);
+  if (!t || !t.items?.[s.data.idx]) return;
+  const res = await taskItemDo(t, s.data.idx, text, chatId);
   await setSession(chatId, null);
-  await send(chatId, `✅ Saqlandi${r.ok ? ' (Edutizim kartasiga ham yozildi)' : ''}: ${esc(x.name)}`, { reply_markup: menu() });
-  if (allDone) {
+  await send(chatId, `✅ Saqlandi${res.eduOk ? ' (Edutizim kartasiga ham yozildi)' : ''}: ${esc(res.name)}`, { reply_markup: menu() });
+  if (res.allDone) {
     await sticker(chatId, 'bajarildi');
     await send(chatId, '🎉 Vazifa to‘liq bajarildi. Rahmat!');
-    await notifyTops(`✅ <b>${esc(t.teacher_name)}</b> vazifani bajardi: ${esc(t.title)} (${items.length} ta)`, { reply_markup: { inline_keyboard: [[ib('📋 Ko‘rish', `tk:${t.id}`)]] } });
     return;
   }
   return openTask(chatId, t.id);
+}
+// O'quvchi bo'yicha natija (bot va Mini App uchun bitta): Edutizim kartasiga izoh + belgi; hammasi tugasa — rahbarga
+async function taskItemDo(t: any, idx: number, text: string, chatId: number) {
+  const items = [...(t.items || [])];
+  const x = items[idx];
+  const r = await edu('comment', { studentId: x.studentId, text: text.slice(0, 900), prefix: `[Ustoz ${t.teacher_name}] `, asTg: chatId });
+  items[idx] = { ...x, comment: text.slice(0, 500), doneAt: new Date().toISOString() };
+  const allDone = items.every((i: any) => i.doneAt);
+  await admin.from('crm_edu_tasks').update({ items, ...(allDone ? { status: 'done', done_at: new Date().toISOString() } : {}) }).eq('id', t.id);
+  if (allDone) await notifyTops(`✅ <b>${esc(t.teacher_name)}</b> vazifani bajardi: ${esc(t.title)} (${items.length} ta)`, { reply_markup: { inline_keyboard: [[ib('📋 Ko‘rish', `tk:${t.id}`)]] } });
+  return { eduOk: !!r.ok, allDone, name: String(x.name || '') };
 }
 
 async function tasksTop(chatId: number) {
@@ -8906,6 +8917,8 @@ async function onMessage(m: any) {
   if (startArg === 'att' && (ACCESS[B_ATT] || []).includes(r)) { await setSession(chatId, null); return attendanceView(chatId, 'today'); }
   if (startArg === 'risk' && (ACCESS[B_RISK] || []).includes(r)) { await setSession(chatId, null); return riskView(chatId); }
   if (startArg === 'dt' && DT_ROLES.includes(r)) { await setSession(chatId, null); return dtPanel(chatId); }
+  // 📱 Mini App plitkasi: /start go_<kod> → shu bo'lim tugmasi bosilgandek (ruxsat va vazifa bloki odatdagidek tekshiriladi)
+  if (startArg.startsWith('go_') && GO[startArg.slice(3)]) { await setSession(chatId, null); return onMessage({ ...m, text: GO[startArg.slice(3)] }); }
   if (cmd === '/start' || cmd === '/menu') {
     await Promise.all([setSession(chatId, null), syncCommands(chatId, me()?.director ? 'director' : r)]);
     await startMsg(chatId, m);
@@ -9465,6 +9478,166 @@ async function onCallback(q: any) {
   return void send(chatId, 'Amal eskirgan. Pastdagi tugmalardan qaytadan boshlang.', { reply_markup: menu() });
 }
 
+// =========================================================
+// 📱 Markaz Mini App API (web/markaz.html) — botdagi bo'limlar ilovada
+// Kirish: Telegram initData imzosi → resolveUser → botdagi kontekst (rol, menyu) bilan shu funksiyalar.
+// Ruxsatlar botdagidek (GO_ROWS / SECTIONS / ACCESS). Ilovada ishlamaydigan bo'lim — botda ochiladi (?start=go_<kod>).
+// =========================================================
+const MINI_ROLES = ['top', 'senior', 'service', 'teacher', 'media', 'finance'];
+// Ilova ichida ishlaydiganlar (qolganlari botga havola)
+const MINI_NATIVE = new Set(['dmy', 'myvazifa', 'davomat', 'kassa']);
+// "⭐ Asosiy" guruhi — shaxsiy ish bo'limlari; qolganlari botdagi katta bo'limlar (SECTIONS) bo'yicha
+const MINI_MAIN = ['dmy', 'myvazifa', 'natijam', 'myqarz', 'bitir', 'lvup', 'djadval', 'p25', 'chal'];
+const MINI_KASSA_ROLES = ['top', 'senior', 'finance'];
+// Avto vazifa → shu ishni bajaradigan bo'lim
+const DT_GO: Record<string, string> = { att: 'davomat', risk: 'xavf', calls: 'fcall', prom: 'fprom', plan25: 'p25' };
+const miniJson = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
+
+const GO_BY_LABEL: Record<string, string> = Object.fromEntries(Object.entries(GO).map(([k, v]) => [v, k]));
+// Rolning hamma bo'limlari: katta menejerlarga — 5 katta bo'lim ichidagilar; boshqalarga — pastki menyu + bosh sahifa tugmalari
+function miniCodes(r: Role, director: boolean, book: boolean): string[] {
+  let raw: string[];
+  if (!director && SECTION_ROLES.includes(r)) raw = ['chal', ...Object.keys(SECTIONS).flatMap(k => sectionItems(k, r))];
+  else {
+    const kbd: any = director ? MENU_DIRECTOR : r === 'teacher' && book ? MENU_TEACHER_BOOK : menuFor(r);
+    const fromMenu = ((kbd?.keyboard || []) as any[][]).flat().map(b => GO_BY_LABEL[b?.text]).filter(Boolean);
+    raw = [...fromMenu, ...(GO_ROWS[director ? 'director' : r === 'teacher' && book ? 'teacherBook' : r] || []).flat()];
+  }
+  const codes = [...new Set(raw)].filter(k => GO[k] && (!ACCESS[GO[k]] || ACCESS[GO[k]].includes(r)));
+  if (MINI_KASSA_ROLES.includes(r) && !director) codes.unshift('kassa');
+  return codes;
+}
+async function miniHome(tgId: number) {
+  const r = role(), u = me(), st = als.getStore();
+  const director = !!u?.director;
+  const codes = miniCodes(r, director, !!st?.book);
+  const [{ data: dOpen }, { data: tOpen }, bot] = await Promise.all([
+    DT_ROLES.includes(r) && !director ? admin.from('crm_daily_tasks').select('id').eq('day', ymdNow()).eq('tg_id', tgId).eq('status', 'open') : Promise.resolve({ data: [] as any[] }),
+    codes.includes('myvazifa') ? admin.from('crm_edu_tasks').select('id').eq('teacher_tg', tgId).in('status', ['open', 'overdue']) : Promise.resolve({ data: [] as any[] }),
+    eduBotUsername()
+  ]);
+  const badge: Record<string, number> = { dmy: dOpen?.length || 0, myvazifa: tOpen?.length || 0 };
+  const groups: { key: string; title: string; items: any[] }[] = [{ key: 'main', title: '⭐ Asosiy', items: [] }, ...Object.entries(SECTIONS).map(([k, v]) => ({ key: k, title: v.label, items: [] as any[] }))];
+  for (const c of codes) {
+    const sec = c === 'kassa' ? 'fin' : MINI_MAIN.includes(c) ? 'main' : Object.keys(SECTIONS).find(k => SECTIONS[k].items.includes(c)) || 'main';
+    const label = c === 'kassa' ? '💰 Kassa' : GO[c];
+    groups.find(g => g.key === sec)!.items.push({ code: c, label, native: MINI_NATIVE.has(c), ...(badge[c] ? { badge: badge[c] } : {}) });
+  }
+  const name = String(u?.full_name || st?.from?.first_name || '').trim();
+  return { ok: true, name, role: director ? ROLE_NAME.director : ROLE_NAME[r] || r, bot, day: dmyY(ymdNow()), groups: groups.filter(g => g.items.length) };
+}
+async function miniTasks(tgId: number) {
+  const r = role(), director = !!me()?.director;
+  const daily = DT_ROLES.includes(r) && !director;
+  if (daily) await dtRefresh(tgId).catch(e => console.error('mini dt refresh', e));
+  const [list, cfg, tt] = await Promise.all([
+    daily ? dtToday(tgId) : Promise.resolve([] as any[]),
+    dtCfg(),
+    r === 'teacher' ? admin.from('crm_edu_tasks').select('id,title,status,deadline,items').eq('teacher_tg', tgId).in('status', ['open', 'overdue']).order('deadline') : Promise.resolve({ data: [] as any[] })
+  ]);
+  const pctOf = (t: any) => { const a = t.kind === 'plan25' ? Number(t.progress?.sum ?? t.progress) : Number(t.progress), b = t.kind === 'plan25' ? Number(t.target?.sum ?? t.target) : Number(t.target); return b > 0 && Number.isFinite(a) ? Math.max(0, Math.min(100, Math.round(100 * a / b))) : null; };
+  return {
+    ok: true, day: dmyY(ymdNow()), end: hh(cfg.end), daily,
+    tasks: list.map(t => ({ id: t.id, title: String(t.title || ''), kind: t.kind, auto: !!t.auto, status: t.status, prog: dtProg(t), pct: t.auto ? pctOf(t) : null, report: t.report ? String(t.report).slice(0, 300) : '', penalty: t.status === 'missed' ? Number(t.penalty) || 0 : 0, go: t.auto ? DT_GO[t.kind] || null : null })),
+    teacher: (tt.data || []).map((t: any) => { const p = prog(t); return { id: t.id, title: String(t.title || ''), status: t.status, due: `${dmy(new Date(t.deadline).getTime())} ${hm(t.deadline)}`, left: left(t.deadline), n: p.n, d: p.d }; })
+  };
+}
+async function miniTTask(tgId: number, id: number) {
+  const { data: t } = await admin.from('crm_edu_tasks').select('*').eq('id', id).maybeSingle();
+  if (!t || Number(t.teacher_tg) !== tgId) return null;
+  return t;
+}
+async function miniApi(a: string, p: any, tgId: number): Promise<any> {
+  const r = role();
+  if (a === 'home') return miniHome(tgId);
+  if (a === 'tasks') return miniTasks(tgId);
+  if (a === 'taskDone') {
+    const rep = String(p.report || '').trim();
+    if (rep.length < 5) return { ok: false, msg: 'Hisobot juda qisqa — nima qilinganini aniq yozing (kamida 5 belgi).' };
+    const { data: task } = await admin.from('crm_daily_tasks').select('*').eq('id', Number(p.id)).maybeSingle();
+    if (!task || String(task.tg_id) !== String(tgId) || task.auto) return { ok: false, msg: 'Vazifa topilmadi.' };
+    if (task.status !== 'open' || !(await dtDone(task, rep, tgId))) return { ok: false, msg: 'ℹ️ Vazifa allaqachon yopilgan.' };
+    return { ok: true };
+  }
+  if (r === 'teacher' && a === 'ttask') {
+    const t = await miniTTask(tgId, Number(p.id));
+    if (!t) return { ok: false, msg: 'Vazifa topilmadi.' };
+    const pr = prog(t);
+    return {
+      ok: true, id: t.id, title: String(t.title || ''), status: t.status, due: `${dmy(new Date(t.deadline).getTime())} ${hm(t.deadline)}`, left: left(t.deadline), n: pr.n, d: pr.d,
+      items: (t.items || []).map((x: any, i: number) => ({ i, name: String(x.name || ''), phone: String(x.phone || ''), group: String(x.group || ''), left: x.leftAt ? dmy(new Date(x.leftAt).getTime()) : '', reason: String(x.reason || '').slice(0, 200), comment: String(x.comment || '').slice(0, 500), done: !!x.doneAt }))
+    };
+  }
+  if (r === 'teacher' && a === 'ttaskNotes') {
+    const t = await miniTTask(tgId, Number(p.id));
+    const x = t?.items?.[Number(p.idx)];
+    if (!x) return { ok: false, msg: 'Topilmadi.' };
+    const prev = ((await edu('commentsFor', { studentIds: [x.studentId], limit: 3 })).comments || {})[x.studentId] || [];
+    return { ok: true, notes: prev.map((c: any) => { const n = noteOf(c); return { who: String(n.who || ''), via: n.via, at: n.at ? `${dmy(new Date(n.at).getTime())} ${hm(n.at)}` : '', text: String(n.text || '').slice(0, 300) }; }) };
+  }
+  if (r === 'teacher' && a === 'ttaskItem') {
+    const text = String(p.text || '').trim();
+    if (text.length < 3) return { ok: false, msg: 'Izohni to‘liqroq yozing.' };
+    const t = await miniTTask(tgId, Number(p.id));
+    const idx = Number(p.idx);
+    if (!t || !t.items?.[idx]) return { ok: false, msg: 'Topilmadi.' };
+    if (t.items[idx].doneAt) return { ok: false, msg: 'Bu o‘quvchi allaqachon belgilangan.' };
+    const res = await taskItemDo(t, idx, text, tgId);
+    return { ok: true, ...res };
+  }
+  // ↗ Ilovada yo'q bo'lim — bot shu tugma bosilgandek foydalanuvchining o'z chatida ochadi (ilova yopiladi)
+  if (a === 'open') {
+    const code = String(p.code || '');
+    if (!GO[code] || !miniCodes(r, !!me()?.director, !!als.getStore()?.book).includes(code)) return { ok: false, msg: '⛔ Bu bo‘lim sizning rolingiz uchun yopiq.' };
+    const from = als.getStore()?.from;
+    const job = (async () => { await setSession(tgId, null); await onMessage({ chat: { id: tgId, type: 'private' }, from, text: GO[code] }); })()
+      .catch(async e => { console.error('mini open', code, e); await send(tgId, '⚠️ Texnik xatolik. Qaytadan urinib ko‘ring.', { reply_markup: menu() }).catch(() => {}); });
+    if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(job); else await job;
+    return { ok: true };
+  }
+  return { ok: false, msg: 'Bu amal hozircha ilovada yo‘q.' };
+}
+async function miniRun(from: any, a: string, p: any) {
+  const { role: r, user } = await resolveUser(from);
+  if (!MINI_ROLES.includes(r)) return miniJson({ ok: false, error: 'role', msg: r === 'pending' ? '⏳ So‘rovingiz top menejer tomonidan ko‘rib chiqilmoqda.' : '⛔ Bu ilova faqat markaz xodimlari uchun. Avval botda ro‘yxatdan o‘ting.' }, 403);
+  const book = (a === 'home' || a === 'open') && r === 'teacher' && (await bookGroups(user?.employee_id).catch(() => [])).length > 0;
+  try {
+    const res = await als.run({ role: r, user, menu: user?.director ? MENU_DIRECTOR : book ? MENU_TEACHER_BOOK : menuFor(r), from, book }, () => miniApi(a, p || {}, Number(from.id)));
+    return miniJson(res);
+  } catch (e) {
+    console.error('mini', a, e);
+    return miniJson({ ok: false, error: 'server', msg: '⚠️ Texnik xatolik. Qaytadan urinib ko‘ring.' }, 500);
+  }
+}
+async function miniHandle(b: any, t: string) {
+  const from = await verifyInitData(String(b.initData || ''), t);
+  if (!from?.id) return miniJson({ ok: false, error: 'auth', msg: 'Telegram imzosi tasdiqlanmadi — ilovani bot ichidan qayta oching.' }, 401);
+  return miniRun(from, String(b.mini || ''), b.p);
+}
+// 📱 Pastki chapdagi tugma: Markaz ilovasi (sozlama eduMarkazAppUrl); bo'lmasa — avvalgidek Davomat/Kassa/Montaj
+const MINI_MENU_ROLES = ['top', 'senior', 'service', 'teacher', 'finance', 'director'];
+async function menuButtonFor(r: Role | 'director') {
+  const media = r === 'media';
+  const markaz = MINI_MENU_ROLES.includes(r) ? await getSetting<string>('eduMarkazAppUrl', '') : '';
+  if (markaz) return { type: 'web_app', text: '📱 Markaz', web_app: { url: markaz } };
+  const url = media ? await getSetting<string>('eduMontajAppUrl', '') : ['top', 'senior', 'service', 'teacher', 'finance'].includes(r) ? await getSetting<string>('eduAttendanceAppUrl', '') : '';
+  const fin = r === 'finance';
+  return url ? { type: 'web_app', text: media ? '🎬 Montaj' : fin ? '💰 Kassa' : '📊 Davomat', web_app: { url: fin ? `${url.split('#')[0]}#kassa` : url } } : { type: 'commands' };
+}
+// Bir martalik: mavjud xodimlarning tugmasini yangilash (xabar yuborilmaydi)
+async function miniMenuSync() {
+  const { data } = await admin.from('crm_edu_bot_users').select('tg_id,role').in('role', [...MINI_ROLES, 'director']);
+  const list = new Map<string, string>((data || []).map(u => [String(u.tg_id), u.role]));
+  for (const id of await ownerIds()) if (!list.has(String(id))) list.set(String(id), 'top');
+  const t = await token();
+  let sent = 0, fail = 0;
+  for (const [id, r] of list) {
+    const res = await tg(t, 'setChatMenuButton', { chat_id: Number(id), menu_button: await menuButtonFor(r as Role) }).catch(() => null);
+    if (res?.ok) sent++; else fail++;
+  }
+  return { sent, fail };
+}
+
 async function handle(update: any) {
   const from = update.message?.from || update.callback_query?.from;
   const { role: r, user } = await resolveUser(from);
@@ -9493,7 +9666,7 @@ async function handle(update: any) {
 
 Deno.serve(async req => {
   if (req.method === 'GET') { const u = new URL(req.url); if (u.searchParams.has('books')) return booksFeed(u); }
-  if (req.method === 'OPTIONS') return new Response(null, { headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': '*' } });
+  if (req.method === 'OPTIONS') return new Response(null, { headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Max-Age': '86400' } });
   if (req.method !== 'POST') return new Response('ok');
   const t = await token();
   if (!t) return new Response('edu bot token not set', { status: 503 });
@@ -9524,6 +9697,9 @@ Deno.serve(async req => {
       await als.run({ role: 'top', user: null, menu: MENU, from: { id: owner }, book: false } as any, () => mgrGroupRegister({ id: c.id, title: c.title }));
       return new Response(JSON.stringify({ ok: true, chat: c.id, type: c.type, title: c.title }), { headers: { 'Content-Type': 'application/json' } });
     }
+    // 📱 Mini App sinovi (initData'siz, faqat cron secret bilan): { tgId, mini, p }
+    if (b.action === 'miniTest' && Number(b.tgId)) return miniRun({ id: Number(b.tgId) }, String(b.mini || ''), b.p);
+    if (b.action === 'miniMenuSync') return new Response(JSON.stringify({ ok: true, ...(await miniMenuSync()) }), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'bookDebts') return new Response(JSON.stringify({ ok: true, ...(await bookDebtRemind(!!b.force)) }), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'callTrack') return new Response(JSON.stringify({ ok: true, ...(await callTrack(!!b.force)) }), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'voucherPost') {
@@ -9544,6 +9720,12 @@ Deno.serve(async req => {
       return new Response(JSON.stringify({ ok: !!u && u.role === b.role, user: u }), { headers: { 'Content-Type': 'application/json' } });
     }
     return new Response('{"ok":false}', { status: 400 });
+  }
+  // 📱 Markaz Mini App so'rovi (Telegram webhook emas): { mini, p, initData }
+  if (!req.headers.get('X-Telegram-Bot-Api-Secret-Token')) {
+    const b = await req.json().catch(() => ({}));
+    if (b?.mini) return miniHandle(b, t);
+    return new Response('forbidden', { status: 403 });
   }
   if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await webhookSecret(t)) return new Response('forbidden', { status: 403 });
   const update = await req.json().catch(() => ({}));

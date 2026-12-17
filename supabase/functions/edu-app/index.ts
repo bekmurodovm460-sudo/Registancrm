@@ -8,26 +8,10 @@
 // Davomat faqat o'qiladi.
 // =========================================================
 import { admin, cors, getSecret, getSetting, json, ownerAdminChat, SUPABASE_URL, tg } from '../_shared/common.ts';
+import { verifyInitData } from '../_shared/tginit.ts';
 
 const enc = new TextEncoder();
-async function hmac(key: Uint8Array, msg: string) {
-  const k = await crypto.subtle.importKey('raw', new Uint8Array(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(msg)));
-}
 const hex = (b: Uint8Array) => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
-async function verifyInitData(initData: string, token: string) {
-  if (!initData || !token) return null;
-  const params = new URLSearchParams(initData);
-  const hash = params.get('hash');
-  if (!hash) return null;
-  params.delete('hash');
-  const dcs = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('\n');
-  const secret = await hmac(enc.encode('WebAppData'), token);
-  if (hex(await hmac(secret, dcs)) !== hash) return null;
-  const authDate = Number(params.get('auth_date') || 0);
-  if (!authDate || Date.now() / 1000 - authDate > 86400) return null;
-  try { return JSON.parse(params.get('user') || 'null'); } catch { return null; }
-}
 
 async function edu(action: string, body: Record<string, unknown> = {}): Promise<any> {
   const secret = await getSecret('cron_secret');

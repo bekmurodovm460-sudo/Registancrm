@@ -380,6 +380,10 @@ $('sect').addEventListener('click', e => { const b = e.target.closest('button');
 (() => { const wd = new Date(Date.now() + 5 * 3600e3).getUTCDay(); if (PAT.juft.includes(wd)) { state.kind = 'juft'; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.k === 'juft')); $('tabs').classList.add('juft'); } })();
 // #kassa bilan ochilsa — darhol kassa (botdagi “💰 Kassa” tugmasidan)
 if (location.hash === '#kassa') { setSection('kassa'); } else load();
+// 📱 Markaz ilovasidan ochilgan bo'lsa — Telegram «Orqaga» tugmasi bosh sahifaga qaytaradi
+if (new URLSearchParams(location.search).get('from') === 'markaz') {
+  try { tgw.BackButton.show(); tgw.BackButton.onClick(() => { if ($('sheet').classList.contains('on')) return closeForm(); location.href = 'markaz.html'; }); } catch {}
+}
 </script>
 </body>
 </html>

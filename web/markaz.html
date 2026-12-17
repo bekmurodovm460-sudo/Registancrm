@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Markaz · Registan</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #F6F4F0; --card: #FFFFFF; --ink: #0F1F45; --muted: #6B7280; --line: #E7E3DC; --soft: #EEF2F6;
+    --ok: #16A34A; --ok-soft: #DCFCE7; --warn: #D97706; --warn-soft: #FEF3C7; --bad: #DC2626; --bad-soft: #FEE2E2;
+    --accent: #F2642A; --accent-soft: #FDE9DF; --navy: #0F1F45; --shadow: 0 6px 24px rgba(15, 31, 69, .08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0B1324; --card: #131D33; --ink: #EEF2FF; --muted: #93A0B8; --line: #22304D; --soft: rgba(148,163,184,.14);
+      --ok-soft: rgba(22,163,74,.18); --warn-soft: rgba(217,119,6,.2); --bad-soft: rgba(220,38,38,.2); --accent-soft: rgba(242,100,42,.18); --shadow: 0 6px 24px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0B1324; --card: #131D33; --ink: #EEF2FF; --muted: #93A0B8; --line: #22304D; --soft: rgba(148,163,184,.14);
+    --ok-soft: rgba(22,163,74,.18); --warn-soft: rgba(217,119,6,.2); --bad-soft: rgba(220,38,38,.2); --accent-soft: rgba(242,100,42,.18); --shadow: 0 6px 24px rgba(0,0,0,.35);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: Inter, system-ui, -apple-system, sans-serif; }
+  body { padding: 0 16px calc(28px + env(safe-area-inset-bottom)); min-height: 100vh; overflow-x: hidden; }
+  button { font-family: inherit; }
+  /* ---------- Sarlavha ---------- */
+  .hero { margin: 0 -16px; padding: 18px 16px 46px; background: linear-gradient(135deg, #0F1F45 0%, #1B3270 100%); color: #fff; position: relative; overflow: hidden; }
+  .hero::after { content: ""; position: absolute; right: -60px; top: -70px; width: 210px; height: 210px; border-radius: 50%; background: radial-gradient(circle, rgba(242,100,42,.45), transparent 70%); animation: float 8s ease-in-out infinite; pointer-events: none; }
+  @keyframes float { 50% { transform: translate(-20px, 20px) scale(1.1); } }
+  .hrow { display: flex; align-items: center; gap: 12px; position: relative; z-index: 1; padding-right: 48px; }
+  .av { flex: none; width: 46px; height: 46px; border-radius: 15px; display: grid; place-items: center; font-weight: 800; font-size: 19px; background: linear-gradient(135deg, var(--accent), #FF8A4C); box-shadow: 0 6px 16px rgba(242,100,42,.35); }
+  .hi { margin: 0; font-size: 12.5px; color: #C7D2FE; }
+  .hero h1 { margin: 2px 0 0; font-size: 19px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
+  .hmeta { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; font-size: 12px; }
+  .hmeta span { background: rgba(255,255,255,.12); border-radius: 999px; padding: 4px 10px; font-weight: 600; }
+  .refresh { position: absolute; right: 14px; top: 16px; z-index: 3; width: 40px; height: 40px; border-radius: 12px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.12); color: #fff; font-size: 20px; cursor: pointer; backdrop-filter: blur(6px); }
+  .refresh.spin span { display: inline-block; animation: rot .8s linear infinite; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+  main { position: relative; z-index: 2; margin-top: -30px; }
+  /* ---------- Bosh sahifa ---------- */
+  .quick { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; background: var(--card); color: var(--ink); border-radius: 18px; padding: 14px; box-shadow: var(--shadow); margin-bottom: 14px; cursor: pointer; animation: rise .5s both; }
+  .quick .qi { flex: none; width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; font-size: 21px; background: var(--warn-soft); }
+  .quick.done .qi { background: var(--ok-soft); }
+  .quick b { display: block; font-size: 14.5px; }
+  .quick small { color: var(--muted); font-size: 12px; }
+  .quick .arr { margin-left: auto; color: var(--muted); font-size: 20px; }
+  .gh { display: flex; align-items: baseline; justify-content: space-between; margin: 18px 2px 9px; font-size: 14px; font-weight: 800; letter-spacing: -.01em; }
+  .gh small { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+  .tile { position: relative; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 16px; padding: 12px 6px 10px; min-height: 96px; display: flex; flex-direction: column; align-items: center; gap: 7px; cursor: pointer; box-shadow: 0 2px 10px rgba(15,31,69,.04); opacity: 0; transform: translateY(10px) scale(.97); animation: rise .5s cubic-bezier(.22,1,.36,1) forwards; transition: transform .15s; }
+  .tile:active { transform: scale(.95); }
+  .tile .ic { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; font-size: 21px; background: var(--soft); }
+  .tile.native .ic { background: linear-gradient(135deg, var(--accent), #FF8A4C); box-shadow: 0 5px 14px rgba(242,100,42,.3); }
+  .tile .lb { font-size: 11.8px; font-weight: 600; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+  .tile .mk { position: absolute; top: 6px; right: 8px; font-size: 11px; color: var(--muted); font-weight: 700; }
+  .tile .bd { position: absolute; top: -6px; right: -4px; min-width: 21px; height: 21px; padding: 0 6px; border-radius: 11px; background: var(--bad); color: #fff; font-size: 11.5px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--bg); animation: pop .5s .4s both; }
+  @keyframes pop { from { transform: scale(0); } 60% { transform: scale(1.25); } }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; margin: 20px 0 6px; font-size: 11.5px; color: var(--muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: linear-gradient(135deg, var(--accent), #FF8A4C); margin-right: 5px; vertical-align: -1px; }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  /* ---------- Kartalar ---------- */
+  .card { background: var(--card); border-radius: 18px; padding: 14px; box-shadow: var(--shadow); margin-bottom: 10px; opacity: 0; transform: translateY(12px); animation: rise .5s cubic-bezier(.22,1,.36,1) forwards; }
+  .sum { display: grid; grid-template-columns: 96px 1fr; gap: 14px; align-items: center; }
+  .ring { position: relative; width: 96px; height: 96px; }
+  .ring svg { transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 10; stroke-linecap: round; }
+  .ring .tr { stroke: var(--soft); }
+  .ring .fg { stroke: var(--ok); transition: stroke-dashoffset 1.2s cubic-bezier(.22,1,.36,1); }
+  .ring .c { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+  .ring .c b { font-size: 22px; font-weight: 800; }
+  .ring .c span { font-size: 10.5px; color: var(--muted); }
+  .sum h2 { margin: 0 0 4px; font-size: 16px; }
+  .sum p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  .sec-t { margin: 16px 2px 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .task { display: grid; grid-template-columns: 34px 1fr; gap: 10px; }
+  .task .st { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; font-size: 17px; background: var(--soft); }
+  .task.done .st { background: var(--ok-soft); } .task.missed .st { background: var(--bad-soft); } .task.open .st { background: var(--warn-soft); }
+  .task .tt { font-weight: 700; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+  .task .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .task .rep { margin-top: 7px; padding: 7px 9px; border-radius: 10px; background: var(--soft); font-size: 12.5px; font-style: italic; line-height: 1.4; overflow-wrap: anywhere; }
+  .pbar { height: 8px; border-radius: 6px; background: var(--soft); overflow: hidden; margin-top: 8px; }
+  .pbar i { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, var(--accent), #FF8A4C); transition: width 1.1s cubic-bezier(.22,1,.36,1); }
+  .task.done .pbar i { background: var(--ok); }
+  .acts { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+  .btn { border: 0; border-radius: 12px; padding: 10px 14px; font: 700 13.5px Inter, sans-serif; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; transition: transform .15s; }
+  .btn:active { transform: scale(.96); }
+  .btn.pri { background: linear-gradient(135deg, var(--accent), #FF8A4C); color: #fff; box-shadow: 0 5px 14px rgba(242,100,42,.28); }
+  .btn.ok { background: linear-gradient(135deg, #16A34A, #22C55E); color: #fff; }
+  .btn.ghost { background: var(--soft); color: var(--ink); }
+  .btn:disabled { opacity: .5; }
+  .pen { color: var(--bad); font-weight: 700; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--muted); }
+  .tag.bad { background: var(--bad-soft); color: var(--bad); } .tag.ok { background: var(--ok-soft); color: var(--ok); }
+  .stu { display: grid; grid-template-columns: 30px 1fr; gap: 10px; padding: 11px 0; border-top: 1px solid var(--line); }
+  .stu:first-of-type { border-top: 0; }
+  .stu .n { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: var(--soft); }
+  .stu.done .n { background: var(--ok-soft); color: var(--ok); }
+  .stu .nm { font-weight: 700; font-size: 14px; }
+  .stu .mt { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+  .stu .cm { margin-top: 6px; padding: 7px 9px; border-radius: 10px; background: var(--ok-soft); font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
+  .empty, .err { text-align: center; color: var(--muted); padding: 34px 12px; font-size: 14px; line-height: 1.5; }
+  .empty .big { font-size: 40px; display: block; margin-bottom: 8px; }
+  .sk { height: 84px; border-radius: 16px; margin-bottom: 10px; background: linear-gradient(90deg, var(--card) 25%, var(--soft) 50%, var(--card) 75%); background-size: 200% 100%; animation: sh 1.2s infinite; }
+  .sk.t { height: 96px; margin: 0; }
+  @keyframes sh { to { background-position: -200% 0; } }
+  /* ---------- Pastdan chiquvchi oyna ---------- */
+  .sheet-bg { position: fixed; inset: 0; background: rgba(8,14,30,.5); z-index: 20; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .sheet-bg.on { opacity: 1; pointer-events: auto; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: var(--card); border-radius: 20px 20px 0 0; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); max-height: 88vh; overflow-y: auto; transform: translateY(105%); visibility: hidden; transition: transform .32s cubic-bezier(.22,1,.36,1), visibility .32s; }
+  .sheet.on { transform: none; visibility: visible; }
+  .sheet h2 { margin: 0 0 6px; font-size: 17px; line-height: 1.3; }
+  .sheet .hint { font-size: 12.5px; color: var(--muted); margin: 0 0 10px; line-height: 1.45; }
+  .ta { width: 100%; min-height: 110px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 12px; padding: 11px 12px; font: 500 15px Inter, sans-serif; resize: vertical; }
+  .ta:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+  .cnt { text-align: right; font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+  .go { width: 100%; margin-top: 12px; border: 0; border-radius: 14px; padding: 15px; font: 800 15.5px Inter, sans-serif; color: #fff; cursor: pointer; background: linear-gradient(135deg, #16A34A, #22C55E); }
+  .go.sec { background: var(--soft); color: var(--ink); margin-top: 8px; }
+  .go:disabled { opacity: .5; }
+  .note { margin-top: 6px; padding: 7px 9px; border-radius: 10px; background: var(--soft); font-size: 12.5px; line-height: 1.4; }
+  .note .src { font-size: 11px; color: var(--muted); }
+  .toast { position: fixed; left: 16px; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 30; background: var(--navy); color: #fff; border-radius: 14px; padding: 12px 14px; font-size: 14px; font-weight: 600; box-shadow: var(--shadow); transform: translateY(calc(100% + 40px)); visibility: hidden; transition: transform .3s, visibility .3s; }
+  .toast.on { transform: none; visibility: visible; }
+  .burst { position: fixed; z-index: 40; pointer-events: none; font-size: 22px; animation: burst 1.1s cubic-bezier(.22,1,.36,1) forwards; }
+  @keyframes burst { to { transform: translate(var(--dx), var(--dy)) rotate(var(--r)); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { *, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } .burst { display: none; } }
+</style>
+</head>
+<body>
+  <header class="hero">
+    <div class="hrow"><div class="av" id="av">R</div><div><p class="hi" id="hi">Registan · Markaz</p><h1 id="h1">Yuklanmoqda…</h1></div></div>
+    <div class="hmeta" id="hmeta"></div>
+    <button class="refresh" id="refresh" aria-label="Yangilash"><span>⟳</span></button>
+  </header>
+  <main id="view"><div class="sk"></div><div class="sk"></div><div class="sk"></div></main>
+  <div class="sheet-bg" id="sheetBg"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+  <div class="toast" id="toast" role="status"></div>
+<script>
+const API = 'https://bbnakgvgoydahagiwltn.supabase.co/functions/v1/edu-bot';
+const tgw = window.Telegram?.WebApp;
+try { tgw?.ready(); tgw?.expand(); if (tgw?.colorScheme) document.documentElement.dataset.theme = tgw.colorScheme; tgw?.setHeaderColor?.('#0F1F45'); } catch {}
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const som = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const haptic = (k = 'sel') => { try { const h = tgw?.HapticFeedback; if (!h) return; if (k === 'sel') h.selectionChanged(); else if (k === 'ok' || k === 'error') h.notificationOccurred(k === 'ok' ? 'success' : 'error'); else h.impactOccurred(k); } catch {} };
+const toast = (t, ms = 2600) => { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms); };
+const S = { home: null, tasks: null, ttask: {}, busy: false };
+
+// ---------- API: Telegram imzosi bilan (botdagi rol va ruxsatlar) ----------
+async function api(mini, p = {}) {
+  let r;
+  try { r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mini, p, initData: tgw?.initData || '' }) }); }
+  catch { const e = new Error('Internet aloqasi yo‘q — qayta urinib ko‘ring.'); e.code = 'net'; throw e; }
+  const d = await r.json().catch(() => null);
+  if (!d) { const e = new Error(`Server javob bermadi (${r.status}).`); e.code = 'server'; throw e; }
+  if (!d.ok) { const e = new Error(d.msg || 'Xatolik'); e.code = d.error || 'fail'; throw e; }
+  return d;
+}
+// Emoji + nom: "🔍 O‘quvchi" → ["🔍", "O‘quvchi"]
+const split = label => { const m = /^(\S+)\s+(.*)$/.exec(String(label || '')); return m ? [m[1], m[2]] : ['•', label]; };
+
+// ---------- Sarlavha ----------
+function hero(title, sub, meta = []) {
+  $('h1').textContent = title;
+  $('hi').textContent = sub;
+  $('hmeta').innerHTML = meta.map(x => `<span>${esc(x)}</span>`).join('');
+}
+function heroHome(d) {
+  const first = String(d.name || '').split(/\s+/)[0] || '';
+  $('av').textContent = (first[0] || 'R').toUpperCase();
+  const h = new Date(Date.now() + 5 * 3600e3).getUTCHours();
+  const hi = h < 11 ? 'Xayrli tong' : h < 17 ? 'Xayrli kun' : 'Xayrli kech';
+  hero(first ? `${hi}, ${first}!` : `${hi}!`, 'Registan · Markaz ilovasi', [d.role, `📅 ${d.day}`]);
+}
+
+// ---------- Router: #home · #tasks · #ttask/<id> ----------
+const routes = { home: viewHome, tasks: viewTasks, ttask: viewTTask };
+// Birinchi ochilishda hash'da Telegram ma'lumoti bo'ladi (#tgWebAppData=…) — bu bosh sahifa
+const cur = () => { const [n, a] = location.hash.replace(/^#/, '').split('/'); return routes[n] ? [n, a] : ['home', '']; };
+function route() {
+  closeSheet(true);
+  const [name, arg] = cur();
+  try { if (name !== 'home') tgw?.BackButton?.show(); else tgw?.BackButton?.hide(); } catch {}
+  window.scrollTo({ top: 0 });
+  routes[name](arg);
+}
+const go = h => { haptic(); if (location.hash === h) route(); else location.hash = h; };
+try { tgw?.BackButton?.onClick(() => { if ($('sheet').classList.contains('on')) return closeSheet(); history.length > 1 ? history.back() : (location.hash = ''); }); } catch {}
+window.addEventListener('hashchange', route);
+$('refresh').onclick = () => { haptic(); S.home = null; S.tasks = null; S.ttask = {}; route(); };
+const spin = on => $('refresh').classList.toggle('spin', on);
+
+function fail(e) {
+  const out = !tgw?.initData;
+  $('view').innerHTML = `<div class="card"><div class="err"><span class="big">${out ? '📱' : '⚠️'}</span>${out ? 'Bu ilova Telegram’dagi <b>Markaz boti</b> ichida ochiladi.<br>Botda pastki chapdagi <b>📱 Markaz</b> tugmasini bosing.' : esc(e.message || 'Xatolik')}</div>${out ? '' : '<div class="acts" style="justify-content:center"><button class="btn ghost" id="retry">⟳ Qayta urinish</button></div>'}</div>`;
+  if ($('retry')) $('retry').onclick = () => route();
+}
+
+// ---------- 🏠 Bosh sahifa ----------
+async function viewHome() {
+  if (S.home) heroHome(S.home), drawHome(S.home);
+  else { $('view').innerHTML = `<div class="sk" style="height:70px"></div><div class="grid">${'<div class="sk t"></div>'.repeat(9)}</div>`; }
+  spin(true);
+  try { const d = await api('home'); S.home = d; try { sessionStorage.setItem('mkHome', JSON.stringify(d)); } catch {} if (cur()[0] === 'home') { heroHome(d); drawHome(d); } }
+  catch (e) { if (!S.home) { hero('Markaz', 'Registan · Markaz ilovasi'); fail(e); } }
+  finally { spin(false); }
+}
+function drawHome(d) {
+  const all = d.groups.flatMap(g => g.items);
+  const dmy = all.find(x => x.code === 'dmy'), mt = all.find(x => x.code === 'myvazifa');
+  const open = (dmy?.badge || 0), tOpen = (mt?.badge || 0);
+  let quick = '';
+  if (dmy || mt) {
+    const n = open + tOpen;
+    quick = `<button class="quick ${n ? '' : 'done'}" data-q="tasks"><span class="qi">${n ? '⏳' : '🎉'}</span><span><b>${n ? `${n} ta ochiq vazifa` : 'Bugungi vazifalar bajarildi'}</b><small>${n ? 'Bosing — ro‘yxat va «Bajardim»' : 'Barakalla! Menyu to‘liq ochiq'}</small></span><span class="arr">›</span></button>`;
+  }
+  let i = 0;
+  const groups = d.groups.map(g => `<div class="gh">${esc(g.title)} <small>${g.items.length} ta</small></div><div class="grid">${g.items.map(t => {
+    const [ic, lb] = split(t.label);
+    return `<button class="tile ${t.native ? 'native' : ''}" data-c="${esc(t.code)}" data-n="${t.native ? 1 : 0}" style="animation-delay:${Math.min(i++ * .025, .7)}s" aria-label="${esc(t.label)}${t.native ? '' : ' (botda ochiladi)'}"><span class="ic">${esc(ic)}</span><span class="lb">${esc(lb)}</span>${t.native ? '' : '<span class="mk">↗</span>'}${t.badge ? `<span class="bd">${t.badge}</span>` : ''}</button>`;
+  }).join('')}</div>`).join('');
+  $('view').innerHTML = quick + groups + '<div class="legend"><span><i></i>ilova ichida ishlaydi</span><span>↗ botda ochiladi</span></div>';
+}
+$('view').addEventListener('click', e => {
+  const q = e.target.closest('[data-q]'); if (q) return go('#' + q.dataset.q);
+  const t = e.target.closest('.tile'); if (t) return openTile(t.dataset.c, t.dataset.n === '1');
+});
+// Ilovada ishlaydigan bo'limlar
+const NATIVE = { dmy: () => go('#tasks'), myvazifa: () => go('#tasks'), davomat: () => { haptic(); location.href = 'davomat.html?from=markaz'; }, kassa: () => { haptic(); location.href = 'davomat.html?from=markaz#kassa'; } };
+async function openTile(code, native) {
+  if (native && NATIVE[code]) return NATIVE[code]();
+  if (S.busy) return;
+  S.busy = true; haptic('light');
+  toast('↗ Botda ochilmoqda…', 1600);
+  try {
+    await api('open', { code });
+    haptic('ok');
+    setTimeout(() => { try { tgw?.close(); } catch {} }, 450);
+  } catch (e) {
+    // Zaxira: bot havolasi (/start go_<kod>)
+    const bot = S.home?.bot;
+    if (bot && (e.code === 'net' || e.code === 'server')) { try { tgw.openTelegramLink(`https://t.me/${bot}?start=go_${code}`); } catch { toast('⚠️ ' + e.message); } }
+    else toast('⚠️ ' + e.message);
+  } finally { setTimeout(() => { S.busy = false; }, 800); }
+}
+
+// ---------- ✅ Vazifalar ----------
+const ICON = { done: '✅', missed: '❌', excused: '🟢', open: '⏳' };
+async function viewTasks() {
+  hero('✅ Bugungi vazifalarim', 'Bajaring va «Bajardim» bilan hisobot yozing', S.tasks ? [`📅 ${S.tasks.day}`] : []);
+  if (S.tasks) drawTasks(S.tasks); else $('view').innerHTML = '<div class="sk" style="height:126px"></div><div class="sk"></div><div class="sk"></div>';
+  spin(true);
+  try { const d = await api('tasks'); S.tasks = d; if (location.hash === '#tasks') { hero('✅ Bugungi vazifalarim', 'Bajaring va «Bajardim» bilan hisobot yozing', [`📅 ${d.day}`, `⏰ ${d.end} gacha`]); drawTasks(d); } }
+  catch (e) { if (!S.tasks) fail(e); }
+  finally { spin(false); }
+}
+function ring(pct) {
+  const C = 2 * Math.PI * 40;
+  return `<div class="ring"><svg width="96" height="96" viewBox="0 0 96 96"><circle class="tr" cx="48" cy="48" r="40"/><circle class="fg" cx="48" cy="48" r="40" stroke-dasharray="${C}" stroke-dashoffset="${C}" data-off="${C * (1 - pct / 100)}"/></svg><div class="c"><b>${pct}%</b><span>bajarildi</span></div></div>`;
+}
+function animateBars() {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    document.querySelectorAll('.ring .fg[data-off]').forEach(c => { c.style.strokeDashoffset = c.dataset.off; });
+    document.querySelectorAll('.pbar i[data-w]').forEach(b => { b.style.width = b.dataset.w + '%'; });
+  }));
+}
+function drawTasks(d) {
+  let i = 0;
+  const dl = () => `style="animation-delay:${Math.min(i++ * .05, .6)}s"`;
+  const list = d.tasks || [], tl = d.teacher || [];
+  const done = list.filter(t => t.status === 'done' || t.status === 'excused').length;
+  const open = list.filter(t => t.status === 'open').length;
+  const pct = list.length ? Math.round(100 * done / list.length) : 100;
+  let html = '';
+  if (d.daily) {
+    html += `<div class="card sum" ${dl()}>${ring(pct)}<div><h2>${list.length ? `${done} / ${list.length} bajarildi` : 'Bugun majburiy vazifa yo‘q'}</h2><p>${open ? `⏳ Qoldi: <b>${open}</b> ta · ⏰ ${esc(d.end)} gacha bajarilmasa — rahbarga hisobot ketadi.` : list.length ? '🎉 Hammasi bajarildi! Barakalla!' : 'Dam oling yoki boshqa bo‘limlarga o‘ting.'}</p></div></div>`;
+    html += list.map(t => {
+      const auto = t.auto && t.pct != null;
+      const goBtn = t.go && t.status === 'open' ? `<button class="btn ghost" data-go="${esc(t.go)}">Ochish ›</button>` : '';
+      const doneBtn = !t.auto && t.status === 'open' ? `<button class="btn ok" data-done="${t.id}">✅ Bajardim</button>` : '';
+      return `<div class="card task ${esc(t.status)}" ${dl()}><span class="st">${ICON[t.status] || '•'}</span><div><div class="tt">${esc(t.title)}</div>
+        <div class="sub">${t.auto ? '🤖 Avtomatik hisoblanadi' : '✍️ Rahbar bergan vazifa'}${t.prog ? ` · <b>${esc(t.prog)}</b>` : ''}${t.penalty ? ` · <span class="pen">−${som(t.penalty)} so‘m</span>` : ''}</div>
+        ${auto ? `<div class="pbar"><i data-w="${t.pct}"></i></div>` : ''}
+        ${t.report ? `<div class="rep">📝 ${esc(t.report)}</div>` : ''}
+        ${goBtn || doneBtn ? `<div class="acts">${doneBtn}${goBtn}</div>` : ''}</div></div>`;
+    }).join('');
+  }
+  if (tl.length) {
+    html += `<div class="sec-t">📋 Vazifalarim — o‘quvchilar bilan bog‘lanish</div>`;
+    html += tl.map(t => `<button class="card task ${t.status === 'overdue' ? 'missed' : 'open'}" data-tt="${t.id}" style="display:grid;width:100%;text-align:left;border:0;color:inherit;cursor:pointer;animation-delay:${Math.min(i++ * .05, .6)}s"><span class="st">${t.status === 'overdue' ? '🔴' : '📞'}</span><div><div class="tt">${esc(t.title)}</div>
+      <div class="sub">${t.d}/${t.n} bajarildi · ⏰ ${esc(t.due)} · ${t.status === 'overdue' ? '<span class="pen">muddati o‘tgan</span>' : esc(t.left)}</div><div class="pbar"><i data-w="${t.n ? Math.round(100 * t.d / t.n) : 0}"></i></div></div></button>`).join('');
+  }
+  if (!d.daily && !tl.length) html = '<div class="card"><div class="empty"><span class="big">🎉</span>Ochiq vazifa yo‘q.</div></div>';
+  $('view').innerHTML = html;
+  animateBars();
+}
+$('view').addEventListener('click', e => {
+  const dn = e.target.closest('[data-done]'); if (dn) return doneSheet(Number(dn.dataset.done));
+  const g = e.target.closest('[data-go]'); if (g) { const c = g.dataset.go; return NATIVE[c] && c === 'davomat' ? NATIVE[c]() : openTile(c, false); }
+  const tt = e.target.closest('[data-tt]'); if (tt) return go('#ttask/' + tt.dataset.tt);
+});
+function doneSheet(id) {
+  const t = (S.tasks?.tasks || []).find(x => x.id === id); if (!t) return;
+  haptic('light');
+  openSheet(`<h2>✅ ${esc(t.title)}</h2><p class="hint">Nima qilinganini aniq yozing — hisobot rahbarga yuboriladi (kamida 5 belgi).</p>
+    <textarea class="ta" id="rep" maxlength="1000" placeholder="Masalan: 12 ta o‘quvchiga qo‘ng‘iroq qildim, 3 tasi ertaga keladi"></textarea><div class="cnt" id="cnt">0 / 1000</div>
+    <button class="go" id="send">Yuborish</button><button class="go sec" id="cancel">Bekor</button>`);
+  const ta = $('rep'); setTimeout(() => ta.focus(), 320);
+  ta.oninput = () => { $('cnt').textContent = `${ta.value.length} / 1000`; };
+  $('cancel').onclick = () => closeSheet();
+  $('send').onclick = async () => {
+    const v = ta.value.trim();
+    if (v.length < 5) { haptic('error'); return toast('Hisobot juda qisqa — kamida 5 belgi.'); }
+    $('send').disabled = true; $('send').textContent = 'Yuborilmoqda…';
+    try {
+      const r = await api('taskDone', { id, report: v });
+      if (!r.ok) throw new Error(r.msg || 'Yuborilmadi');
+      haptic('ok'); closeSheet(); burst(); toast('✅ Qabul qilindi, rahbarga yuborildi.');
+      S.home = null; S.tasks = null; viewTasks();
+    } catch (e) { haptic('error'); toast('⚠️ ' + e.message); $('send').disabled = false; $('send').textContent = 'Yuborish'; }
+  };
+}
+
+// ---------- 📋 Ustoz vazifasi: o'quvchilar ro'yxati ----------
+async function viewTTask(id) {
+  id = Number(id);
+  hero('📋 Vazifa', 'Qo‘ng‘iroq qiling va natijani yozing');
+  if (S.ttask[id]) drawTTask(S.ttask[id]); else $('view').innerHTML = '<div class="sk" style="height:110px"></div><div class="sk"></div><div class="sk"></div>';
+  spin(true);
+  try { const d = await api('ttask', { id }); if (!d.ok) throw new Error(d.msg || 'Topilmadi'); S.ttask[id] = d; if (location.hash === '#ttask/' + id) drawTTask(d); }
+  catch (e) { if (!S.ttask[id]) fail(e); }
+  finally { spin(false); }
+}
+function drawTTask(d) {
+  hero('📋 ' + d.title, 'Qo‘ng‘iroq qiling va natijani yozing', [`${d.d}/${d.n} bajarildi`, `⏰ ${d.due}`]);
+  const pct = d.n ? Math.round(100 * d.d / d.n) : 0;
+  const st = d.status === 'done' ? '<span class="tag ok">✅ Bajarilgan</span>' : d.status === 'overdue' ? '<span class="tag bad">🔴 Muddati o‘tgan</span>' : `<span class="tag">${esc(d.left)}</span>`;
+  const items = d.items.map(x => `<div class="stu ${x.done ? 'done' : ''}"><span class="n">${x.done ? '✓' : x.i + 1}</span><div>
+      <div class="nm">${esc(x.name)}</div><div class="mt">👥 ${esc(x.group || '—')}${x.left ? ` · chiqqan: ${esc(x.left)}` : ''}${x.reason ? `<br>📝 ${esc(x.reason)}` : ''}</div>
+      ${x.done ? `<div class="cm">💬 ${esc(x.comment)}</div>` : `<div class="acts">${x.phone ? `<a class="btn ghost" href="tel:${esc(String(x.phone).replace(/[^\d+]/g, ''))}">📞 Qo‘ng‘iroq</a>` : ''}<button class="btn pri" data-it="${x.i}">✍️ Natijani yozish</button></div>`}
+    </div></div>`).join('');
+  $('view').innerHTML = `<div class="card sum">${ring(pct)}<div><h2>${d.d} / ${d.n} o‘quvchi</h2><p>${st}</p><p style="margin-top:6px">Har bir o‘quvchiga qo‘ng‘iroq qilib, natijani yozing — izoh Edutizim kartasiga ham tushadi.</p></div></div><div class="card" style="animation-delay:.08s">${items || '<div class="empty">Ro‘yxat bo‘sh</div>'}</div>`;
+  animateBars();
+}
+$('view').addEventListener('click', e => { const b = e.target.closest('[data-it]'); if (b) itemSheet(Number(location.hash.split('/')[1]), Number(b.dataset.it)); });
+async function itemSheet(id, idx) {
+  const d = S.ttask[id]; const x = d?.items?.[idx]; if (!x) return;
+  haptic('light');
+  openSheet(`<h2>📞 ${esc(x.name)}</h2><p class="hint">👥 ${esc(x.group || '—')}${x.phone ? ` · ☎️ <a href="tel:${esc(String(x.phone).replace(/[^\d+]/g, ''))}" style="color:var(--accent);font-weight:700">${esc(x.phone)}</a>` : ''}${x.reason ? `<br>📝 Chiqish sababi: ${esc(x.reason)}` : ''}</p>
+    <div id="notes"><div class="sk" style="height:46px"></div></div>
+    <textarea class="ta" id="txt" maxlength="900" placeholder="Natija: masalan “Dekabrdan qaytadi” yoki “Boshqa markazga o‘tgan”"></textarea><div class="cnt" id="cnt">0 / 900</div>
+    <button class="go" id="send">Saqlash</button><button class="go sec" id="cancel">Bekor</button>`);
+  const ta = $('txt');
+  ta.oninput = () => { $('cnt').textContent = `${ta.value.length} / 900`; };
+  $('cancel').onclick = () => closeSheet();
+  api('ttaskNotes', { id, idx }).then(r => {
+    if (!$('notes')) return;
+    $('notes').innerHTML = (r.notes || []).length ? `<div class="sec-t" style="margin-top:4px">Oldingi izohlar</div>${r.notes.map(n => `<div class="note"><span class="src">💬 ${esc(n.who)} · ${esc(n.at)}</span><br>${esc(n.text)}</div>`).join('')}<div style="height:10px"></div>` : '';
+  }).catch(() => { if ($('notes')) $('notes').innerHTML = ''; });
+  $('send').onclick = async () => {
+    const v = ta.value.trim();
+    if (v.length < 3) { haptic('error'); return toast('Izohni to‘liqroq yozing.'); }
+    $('send').disabled = true; $('send').textContent = 'Saqlanmoqda…';
+    try {
+      const r = await api('ttaskItem', { id, idx, text: v });
+      if (!r.ok) throw new Error(r.msg || 'Saqlanmadi');
+      haptic('ok'); closeSheet();
+      toast(`✅ Saqlandi${r.eduOk ? ' (Edutizim kartasiga ham yozildi)' : ''}: ${r.name}`);
+      S.home = null; S.tasks = null; delete S.ttask[id];
+      if (r.allDone) { burst(30); toast('🎉 Vazifa to‘liq bajarildi. Rahmat!', 3200); return go('#tasks'); }
+      viewTTask(id);
+    } catch (e) { haptic('error'); toast('⚠️ ' + e.message); $('send').disabled = false; $('send').textContent = 'Saqlash'; }
+  };
+}
+
+// ---------- Oyna va bezaklar ----------
+function openSheet(html) { $('sheet').innerHTML = html; $('sheet').classList.add('on'); $('sheetBg').classList.add('on'); try { tgw?.BackButton?.show(); } catch {} }
+function closeSheet(silent) {
+  if (!$('sheet').classList.contains('on')) return;
+  $('sheet').classList.remove('on'); $('sheetBg').classList.remove('on');
+  if (!silent) { try { if (cur()[0] === 'home') tgw?.BackButton?.hide(); } catch {} }
+}
+$('sheetBg').onclick = () => closeSheet();
+function burst(n = 18) {
+  const E = ['🎉', '✨', '⭐', '🎊', '💪'];
+  for (let k = 0; k < n; k++) {
+    const s = document.createElement('span'); s.className = 'burst'; s.textContent = E[k % E.length];
+    s.style.left = '50%'; s.style.top = '45%';
+    s.style.setProperty('--dx', `${(Math.random() - .5) * 320}px`); s.style.setProperty('--dy', `${-80 - Math.random() * 260}px`); s.style.setProperty('--r', `${(Math.random() - .5) * 540}deg`);
+    document.body.appendChild(s); setTimeout(() => s.remove(), 1200);
+  }
+}
+
+// Davomat/Kassa'dan qaytganda bosh sahifa darhol chiziladi (keyin yangilanadi)
+try { const c = JSON.parse(sessionStorage.getItem('mkHome') || 'null'); if (c?.groups) S.home = c; } catch {}
+route();
+</script>
+</body>
+</html>
