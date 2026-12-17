@@ -7331,9 +7331,13 @@ function grCard(x: any) {
     (x.handled_by_name ? `\n\n🧑‍💼 ${esc(x.handled_by_name)}${x.accepted_at ? ` · qabul: ${tsUz(x.accepted_at)}` : ''}${x.graduated_at ? `\n🎓 Bitirdi: ${tsUz(x.graduated_at)}` : ''}` : '') +
     (x.status === 'rejected' ? `\n❌ Sabab: ${esc(x.reject_reason || '—')}` : '');
 }
+// 📝 Bitiruvchilar Google Formasi: menejer ruxsatnomani shu yerga yuklaydi (Google'ga kirish va fayl yuklash kerak — bot o'zi yozolmaydi)
+const GR_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdD97YSszT9MD2BzlUOayMPpp78A5XmCnNh8VahKLexxeRXcw/viewform';
+const grFormBtn = (text = '📝 Ruxsatnomani Google Formaga yuklash') => ({ text, url: GR_FORM_URL });
 function grKb(x: any) {
   const f = grFilesOf(x).length ? [ib('📥 Ruxsatnomani yuklab olish', `gr:f:${x.id}`)] : [];
   const rows: any[][] = [f];
+  if (x.status !== 'rejected') rows.push([grFormBtn()]);
   if (x.status === 'new') rows.push([ib('✅ Qabul qildim', `gr:a:${x.id}`), ib('❌ Rad etish', `gr:r:${x.id}`)]);
   if (x.status === 'accepted') rows.push([ib('🎓 Bitirdi', `gr:d:${x.id}`), ib('❌ Rad etish', `gr:r:${x.id}`)]);
   return { inline_keyboard: rows.filter(r => r.length) };
@@ -7411,6 +7415,7 @@ async function grSetStatus(chatId: number, id: number, st: 'accepted' | 'graduat
   if (!inRefs(x.msg_refs, chatId, msgId)) await send(chatId, grCard(x), { reply_markup: grKb(x) });
   const line = st === 'accepted' ? `✅ <b>${esc(who)}</b> bitiruvchi so‘rovingizni qabul qildi.` : st === 'graduated' ? `🎓 <b>${esc(x.student_name)}</b> — bitirdi deb belgilandi (${esc(who)}).` : `❌ Bitiruvchi so‘rovingiz rad etildi (${esc(who)}).\nSabab: ${esc(reason || '—')}`;
   if (x.teacher_tg && String(x.teacher_tg) !== String(from.id)) await send(x.teacher_tg, `${line}\n\n${grCard(x)}`).catch(() => {});
+  if (st === 'graduated') await send(chatId, `📝 <b>${esc(x.student_name)}</b> — endi ruxsatnomani Google Formaga yuklang:\n1) 📥 ruxsatnomani yuklab oling\n2) 📝 formani oching va faylni biriktiring`, { reply_markup: { inline_keyboard: [...(grFilesOf(x).length ? [[ib('📥 Ruxsatnomani yuklab olish', `gr:f:${x.id}`)]] : []), [grFormBtn('📝 Google Formani ochish')]] } });
 }
 async function grAll(): Promise<any[]> {
   const out: any[] = [];
@@ -7452,7 +7457,8 @@ async function grReport(chatId: number) {
     [ib(`⏳ Yangi (${cnt(rows, 'new')})`, 'gr:l:new:0'), ib(`✅ Qabul (${cnt(rows, 'accepted')})`, 'gr:l:accepted:0')],
     [ib(`🎓 Bitirdi (${cnt(rows, 'graduated')})`, 'gr:l:graduated:0'), ib(`❌ Rad (${cnt(rows, 'rejected')})`, 'gr:l:rejected:0')],
     [ib('📋 Hammasi', 'gr:l:all:0'), ib('📊 Excel (to‘liq jadval)', 'gr:x')],
-    [ib('📈 Daraja ko‘tarishlar', 'lu:rep')]
+    [ib('📈 Daraja ko‘tarishlar', 'lu:rep')],
+    [grFormBtn('📝 Google Forma (ruxsatnoma yuklash)')]
   ];
   if (role() === 'top') kb.push([ib('📥 Eski jadvalni import (xlsx/csv)', 'gr:imp')]);
   await sendLong(chatId, text, { reply_markup: { inline_keyboard: kb } });
