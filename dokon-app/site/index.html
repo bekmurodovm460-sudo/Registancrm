@@ -198,7 +198,7 @@ $('#cart').innerHTML=`<h2>Chek</h2>`+quick.map((v,i)=>`<div class="ln"><div>Tez 
 `<button class="btn" style="width:100%;margin-top:12px" ${ids.length||quick.length?'':'disabled'} onclick="checkout()">Sotish</button>`}
 function checkout(){const ids=Object.keys(cart);if(!ids.length&&!quick.length)return;
 if(pay=='nasiya'&&!cust){toast('Nasiya uchun mijozni tanlang');return}
-const items=ids.map(id=>{const p=P(id);p.q-=cart[id];return{id,n:p.n,q:cart[id],p:p.p,c:p.c}}).concat(quick.map(v=>({n:'Tez sotish',q:1,p:v,c:v})));
+const items=ids.map(id=>{const p=P(id);p.q-=cart[id];return{id,n:p.n,q:cart[id],p:p.p,c:p.c,u:p.u||''}}).concat(quick.map(v=>({n:'Tez sotish',q:1,p:v,c:v})));
 const s={id:uid(),t:Date.now(),items,sum:net(),en:empName(),emp:S.cur||'',disc:sum()-net(),given:pay=='naqd'?given:0,pay,cid:pay=='nasiya'?cust:''};
 if(s.cid){const cc=S.customers.find(c=>c.id==s.cid);const prev=cc.d>0&&cc.due;s.due=dueSel||iso(Date.now()+7*864e5);cc.d+=s.sum;cc.due=prev&&prev<s.due?prev:s.due}
 S.sales.push(s);save();cart={};quick=[];disc=0;given=0;dueSel='';showChek(s);kassa();boom()}
@@ -300,6 +300,8 @@ try{const t=localStorage.getItem('savdo-th');if(t)document.documentElement.datas
 S.products.forEach(p=>{if(p.e==null)p.e=guessE(p.n)});(S.staff||[]).forEach(e=>{if(!e.pin)e.pin='0000'});if((S.staff||[]).length&&!S.staff.some(e=>e.r=='Direktor'))S.staff[0].r='Direktor';setLogo();if((S.staff||[]).length)login();else{go('kassa');if(!S.shop)setup()}
 </script>
 <link rel="stylesheet" href="native.css">
+<link rel="stylesheet" href="theme.css">
+<script src="store.js"></script>
 <script src="native.js"></script>
 </body>
 </html>

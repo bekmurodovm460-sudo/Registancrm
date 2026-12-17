@@ -111,25 +111,6 @@
     b.onclick = function () { dkScanSell(); };
     q.insertAdjacentElement('afterend', b);
   });
-  wrap('ombor', function () {
-    var b = Q('#b'); if (!b || Q('#dk-scan2')) return;
-    var x = document.createElement('button');
-    x.id = 'dk-scan2'; x.type = 'button'; x.className = 'dk-btn'; x.textContent = '📷';
-    x.title = 'Shtrixkodni skanerlash'; x.onclick = function () { dkScanFill('#b'); };
-    b.insertAdjacentElement('afterend', x);
-    var y = document.createElement('button');
-    y.className = 'dk-btn full'; y.textContent = '📷 Skanerlab kirim qilish / yangi tovar';
-    y.onclick = function () { dkScanStock(); };
-    var h = Q('#main .pan h2'); if (h) h.insertAdjacentElement('afterend', y);
-  });
-  wrap('editP', function () {
-    var b = Q('#eb'); if (!b || Q('#dk-scan3')) return;
-    var x = document.createElement('button');
-    x.id = 'dk-scan3'; x.type = 'button'; x.className = 'dk-btn'; x.textContent = '📷 Skanerlash';
-    x.onclick = function () { dkScanFill('#eb'); };
-    b.insertAdjacentElement('afterend', x);
-  });
-
   /* ================= 4. CHEK: ULASHISH / CHOP ETISH / BLUETOOTH ================= */
   function rcpLines(s, w) {
     var L = [], line = function (a, b) {
@@ -142,7 +123,7 @@
     L.push(ctr(S.shop || "Do'kon")); L.push(ctr(dstr(s.t))); L.push('-'.repeat(w));
     s.items.forEach(function (i) {
       L.push(String(i.n));
-      L.push(line('  ' + i.q + ' x ' + num(i.p), num(i.p * i.q)));
+      L.push(line('  ' + i.q + (i.u && i.u !== 'dona' ? ' ' + i.u : '') + ' x ' + num(i.p), num(i.p * i.q)));
     });
     L.push('-'.repeat(w));
     if (s.disc) L.push(line('Chegirma', '-' + num(s.disc)));
