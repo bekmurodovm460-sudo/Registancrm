@@ -747,9 +747,9 @@
       <form class="row" style="margin-top:10px;gap:8px" onsubmit="event.preventDefault();promoApply(document.getElementById('pp-in').value)">
         <input id="pp-in" placeholder="🎟 Promokod" value="${esc(code || q.promo || '')}" style="text-transform:uppercase" autocomplete="off"><button class="btn soft">Qo‘llash</button></form>
       ${r.pending ? '<div class="card" style="margin-top:10px">⏳ Yuborgan chekingiz kassir tomonidan tekshirilmoqda.</div>' : ''}
-      <div class="acts" style="margin-top:12px">
-        ${r.online ? `<button class="btn" id="pp-pay" onclick="payNow()">💳 Click / Payme — ${som(q.amount)}</button>` : ''}
-        ${r.card ? `<div class="card" style="text-align:left">💳 Kartaga o‘tkazma: <b style="user-select:all">${esc(r.card)}</b>${r.cardOwner ? `<br>👤 ${esc(r.cardOwner)}` : ''}<br><span class="muted">So‘ng chek rasmini botga yuboring.</span></div>` : ''}
+      ${r.online ? `<button class="btn" id="pp-pay" style="width:100%;margin-top:12px;padding:15px;font-size:16px" onclick="payNow()">💳 Click / Payme — ${som(q.amount)}</button>` : ''}
+      ${r.card ? `<div class="card" style="margin-top:10px">${r.online ? '<span class="muted">yoki</span> ' : ''}💳 Kartaga o‘tkazma: <b style="user-select:all">${esc(r.card)}</b>${r.cardOwner ? ` · 👤 ${esc(r.cardOwner)}` : ''}<br><span class="muted">So‘ng chek rasmini botga yuboring.</span></div>` : ''}
+      <div class="acts" style="margin-top:10px">
         <button class="btn soft" onclick="go('member','💳 A’zolik')">📸 Chekni botga yuborish</button>
         <button class="btn soft" onclick="openRef()">👥 Do‘st taklif qiling — bepul kunlar oling</button>
       </div>

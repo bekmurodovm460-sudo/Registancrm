@@ -1811,6 +1811,8 @@ window.publishContest = async (id, again) => {
 // 💳 Kassa
 // =========================================================
 VIEWS.kassa = async () => {
+  if (F.kt === 'promo') return kassaPromos();
+  if (F.kt === 'growth') return kassaGrowth();
   let q = sb.from('ka_payments').select('*, member:ka_members(full_name,phone,paid_until)').order('id', { ascending: false }).limit(300);
   if (F.pay !== 'all') q = q.eq('status', F.pay);
   const { data: rows } = await q;
@@ -1820,12 +1822,13 @@ VIEWS.kassa = async () => {
   $('view').innerHTML = page('Kassa', `Pullik a’zolik: ${ms.enabled ? `<b class="text-emerald-700">yoqilgan</b> · ${money(ms.price)} / ${ms.days} kun` : '<b>o‘chirilgan</b> (Sozlamalar → A’zolik)'} · Shu oy: <b>${money(month)}</b>`, `
     <select class="inp w-44" onchange="setFilter('pay', this.value)">${[['Kutilmoqda', '⏳ Kutilmoqda'], ['Tasdiqlandi', '✅ Tasdiqlangan'], ['Rad etildi', '❌ Rad etilgan'], ['all', 'Hammasi']].map(([v, l]) => `<option value="${v}" ${v === F.pay ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <button class="btn btn-soft" onclick="exportPayments()">📥 Excel</button>`) + `
+    ${kassaTabs()}
     <div class="card mb-4 text-sm">➕ Naqd to‘lovni kiritish: <b>A’zolar</b> bo‘limida a’zoni oching → “＋ To‘lov”.</div>
     <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>№</th><th>A’zo</th><th>Summa</th><th>Kun</th><th>Usul</th><th>Chek</th><th>Holat</th><th>Sana</th><th></th></tr></thead><tbody>
     ${(rows || []).map(p => `<tr>
       <td class="font-mono text-slate-400">#${p.id}</td>
       <td class="font-bold">${esc(p.member?.full_name)}<div class="text-[11px] font-normal text-slate-500">${esc(p.member?.phone || '')}</div></td>
-      <td class="font-black">${money(p.amount)}</td><td>${p.days}</td><td>${esc(p.method)}</td>
+      <td class="font-black">${money(p.amount)}</td><td>${p.days}</td><td>${p.method === 'onlayn' ? '💳 Click/Payme' : p.method === 'bonus' ? '🎁 bonus' : esc(p.method)}${p.promo_code ? `<div class="text-[11px] text-violet-600">🎟 ${esc(p.promo_code)}</div>` : ''}</td>
       <td>${p.receipt_file_id ? `<button class="btn btn-soft btn-sm" onclick="showReceipt('${esc(p.receipt_file_id)}')">🧾 Ko‘rish</button>` : '—'}${p.note ? `<div class="text-[11px] text-slate-500 mt-1">${esc(p.note)}</div>` : ''}</td>
       <td><span class="badge ${p.status === 'Tasdiqlandi' ? 'bg-emerald-100 text-emerald-700' : p.status === 'Rad etildi' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}">${esc(p.status)}</span></td>
       <td class="text-xs text-slate-500">${fmt(p.created_at)}</td>
@@ -1834,6 +1837,62 @@ VIEWS.kassa = async () => {
     </tbody></table></div>`;
   S.cache.payments = rows || [];
 };
+const kassaTabs = () => `<div class="flex gap-2 mb-3 flex-wrap">${[['', '💳 To‘lovlar'], ['promo', '🎟 Promokodlar'], ['growth', '📈 Referal va manbalar']].map(([k, l]) => `<button class="btn ${(F.kt || '') === k ? 'btn-gold' : 'btn-soft'} btn-sm" onclick="F.kt='${k}';render()">${l}</button>`).join('')}</div>`;
+async function kassaPromos() {
+  const { data: rows } = await sb.from('ka_promos').select('*').order('id', { ascending: false });
+  $('view').innerHTML = page('Promokodlar', 'Chegirma yoki bonus kunlar beruvchi kodlar — Mini App va botda ishlaydi', `<button class="btn btn-gold" onclick="editPromo()">＋ Promokod</button>`) + kassaTabs() + `
+    <div class="card overflow-x-auto"><table class="tbl"><thead><tr><th>Kod</th><th>Chegirma</th><th>Bonus</th><th>Ishlatilgan</th><th>Muddat</th><th>Holat</th><th>Izoh</th><th></th></tr></thead><tbody>
+    ${(rows || []).map(p => `<tr><td class="font-mono font-black">${esc(p.code)}</td><td>${p.percent}%</td><td>${p.days_bonus ? `+${p.days_bonus} kun` : '—'}</td>
+      <td>${p.used}${p.max_uses != null ? ` / ${p.max_uses}` : ''}</td><td class="text-xs">${p.until ? esc(p.until) : 'muddatsiz'}</td>
+      <td>${p.active ? '<span class="badge bg-emerald-100 text-emerald-700">faol</span>' : '<span class="badge bg-slate-100 text-slate-500">o‘chiq</span>'}</td>
+      <td class="text-xs text-slate-500">${esc(p.note || '')}</td>
+      <td class="whitespace-nowrap"><button class="btn btn-soft btn-sm" onclick="copyPromo('${esc(p.code)}')">📋</button> <button class="btn btn-soft btn-sm" onclick="editPromo(${p.id})">✏️</button> <button class="btn btn-red btn-sm" onclick="delPromo(${p.id})">✕</button></td></tr>`).join('') || '<tr><td colspan="8" class="text-center text-slate-400 py-8">Hali promokod yo‘q</td></tr>'}
+    </tbody></table></div>`;
+  S.cache.promos = rows || [];
+}
+window.copyPromo = async c => { try { await navigator.clipboard.writeText(c); toast('Nusxa olindi'); } catch (e) { prompt('Kod:', c); } };
+window.editPromo = id => {
+  const p = (S.cache.promos || []).find(x => x.id === id) || { code: '', percent: 10, days_bonus: 0, max_uses: null, until: '', active: true, note: '' };
+  modal(`<h3 class="font-black mb-3">${id ? '✏️ Promokod' : '＋ Yangi promokod'}</h3><div class="space-y-2">
+    <label class="f">Kod (lotin harf/raqam)<input id="pr-code" class="inp font-mono uppercase" value="${esc(p.code)}" placeholder="KITOB25"></label>
+    <div class="grid grid-cols-2 gap-2"><label class="f">Chegirma %<input id="pr-pct" type="number" min="0" max="100" class="inp" value="${p.percent}"></label>
+    <label class="f">Bonus kun<input id="pr-days" type="number" min="0" class="inp" value="${p.days_bonus}"></label>
+    <label class="f">Necha marta (bo‘sh — cheksiz)<input id="pr-max" type="number" min="1" class="inp" value="${p.max_uses ?? ''}"></label>
+    <label class="f">Amal qilish muddati<input id="pr-until" type="date" class="inp" value="${esc(p.until || '')}"></label></div>
+    <label class="f">Izoh<input id="pr-note" class="inp" value="${esc(p.note || '')}" placeholder="Instagram aksiyasi"></label>
+    <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" id="pr-on" ${p.active ? 'checked' : ''}> Faol</label>
+    <button class="btn btn-gold w-full" onclick="savePromo(${id || 0})">💾 Saqlash</button></div>`);
+};
+window.savePromo = async id => {
+  const code = $('pr-code').value.trim().toUpperCase().replace(/\s+/g, '');
+  if (!/^[A-Z0-9_-]{3,30}$/.test(code)) return toast('Kod 3–30 ta lotin harf/raqam bo‘lsin', false);
+  const row = { code, percent: Math.max(0, Math.min(100, Number($('pr-pct').value) || 0)), days_bonus: Math.max(0, Number($('pr-days').value) || 0),
+    max_uses: $('pr-max').value ? Number($('pr-max').value) : null, until: $('pr-until').value || null, note: $('pr-note').value.trim() || null, active: $('pr-on').checked };
+  if (!row.percent && !row.days_bonus) return toast('Chegirma yoki bonus kun kiriting', false);
+  const { error } = id ? await sb.from('ka_promos').update(row).eq('id', id) : await sb.from('ka_promos').insert(row);
+  if (chk(error, 'Saqlandi')) { closeModal(); render(); }
+};
+window.delPromo = async id => { if (!confirm('Promokod o‘chirilsinmi?')) return; const { error } = await sb.from('ka_promos').delete().eq('id', id); if (chk(error, 'O‘chirildi')) render(); };
+async function kassaGrowth() {
+  const { data: g, error } = await sb.rpc('ka_growth_report');
+  const bot = S.settings.botUsername;
+  $('view').innerHTML = page('Referal va manbalar', 'A’zolar qayerdan kelyapti va kim ko‘proq do‘st taklif qilyapti') + kassaTabs() + (error ? `<div class="card text-rose-600">${esc(error.message)}</div>` : `
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+      <div class="card"><h3 class="font-black mb-2">📈 Manbalar</h3>
+        <table class="tbl"><thead><tr><th>Manba</th><th>A’zolar</th><th>30 kunda</th><th>To‘laganlar</th></tr></thead><tbody>
+        ${(g.sources || []).map(x => `<tr><td class="font-bold">${esc(x.src)}</td><td>${x.members}</td><td>${x.last30}</td><td>${x.paid}${x.members ? ` <span class="text-xs text-slate-400">(${Math.round(x.paid / x.members * 100)}%)</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="text-slate-400">—</td></tr>'}</tbody></table>
+        <div class="mt-3 text-xs text-slate-600 space-y-1"><b>Manbali havola yasash</b> (reklama, Instagram, maktab va h.k.):
+          <div class="flex gap-2"><input id="src-in" class="inp font-mono" placeholder="instagram"><button class="btn btn-soft btn-sm" onclick="srcLink()">🔗 Havola</button></div>
+          <code id="src-out" class="block break-all bg-slate-100 rounded px-2 py-1">${bot ? `https://t.me/${esc(bot)}?start=s_instagram` : 'Avval botni ulang'}</code></div></div>
+      <div class="card"><h3 class="font-black mb-2">👥 Eng faol taklif qiluvchilar</h3>
+        <table class="tbl"><thead><tr><th>A’zo</th><th>Taklif</th><th>To‘lagan</th><th>Bonus</th></tr></thead><tbody>
+        ${(g.referrers || []).map(x => `<tr><td class="font-bold">${esc(x.full_name)}<div class="text-[11px] font-normal text-slate-500">${esc(x.phone || '')}</div></td><td>${x.invited}</td><td>${x.paid}</td><td>${x.bonus_days ? `${x.bonus_days} kun` : '—'}</td></tr>`).join('') || '<tr><td colspan="4" class="text-slate-400">Hali taklif yo‘q</td></tr>'}</tbody></table></div>
+      <div class="card"><h3 class="font-black mb-2">🎟 Promokod natijalari</h3>
+        <table class="tbl"><thead><tr><th>Kod</th><th>Ishlatilgan</th><th>Tushum</th></tr></thead><tbody>
+        ${(g.promos || []).map(x => `<tr><td class="font-mono">${esc(x.code)}</td><td>${x.uses}</td><td>${money(x.revenue)}</td></tr>`).join('') || '<tr><td colspan="3" class="text-slate-400">—</td></tr>'}</tbody></table></div>
+    </div>`);
+}
+window.srcLink = () => { const v = $('src-in').value.trim().toLowerCase().replace(/[^\w-]/g, ''); if (!v || !S.settings.botUsername) return; const l = `https://t.me/${S.settings.botUsername}?start=s_${v}`; $('src-out').textContent = l; navigator.clipboard?.writeText(l).then(() => toast('Havola nusxalandi')).catch(() => {}); };
 window.showReceipt = async fileId => {
   modal('<div class="text-center py-10">⏳</div>');
   try {
@@ -1912,6 +1971,19 @@ VIEWS.settings = async () => {
           <label class="f">Karta egasi<input id="s-ms-owner" class="inp" value="${esc(ms.cardOwner || '')}"></label>
         </div>
         <label class="f">Izoh<input id="s-ms-note" class="inp" value="${esc(ms.note || '')}"></label>
+        <h4 class="font-bold text-sm pt-2">👥 Referal (do‘st taklif qilish)</h4>
+        <div class="grid grid-cols-3 gap-2">
+          <label class="f">Taklif qilganga (kun)<input id="s-ms-refd" type="number" class="inp" value="${ms.refDays ?? 7}" title="Do‘st birinchi marta to‘lasa"></label>
+          <label class="f">Do‘stga chegirma %<input id="s-ms-reff" type="number" class="inp" value="${ms.refFriendPct ?? 10}" title="Birinchi to‘lovda"></label>
+          <label class="f">Har do‘st uchun ball<input id="s-ms-refp" type="number" class="inp" value="${ms.refPoints ?? 20}"></label>
+        </div>
+        <h4 class="font-bold text-sm pt-2">💳 Onlayn to‘lov — Click / Payme ${set.tg_payment_token ? '<span class="text-emerald-700">· ulangan ✅</span>' : '<span class="text-slate-400">· ulanmagan</span>'}</h4>
+        <ol class="text-xs text-slate-600 list-decimal pl-5 space-y-1">
+          <li>Click yoki Payme bilan <b>merchant shartnoma</b> tuzing (Telegram to‘lovlari uchun).</li>
+          <li>@BotFather → botingiz → <b>Payments</b> → Click yoki Payme ni tanlang → ko‘rsatmalarni bajaring.</li>
+          <li>Berilgan <b>provider token</b>ni shu yerga qo‘ying. Kitobxonlar Mini App va botda bir bosishda to‘laydi, a’zolik darhol faollashadi.</li>
+        </ol>
+        <label class="f">Provider token<input id="s-ms-ptok" class="inp font-mono" autocomplete="off" placeholder="${set.tg_payment_token ? '•••••• (o‘zgartirish uchun yangisini kiriting)' : '398062629:TEST:…'}"></label>
         <button class="btn btn-gold" onclick="saveMembership()">💾 Saqlash</button>
       </div>
       <div class="card space-y-3">
@@ -2073,7 +2145,11 @@ window.saveBot = async () => {
 };
 async function putSetting(key, value) { const { error } = await sb.from('ka_settings').upsert({ key, value, updated_at: new Date().toISOString() }); if (!error) S.settings[key] = value; return error; }
 window.saveMembership = async () => {
-  const err = await putSetting('membership', { enabled: $('s-ms-on').checked, price: Number($('s-ms-price').value) || 0, days: Number($('s-ms-days').value) || 30, card: $('s-ms-card').value.trim(), cardOwner: $('s-ms-owner').value.trim(), note: $('s-ms-note').value.trim() });
+  const num = (id, d) => { const v = Number($(id).value); return Number.isFinite(v) && $(id).value !== '' ? v : d; };
+  const err = await putSetting('membership', { enabled: $('s-ms-on').checked, price: Number($('s-ms-price').value) || 0, days: Number($('s-ms-days').value) || 30, card: $('s-ms-card').value.trim(), cardOwner: $('s-ms-owner').value.trim(), note: $('s-ms-note').value.trim(),
+    refDays: num('s-ms-refd', 7), refFriendPct: Math.min(100, num('s-ms-reff', 10)), refPoints: num('s-ms-refp', 20) });
+  const tok = $('s-ms-ptok').value.trim();
+  if (tok) { const { error } = await sb.rpc('ka_set_secret', { p_key: 'tg_payment_token', p_value: tok }); if (error) return toast(error.message, false); $('s-ms-ptok').value = ''; }
   chk(err, 'A’zolik sozlamalari saqlandi');
 };
 window.saveRules = async () => {
