@@ -86,13 +86,8 @@ async function guardWebhook() {
     return info.error_code === 401 ? 'token-invalid' : 'error';
   }
   const url = String(info.result?.url || '');
-  if (url === expected) {
-    // 💳 To'lovlar uchun pre_checkout_query ham kelishi kerak — yo'q bo'lsa jimgina yangilaymiz
-    const au: string[] = info.result?.allowed_updates || [];
-    if (au.length && !au.includes('pre_checkout_query')) await tg('setWebhook', { url: expected, secret_token: await webhookSecret(token), allowed_updates: ['message', 'callback_query', 'pre_checkout_query'] }, token);
-    return 'ok';
-  }
-  const wh = await tg('setWebhook', { url: expected, secret_token: await webhookSecret(token), allowed_updates: ['message', 'callback_query', 'pre_checkout_query'] }, token);
+  if (url === expected) return 'ok';
+  const wh = await tg('setWebhook', { url: expected, secret_token: await webhookSecret(token), allowed_updates: ['message', 'callback_query'] }, token);
   await tg('setMyCommands', { commands: BOT_COMMANDS }, token).catch(() => {});
   const mini = await getSetting<string>('miniAppUrl', '');
   await tg('setChatMenuButton', { menu_button: mini ? { type: 'web_app', text: '📱 Ilova', web_app: { url: mini } } : { type: 'commands' } }, token).catch(() => {});
@@ -266,7 +261,7 @@ Deno.serve(async req => {
       }
       case 'setup': {
         const url = `${SUPABASE_URL}/functions/v1/ka-bot`;
-        const wh = await tg('setWebhook', { url, secret_token: await webhookSecret(token), allowed_updates: ['message', 'callback_query', 'pre_checkout_query'], drop_pending_updates: true });
+        const wh = await tg('setWebhook', { url, secret_token: await webhookSecret(token), allowed_updates: ['message', 'callback_query'], drop_pending_updates: true });
         const commands = BOT_COMMANDS;
         const cmd = await tg('setMyCommands', { commands });
         await tg('setMyDescription', { description: `${ACADEMY}: kitob o‘qing, test topshiring, audio taqriz yuboring va sertifikat oling. Kitobxonlik guruhlari, onlayn uchrashuvlar va tanlovlar.` }).catch(() => {});

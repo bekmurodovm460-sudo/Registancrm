@@ -15,7 +15,6 @@ import { hwMy, hwSubmit } from '../_shared/homework.ts';
 import { chapterVoiceFromBot } from '../_shared/chapters.ts';
 import { addPart, durFmt, fillDurations, listParts, parsePart, syncFirst, TG_MAX, type Part } from '../_shared/audioparts.ts';
 import { kickAudioSync, r2 } from '../_shared/r2.ts';
-import { invoiceLink, msGet, onlineReady, onPaid, onPreCheckout, quote, refInfo, refJoined } from '../_shared/pay.ts';
 import { dmIncoming, isDmReply } from '../_shared/chat.ts';
 import { attemptQs, drawAttempt, isBankTest, mistakes, scoreAttempt, seenKeys, testSize } from '../_shared/quiz.ts';
 import { BOOK_FILE_LABEL, BookFileKind, sendBookFile, sendCertificate, sendStored } from '../_shared/academy.ts';
@@ -118,14 +117,7 @@ async function finishRegistration(chatId: number, m: any, s: Session, phone: str
       if (!had) await admin.from('ka_members').update({ tg_user_id: m.from.id }).eq('id', hit.id).is('tg_user_id', null);
     }
   }
-  const { data: was } = await admin.from('ka_members').select('id,referred_by,source').eq('tg_user_id', m.from.id).maybeSingle();
-  let referredBy: number | null = null;
-  if (s.data.ref && !was?.referred_by) {
-    const { data: r } = await admin.from('ka_members').select('id,tg_user_id').eq('id', Number(s.data.ref)).maybeSingle();
-    if (r && r.tg_user_id !== m.from.id) referredBy = r.id;
-  }
   const { data: mem, error } = await admin.from('ka_members').upsert({
-    ...(referredBy ? { referred_by: referredBy } : {}), ...(s.data.source && !was?.source ? { source: s.data.source } : referredBy && !was?.source ? { source: 'referal' } : {}),
     tg_user_id: m.from.id, chat_id: chatId, tg_username: m.from.username || null,
     full_name: s.data.name, age: s.data.age || null, birth_year: s.data.birthYear || null, grade: s.data.grade || null, city: s.data.city || null, phone
   }, { onConflict: 'tg_user_id' }).select('*').single();
@@ -133,7 +125,6 @@ async function finishRegistration(chatId: number, m: any, s: Session, phone: str
   await setSession(chatId, null);
   await send(chatId, `✅ <b>${esc(mem.full_name)}</b>, siz akademiya a’zosisiz!\n\n📚 “${B_BOOKS}” — kitobni tanlang, o‘qing va test topshiring.\n👥 “${B_GROUPS}” — kitobxonlik guruhlari, chat va onlayn uchrashuvlar.`, { reply_markup: await menu() });
   await notifyStaff(`👤 Yangi a’zo: <b>${esc(mem.full_name)}</b>${mem.age ? `, ${mem.age} yosh` : ''}${mem.city ? `, ${esc(mem.city)}` : ''} · ${esc(phone)}${m.from.username ? ` · @${esc(m.from.username)}` : ''}`, ['admin']);
-  if (referredBy) await refJoined(mem).catch(e => console.error('ref', e));
   if (s.data.pendingGroup) await joinByCode(chatId, mem, s.data.pendingGroup);
   if (s.data.pendingBattle) await battleByCode(chatId, mem, s.data.pendingBattle);
   if (s.data.pendingOrg) await orgStart(chatId, mem, s.data.pendingOrg);
@@ -1049,9 +1040,7 @@ async function resendCert(chatId: number, member: any, compId: number) {
 // =========================================================
 async function showMembership(chatId: number, member: any) {
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
-  if (!ms.enabled) return void send(chatId, '✅ Hozircha barcha imkoniyatlar bepul.\n\n👥 Do‘stlaringizni ham taklif qiling — har biri uchun ball olasiz.', { reply_markup: { inline_keyboard: [[{ text: '👥 Do‘stni taklif qilish', callback_data: 'ref' }]] } });
-  const online = await onlineReady();
-  const q = await quote(member);
+  if (!ms.enabled) return void send(chatId, '✅ Hozircha barcha imkoniyatlar bepul.', { reply_markup: await menu() });
   const active = member.paid_until && new Date(member.paid_until) > new Date();
   const { data: pend } = await admin.from('ka_payments').select('id').eq('member_id', member.id).eq('status', 'Kutilmoqda').limit(1).maybeSingle();
   await send(chatId,
@@ -1059,32 +1048,8 @@ async function showMembership(chatId: number, member: any) {
     `Narx: <b>${money(ms.price)}</b> / ${ms.days} kun\n` +
     (ms.card ? `\n💳 Karta: <code>${esc(ms.card)}</code>${ms.cardOwner ? `\n👤 ${esc(ms.cardOwner)}` : ''}\n` : '') +
     (ms.note ? `\n${esc(ms.note)}\n` : '') +
-    (q.ok && q.pct ? `\n🎁 Sizga chegirma: <b>${q.pct}%</b> (${q.why}) → <b>${money(q.amount)}</b>\n` : '') +
     (pend ? '\n⏳ Yuborgan chekingiz kassir tomonidan tekshirilmoqda.' : ''),
-    { reply_markup: { inline_keyboard: [
-      ...(online ? [[{ text: `💳 Click / Payme — ${money(q.ok ? q.amount : ms.price)}`, callback_data: 'payon' }]] : []),
-      [{ text: '🎟 Promokod', callback_data: 'paypromo' }, { text: '📸 Chek yuborish', callback_data: 'payrc' }],
-      [{ text: '👥 Do‘stni taklif qilish', callback_data: 'ref' }]] } });
-}
-
-async function payOnline(chatId: number, member: any, promo?: string) {
-  const r = await invoiceLink(member, promo);
-  if (!r.ok) return void send(chatId, '⚠️ ' + esc(r.error));
-  if ('free' in r && r.free) return void send(chatId, `🎉 Promokod bilan a’zolik <b>${r.days} kun</b>ga bepul faollashtirildi!`, { reply_markup: await menu() });
-  const l = r as any;
-  await send(chatId, `💳 <b>A’zolik — ${l.days} kun</b>\nSumma: <b>${money(l.amount)}</b>${l.pct ? ` (−${l.pct}%, ${esc(l.why)})` : ''}\n\nTo‘lov Telegram ichida, Click yoki Payme orqali. To‘lovdan so‘ng a’zolik <b>darhol</b> faollashadi.`,
-    { reply_markup: { inline_keyboard: [[{ text: `💳 ${money(l.amount)} to‘lash`, url: l.link }]] } });
-}
-async function showReferral(chatId: number, member: any) {
-  const r = await refInfo(member);
-  if (!r.link) return void send(chatId, 'Havola hali tayyor emas — administratorga xabar bering.');
-  const share = `https://t.me/share/url?url=${encodeURIComponent(r.link)}&text=${encodeURIComponent('📚 Kitobxonlik Akademiyasiga qo‘shil! Kitob o‘qiymiz, test yechamiz, sovrin yutamiz.')}`;
-  await send(chatId, `👥 <b>Do‘stlarni taklif qiling</b>\n\nSizning havolangiz:\n<code>${r.link}</code>\n\n` +
-    (r.refPoints > 0 ? `⭐ Har bir do‘st qo‘shilsa — <b>+${r.refPoints} ball</b>\n` : '') +
-    (r.membership && r.refDays > 0 ? `🎁 Do‘stingiz a’zolikni to‘lasa — sizga <b>+${r.refDays} kun</b> bepul\n` : '') +
-    (r.membership && r.friendPct > 0 ? `💝 Do‘stingizga birinchi to‘lovda <b>${r.friendPct}%</b> chegirma\n` : '') +
-    `\n📊 Taklif qilganlaringiz: <b>${r.invited}</b> · to‘laganlar: <b>${r.paid}</b>${r.bonusDays ? ` · bonus: <b>${r.bonusDays} kun</b>` : ''}`,
-    { reply_markup: { inline_keyboard: [[{ text: '📤 Do‘stlarga yuborish', url: share }]] } });
+    { reply_markup: { inline_keyboard: [[{ text: '📸 To‘lov chekini yuborish', callback_data: 'payrc' }]] } });
 }
 
 async function onReceipt(chatId: number, member: any, m: any) {
@@ -2185,10 +2150,7 @@ async function onMessage(m: any) {
       const code = arg.startsWith('g_') ? arg.slice(2) : '';
       const bt = arg.startsWith('bt_') ? arg.slice(3) : '';
       const org = arg.startsWith('o_') ? arg.slice(2) : '';
-      // 👥 Referal (r_ID) va 📈 manba (s_instagram, s_maktab12 …)
-      const ref = arg.startsWith('r_') ? Number(arg.slice(2)) || null : null;
-      const source = arg.startsWith('s_') ? arg.slice(2).replace(/[^\w-]/g, '').slice(0, 40).toLowerCase() || null : null;
-      return startRegistration(chatId, { ...(code ? { pendingGroup: code } : bt ? { pendingBattle: bt } : org ? { pendingOrg: org } : {}), ...(ref ? { ref } : {}), ...(source ? { source } : {}) });
+      return startRegistration(chatId, code ? { pendingGroup: code } : bt ? { pendingBattle: bt } : org ? { pendingOrg: org } : {});
     }
     switch (s.step) {
       case 'reg_name':
@@ -2265,7 +2227,6 @@ async function onMessage(m: any) {
   if (raw === B_RESULTS || raw === OLD_RESULTS || cmd === '/natijalar') { await setSession(chatId, null); return showResults(chatId, member); }
   if (cmd === '/reyting') return showLeaderboard(chatId, member, 'all');
   if (raw === B_MEMBER || cmd === '/azolik') { await setSession(chatId, null); return showMembership(chatId, member); }
-  if (cmd === '/taklif' || cmd === '/referal') { await setSession(chatId, null); return showReferral(chatId, member); }
   if (raw === B_HELP || cmd === '/yordam' || cmd === '/help') return void send(chatId, HELP, { reply_markup: await menu() });
   if (cmd === '/guruh' && arg) return joinByCode(chatId, member, arg);
 
@@ -2305,14 +2266,6 @@ async function onMessage(m: any) {
     case 'sim_voice': return onSimVoice(chatId, member, s, m);
     case 'sim_vqa': return onSimVQ(chatId, member, s, m);
     case 'pay_receipt': return onReceipt(chatId, member, m);
-    case 'pay_promo': {
-      await setSession(chatId, null);
-      const q = await quote(member, raw);
-      if (!q.ok) return void send(chatId, esc(q.error), { reply_markup: await menu() });
-      await send(chatId, `✅ Promokod qabul qilindi: <b>${esc(q.promo || raw.toUpperCase())}</b>${q.pct ? ` · −${q.pct}%` : ''}${q.bonus ? ` · +${q.bonus} kun` : ''}`, { reply_markup: await menu() });
-      if (await onlineReady()) return payOnline(chatId, member, raw);
-      return void send(chatId, `Summa: <b>${money(q.amount)}</b> / ${q.days} kun. Kartaga o‘tkazib, chekni yuboring (izohga promokodni yozing).`, { reply_markup: { inline_keyboard: [[{ text: '📸 Chek yuborish', callback_data: 'payrc' }]] } });
-    }
     case 'crs_name': case 'crs_year': case 'crs_phone': case 'crs_city': return onCourseText(chatId, member, s, m);
     case 'r_name': case 'r_phone': case 'r_user': return relFlow(chatId, member, s, m);
     case 'fc_name': case 'fc_size': case 'fc_receipt': return fcFlow(chatId, member, s, m);
@@ -2518,9 +2471,6 @@ async function handleCallback(q: any) {
     return joinGroup(chatId, member, g);
   }
   if (data === 'pay') return showMembership(chatId, member);
-  if (data === 'payon') return payOnline(chatId, member);
-  if (data === 'ref') return showReferral(chatId, member);
-  if (data === 'paypromo') { await setSession(chatId, 'pay_promo', {}); return void send(chatId, '🎟 Promokodni yozing:', { reply_markup: CANCEL_KB }); }
   if (data === 'payrc') { await setSession(chatId, 'pay_receipt', {}); return void send(chatId, '📸 To‘lov chekining rasmini yuboring:', { reply_markup: CANCEL_KB }); }
 }
 
@@ -2531,9 +2481,7 @@ Deno.serve(async req => {
   if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await webhookSecret(t)) return new Response('forbidden', { status: 403 });
   const update = await req.json().catch(() => ({}));
   try {
-    if (update.pre_checkout_query) await onPreCheckout(update.pre_checkout_query);
-    else if (update.message?.successful_payment) await onPaid(update.message.chat.id, update.message.successful_payment);
-    else if (update.message) await onMessage(update.message);
+    if (update.message) await onMessage(update.message);
     else if (update.callback_query) await onCallback(update.callback_query);
   } catch (e) {
     console.error('bot error', e);

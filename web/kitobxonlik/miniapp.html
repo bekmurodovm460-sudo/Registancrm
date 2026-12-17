@@ -662,8 +662,7 @@
         ${badgesRow()}
         <div class="h"><b>Onlayn darslar</b></div>
         ${state.meetings.slice(0, 2).map(meetingCard).join('') || '<div class="card muted fade">📅 Rejalashtirilgan uchrashuv yo‘q.</div>'}
-        ${ms.enabled ? `<div class="card fade row" onclick="openPay()" style="cursor:pointer"><div class="grow">💳 A’zolik: ${ms.paid ? `<b>faol</b> · ${fmt(state.member.paid_until)} gacha` : '<b>faol emas</b>'}</div><button class="btn ${ms.paid ? 'soft' : ''}">${ms.paid ? 'Uzaytirish' : 'A’zo bo‘lish'}</button></div>` : ''}
-        <div class="banner b3 fade" onclick="openRef()"><b>👥 Do‘stlaringizni taklif qiling</b><span>Har bir do‘st uchun ball${ms.enabled ? ', u a’zo bo‘lsa — sizga bepul kunlar' : ''}. Birga o‘qish qiziqroq!</span><div class="big">🎁</div></div>
+        ${ms.enabled ? `<div class="card fade">💳 A’zolik: ${ms.paid ? `<b>faol</b> · ${fmt(state.member.paid_until)} gacha` : '<b>faol emas</b> — botda /azolik'}</div>` : ''}
         <div class="card fade" style="text-align:center;background:var(--soft)"><div class="quote">«${esc(QUOTES[new Date().getDate() % QUOTES.length])}»</div></div>`;
       const list = (await loadBooks(mine)).slice(0, 12);
       const shelf = document.getElementById('shelf');
@@ -713,7 +712,7 @@
         <div class="muted" style="margin-top:4px">${esc(b.author || '')}${b.pages ? ` · ${b.pages} bet` : ''}</div>
         <div style="margin-top:8px;display:flex;gap:5px;flex-wrap:wrap">${b.done ? '<span class="pill" style="background:#d1fae5;color:#047857">✅ O‘qilgan</span>' : ''}${b.audio ? '<span class="pill">🎧 Audio</span>' : ''}${b.pdf ? '<span class="pill">📄 PDF</span>' : ''}${b.test ? '<span class="pill">📝 Test</span>' : ''}</div></div></div>
       ${b.description ? `<p style="margin:14px 0 0;line-height:1.55">${esc(b.description)}</p>` : ''}
-      ${b.premium ? '<div class="card" style="margin-top:12px">🔒 Pullik a’zolar uchun<br><button class="btn" style="margin-top:10px;width:100%" onclick="openPay()">💳 A’zo bo‘lish</button></div>' : `<div class="acts">
+      ${b.premium ? '<div class="card" style="margin-top:12px">🔒 Pullik a’zolar uchun — botda /azolik</div>' : `<div class="acts">
         ${b.pdf ? `<button class="btn" onclick="openReader(${b.id})">📖 O‘qish</button>` : ''}
         ${b.audio ? `<button class="btn" onclick="openPlayer(${b.id})">🎧 Tinglash</button>` : ''}
         <button class="btn soft" onclick="closeSheet();openSess(${b.id})">⏱ Qog‘oz kitobni o‘qish (seans)</button>
@@ -727,74 +726,6 @@
       <div class="muted" style="margin-top:12px;text-align:center">O‘qing → test → 🎙 taqriz → 🎓 sertifikat</div>`;
     document.getElementById('sheet').classList.add('on'); document.getElementById('sheet-bg').classList.add('on');
   }
-  // ================= 💳 A'zolik (Click / Payme) va 👥 taklif =================
-  const som = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' so‘m';
-  let PAY = null;
-  function sheetOpen(h) { const sh = document.getElementById('sheet'); sh.innerHTML = '<div class="grab"></div>' + h; sh.classList.add('on'); document.getElementById('sheet-bg').classList.add('on'); }
-  async function openPay(code) {
-    haptic();
-    if (!PAY || code === undefined) { sheetOpen('<div class="shimmer" style="height:220px;margin-top:10px"></div>'); const r = await api('pay_info'); if (!r.ok) return sheetOpen(`<div class="card">⚠️ ${esc(r.error || 'Xatolik')}</div>`); PAY = r; }
-    const r = PAY, q = r.quote || { amount: r.price, days: r.days, pct: 0 };
-    if (!r.enabled) return sheetOpen(`<div style="text-align:center;padding:10px 0">${mascot('wave', 90)}<h3 style="margin:8px 0 4px">Hozircha hammasi bepul! 🎉</h3><div class="muted">Do‘stlaringizni taklif qiling — birga o‘qish qiziqroq.</div><button class="btn" style="margin-top:14px;width:100%" onclick="openRef()">👥 Do‘stni taklif qilish</button></div>`);
-    sheetOpen(`<h3 style="margin:6px 0 2px;font-family:'Playfair Display',serif;font-size:24px">💳 A’zolik</h3>
-      <div class="muted">${r.paid ? `✅ Faol — <b>${fmt(r.until)}</b> gacha. Oldindan uzaytirsangiz, kunlar qo‘shiladi.` : 'Barcha 🔒 kitoblar, testlar va guruhlar ochiladi.'}</div>
-      <div class="card" style="margin-top:12px;text-align:center">
-        ${q.pct ? `<div class="muted" style="text-decoration:line-through">${som(r.price)}</div>` : ''}
-        <div style="font-size:34px;font-weight:900;line-height:1.1">${som(q.amount)}</div>
-        <div class="muted">${q.days} kun${q.bonus ? ` (+${q.bonus} bonus)` : ''}</div>
-        ${q.pct ? `<span class="pill" style="margin-top:8px;display:inline-block;background:#d1fae5;color:#047857">−${q.pct}% · ${esc(q.why || '')}</span>` : ''}
-      </div>
-      <form class="row" style="margin-top:10px;gap:8px" onsubmit="event.preventDefault();promoApply(document.getElementById('pp-in').value)">
-        <input id="pp-in" placeholder="🎟 Promokod" value="${esc(code || q.promo || '')}" style="text-transform:uppercase" autocomplete="off"><button class="btn soft">Qo‘llash</button></form>
-      ${r.pending ? '<div class="card" style="margin-top:10px">⏳ Yuborgan chekingiz kassir tomonidan tekshirilmoqda.</div>' : ''}
-      <div class="acts" style="margin-top:12px">
-        ${r.online ? `<button class="btn" id="pp-pay" onclick="payNow()">💳 Click / Payme — ${som(q.amount)}</button>` : ''}
-        ${r.card ? `<div class="card" style="text-align:left">💳 Kartaga o‘tkazma: <b style="user-select:all">${esc(r.card)}</b>${r.cardOwner ? `<br>👤 ${esc(r.cardOwner)}` : ''}<br><span class="muted">So‘ng chek rasmini botga yuboring.</span></div>` : ''}
-        <button class="btn soft" onclick="go('member','💳 A’zolik')">📸 Chekni botga yuborish</button>
-        <button class="btn soft" onclick="openRef()">👥 Do‘st taklif qiling — bepul kunlar oling</button>
-      </div>
-      <div class="muted" style="text-align:center;margin-top:10px;font-size:12px">To‘lov Telegram ichida xavfsiz amalga oshiriladi. To‘lovdan so‘ng a’zolik darhol faollashadi.</div>`);
-    PAY.code = code || q.promo || '';
-  }
-  async function promoApply(v) {
-    v = String(v || '').trim(); if (!v) return;
-    const r = await api('promo_check', { code: v });
-    if (!r.ok) { haptic('heavy'); return toast(r.error || 'Promokod noto‘g‘ri'); }
-    haptic('success'); PAY.quote = r; toast(`🎟 Promokod qo‘llandi${r.pct ? `: −${r.pct}%` : ''}${r.bonus ? ` +${r.bonus} kun` : ''}`); openPay(r.promo || v.toUpperCase());
-  }
-  async function payNow() {
-    const b = document.getElementById('pp-pay'); if (b) { b.disabled = true; b.textContent = '⏳ To‘lov oynasi ochilmoqda…'; }
-    const r = await api('invoice', { code: PAY?.code || '' });
-    if (b) { b.disabled = false; b.textContent = '💳 Click / Payme'; }
-    if (!r.ok) return alertMsg(r.error || 'Xatolik');
-    if (r.free) { KAMotion.confetti(80); toast(`🎉 A’zolik ${r.days} kunga faollashdi!`); closeSheet(); PAY = null; return refreshMe(); }
-    const done = st => {
-      if (st === 'paid') { haptic('success'); KAMotion.confetti(90); toast('✅ To‘lov qabul qilindi — a’zolik faol!'); closeSheet(); PAY = null; setTimeout(refreshMe, 1500); }
-      else if (st === 'failed') alertMsg('To‘lov amalga oshmadi. Qayta urinib ko‘ring.');
-    };
-    if (tgApp?.openInvoice) tgApp.openInvoice(r.link, done); else if (tgApp?.openTelegramLink) tgApp.openTelegramLink(r.link); else open(r.link);
-  }
-  async function openRef() {
-    haptic(); sheetOpen('<div class="shimmer" style="height:220px;margin-top:10px"></div>');
-    const p = await api('pay_info'); if (!p.ok) return sheetOpen(`<div class="card">⚠️ ${esc(p.error || '')}</div>`);
-    PAY = p; const r = p.ref;
-    sheetOpen(`<h3 style="margin:6px 0 2px;font-family:'Playfair Display',serif;font-size:24px">👥 Do‘stlarni taklif qiling</h3>
-      <div class="muted">Havolangizni yuboring — do‘stingiz bot orqali ro‘yxatdan o‘tadi.</div>
-      <div style="margin-top:12px;display:grid;gap:8px;grid-template-columns:repeat(3,1fr)">
-        <div class="card" style="text-align:center;margin:0"><b style="font-size:24px">${r.invited}</b><div class="muted">taklif qilgan</div></div>
-        <div class="card" style="text-align:center;margin:0"><b style="font-size:24px">${r.paid}</b><div class="muted">a’zo bo‘lgan</div></div>
-        <div class="card" style="text-align:center;margin:0"><b style="font-size:24px">${r.bonusDays}</b><div class="muted">bonus kun</div></div></div>
-      <div class="card" style="margin-top:12px;line-height:1.7">${r.refPoints > 0 ? `⭐ Har bir do‘st qo‘shilsa — <b>+${r.refPoints} ball</b><br>` : ''}${r.membership && r.refDays > 0 ? `🎁 Do‘stingiz a’zo bo‘lsa — sizga <b>+${r.refDays} kun</b> bepul<br>` : ''}${r.membership && r.friendPct > 0 ? `💝 Do‘stingizga birinchi to‘lovda <b>${r.friendPct}%</b> chegirma` : ''}</div>
-      ${r.link ? `<div class="card" style="margin-top:10px;font-family:monospace;font-size:13px;word-break:break-all;user-select:all">${esc(r.link)}</div>
-      <div class="acts" style="margin-top:10px"><button class="btn" onclick="refShare()">📤 Do‘stlarga yuborish</button><button class="btn soft" onclick="refCopy()">📋 Nusxa olish</button></div>` : '<div class="card">Havola hali tayyor emas.</div>'}
-      ${r.friends?.length ? `<div class="h" style="margin-top:14px"><b>Taklif qilganlarim</b></div>${r.friends.map(f => `<div class="card row" style="padding:10px 14px"><div class="grow"><b>${esc(f.name)}</b><div class="muted">${fmt(f.at)}</div></div>${f.paid ? '<span class="pill" style="background:#d1fae5;color:#047857">💳 a’zo</span>' : ''}</div>`).join('')}` : ''}`);
-  }
-  function refShare() {
-    const l = PAY?.ref?.link; if (!l) return;
-    const u = `https://t.me/share/url?url=${encodeURIComponent(l)}&text=${encodeURIComponent('📚 Kitobxonlik Akademiyasiga qo‘shil! Kitob o‘qiymiz, test yechamiz, sovrin yutamiz 🏆')}`;
-    tgApp?.openTelegramLink ? tgApp.openTelegramLink(u) : open(u);
-  }
-  async function refCopy() { try { await navigator.clipboard.writeText(PAY.ref.link); toast('📋 Nusxa olindi'); } catch (e) { toast('Havolani bosib turib nusxa oling'); } }
   function closeSheet() { document.getElementById('sheet').classList.remove('on'); document.getElementById('sheet-bg').classList.remove('on'); }
 
   function meetingCard(m) {

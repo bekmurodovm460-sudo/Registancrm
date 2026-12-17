@@ -10,7 +10,6 @@ import { mixAnswer, mixEvent, mixFinish, mixList, mixStart } from '../_shared/mi
 import { hwMy, hwSubmit } from '../_shared/homework.ts';
 import { fillDurations, listParts, TG_MAX } from '../_shared/audioparts.ts';
 import { kickAudioSync, r2, r2Url } from '../_shared/r2.ts';
-import { invoiceLink, onlineReady, quote, refInfo } from '../_shared/pay.ts';
 import { chapterSubmit, chapterTest, chapterVoiceViaBot, chaptersOf, myChecks, publicChapters } from '../_shared/chapters.ts';
 import { freezeEarn, journalGet, journals, journalSave, leagueView, noteAdd, noteEdit, sessionEnd, sessionStart, sessionStats } from '../_shared/hub.ts';
 
@@ -24,7 +23,7 @@ function level(points: number) {
 // Mini App tugmalari → botdagi bo'limlar (foydalanuvchi nomidan bot webhook'iga)
 const GO_MENU: Record<string, string> = {
   battle: '⚔️ Jang', family: '👨‍👩‍👧 1+3 Oila', library: '🏛 Kutubxona', catalog: '🗂 Katalog', tests: '📝 Testlar', results: '🏅 Natijalarim',
-  contests: '🏆 Tanlovlar', sim: '🏁 Sinov tanlovi', video: '🎬 Video darslar', audio: '🎧 Audio kitoblar', pdf: '📄 PDF kitoblar', member: '💳 A’zolik'
+  contests: '🏆 Tanlovlar', sim: '🏁 Sinov tanlovi', video: '🎬 Video darslar', audio: '🎧 Audio kitoblar', pdf: '📄 PDF kitoblar'
 };
 
 const enc = new TextEncoder();
@@ -291,21 +290,6 @@ Deno.serve(async req => {
         id: b.id, title: b.title, author: b.author, category: b.category, description: b.description, cover: b.cover_url, pages: b.pages, premium: b.premium && !paid,
         sections: b.sections, pdf: !!(b.pdf_path || b.pdf_file_id), audio: !!(b.audio_path || b.audio_file_id), trailer: b.trailer_url || null, test: t.has(b.id), done: d.has(b.id), qa: !!b.qa_path, qaBot: !!(b.qa_path || b.qa_file_id)
       })) });
-    }
-    // 💳 A'zolik: narx, chegirma, onlayn to'lov · 👥 referal
-    case 'pay_info': {
-      const [q, online, ref, pend] = await Promise.all([quote(member), onlineReady(), refInfo(member),
-        admin.from('ka_payments').select('id').eq('member_id', member.id).eq('status', 'Kutilmoqda').limit(1).maybeSingle()]);
-      return json({ ok: true, enabled: ms.enabled, paid, until: member.paid_until, price: ms.price, days: ms.days, card: ms.card || '', cardOwner: ms.cardOwner || '',
-        quote: q.ok ? q : null, online, pending: !!pend.data, ref });
-    }
-    case 'promo_check': {
-      const q = await quote(member, String(body.code || ''));
-      return json(q.ok ? { ...q, ok: true } : { ok: false, error: q.error });
-    }
-    case 'invoice': {
-      const r = await invoiceLink(member, body.code ? String(body.code) : undefined);
-      return json(r.ok ? { ...r, ok: true } : { ok: false, error: r.error });
     }
     case 'top': {
       const period = ['week', 'month', 'all'].includes(body.period) ? body.period : 'month';
