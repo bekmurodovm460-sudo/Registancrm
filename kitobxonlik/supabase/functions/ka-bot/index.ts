@@ -10,6 +10,7 @@ import {
   admin, ACADEMY, botToken, DEFAULT_MEMBERSHIP, DEFAULT_RULES, esc, fmtDate, getSecret, getSetting, guestCode, isPaid, meetButton,
   Membership, money, notifyStaff, Rules, send, sha256Hex, siteBase, tg, webhookSecret
 } from '../_shared/common.ts';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { orgJoin, orgPremium } from '../_shared/corp.ts';
 import { hwMy, hwSubmit } from '../_shared/homework.ts';
 import { chapterVoiceFromBot } from '../_shared/chapters.ts';
@@ -53,7 +54,13 @@ const B_PHONE = '📱 Raqamni yuborish';
 const kb = (rows: string[][]) => ({ keyboard: rows.map(r => r.map(text => ({ text }))), resize_keyboard: true });
 const CANCEL_KB = kb([[B_CANCEL]]);
 
-async function menu(adminKb = false) {
+// Joriy so'rov egasi — menyu adminligini o'zi aniqlashi uchun (har bir yangilanish alohida kontekst)
+const REQ = new AsyncLocalStorage<{ tgId: number; adm?: Promise<boolean> }>();
+async function menu(adminKb?: boolean) {
+  if (adminKb === undefined) {
+    const c = REQ.getStore();
+    if (c?.tgId) { c.adm ??= getStaff(c.tgId).then(st => isAdmin(c.tgId, st)).catch(() => false); adminKb = await c.adm; }
+  }
   const ms = await getSetting<Membership>('membership', DEFAULT_MEMBERSHIP);
   return kb([[B_LESSON, B_APP], [B_CATALOG, B_AUDIO, B_PDF], [B_BATTLE, B_FAMILY, B_VIDEO], [B_SIM, B_CONTESTS, B_TESTS], [B_NIZOM, B_TLIST, B_RESULTS], [B_GROUPS, B_COURSE, B_LIB], ms.enabled ? [B_MEMBER, B_HELP] : [B_HELP], ...(adminKb ? [[B_ADMIN]] : [])]);
 }
@@ -929,11 +936,17 @@ async function showLessons(chatId: number, member: any) {
     { reply_markup: { inline_keyboard: rows } });
 }
 
-async function openApp(chatId: number) {
+async function openApp(chatId: number, tgId = chatId) {
   const app = await miniAppUrl();
-  if (!app) return void send(chatId, 'Ilova hali sozlanmagan. Administratorga murojaat qiling.');
-  await send(chatId, '📱 <b>Kitobxonlik Akademiyasi ilovasi</b>\nKitoblar, reyting, guruhlar va onlayn darslar — bir joyda.', {
-    reply_markup: { inline_keyboard: [[{ text: '📱 Ilovani ochish', web_app: { url: app } }]] }
+  const staff = await getStaff(tgId);
+  const staffish = (staff && staff.role !== 'pending') || await isAdmin(tgId, staff);
+  const rows: any[] = [];
+  if (app) rows.push([{ text: '📱 Ilovani ochish', web_app: { url: app } }]);
+  rows.push([{ text: '📲 Android ilova (APK)', callback_data: 'app:apk' }]);
+  if (staffish) rows.push([{ text: '🔑 Ilovaga kirish kodi', callback_data: 'app:login' }]);
+  await send(chatId, '📱 <b>Kitobxonlik Akademiyasi ilovasi</b>\nKitoblar, reyting, guruhlar va onlayn darslar — bir joyda.' +
+    (staffish ? '\n\n🔑 Xodimlar: telefondagi ilovaga «Kirish kodi» bilan parolsiz kiring.' : ''), {
+    reply_markup: { inline_keyboard: rows }
   });
 }
 
@@ -2222,7 +2235,7 @@ async function onMessage(m: any) {
   if (raw === B_GROUPS || cmd === '/guruhlar') { await setSession(chatId, null); return showGroups(chatId, member); }
   if (cmd === '/jamoa') { await setSession(chatId, null); return orgCmd(chatId, member, arg); }
   if (raw === B_LESSON || cmd === '/dars') { await setSession(chatId, null); return showLessons(chatId, member); }
-  if (raw === B_APP || cmd === '/ilova') { await setSession(chatId, null); return openApp(chatId); }
+  if (raw === B_APP) { await setSession(chatId, null); return openApp(chatId, m.from.id); }
   if (raw === B_CONTESTS || cmd === '/tanlovlar') { await setSession(chatId, null); return showContests(chatId, member); }
   if (raw === B_RESULTS || raw === OLD_RESULTS || cmd === '/natijalar') { await setSession(chatId, null); return showResults(chatId, member); }
   if (cmd === '/reyting') return showLeaderboard(chatId, member, 'all');
@@ -2293,6 +2306,8 @@ async function handleCallback(q: any) {
   const msgId = q.message?.message_id as number;
   const data = String(q.data || '');
   if (!chatId) return;
+  if (data === 'app:apk') return sendAppApk(chatId);
+  if (data === 'app:login') return loginCode(chatId, q.from.id);
 
   // Xodim: fayl biriktirish
   if (data.startsWith('up:') || data.startsWith('uk:')) {
@@ -2481,8 +2496,11 @@ Deno.serve(async req => {
   if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await webhookSecret(t)) return new Response('forbidden', { status: 403 });
   const update = await req.json().catch(() => ({}));
   try {
-    if (update.message) await onMessage(update.message);
-    else if (update.callback_query) await onCallback(update.callback_query);
+    const tgId = Number(update.message?.from?.id || update.callback_query?.from?.id || 0);
+    await REQ.run({ tgId }, async () => {
+      if (update.message) await onMessage(update.message);
+      else if (update.callback_query) await onCallback(update.callback_query);
+    });
   } catch (e) {
     console.error('bot error', e);
     const chatId = update.message?.chat?.id || update.callback_query?.message?.chat?.id;
