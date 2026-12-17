@@ -213,9 +213,11 @@ window.go = v => {
   render();
 };
 function render() { (VIEWS[S.view] || VIEWS.dashboard)(); }
+// Bo'lim sarlavhasidagi harakatlanuvchi sahna (scene.js)
+const PAGE_SCN = { library: 'library', family: 'family', fcontest: 'family', lessons: 'lesson', videos: 'lesson', recordings: 'lesson', chapters: 'audio', reviews: 'audio', zakovat: 'game', battle: 'game', contests: 'win', sim: 'win' };
 const page = (title, sub, right = '') => `
   <div class="flex items-end justify-between gap-3 flex-wrap mb-5">
-    <div><h1 class="font-serif text-3xl font-black">${title}</h1>${sub ? `<p class="text-sm text-slate-500 mt-1">${sub}</p>` : ''}</div>
+    <div class="flex items-center gap-3">${window.scene && PAGE_SCN[S.view] ? window.scene(PAGE_SCN[S.view], 96) : ''}<div><h1 class="font-serif text-3xl font-black">${title}</h1>${sub ? `<p class="text-sm text-slate-500 mt-1">${sub}</p>` : ''}</div></div>
     <div class="flex gap-2 flex-wrap">${right}</div>
   </div>`;
 
@@ -1221,9 +1223,12 @@ VIEWS.home = async () => {
   $('view').innerHTML = `
     <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
       <div class="xl:col-span-3 space-y-6">
-        <div>
+        <div class="flex items-center gap-4">
+          ${window.scene ? window.scene(host ? 'lesson' : 'library', 120) : ''}
+          <div>
           <div class="text-sm font-bold text-orange-500">${hello} 👋</div>
           <h1 class="font-serif text-3xl font-black">${esc((S.me.full_name || '').split(' ')[0] || 'Ustoz')}</h1>
+          </div>
         </div>
         ${host ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <button class="tile g-coral" onclick="newLesson()"><span class="t-ico">🎥</span><span class="t-txt"><div class="font-black text-base 2xl:text-lg leading-tight break-words">Yangi dars</div><div class="text-xs opacity-85">darhol boshlash</div></span></button>
