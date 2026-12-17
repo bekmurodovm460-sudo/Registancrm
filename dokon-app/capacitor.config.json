@@ -1,0 +1,11 @@
+{
+  "appId": "uz.dokon.savdo",
+  "appName": "Do'kon.uz",
+  "webDir": "www",
+  "android": { "allowMixedContent": false, "backgroundColor": "#08302B" },
+  "server": { "androidScheme": "https" },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_dokon", "iconColor": "#0B7A66" },
+    "SplashScreen": { "launchShowDuration": 0 }
+  }
+}
