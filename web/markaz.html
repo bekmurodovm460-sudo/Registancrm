@@ -197,6 +197,42 @@
   .stg button.on[data-s="new"] { background: #2A6BD9; } .stg button.on[data-s="start"] { background: #16A34A; } .stg button.on[data-s="mid"] { background: #D97706; } .stg button.on[data-s="end"] { background: #DC2626; }
   .bar2 { position: sticky; bottom: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 30%); }
   .hintc { font-size: 12px; color: var(--muted); margin: 0 2px 10px; line-height: 1.45; }
+  .row.dim { opacity: .55; }
+  /* ---------- Bosqichlar, fayl yuklash, so'rov kartalari ---------- */
+  .steps { display: flex; gap: 6px; }
+  .steps span { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--muted); text-align: center; position: relative; overflow-wrap: anywhere; }
+  .steps b { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--soft); color: var(--muted); font-size: 12px; position: relative; z-index: 1; }
+  .steps span.on { color: var(--ink); }
+  .steps span.on b { background: linear-gradient(135deg, var(--accent), #FF8A4C); color: #fff; box-shadow: 0 4px 10px rgba(242,100,42,.3); }
+  .steps span.dn b { background: var(--ok-soft); color: var(--ok); }
+  .steps span + span::before { content: ""; position: absolute; top: 12px; right: calc(50% + 15px); width: calc(100% - 24px); height: 2px; background: var(--line); }
+  .upl { display: grid; gap: 6px; }
+  .upr { display: grid; grid-template-columns: 28px minmax(0, 1fr) 32px; gap: 8px; align-items: center; background: var(--soft); border-radius: 12px; padding: 6px 6px 6px 8px; font-size: 13px; font-weight: 600; }
+  .upr .ui { font-size: 18px; text-align: center; }
+  .upr .un { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .upr.busy { grid-template-columns: 28px minmax(0, 1fr); padding: 12px 8px; opacity: .8; }
+  .upr.busy .ui { animation: pulse 1.2s infinite; }
+  .ux { width: 32px; height: 32px; border: 0; border-radius: 9px; background: var(--card); color: var(--bad); font: 800 14px Inter, sans-serif; cursor: pointer; }
+  .upe { font-size: 12.5px; color: var(--muted); padding: 12px; border: 1.5px dashed var(--line); border-radius: 12px; text-align: center; }
+  label.btn { cursor: pointer; }
+  .gqh { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .gqh b { font-size: 15px; overflow-wrap: anywhere; }
+  .gqh .tag { flex: none; }
+  .meta2 { font-size: 12.5px; color: var(--muted); margin-top: 5px; line-height: 1.5; overflow-wrap: anywhere; }
+  .rp { margin-top: 8px; padding: 7px 9px; border-radius: 10px; background: var(--soft); font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
+  .rp.bad { background: var(--bad-soft); } .rp.ok { background: var(--ok-soft); }
+  .tag.warn { background: var(--warn-soft); color: var(--warn); }
+  .btn.danger { background: var(--bad-soft); color: var(--bad); }
+  .go.danger { background: linear-gradient(135deg, #DC2626, #EF4444); }
+  .go.acc { background: linear-gradient(135deg, var(--accent), #FF8A4C); }
+  .formc .fc { display: flex; gap: 12px; align-items: center; }
+  .formc .fi { flex: none; width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; font-size: 21px; background: var(--accent-soft); }
+  .formc b { display: block; font-size: 14.5px; }
+  .formc small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.4; }
+  .vch { margin-top: 12px; padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; background: var(--soft); }
+  .vch.ok { background: var(--ok-soft); } .vch.no { background: var(--warn-soft); }
+  .warnc { color: var(--warn); font-weight: 700; }
+  .plist .row:first-child { border-top: 0; }
   @media (prefers-reduced-motion: reduce) { *, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } .burst { display: none; } }
 </style>
 </head>
@@ -219,7 +255,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const som = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 const haptic = (k = 'sel') => { try { const h = tgw?.HapticFeedback; if (!h) return; if (k === 'sel') h.selectionChanged(); else if (k === 'ok' || k === 'error') h.notificationOccurred(k === 'ok' ? 'success' : 'error'); else h.impactOccurred(k); } catch {} };
 const toast = (t, ms = 2600) => { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms); };
-const S = { home: null, tasks: null, ttask: {}, busy: false, find: { q: '', list: null }, stu: {}, debt: { scope: 'active', data: {}, show: 60, f: '' }, dteach: null, dt: {}, risk: null, my: { which: 'm', data: {}, tab: 'a' }, stats: null, sch: { data: null, day: 0, mine: true, br: '', q: '' }, dj: null, djg: {}, nst: { which: 'm', data: {}, tab: 'a', mgr: '', show: 60 } };
+const S = { home: null, tasks: null, ttask: {}, busy: false, find: { q: '', list: null }, stu: {}, debt: { scope: 'active', data: {}, show: 60, f: '' }, dteach: null, dt: {}, risk: null, my: { which: 'm', data: {}, tab: 'a' }, stats: null, sch: { data: null, day: 0, mine: true, br: '', q: '' }, dj: null, djg: {}, gr: null, grs: {}, grUp: {}, grNote: {}, lu: null, lus: {}, luf: {}, luPh: {}, gl: { st: 'new', data: {}, any: null, q: '', show: 40 }, nst: { which: 'm', data: {}, tab: 'a', mgr: '', show: 60 } };
 const sm = n => som(Math.abs(Number(n) || 0)) + ' so‘m';
 const smk = n => `${som(Math.abs(Number(n) || 0))}<small>so‘m</small>`;
 const mlnk = n => { const v = Math.abs(Number(n) || 0); return v >= 1e6 ? `${(Math.round(v / 1e5) / 10).toString().replace('.', ',')}<small>mln so‘m</small>` : smk(v); };
@@ -253,7 +289,7 @@ function heroHome(d) {
 }
 
 // ---------- Router: #home · #tasks · #ttask/<id> ----------
-const routes = { home: viewHome, tasks: viewTasks, ttask: viewTTask, find: viewFind, st: viewStudent, debt: viewDebt, dteach: viewDTeach, dt: viewDT, mydebt: () => viewDT('me'), risk: viewRisk, my: viewMy, stats: viewStats, new: viewNew, jadval: viewSched, dj: viewDj };
+const routes = { home: viewHome, tasks: viewTasks, ttask: viewTTask, find: viewFind, st: viewStudent, debt: viewDebt, dteach: viewDTeach, dt: viewDT, mydebt: () => viewDT('me'), risk: viewRisk, my: viewMy, stats: viewStats, new: viewNew, jadval: viewSched, dj: viewDj, grad: viewGrad, lvup: viewLvup, grads: viewGrads };
 // Birinchi ochilishda hash'da Telegram ma'lumoti bo'ladi (#tgWebAppData=…) — bu bosh sahifa
 const cur = () => { const [n, a] = location.hash.replace(/^#/, '').split('/'); return routes[n] ? [n, a] : ['home', '']; };
 function route() {
@@ -266,7 +302,7 @@ function route() {
 const go = h => { haptic(); if (location.hash === h) route(); else location.hash = h; };
 try { tgw?.BackButton?.onClick(() => { if ($('sheet').classList.contains('on')) return closeSheet(); history.length > 1 ? history.back() : (location.hash = ''); }); } catch {}
 window.addEventListener('hashchange', route);
-$('refresh').onclick = () => { haptic(); Object.assign(S, { home: null, tasks: null, ttask: {}, stu: {}, dteach: null, dt: {}, risk: null, stats: null }); S.debt.data = {}; S.my.data = {}; S.nst.data = {}; S.sch.data = null; S.dj = null; S.djg = {}; if (S.find.q) S.find.list = null; route(); };
+$('refresh').onclick = () => { haptic(); Object.assign(S, { home: null, tasks: null, ttask: {}, stu: {}, dteach: null, dt: {}, risk: null, stats: null }); S.debt.data = {}; S.my.data = {}; S.nst.data = {}; S.sch.data = null; S.dj = null; S.djg = {}; Object.assign(S, { gr: null, grs: {}, lu: null, lus: {} }); S.gl.data = {}; S.gl.any = null; if (S.find.q) S.find.list = null; route(); };
 const spin = on => $('refresh').classList.toggle('spin', on);
 
 function fail(e) {
@@ -305,7 +341,7 @@ $('view').addEventListener('click', e => {
   const t = e.target.closest('.tile'); if (t) return openTile(t.dataset.c, t.dataset.n === '1');
 });
 // Ilovada ishlaydigan bo'limlar
-const NATIVE = { dmy: () => go('#tasks'), myvazifa: () => go('#tasks'), qidir: () => go('#find'), qarz: () => go('#debt'), xavf: () => go('#risk'), myqarz: () => go('#mydebt'), natijam: () => go('#my'), stat: () => go('#stats'), yangi: () => go('#new'), jadval: () => go('#jadval'), djadval: () => go('#dj'), davomat: () => { haptic(); location.href = 'davomat.html?from=markaz'; }, kassa: () => { haptic(); location.href = 'davomat.html?from=markaz#kassa'; } };
+const NATIVE = { dmy: () => go('#tasks'), myvazifa: () => go('#tasks'), qidir: () => go('#find'), qarz: () => go('#debt'), xavf: () => go('#risk'), myqarz: () => go('#mydebt'), natijam: () => go('#my'), stat: () => go('#stats'), yangi: () => go('#new'), jadval: () => go('#jadval'), djadval: () => go('#dj'), bitir: () => go('#grad'), lvup: () => go('#lvup'), bitirlar: () => go('#grads'), davomat: () => { haptic(); location.href = 'davomat.html?from=markaz'; }, kassa: () => { haptic(); location.href = 'davomat.html?from=markaz#kassa'; } };
 async function openTile(code, native) {
   if (native && NATIVE[code]) return NATIVE[code]();
   if (S.busy) return;
@@ -816,6 +852,440 @@ $('view').addEventListener('click', e => {
   const dg = e.target.closest('[data-djg]'); if (dg) return go('#dj/' + dg.dataset.djg);
   const g2 = e.target.closest('[data-go2]'); if (g2) return go(g2.dataset.go2);
   const op = e.target.closest('[data-open]'); if (op) return openTile(op.dataset.open, false);
+});
+
+// ---------- 📎 Fayl yuklash: ilova → bot chatingiz (nusxa qoladi) → so'rovga biriktiriladi ----------
+const UP = {};
+const newScope = k => `${k}:${Date.now()}`;
+const upGet = (scope, label = '') => UP[scope] || (UP[scope] = { scope, label, files: [], busy: [], o: {} });
+const upRows = U => U.files.map(f => `<div class="upr"><span class="ui">${f.kind === 'photo' ? '🖼' : '📄'}</span><span class="un">${esc(f.name)}</span><button class="ux" data-upx="${f.id}" aria-label="O‘chirish">✕</button></div>`).join('')
+  + U.busy.map(n => `<div class="upr busy"><span class="ui">⏳</span><span class="un">${esc(n)} — yuklanmoqda…</span></div>`).join('') || '<div class="upe">Hali fayl yuklanmagan</div>';
+function upZone(scope, o = {}) {
+  const U = upGet(scope); U.o = o;
+  const full = o.single && U.files.length + U.busy.length > 0;
+  return `<div class="upz" data-up="${esc(scope)}"><div class="upl">${upRows(U)}</div>${full ? '' : `<div class="acts" style="margin-top:8px">
+    <label class="btn ${U.files.length ? 'ghost' : 'pri'}"><input type="file" data-upi accept="${esc(o.accept || 'image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.csv')}" ${o.single ? '' : 'multiple'} hidden>📎 ${esc(o.pick || 'Fayl yoki rasm')}</label>
+    <label class="btn ghost"><input type="file" data-upi accept="image/*" capture="environment" hidden>📷 Suratga olish</label></div>`}</div>`;
+}
+function upPaint(scope) {
+  const U = UP[scope]; if (!U) return;
+  document.querySelectorAll('[data-up]').forEach(z => { if (z.dataset.up === scope) z.outerHTML = upZone(scope, U.o); });
+  try { U.onChange?.(U); } catch {}
+}
+const b64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('Fayl o‘qilmadi')); r.readAsDataURL(blob); });
+// Rasm → JPEG (eng uzun tomoni 2200px) — tez yuklanadi, o'qilishi saqlanadi
+async function shrink(f) {
+  const url = URL.createObjectURL(f);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const k = Math.min(1, 2200 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .86));
+    return blob ? await b64(blob) : null;
+  } finally { URL.revokeObjectURL(url); }
+}
+async function prepFile(f) {
+  if (/^image\/(jpeg|png|webp|heic|heif)/i.test(f.type) || (!f.type && /\.(jpe?g|png|webp|heic)$/i.test(f.name))) {
+    try { const d = await shrink(f); if (d) return { name: (f.name || 'rasm').replace(/\.\w+$/, '') + '.jpg', mime: 'image/jpeg', data: d }; } catch {}
+  }
+  if (f.size > 9 * 1024 * 1024) throw new Error(`${f.name}: 9 MB dan katta — kichikroq fayl tanlang.`);
+  return { name: f.name || 'fayl', mime: f.type || 'application/octet-stream', data: await b64(f) };
+}
+async function upOne(U, f) {
+  if (U.o.single && U.files.length + U.busy.length) return toast('Bitta rasm yetarli — almashtirish uchun avvalgisini o‘chiring.');
+  const nm = f.name || 'fayl';
+  U.busy.push(nm); upPaint(U.scope);
+  try { const d = await prepFile(f); const r = await api('upload', { scope: U.scope, label: U.label, ...d }); U.files = r.files || []; haptic('ok'); }
+  catch (e) { haptic('error'); toast('⚠️ ' + e.message, 3800); }
+  finally { U.busy.splice(U.busy.indexOf(nm), 1); upPaint(U.scope); }
+}
+async function upSync(scope) { const U = UP[scope]; if (!U || U.busy.length) return; try { const r = await api('upList', { scope }); U.files = r.files || []; upPaint(scope); } catch {} }
+document.addEventListener('change', async e => {
+  const inp = e.target.closest?.('[data-upi]'); if (!inp) return;
+  const U = UP[inp.closest('[data-up]')?.dataset.up]; if (!U) return;
+  const L = [...(inp.files || [])]; inp.value = '';
+  for (const f of L) await upOne(U, f);
+});
+document.addEventListener('click', async e => {
+  const x = e.target.closest('[data-upx]');
+  if (x) {
+    const U = UP[x.closest('[data-up]')?.dataset.up]; if (!U) return;
+    haptic(); x.disabled = true;
+    try { const r = await api('upDel', { scope: U.scope, id: Number(x.dataset.upx) }); U.files = r.files || []; } catch (er) { toast('⚠️ ' + er.message); }
+    return upPaint(U.scope);
+  }
+  // 📥 Fayl/ro'yxat bot chatiga · 📚 kitob buyurtmasi botda
+  const b = e.target.closest('[data-bcb]');
+  if (b) {
+    if (b.dataset.busy) return;
+    const cb = b.dataset.bcb; haptic('light'); b.dataset.busy = '1';
+    try {
+      await api('botCb', { cb });
+      haptic('ok');
+      if (cb.startsWith('lu:bk')) { toast('↗ Kitob buyurtmasi botda ochildi', 1600); setTimeout(() => { try { tgw?.close(); } catch {} }, 600); }
+      else toast({ 'gr:f': '📥 Ruxsatnoma bot chatiga yuborildi', 'lu:f': '📂 Natijalar bot chatiga yuborildi', 'lu:xl': '📜 Sertifikat ro‘yxati (Excel) bot chatiga yuborildi', 'lu:pv': '🖼 Jamoaviy rasm bot chatiga yuborildi' }[cb.split(':').slice(0, 2).join(':')] || '✅ Bot chatiga yuborildi', 3200);
+    } catch (er) { haptic('error'); toast('⚠️ ' + er.message); }
+    finally { setTimeout(() => { delete b.dataset.busy; }, 1500); }
+    return;
+  }
+  if (e.target.closest('[data-gform]')) return openForm();
+});
+const GR_FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSdD97YSszT9MD2BzlUOayMPpp78A5XmCnNh8VahKLexxeRXcw/viewform';
+function openForm() { haptic('light'); const u = S.gl.any?.formUrl || GR_FORM; try { tgw.openLink(u); } catch { window.open(u, '_blank'); } }
+const stepper = (arr, on = 0) => `<div class="steps">${arr.map((t, i) => `<span class="${i < on ? 'dn' : i === on ? 'on' : ''}"><b>${i < on ? '✓' : i + 1}</b>${esc(t)}</span>`).join('')}</div>`;
+const GST_CLS = { new: 'warn', accepted: '', graduated: 'ok', rejected: 'bad' };
+const LST_CLS = { sent: 'warn', approved: '', photo: '', done: 'ok', rejected: 'bad' };
+const stTxt = st => split(st)[1];
+const skel = (n = 3) => '<div class="sk" style="height:96px"></div>' + '<div class="sk"></div>'.repeat(n);
+function confirmSheet(title, text, label, fn, then) {
+  haptic('light');
+  openSheet(`<h2>${esc(title)}</h2><p class="hint">${esc(text).replace(/\n/g, '<br>')}</p><button class="go" id="cfOk">${esc(label)}</button><button class="go sec" id="cancel">Bekor</button>`);
+  $('cancel').onclick = () => closeSheet();
+  const b = $('cfOk');
+  b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Bajarilmoqda…';
+    try { const r = await fn(); haptic('ok'); if ($('cfOk') === b) closeSheet(); then?.(r); }
+    catch (e) { haptic('error'); toast('⚠️ ' + e.message, 3600); b.disabled = false; b.textContent = label; }
+  };
+}
+function reasonSheet(title, fn) {
+  haptic('light');
+  openSheet(`<h2>${esc(title)}</h2><p class="hint">Sabab ustozga yuboriladi.</p><textarea class="ta" id="rsn" maxlength="300" style="min-height:84px" placeholder="Masalan: ruxsatnoma o‘qilmaydi — qaytadan yuboring"></textarea><button class="go danger" id="rsOk">❌ Rad etish</button><button class="go sec" id="cancel">Bekor</button>`);
+  setTimeout(() => $('rsn')?.focus(), 320);
+  $('cancel').onclick = () => closeSheet();
+  const b = $('rsOk');
+  b.onclick = async () => {
+    const v = $('rsn').value.trim();
+    if (v.length < 3) { haptic('error'); return toast('Sababni yozing (kamida 3 belgi).'); }
+    b.disabled = true; b.textContent = 'Yuborilmoqda…';
+    try { await fn(v); haptic('ok'); closeSheet(); }
+    catch (e) { haptic('error'); toast('⚠️ ' + e.message, 3600); b.disabled = false; b.textContent = '❌ Rad etish'; }
+  };
+}
+
+// ---------- 🎓 Bitiruvchi buyurtma (ustoz) ----------
+const GR_STEPS = ['Guruh', 'O‘quvchi', 'Ruxsatnoma'];
+async function viewGrad(gid) {
+  if (gid) return viewGradG(gid);
+  hero('🎓 Bitiruvchi buyurtma', 'Guruh → o‘quvchi → ruxsatnoma → menejerlarga');
+  if (S.gr) drawGrad(S.gr); else $('view').innerHTML = skel();
+  spin(true);
+  try { const d = await api('grInit'); S.gr = d; if (cur()[0] === 'grad' && !cur()[1]) drawGrad(d); }
+  catch (e) { if (!S.gr) fail(e); else toast('⚠️ ' + e.message); }
+  finally { spin(false); }
+}
+function drawGrad(d) {
+  const w = d.mine.filter(x => x.status === 'new' || x.status === 'accepted').length;
+  hero('🎓 Bitiruvchi buyurtma', 'Guruh → o‘quvchi → ruxsatnoma → menejerlarga', [`👥 ${d.groups.length} guruh`, ...(w ? [`⏳ ${w} jarayonda`] : [])]);
+  $('view').innerHTML = `<div class="card">${stepper(GR_STEPS)}<p class="hintc" style="margin:12px 0 0">📎 Imtihon ruxsatnomasi yuklanmaguncha so‘rov menejerga bormaydi. Holat o‘zgarsa botga xabar keladi.</p></div>
+    <div class="sec-t">👥 Guruhlarim</div>
+    ${d.groups.length ? `<div class="list">${d.groups.map((g, i) => `<button class="row" data-grg="${esc(g.id)}"><span class="k">${i + 1}</span><div><div class="nm">${esc(g.name)}</div><div class="mt">${[g.level, g.branch && '🏫 ' + g.branch, `👥 ${g.students} o‘quvchi`].filter(Boolean).map(esc).join(' · ')}</div></div><span class="am" style="color:var(--muted)">›</span></button>`).join('')}</div>`
+      : '<div class="card"><div class="empty"><span class="big">🗂</span>Edutizim’da aktiv guruhingiz topilmadi.<br><small>Guruh yaqinda ochilgan bo‘lsa, ma’lumot har soatda yangilanadi.</small></div></div>'}
+    <div class="sec-t">📋 Mening so‘rovlarim${d.mine.length ? ` (${d.mine.length})` : ''}</div>
+    ${d.mine.length ? `<div class="list">${d.mine.map(x => `<button class="row" data-grm="${x.id}"><span class="k" style="font-size:16px">${esc(split(x.st)[0])}</span><div><div class="nm">${esc(x.student)}</div><div class="mt">👥 ${esc(x.group)} · ${esc(x.at.slice(0, 10))} · #${x.id}${x.reason ? `<br>❌ ${esc(x.reason)}` : ''}</div></div><span class="tag ${GST_CLS[x.status] || ''}">${esc(stTxt(x.st))}</span></button>`).join('')}</div>`
+      : '<div class="card"><div class="empty" style="padding:18px">Hali so‘rov yubormagansiz.</div></div>'}`;
+}
+async function viewGradG(gid) {
+  const c = S.grs[gid];
+  hero('🎓 ' + (c?.group.name || 'Guruh'), 'Qaysi o‘quvchi bitiryapti?');
+  if (c) drawGradG(c); else $('view').innerHTML = skel(4);
+  spin(true);
+  try { const d = await api('grStuds', { gid }); S.grs[gid] = d; if (cur()[0] === 'grad' && cur()[1] === gid) drawGradG(d); }
+  catch (e) { if (!c) fail(e); else toast('⚠️ ' + e.message); }
+  finally { spin(false); }
+}
+function drawGradG(d) {
+  const g = d.group, q = String(S.grq || '').trim().toLowerCase(), sent = d.studs.filter(x => x.st).length;
+  hero('🎓 ' + g.name, 'Qaysi o‘quvchi bitiryapti?', [...(g.level ? [g.level] : []), `👥 ${d.studs.length}`, ...(sent ? [`✅ ${sent} yuborilgan`] : [])]);
+  const L = d.studs.filter(x => !q || x.name.toLowerCase().includes(q));
+  $('view').innerHTML = `<div class="card">${stepper(GR_STEPS, 1)}</div>
+    ${d.studs.length > 10 ? `<div class="search"><input id="grq" type="search" autocomplete="off" placeholder="O‘quvchi ismi" value="${esc(S.grq || '')}"></div>` : ''}
+    ${L.length ? `<div class="list">${L.map((x, i) => `<button class="row ${x.st ? 'dim' : ''}" data-grs="${esc(x.id)}"><span class="k">${x.st === 'graduated' ? '🎓' : x.st ? '✅' : i + 1}</span><div><div class="nm">${esc(x.name)}</div><div class="mt">${x.st ? 'So‘rov allaqachon yuborilgan' : 'Bosing → ruxsatnomani yuklash'}</div></div>${x.st ? `<span class="tag ${GST_CLS[x.st] || ''}">${esc(stTxt(({ new: '⏳ Yangi', accepted: '✅ Qabul', graduated: '🎓 Bitirdi' })[x.st] || x.st))}</span>` : '<span class="am" style="color:var(--muted)">›</span>'}</button>`).join('')}</div>`
+      : `<div class="card"><div class="empty">${q ? 'Topilmadi.' : 'Bu guruhda aktiv o‘quvchi topilmadi.'}</div></div>`}`;
+  const inp = $('grq');
+  if (inp) inp.oninput = () => { clearTimeout(S.grqT); S.grqT = setTimeout(() => { S.grq = inp.value; const pos = inp.selectionStart; drawGradG(d); const n = $('grq'); n.focus(); try { n.setSelectionRange(pos, pos); } catch {} }, 200); };
+}
+function gradSheet(gid, sid) {
+  const d = S.grs[gid], s = d?.studs.find(x => x.id === sid); if (!s) return;
+  if (s.st) { haptic('error'); return toast(`ℹ️ ${s.name} uchun so‘rov allaqachon yuborilgan.`); }
+  const key = gid + '|' + sid, scope = (S.grUp[key] ||= newScope('mgr'));
+  const U = upGet(scope, `${s.name} · ${d.group.name}`);
+  haptic('light');
+  openSheet(`<h2>🎓 ${esc(s.name)}</h2><p class="hint">👥 ${esc(d.group.name)}${d.group.level ? ' · ' + esc(d.group.level) : ''}</p>
+    ${stepper(GR_STEPS, 2)}
+    <div class="fld"><label>📎 Imtihon ruxsatnomasi</label>${upZone(scope, { pick: 'Fayl yoki rasm' })}<p class="hintc" style="margin:6px 0 0">Rasm, PDF yoki boshqa fayl · bir necha sahifa bo‘lsa — hammasini yuklang. Nusxasi bot chatingizda qoladi.</p></div>
+    <div class="fld"><label>💬 Izoh (ixtiyoriy)</label><textarea class="ta" id="gnote" maxlength="500" style="min-height:70px" placeholder="Imtihon turi, sanasi, natija…">${esc(S.grNote[key] || '')}</textarea></div>
+    <button class="go" id="gsend"></button><button class="go sec" id="cancel">Bekor</button>`);
+  const btn = $('gsend');
+  U.onChange = () => { if ($('gsend') !== btn) return; btn.disabled = !U.files.length || !!U.busy.length; btn.textContent = U.busy.length ? '⏳ Fayl yuklanmoqda…' : U.files.length ? `✅ Menejerlarga yuborish · ${U.files.length} ta fayl` : '📎 Avval ruxsatnomani yuklang'; };
+  U.onChange(); upSync(scope);
+  $('gnote').oninput = e => { S.grNote[key] = e.target.value; };
+  $('cancel').onclick = () => closeSheet();
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = 'Yuborilmoqda…';
+    try {
+      const r = await api('grSend', { gid, sid, scope, note: $('gnote').value });
+      haptic('ok'); closeSheet(); burst(); toast(`✅ So‘rov #${r.id} yuborildi — ${r.refs} ta menejerga.`, 3800);
+      delete S.grUp[key]; delete S.grNote[key]; delete UP[scope]; S.gr = null; delete S.grs[gid]; S.home = null;
+      setTimeout(() => go('#grad'), 600);
+    } catch (e) { haptic('error'); toast('⚠️ ' + e.message, 3800); U.onChange(); }
+  };
+}
+function grMineSheet(id) {
+  const x = S.gr?.mine.find(y => y.id === id); if (!x) return;
+  haptic('light');
+  openSheet(`<h2>🎓 ${esc(x.student)}</h2><p class="hint">#${x.id} · 👥 ${esc(x.group)}</p>
+    <div class="kv"><span>Holat</span><b>${esc(x.st)}</b><span>Yuborilgan</span><b>${esc(x.at)}</b>${x.by ? `<span>Menejer</span><b>${esc(x.by)}</b>` : ''}${x.acc ? `<span>Qabul</span><b>${esc(x.acc)}</b>` : ''}${x.grad ? `<span>Bitirdi</span><b>${esc(x.grad)}</b>` : ''}${x.reason ? `<span>Sabab</span><b>${esc(x.reason)}</b>` : ''}${x.note ? `<span>Izoh</span><b>${esc(x.note)}</b>` : ''}<span>Ruxsatnoma</span><b>${x.files} ta fayl</b></div>
+    ${x.files ? `<button class="go acc" data-bcb="gr:f:${x.id}">📥 Ruxsatnomani botga yuborish</button>` : ''}<button class="go sec" id="cancel">Yopish</button>`);
+  $('cancel').onclick = () => closeSheet();
+}
+
+// ---------- 📈 Daraja ko'tarish (ingliz tili ustozi) ----------
+const LU_STEPS = ['Guruh', 'Daraja', 'Natijalar', 'Qatnashchilar'];
+async function viewLvup(gid) {
+  if (gid) return viewLvupG(gid);
+  hero('📈 Daraja ko‘tarish', 'Ingliz tili · 📚 kitob, 📜 sertifikat, 🎟 vaucher');
+  if (S.lu) drawLvup(S.lu); else $('view').innerHTML = skel();
+  spin(true);
+  try { const d = await api('luInit'); S.lu = d; if (cur()[0] === 'lvup' && !cur()[1]) drawLvup(d); }
+  catch (e) { if (!S.lu) fail(e); else toast('⚠️ ' + e.message); }
+  finally { spin(false); }
+}
+function luMineCard(x, i) {
+  const a = [];
+  if (x.status === 'approved') a.push(`<button class="btn pri" data-lph="${x.id}">📸 Jamoaviy rasm yuborish</button>`);
+  if (['approved', 'photo', 'done'].includes(x.status) && !x.book) a.push(`<button class="btn ghost" data-bcb="lu:bk:${x.id}">📚 Kitob buyurtma ↗</button>`);
+  if (x.status !== 'rejected') a.push(`<button class="btn ghost" data-bcb="lu:xl:${x.id}">📜 Sertifikat ro‘yxati</button>`);
+  return `<div class="card" style="animation-delay:${Math.min(i * .04, .4)}s"><div class="gqh"><b>${esc(x.group)}</b><span class="tag ${LST_CLS[x.status] || ''}">${esc(stTxt(x.st))}</span></div>
+    <div class="meta2">🎚 <b style="color:var(--ink)">${esc(x.from)} → ${esc(x.to)}</b> · 👥 ${x.n} ta${x.winner ? ` · 🥇 ${esc(x.winner)}` : ''}<br>📅 ${esc(x.at)} · #${x.id}${x.by ? ` · 🧑‍💼 ${esc(x.by)}` : ''}${x.book ? ` · 📚 buyurtma #${x.book}` : ''}</div>
+    ${x.status === 'rejected' ? `<div class="rp bad">❌ ${esc(x.reason || '—')}</div>` : x.voucher ? `<div class="rp ok">🎟 Vaucher yozildi: <b>${esc(x.winner)}</b> — ${sm(S.lu?.voucher || 0)}</div>` : x.status === 'done' && x.vnote ? `<div class="rp">🎟 Vaucher berilmadi: ${esc(x.vnote)}</div>` : x.status === 'approved' ? '<div class="rp ok">✅ Tasdiqlandi — endi guruhning jamoaviy rasmini yuboring.</div>' : ''}
+    ${a.length ? `<div class="acts">${a.join('')}</div>` : ''}</div>`;
+}
+function drawLvup(d) {
+  const wait = d.mine.filter(x => x.status === 'approved').length;
+  hero('📈 Daraja ko‘tarish', 'Ingliz tili · 📚 kitob, 📜 sertifikat, 🎟 vaucher', [`👥 ${d.groups.length} guruh`, ...(wait ? [`📸 ${wait} ta rasm kutilmoqda`] : [])]);
+  const mine = [...d.mine].sort((a, b) => (b.status === 'approved') - (a.status === 'approved'));
+  $('view').innerHTML = `<div class="card">${stepper(LU_STEPS)}<p class="hintc" style="margin:12px 0 0">Menejer tasdiqlagach — 📸 guruhning jamoaviy rasmini yuborasiz. Katta guruh (kids emas, 8-sinf va undan katta kamida ${d.min} ta) bo‘lsa, 🥇 1-o‘ringa <b>${sm(d.voucher)}</b> vaucher yoziladi.</p></div>
+    <div class="sec-t">👥 Ingliz tili guruhlarim</div>
+    ${d.groups.length ? `<div class="list">${d.groups.map((g, i) => `<button class="row" data-lug="${esc(g.id)}"><span class="k">${i + 1}</span><div><div class="nm">${esc(g.name)}</div><div class="mt">${[g.level, g.branch && '🏫 ' + g.branch, `👥 ${g.students} o‘quvchi`].filter(Boolean).map(esc).join(' · ')}</div></div><span class="am" style="color:var(--muted)">›</span></button>`).join('')}</div>`
+      : '<div class="card"><div class="empty"><span class="big">🇬🇧</span>Edutizim’da sizda aktiv ingliz tili guruhi topilmadi.</div></div>'}
+    <div class="sec-t">📋 Mening so‘rovlarim${mine.length ? ` (${mine.length})` : ''}</div>
+    ${mine.length ? mine.map(luMineCard).join('') : '<div class="card"><div class="empty" style="padding:18px">Hali so‘rov yubormagansiz.</div></div>'}`;
+}
+const lvNorm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+async function viewLvupG(gid) {
+  const c = S.lus[gid];
+  hero('📈 ' + (c?.group.name || 'Guruh'), 'Daraja → natijalar → qatnashchilar → 🥇');
+  if (c && S.luf[gid] && S.lu) drawLvupG(gid); else $('view').innerHTML = skel(4);
+  spin(true);
+  try {
+    const [d, init] = await Promise.all([api('luStuds', { gid }), S.lu ? Promise.resolve(S.lu) : api('luInit')]);
+    S.lu = init; S.lus[gid] = d;
+    const F = S.luf[gid];
+    if (!F) S.luf[gid] = { from: init.levels.find(l => lvNorm(l) === lvNorm(d.group.level)) || '', to: '', sel: d.studs.map(x => x.id), winner: '', scope: newScope('mlu'), chk: undefined };
+    else F.sel = F.sel.filter(id => d.studs.some(x => x.id === id));
+    if (cur()[0] === 'lvup' && cur()[1] === gid) { drawLvupG(gid); luDry(gid); upSync(S.luf[gid].scope); }
+  } catch (e) { if (!c) fail(e); else toast('⚠️ ' + e.message); }
+  finally { spin(false); }
+}
+function luChkHtml(F) {
+  if (!F.from || !F.to) return '<div class="vch">🎚 Darajalarni tanlang — keyin 🎟 vaucher sharti tekshiriladi.</div>';
+  if (!F.sel.length) return '<div class="vch no">👥 Kamida bitta qatnashchini belgilang.</div>';
+  if (F.chkErr) return `<div class="vch no">⚠️ ${esc(F.chkErr)}</div>`;
+  if (F.chk === undefined) return '<div class="vch">⏳ 🎟 Vaucher sharti tekshirilmoqda…</div>';
+  return F.chk ? `<div class="vch no">🎟 Vaucher berilmaydi: ${esc(F.chk)}<br><small>So‘rovni baribir yuborish mumkin — 📚 kitob va 📜 sertifikat beriladi.</small></div>`
+    : `<div class="vch ok">🎟 Vaucher sharti bajarilgan ✅ — jamoaviy rasmdan keyin 🥇 1-o‘ringa ${sm(S.lu?.voucher || 0)} yoziladi.</div>`;
+}
+function luPaintChk(gid) { const el = $('luchk'); if (el && cur()[0] === 'lvup' && cur()[1] === gid) el.innerHTML = luChkHtml(S.luf[gid]); }
+function luDry(gid) {
+  const F = S.luf[gid]; if (!F) return;
+  clearTimeout(F.t); F.chkErr = ''; F.chk = undefined;
+  luPaintChk(gid);
+  if (!F.from || !F.to || !F.sel.length) return;
+  const key = JSON.stringify([F.from, F.to, F.sel, F.winner]);
+  F.t = setTimeout(async () => {
+    try { const r = await api('luSend', { gid, levelFrom: F.from, levelTo: F.to, sel: F.sel, winnerId: F.winner, dry: true }); if (JSON.stringify([F.from, F.to, F.sel, F.winner]) !== key) return; F.chk = r.chk || ''; }
+    catch (e) { if (JSON.stringify([F.from, F.to, F.sel, F.winner]) !== key) return; F.chkErr = e.message; }
+    luPaintChk(gid);
+  }, 400);
+}
+function drawLvupG(gid) {
+  const d = S.lus[gid], F = S.luf[gid], L = S.lu.levels, g = d.group;
+  const sel = new Set(F.sel), P = d.studs.filter(x => sel.has(x.id)), big = P.filter(x => x.age >= 14).length;
+  if (F.winner && !sel.has(F.winner)) F.winner = '';
+  upGet(F.scope, g.name);
+  const done = (F.from && F.to ? 1 : 0) + (UP[F.scope].files.length ? 1 : 0);
+  hero('📈 ' + g.name, 'Daraja → natijalar → qatnashchilar → 🥇', [...(g.level ? [g.level] : []), `👥 ${d.studs.length}`]);
+  const lv = (k, v) => `<div class="chips" data-lvk="${k}">${L.map(l => `<button data-v="${esc(l)}" class="${v === l ? 'on' : ''}">${esc(l)}</button>`).join('')}</div><input class="inp" data-lvi="${k}" maxlength="40" placeholder="Yoki yozing" value="${L.includes(v) ? '' : esc(v)}">`;
+  $('view').innerHTML = `<div class="card">${stepper(LU_STEPS, 1 + done)}</div>
+    <div class="card"><div class="fld" style="margin-top:0"><label>🎚 Qaysi darajadan${g.level ? ` <span style="font-weight:600">· Edutizim’da: ${esc(g.level)}</span>` : ''}</label>${lv('from', F.from)}</div>
+      <div class="fld"><label>➡️ Qaysi darajaga</label>${lv('to', F.to)}</div></div>
+    <div class="card"><div class="fld" style="margin-top:0"><label>📂 O‘quvchilar natijasi — Excel, rasm yoki fayl</label>${upZone(F.scope, { pick: 'Natija fayli' })}</div></div>
+    <div class="card"><div class="fld" style="margin-top:0"><label>👥 Testga qatnashganlar · ${P.length}/${d.studs.length}${big ? ` · 8-sinf+: ${big}` : ''}</label>
+      <div class="acts" style="margin:0 0 4px"><button class="btn ghost" data-lpa="1">☑️ Hammasi</button><button class="btn ghost" data-lpa="0">⬜ Hech kim</button></div>
+      <div class="plist">${d.studs.map(x => `<button class="row" data-lp="${esc(x.id)}" aria-pressed="${sel.has(x.id)}"><span class="k" style="font-size:17px">${sel.has(x.id) ? '☑️' : '⬜'}</span><div class="nm">${esc(x.name)}</div>${x.age != null ? `<span class="tag ${x.age >= 14 ? 'ok' : ''}">${x.age} yosh</span>` : '<span class="tag">yosh —</span>'}</button>`).join('')}</div></div></div>
+    <div class="card"><div class="fld" style="margin-top:0"><label>🥇 1-o‘rinni kim oldi?</label>
+      <div class="chips" data-lw="1"><button data-v="" class="${!F.winner ? 'on' : ''}">— yo‘q</button>${P.map(x => `<button data-v="${esc(x.id)}" class="${F.winner === x.id ? 'on' : ''}">🥇 ${esc(x.name)}</button>`).join('')}</div></div>
+      <div id="luchk">${luChkHtml(F)}</div></div>
+    <div class="bar2"><button class="go" id="luGo">✅ Menejerlarga yuborish</button></div>`;
+  document.querySelectorAll('[data-lvi]').forEach(inp => {
+    inp.oninput = () => { const k = inp.dataset.lvi; F[k] = inp.value.replace(/\s+/g, ' ').trim(); document.querySelectorAll(`[data-lvk="${k}"] button`).forEach(b => b.classList.toggle('on', !!F[k] && b.dataset.v === F[k])); clearTimeout(F.it); F.it = setTimeout(() => luDry(gid), 300); };
+  });
+  UP[F.scope].onChange = U => { const b = $('luGo'); if (b) b.textContent = U.busy.length ? '⏳ Fayl yuklanmoqda…' : '✅ Menejerlarga yuborish'; };
+  $('luGo').onclick = () => luConfirm(gid);
+}
+function luConfirm(gid) {
+  const d = S.lus[gid], F = S.luf[gid], U = UP[F.scope], g = d.group;
+  const P = d.studs.filter(x => F.sel.includes(x.id)), w = P.find(x => x.id === F.winner);
+  if (!F.from || !F.to) { haptic('error'); return toast('🎚 Qaysi darajadan va qaysi darajaga — tanlang.'); }
+  if (lvNorm(F.from) === lvNorm(F.to)) { haptic('error'); return toast('🎚 Darajalar bir xil bo‘lmasin.'); }
+  if (U.busy.length) return toast('⏳ Fayl yuklanmoqda — biroz kuting.');
+  if (!U.files.length) { haptic('error'); return toast('📂 Avval o‘quvchilar natijasini yuklang.'); }
+  if (!P.length) { haptic('error'); return toast('👥 Kamida bitta qatnashchini belgilang.'); }
+  haptic('light');
+  openSheet(`<h2>🧾 Tekshiring</h2><div class="kv"><span>Guruh</span><b>${esc(g.name)}</b><span>Daraja</span><b>${esc(F.from)} → ${esc(F.to)}</b><span>Natijalar</span><b>${U.files.length} ta fayl</b><span>Qatnashdi</span><b>${P.length} ta → 📚 ${P.length} ta kitob, 📜 ${P.length} ta sertifikat</b><span>🥇 1-o‘rin</span><b>${esc(w?.name || '—')}</b></div>${luChkHtml(F)}
+    <button class="go" id="send">✅ Yuborish</button><button class="go sec" id="cancel">Bekor</button>`);
+  $('cancel').onclick = () => closeSheet();
+  const b = $('send');
+  b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Yuborilmoqda…';
+    try {
+      const r = await api('luSend', { gid, levelFrom: F.from, levelTo: F.to, scope: F.scope, sel: F.sel, winnerId: F.winner });
+      haptic('ok'); closeSheet(); burst(); toast(`✅ Daraja ko‘tarish #${r.id} — so‘rov ${r.refs} ta menejerga yuborildi.`, 3800);
+      delete UP[F.scope]; delete S.luf[gid]; S.lu = null; S.home = null;
+      setTimeout(() => go('#lvup'), 600);
+    } catch (e) { haptic('error'); toast('⚠️ ' + e.message, 3800); b.disabled = false; b.textContent = '✅ Yuborish'; }
+  };
+}
+function luPhotoSheet(id) {
+  const x = S.lu?.mine.find(y => y.id === id); if (!x) return;
+  const scope = (S.luPh[id] ||= newScope('mph')), U = upGet(scope, `${x.group} · #${id}`);
+  haptic('light');
+  openSheet(`<h2>📸 Jamoaviy rasm</h2><p class="hint">#${x.id} · ${esc(x.group)} · ${esc(x.from)} → ${esc(x.to)}<br>Guruhning jamoaviy rasmini yuklang — menejerlarga boradi va 🎟 vaucher sharti tekshiriladi.</p>
+    ${upZone(scope, { single: true, accept: 'image/*', pick: 'Rasm tanlash' })}
+    <button class="go" id="phSend"></button><button class="go sec" id="cancel">Bekor</button>`);
+  const b = $('phSend');
+  U.onChange = () => { if ($('phSend') !== b) return; b.disabled = !U.files.length || !!U.busy.length; b.textContent = U.busy.length ? '⏳ Rasm yuklanmoqda…' : U.files.length ? '📸 Yuborish' : '📸 Avval rasmni yuklang'; };
+  U.onChange(); upSync(scope);
+  $('cancel').onclick = () => closeSheet();
+  b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Yuborilmoqda…';
+    try {
+      const r = await api('luPhotoSet', { id, scope }), y = r.row;
+      haptic('ok'); closeSheet(); burst(y?.voucher ? 30 : 18);
+      toast(y?.voucher ? `🎟 ${y.winner} — ${sm(S.lu?.voucher || 0)} vaucher yozildi va moliyachiga yuborildi.` : `✅ Rasm qabul qilindi${y?.vnote ? ` · vaucher berilmadi: ${y.vnote}` : ''}.`, 4500);
+      delete S.luPh[id]; delete UP[scope]; S.lu = null; viewLvup();
+    } catch (e) { haptic('error'); toast('⚠️ ' + e.message, 3800); U.onChange(); }
+  };
+}
+
+// ---------- 🎓 Bitiruvchilar (menejer): so'rovlar, ruxsatnoma, Google Forma, daraja ko'tarish ----------
+async function viewGrads() {
+  const Z = S.gl, st = Z.st === 'lu' ? 'new' : Z.st;
+  hero('🎓 Bitiruvchilar', 'So‘rovlar · ruxsatnoma · Google Forma');
+  if (Z.st === 'lu' ? Z.any : Z.data[st]) drawGrads(); else $('view').innerHTML = skel(4);
+  spin(true);
+  try { const d = await api('grList', { st }); Z.data[st] = d; Z.any = d; if (cur()[0] === 'grads') drawGrads(); }
+  catch (e) { if (!(Z.st === 'lu' ? Z.any : Z.data[st])) fail(e); else toast('⚠️ ' + e.message); }
+  finally { spin(false); }
+}
+function grMgrCard(x, i) {
+  const a = [];
+  if (x.status === 'new') a.push(`<button class="btn ok" data-ga="a" data-id="${x.id}">✅ Qabul qildim</button>`);
+  if (x.status === 'accepted') a.push(`<button class="btn ok" data-ga="d" data-id="${x.id}">🎓 Bitirdi</button>`);
+  if (x.files) a.push(`<button class="btn ghost" data-bcb="gr:f:${x.id}">📥 Ruxsatnoma</button>`);
+  if (x.status !== 'rejected' && !x.sheet) a.push('<button class="btn ghost" data-gform>📝 Forma ↗</button>');
+  if (x.status === 'new' || x.status === 'accepted') a.push(`<button class="btn danger" data-ga="r" data-id="${x.id}">❌ Rad</button>`);
+  return `<div class="card" style="animation-delay:${Math.min(i * .03, .4)}s"><div class="gqh"><b>${esc(x.student)}</b><span class="tag ${GST_CLS[x.status] || ''}">${esc(stTxt(x.st))}</span></div>
+    <div class="meta2">👥 ${esc(x.group || '—')}${x.level ? ' · ' + esc(x.level) : ''}<br>👩‍🏫 ${esc(x.teacher || '—')}${x.branch ? ' · 🏫 ' + esc(x.branch) : ''}<br>📅 ${esc(x.at)} · #${x.id}${x.files ? ` · 📎 ${x.files} ta fayl` : ''}${x.sheet ? ' · <i>eski jadval</i>' : ''}${x.by ? `<br>🧑‍💼 ${esc(x.by)}${x.acc ? ' · qabul ' + esc(x.acc) : ''}` : ''}${x.grad ? `<br>🎓 Bitirdi: ${esc(x.grad)}` : ''}${x.late ? '<br><span class="pen">⚠️ 24 soatdan ko‘p javobsiz</span>' : ''}</div>
+    ${x.note ? `<div class="rp">💬 ${esc(x.note)}</div>` : ''}${x.status === 'rejected' && x.reason ? `<div class="rp bad">❌ ${esc(x.reason)}</div>` : ''}
+    ${a.length ? `<div class="acts">${a.join('')}</div>` : ''}</div>`;
+}
+function luMgrCard(x, i) {
+  const a = [];
+  if (x.status === 'sent') a.push(`<button class="btn ok" data-la="a" data-id="${x.id}">✅ Tasdiqlash</button>`);
+  if (x.files) a.push(`<button class="btn ghost" data-bcb="lu:f:${x.id}">📂 Natijalar</button>`);
+  a.push(`<button class="btn ghost" data-bcb="lu:xl:${x.id}">📜 Ro‘yxat</button>`);
+  if (x.photo) a.push(`<button class="btn ghost" data-bcb="lu:pv:${x.id}">🖼 Rasm</button>`);
+  if (x.status === 'sent') a.push(`<button class="btn danger" data-la="r" data-id="${x.id}">❌ Rad</button>`);
+  const names = x.names.join(', ');
+  return `<div class="card" style="animation-delay:${Math.min(i * .03, .4)}s"><div class="gqh"><b>${esc(x.group)}</b><span class="tag ${LST_CLS[x.status] || ''}">${esc(stTxt(x.st))}</span></div>
+    <div class="meta2">🎚 <b style="color:var(--ink)">${esc(x.from)} → ${esc(x.to)}</b><br>👩‍🏫 ${esc(x.teacher || '—')}${x.branch ? ' · 🏫 ' + esc(x.branch) : ''}<br>📅 ${esc(x.at)} · #${x.id} · 📎 ${x.files} ta fayl<br>👥 ${x.n} ta (8-sinf+: ${x.big})${x.winner ? ` · 🥇 ${esc(x.winner)}` : ''}${x.by ? `<br>🧑‍💼 ${esc(x.by)}` : ''}</div>
+    ${names ? `<div class="rp">${esc(names.length > 400 ? names.slice(0, 400) + '…' : names)}</div>` : ''}
+    ${x.status === 'rejected' ? `<div class="rp bad">❌ ${esc(x.reason || '—')}</div>` : x.voucher ? `<div class="rp ok">🎟 Vaucher yozildi: <b>${esc(x.winner)}</b></div>` : x.status === 'done' ? `<div class="rp">🎟 Vaucher berilmadi: ${esc(x.vnote || '—')}</div>` : `<div class="rp ${x.chk ? '' : 'ok'}">🎟 Vaucher sharti: ${x.chk ? '❌ ' + esc(x.chk) : '✅ bajarilgan — jamoaviy rasmdan keyin yoziladi'}</div>`}
+    <div class="acts">${a.join('')}</div></div>`;
+}
+function drawGrads() {
+  const Z = S.gl, d = Z.st === 'lu' ? Z.any : Z.data[Z.st]; if (!d) return;
+  const c = d.counts, q = Z.q.trim().toLowerCase();
+  hero('🎓 Bitiruvchilar', 'So‘rovlar · ruxsatnoma · Google Forma', [`⏳ ${c.new} yangi`, `✅ ${c.accepted} qabul`, `🎓 ${c.graduated} bitirdi`, ...(d.luWait ? [`📈 ${d.luWait} kutmoqda`] : [])]);
+  const tabs = [['new', `⏳ Yangi · ${c.new}`], ['accepted', `✅ Qabul · ${c.accepted}`], ['graduated', `🎓 Bitirdi · ${c.graduated}`], ['rejected', `❌ Rad · ${c.rejected}`], ['all', `📋 Hammasi · ${c.all}`], ['lu', `📈 Daraja ko‘tarish${d.luWait ? ` · ⏳${d.luWait}` : ''}`]];
+  const empty = t => `<div class="card"><div class="empty" style="padding:22px"><span class="big">${q ? '🔍' : '🗂'}</span>${q ? 'Topilmadi.' : t}</div></div>`;
+  let body;
+  if (Z.st === 'lu') {
+    const L = d.lus.filter(x => !q || `${x.group} ${x.teacher} ${x.winner} ${x.names.join(' ')}`.toLowerCase().includes(q));
+    body = L.length ? L.map(luMgrCard).join('') : empty('Daraja ko‘tarish so‘rovi yo‘q.');
+  } else {
+    const L = d.list.filter(x => !q || `${x.student} ${x.group} ${x.teacher}`.toLowerCase().includes(q)), shown = L.slice(0, Z.show);
+    body = (d.late && Z.st === 'new' ? `<p class="hintc warnc">⚠️ 24 soatdan ko‘p javobsiz: ${d.late} ta</p>` : '')
+      + (shown.length ? shown.map(grMgrCard).join('') : empty(Z.st === 'new' ? 'Yangi so‘rov yo‘q — hammasi ko‘rib chiqilgan 👍' : 'Ro‘yxat bo‘sh.'))
+      + (L.length > shown.length ? `<button class="more" id="gmore">Yana ko‘rsatish (${L.length - shown.length})</button>` : '')
+      + (d.total > d.list.length ? `<p class="hintc">Oxirgi ${d.list.length} tasi ko‘rsatildi · to‘liq ro‘yxat — Excel’da.</p>` : '');
+  }
+  $('view').innerHTML = `<div class="card formc"><div class="fc"><span class="fi">📝</span><div><b>Ruxsatnomani Google Formaga yuklash</b><small>Bitirgan o‘quvchi: 📥 ruxsatnomani botga oling → formani oching va faylni biriktiring.</small></div></div><button class="btn pri" data-gform style="margin-top:12px;width:100%;justify-content:center">📝 Google Formani ochish ↗</button></div>
+    <div class="chips" data-gst="1">${tabs.map(([k, t]) => `<button data-v="${k}" class="${Z.st === k ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>
+    <div class="search"><input id="gq" type="search" autocomplete="off" placeholder="O‘quvchi, guruh yoki ustoz" value="${esc(Z.q)}"></div>
+    ${body}
+    <div class="acts" style="margin-top:14px"><button class="btn ghost" data-open="bitirlar">📊 Excel va to‘liq hisobot (botda) ↗</button></div>`;
+  if ($('gmore')) $('gmore').onclick = () => { Z.show += 40; drawGrads(); };
+  const inp = $('gq');
+  inp.oninput = () => { clearTimeout(S.gqT); S.gqT = setTimeout(() => { Z.q = inp.value; Z.show = 40; const pos = inp.selectionStart; drawGrads(); const n = $('gq'); n.focus(); try { n.setSelectionRange(pos, pos); } catch {} }, 250); };
+}
+const glFind = id => { for (const d of [S.gl.any, ...Object.values(S.gl.data)]) { const x = d?.list.find(y => y.id === id); if (x) return x; } return null; };
+const luFind = id => S.gl.any?.lus.find(y => y.id === id) || null;
+function glReload() { S.gl.data = {}; S.home = null; if (cur()[0] === 'grads') viewGrads(); }
+function formSheet(x) {
+  openSheet(`<h2>🎓 ${esc(x.student)} — bitirdi</h2><p class="hint">👥 ${esc(x.group)} · #${x.id}<br>Endi ruxsatnomani Google Formaga yuklang:</p>
+    ${stepper(['📥 Ruxsatnomani oling', '📝 Formaga biriktiring'])}
+    ${x.files ? `<button class="go acc" data-bcb="gr:f:${x.id}" style="margin-top:16px">📥 Ruxsatnomani botga yuborish</button>` : ''}
+    <button class="go" data-gform>📝 Google Formani ochish ↗</button><button class="go sec" id="cancel">Yopish</button>`);
+  $('cancel').onclick = () => closeSheet();
+}
+function grActDo(id, act) {
+  const x = glFind(id); if (!x) return;
+  if (act === 'r') return reasonSheet(`❌ ${x.student} — rad etish`, async reason => { await api('grAct', { id, act, reason }); toast('❌ Rad etildi — ustozga xabar yuborildi.'); glReload(); });
+  const T = act === 'a' ? ['✅ So‘rovni qabul qilasizmi?', `${x.student} · ${x.group}\nUstozga “qabul qilindi” xabari boradi.`, '✅ Qabul qildim']
+    : ['🎓 Bitirdi deb belgilaysizmi?', `${x.student} · ${x.group}\nUstozga xabar boradi, keyin ruxsatnomani Google Formaga yuklaysiz.`, '🎓 Bitirdi'];
+  confirmSheet(T[0], T[1], T[2], () => api('grAct', { id, act }), r => {
+    if (act === 'd') { burst(); formSheet(r.row || x); } else toast('✅ Qabul qilindi — ustozga xabar yuborildi.');
+    glReload();
+  });
+}
+function luActDo(id, act) {
+  const x = luFind(id); if (!x) return;
+  if (act === 'r') return reasonSheet(`❌ ${x.group} · ${x.from} → ${x.to}`, async reason => { await api('luAct', { id, act, reason }); toast('❌ Rad etildi — ustozga xabar yuborildi.'); glReload(); });
+  confirmSheet('✅ Daraja ko‘tarishni tasdiqlaysizmi?', `${x.group} · ${x.from} → ${x.to}\n📚 ${x.n} ta kitob va 📜 ${x.n} ta sertifikat.\nUstoz jamoaviy rasm yuboradi${x.chk ? '' : ', keyin 🥇 ga vaucher yoziladi'}.`, '✅ Tasdiqlash',
+    () => api('luAct', { id, act: 'a' }), () => { toast('✅ Tasdiqlandi — ustozga xabar yuborildi.'); glReload(); });
+}
+$('view').addEventListener('click', e => {
+  const t = e.target;
+  const grg = t.closest('[data-grg]'); if (grg) { S.grq = ''; return go('#grad/' + grg.dataset.grg); }
+  const grs = t.closest('[data-grs]'); if (grs) return gradSheet(cur()[1], grs.dataset.grs);
+  const grm = t.closest('[data-grm]'); if (grm) return grMineSheet(Number(grm.dataset.grm));
+  const lug = t.closest('[data-lug]'); if (lug) return go('#lvup/' + lug.dataset.lug);
+  const lph = t.closest('[data-lph]'); if (lph) return luPhotoSheet(Number(lph.dataset.lph));
+  const gid = cur()[0] === 'lvup' ? cur()[1] : '', F = gid && S.luf[gid];
+  if (F) {
+    const lk = t.closest('[data-lvk] button'); if (lk) { haptic(); const k = lk.parentElement.dataset.lvk; F[k] = F[k] === lk.dataset.v ? '' : lk.dataset.v; drawLvupG(gid); return luDry(gid); }
+    const lp = t.closest('[data-lp]'); if (lp) { haptic(); const id = lp.dataset.lp; F.sel = F.sel.includes(id) ? F.sel.filter(x => x !== id) : [...F.sel, id]; drawLvupG(gid); return luDry(gid); }
+    const la = t.closest('[data-lpa]'); if (la) { haptic(); F.sel = la.dataset.lpa === '1' ? S.lus[gid].studs.map(x => x.id) : []; drawLvupG(gid); return luDry(gid); }
+    const lw = t.closest('[data-lw] button'); if (lw) { haptic(); F.winner = lw.dataset.v; drawLvupG(gid); return luDry(gid); }
+  }
+  const gs = t.closest('[data-gst] button'); if (gs) { haptic(); S.gl.st = gs.dataset.v; S.gl.show = 40; return S.gl.st !== 'lu' && S.gl.data[S.gl.st] ? drawGrads() : viewGrads(); }
+  const ga = t.closest('[data-ga]'); if (ga) return grActDo(Number(ga.dataset.id), ga.dataset.ga);
+  const lA = t.closest('[data-la]'); if (lA) return luActDo(Number(lA.dataset.id), lA.dataset.la);
 });
 
 // ---------- Oyna va bezaklar ----------

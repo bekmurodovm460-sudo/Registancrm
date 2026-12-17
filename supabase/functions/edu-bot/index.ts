@@ -7427,9 +7427,9 @@ async function grConfirm(chatId: number, d: any) {
     reply_markup: { inline_keyboard: [[ib('✅ Yuborish', 'gr:ok'), ib('❌ Bekor', 'x')]] }
   });
 }
-async function grSubmit(chatId: number, d: any, from: any) {
+// Yozish va menejerlarga tarqatish — bot (grSubmit) va ilova (grSend) uchun bitta
+async function grCreate(d: any, from: any, chatId: number): Promise<{ x?: any; dup?: boolean; error?: string; refs?: number }> {
   const u = me(), g = d.group, files: GrFile[] = d.files || [];
-  if (!files.length) return grAskFile(chatId, d);
   const f0 = files[0];
   const { data: x, error } = await admin.from('crm_grad_requests').insert({
     teacher_tg: from.id, teacher_name: u?.full_name || from.first_name || 'Ustoz', employee_id: u?.employee_id || null,
@@ -7437,13 +7437,20 @@ async function grSubmit(chatId: number, d: any, from: any) {
     student_id: d.student.id, student_name: d.student.name, file_id: f0.file_id, file_unique_id: f0.file_unique_id || null, file_kind: f0.kind, file_name: f0.name || null, mime: f0.mime || null,
     files, note: d.note || null
   }).select('*').single();
-  await setSession(chatId, null);
-  if (error?.code === '23505') return void send(chatId, `ℹ️ <b>${esc(d.student.name)}</b> uchun bu guruhdan so‘rov allaqachon yuborilgan. “📋 Mening so‘rovlarim” da holatini ko‘ring.`, { reply_markup: menu() });
-  if (error || !x) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error?.message || '')}`, { reply_markup: menu() });
+  if (error?.code === '23505') return { dup: true };
+  if (error || !x) return { error: error?.message || '' };
   await upClear(chatId, d.scope);
   const refs = await grBroadcast(await grManagers(), grCard(x), grKb(x), from.id);
   await admin.from('crm_grad_requests').update({ msg_refs: refs }).eq('id', x.id);
-  await send(chatId, `✅ So‘rov <b>#${x.id}</b> yuborildi — ${refs.length} ta menejerga.\nHolati o‘zgarsa shu yerga xabar keladi.`, { reply_markup: menu() });
+  return { x, refs: refs.length };
+}
+async function grSubmit(chatId: number, d: any, from: any) {
+  if (!(d.files || []).length) return grAskFile(chatId, d);
+  const R = await grCreate(d, from, chatId);
+  await setSession(chatId, null);
+  if (R.dup) return void send(chatId, `ℹ️ <b>${esc(d.student.name)}</b> uchun bu guruhdan so‘rov allaqachon yuborilgan. “📋 Mening so‘rovlarim” da holatini ko‘ring.`, { reply_markup: menu() });
+  if (R.error !== undefined || !R.x) return void send(chatId, `⚠️ Saqlanmadi: ${esc(R.error || '')}`, { reply_markup: menu() });
+  await send(chatId, `✅ So‘rov <b>#${R.x.id}</b> yuborildi — ${R.refs} ta menejerga.\nHolati o‘zgarsa shu yerga xabar keladi.`, { reply_markup: menu() });
 }
 async function grMine(chatId: number, tgId: number) {
   const { data } = await admin.from('crm_grad_requests').select('id,student_name,group_name,status,created_at,reject_reason').eq('teacher_tg', tgId).order('created_at', { ascending: false }).limit(20);
@@ -7453,21 +7460,26 @@ async function grMine(chatId: number, tgId: number) {
   });
 }
 // ---------- 🎓 Bitiruvchi: menejer ----------
-async function grSetStatus(chatId: number, id: number, st: 'accepted' | 'graduated' | 'rejected', from: any, reason = '', msgId?: number) {
+// quiet — ilovadan: menejer chatiga karta/eslatma yuborilmaydi (ilova o'zi ko'rsatadi); ustozga xabar va boshqa menejerlardagi kartalar odatdagidek
+async function grSetStatus(chatId: number, id: number, st: 'accepted' | 'graduated' | 'rejected', from: any, reason = '', msgId?: number, quiet = false): Promise<{ ok: boolean; msg?: string }> {
   const who = whoOf(from), now = new Date().toISOString();
   const { data: x0 } = await admin.from('crm_grad_requests').select('*').eq('id', id).maybeSingle();
-  if (!x0) return void send(chatId, 'So‘rov topilmadi.');
+  if (!x0) { if (!quiet) await send(chatId, 'So‘rov topilmadi.'); return { ok: false, msg: 'So‘rov topilmadi.' }; }
   const patch: Record<string, unknown> = st === 'accepted' ? { status: st, accepted_at: now, handled_by_tg: from.id, handled_by_name: who }
     : st === 'graduated' ? { status: st, graduated_at: now, accepted_at: x0.accepted_at || now, handled_by_tg: x0.handled_by_tg || from.id, handled_by_name: x0.handled_by_name || who }
     : { status: st, rejected_at: now, reject_reason: reason || null, handled_by_tg: from.id, handled_by_name: who };
   const { data: up } = await admin.from('crm_grad_requests').update(patch).eq('id', id).in('status', st === 'accepted' ? ['new'] : ['new', 'accepted']).select('*');
-  if (!up?.length) return void send(chatId, `ℹ️ #${id} — ${GR_ST[x0.status] || x0.status}${x0.handled_by_name ? ` (${esc(x0.handled_by_name)})` : ''}.`);
+  if (!up?.length) {
+    if (!quiet) await send(chatId, `ℹ️ #${id} — ${GR_ST[x0.status] || x0.status}${x0.handled_by_name ? ` (${esc(x0.handled_by_name)})` : ''}.`);
+    return { ok: false, msg: `ℹ️ #${id} — ${GR_ST[x0.status] || x0.status}${x0.handled_by_name ? ` (${x0.handled_by_name})` : ''}.` };
+  }
   const x = up[0];
   await grEditAll(x.msg_refs, grCard(x), grKb(x));
-  if (!inRefs(x.msg_refs, chatId, msgId)) await send(chatId, grCard(x), { reply_markup: grKb(x) });
+  if (!quiet && !inRefs(x.msg_refs, chatId, msgId)) await send(chatId, grCard(x), { reply_markup: grKb(x) });
   const line = st === 'accepted' ? `✅ <b>${esc(who)}</b> bitiruvchi so‘rovingizni qabul qildi.` : st === 'graduated' ? `🎓 <b>${esc(x.student_name)}</b> — bitirdi deb belgilandi (${esc(who)}).` : `❌ Bitiruvchi so‘rovingiz rad etildi (${esc(who)}).\nSabab: ${esc(reason || '—')}`;
   if (x.teacher_tg && String(x.teacher_tg) !== String(from.id)) await send(x.teacher_tg, `${line}\n\n${grCard(x)}`).catch(() => {});
-  if (st === 'graduated') await send(chatId, `📝 <b>${esc(x.student_name)}</b> — endi ruxsatnomani Google Formaga yuklang:\n1) 📥 ruxsatnomani yuklab oling\n2) 📝 formani oching va faylni biriktiring`, { reply_markup: { inline_keyboard: [...(grFilesOf(x).length ? [[ib('📥 Ruxsatnomani yuklab olish', `gr:f:${x.id}`)]] : []), [grFormBtn('📝 Google Formani ochish')]] } });
+  if (st === 'graduated' && !quiet) await send(chatId, `📝 <b>${esc(x.student_name)}</b> — endi ruxsatnomani Google Formaga yuklang:\n1) 📥 ruxsatnomani yuklab oling\n2) 📝 formani oching va faylni biriktiring`, { reply_markup: { inline_keyboard: [...(grFilesOf(x).length ? [[ib('📥 Ruxsatnomani yuklab olish', `gr:f:${x.id}`)]] : []), [grFormBtn('📝 Google Formani ochish')]] } });
+  return { ok: true };
 }
 async function grAll(): Promise<any[]> {
   const out: any[] = [];
@@ -7765,7 +7777,7 @@ async function luConfirm(chatId: number, d: any) {
     reply_markup: { inline_keyboard: [[ib('✅ Yuborish', 'lu:ok'), ib('❌ Bekor', 'x')]] }
   });
 }
-async function luSubmit(chatId: number, d: any, from: any) {
+async function luCreate(d: any, from: any, chatId: number): Promise<{ x?: any; error?: string; refs?: number; chk?: { ok: boolean; reason: string } }> {
   const u = me(), g = d.group;
   const sel = new Set<string>(d.sel || []);
   const P = (d.all || []).filter((x: any) => sel.has(x.id));
@@ -7777,25 +7789,36 @@ async function luSubmit(chatId: number, d: any, from: any) {
     participants: P.map((p: any) => ({ id: p.id, name: p.name, age: ageInSchoolYear(births.get(p.id)) })),
     winner_id: d.winner?.id || null, winner_name: d.winner?.name || null
   }).select('*').single();
-  await setSession(chatId, null);
-  if (error || !x) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error?.message || '')}`, { reply_markup: menu() });
+  if (error || !x) return { error: error?.message || '' };
   await upClear(chatId, d.scope);
   const chk = luCheck(x);
   const refs = await grBroadcast(await grManagers(), `${luCard(x)}\n\n<i>🎟 Vaucher sharti (oldindan): ${chk.ok ? '✅ bajarilgan — jamoaviy rasmdan keyin yoziladi' : '❌ ' + esc(chk.reason)}</i>`, luKb(x), from.id);
   await admin.from('crm_level_ups').update({ msg_refs: refs }).eq('id', x.id);
-  await send(chatId, `✅ <b>Daraja ko‘tarish #${x.id}</b> — 📚 kitob va 📜 sertifikat so‘rovi ${refs.length} ta menejerga yuborildi.\nTasdiqlangach shu yerga xabar keladi, keyin jamoaviy rasm yuborasiz.${chk.ok ? '' : `\n\nℹ️ Vaucher sharti hozircha bajarilmagan: ${esc(chk.reason)}`}`, { reply_markup: menu() });
+  return { x, refs: refs.length, chk };
 }
-async function luDecide(chatId: number, x: any, approve: boolean, from: any, reason = '', msgId?: number) {
+async function luSubmit(chatId: number, d: any, from: any) {
+  const R = await luCreate(d, from, chatId);
+  await setSession(chatId, null);
+  if (R.error !== undefined || !R.x) return void send(chatId, `⚠️ Saqlanmadi: ${esc(R.error || '')}`, { reply_markup: menu() });
+  const x = R.x, chk = R.chk!;
+  await send(chatId, `✅ <b>Daraja ko‘tarish #${x.id}</b> — 📚 kitob va 📜 sertifikat so‘rovi ${R.refs} ta menejerga yuborildi.\nTasdiqlangach shu yerga xabar keladi, keyin jamoaviy rasm yuborasiz.${chk.ok ? '' : `\n\nℹ️ Vaucher sharti hozircha bajarilmagan: ${esc(chk.reason)}`}`, { reply_markup: menu() });
+}
+async function luDecide(chatId: number, x: any, approve: boolean, from: any, reason = '', msgId?: number, quiet = false): Promise<{ ok: boolean; msg?: string }> {
   const who = whoOf(from), now = new Date().toISOString();
   const patch = approve ? { status: 'approved', approved_by: who, approved_by_tg: from.id, approved_at: now } : { status: 'rejected', approved_by: who, approved_by_tg: from.id, approved_at: now, reject_reason: reason || null };
   const { data: up } = await admin.from('crm_level_ups').update(patch).eq('id', x.id).eq('status', 'sent').select('*');
-  if (!up?.length) { const { data: cur } = await admin.from('crm_level_ups').select('status,approved_by').eq('id', x.id).maybeSingle(); return void send(chatId, `ℹ️ #${x.id} — ${LU_ST[cur?.status] || cur?.status || ''}${cur?.approved_by ? ` (${esc(cur.approved_by)})` : ''}.`); }
+  if (!up?.length) {
+    const { data: cur } = await admin.from('crm_level_ups').select('status,approved_by').eq('id', x.id).maybeSingle();
+    if (!quiet) await send(chatId, `ℹ️ #${x.id} — ${LU_ST[cur?.status] || cur?.status || ''}${cur?.approved_by ? ` (${esc(cur.approved_by)})` : ''}.`);
+    return { ok: false, msg: `ℹ️ #${x.id} — ${LU_ST[cur?.status] || cur?.status || ''}${cur?.approved_by ? ` (${cur.approved_by})` : ''}.` };
+  }
   const y = up[0];
   await grEditAll(y.msg_refs, luCard(y), luKb(y));
-  if (!inRefs(y.msg_refs, chatId, msgId)) await send(chatId, luCard(y), { reply_markup: luKb(y) });
-  if (!y.teacher_tg) return;
+  if (!quiet && !inRefs(y.msg_refs, chatId, msgId)) await send(chatId, luCard(y), { reply_markup: luKb(y) });
+  if (!y.teacher_tg) return { ok: true };
   if (approve) await send(y.teacher_tg, `✅ <b>Daraja ko‘tarish #${y.id} tasdiqlandi</b> — ${esc(who)}\n👥 ${esc(y.group_name)} · ${esc(y.level_from)} → ${esc(y.level_to)}\n\n1️⃣ 📚 Kitob buyurtmasini bering (${(y.participants || []).length} ta)\n2️⃣ 📸 Vaucher tasdiqlanishi uchun guruhning <b>jamoaviy rasmini</b> yuboring`, { reply_markup: luTeacherKb(y) }).catch(() => {});
   else await send(y.teacher_tg, `❌ <b>Daraja ko‘tarish #${y.id} rad etildi</b> — ${esc(who)}\n👥 ${esc(y.group_name)} · ${esc(y.level_from)} → ${esc(y.level_to)}\nSabab: ${esc(reason || '—')}`).catch(() => {});
+  return { ok: true };
 }
 async function luNotifyFinance(v: any, x: any) {
   const { data } = await admin.from('crm_edu_bot_users').select('tg_id,branch_id').eq('role', 'finance');
@@ -10230,7 +10253,7 @@ async function onCallback(q: any) {
 // =========================================================
 const MINI_ROLES = ['top', 'senior', 'service', 'teacher', 'media', 'finance'];
 // Ilova ichida ishlaydiganlar (qolganlari botga havola)
-const MINI_NATIVE = new Set(['dmy', 'myvazifa', 'davomat', 'kassa', 'qidir', 'qarz', 'xavf', 'myqarz', 'natijam', 'stat', 'yangi', 'jadval', 'djadval']);
+const MINI_NATIVE = new Set(['dmy', 'myvazifa', 'davomat', 'kassa', 'qidir', 'qarz', 'xavf', 'myqarz', 'natijam', 'stat', 'yangi', 'jadval', 'djadval', 'bitir', 'lvup', 'bitirlar']);
 // "⭐ Asosiy" guruhi — shaxsiy ish bo'limlari; qolganlari botdagi katta bo'limlar (SECTIONS) bo'yicha
 const MINI_MAIN = ['dmy', 'myvazifa', 'natijam', 'myqarz', 'bitir', 'lvup', 'djadval', 'p25', 'chal'];
 const MINI_KASSA_ROLES = ['top', 'senior', 'finance'];
@@ -10514,6 +10537,209 @@ async function miniJadvalApi(a: string, p: any): Promise<any> {
   }
   return null;
 }
+// ---------- 🎓 Bitiruvchi · 📈 Daraja ko'tarish · 🎓 Bitiruvchilar (ilova) ----------
+// Fayl: ilova base64 yuboradi → bot uni ustozning o'z chatiga yuboradi (file_id olinadi, ustozda nusxa qoladi) → crm_bot_upload_tmp (botdagi bilan bir xil).
+// So'rov yuborilganda fayllar serverdan olinadi (upTake) — ilovadan kelgan file_id'ga ishonilmaydi.
+const MINI_UP_MAX = 9 * 1024 * 1024, MINI_UP_N = 10;
+const MINI_UP_LABEL: Record<string, string> = { mgr: '📎 Ruxsatnoma', mlu: '📂 Natija fayli', mph: '📸 Jamoaviy rasm' };
+const miniScope = (v: unknown) => { const m = /^(mgr|mlu|mph):\d{6,15}$/.exec(String(v || '')); return m ? { sc: m[0], kind: m[1] } : null; };
+async function miniUpList(tgId: number, sc: string) {
+  const { data } = await admin.from('crm_bot_upload_tmp').select('id,kind,name,mime').eq('chat_id', tgId).eq('scope', sc).order('id');
+  return (data || []).map((f: any) => ({ id: f.id, kind: f.kind, name: f.name || (f.kind === 'photo' ? 'Rasm' : 'Fayl') }));
+}
+const grRow = (x: any) => ({
+  id: x.id, student: x.student_name || '', group: x.group_name || '', course: x.course || '', level: x.level || '', teacher: x.teacher_name || '', branch: x.branch_name || '',
+  status: x.status, st: GR_ST[x.status] || x.status, at: tsUz(x.created_at), note: x.note || '', files: grFilesOf(x).length, by: x.handled_by_name || '',
+  acc: x.accepted_at ? tsUz(x.accepted_at) : '', grad: x.graduated_at ? tsUz(x.graduated_at) : '', reason: x.reject_reason || '', sheet: x.source === 'sheet',
+  late: x.status === 'new' && Date.now() - Date.parse(x.created_at) > DAY
+});
+const luRow = (x: any) => {
+  const P = (x.participants || []) as any[], chk = luCheck(x);
+  return {
+    id: x.id, group: x.group_name || '', from: x.level_from || '', to: x.level_to || '', teacher: x.teacher_name || '', branch: x.branch_name || '', status: x.status, st: LU_ST[x.status] || x.status,
+    at: tsUz(x.created_at), n: P.length, big: P.filter(p => typeof p.age === 'number' && p.age >= LU_AGE).length, names: P.map(p => String(p.name || '')).slice(0, 60), winner: x.winner_name || '',
+    files: (x.results_files || []).length, photo: !!x.team_photo_id, voucher: !!x.voucher_id, vnote: x.voucher_note || '', reason: x.reject_reason || '', by: x.approved_by || '',
+    book: x.book_order_id || null, chk: chk.ok ? '' : chk.reason
+  };
+};
+async function miniGradApi(a: string, p: any, tgId: number): Promise<any> {
+  const r = role(), u = me(), from = als.getStore()?.from || { id: tgId };
+  const can = (label: string) => !!ACCESS[label]?.includes(r);
+  const deny = { ok: false, msg: '⛔ Bu bo‘lim sizning rolingiz uchun yopiq.' };
+  const emp = u?.employee_id ? String(u.employee_id) : '';
+  const noEmp = { ok: false, msg: '⚠️ Profilingiz Edutizimdagi ustozga bog‘lanmagan — top menejerga ayting.' };
+  const myGroup = async (gid: unknown, eng = false) => (await grGroups(emp)).find(g => g.id === String(gid || '') && (!eng || isEnglishCourse(`${g.course} ${g.name}`)));
+  const gOut = (g: GrGroup) => ({ id: g.id, name: g.name, course: g.course, level: g.level, branch: g.branchName, students: g.students });
+  // 📎 Fayl yuklash / o'chirish
+  if (a === 'upload' || a === 'upDel' || a === 'upList') {
+    if (!can(B_GRAD) && !can(B_LVUP)) return deny;
+    const S = miniScope(p.scope);
+    if (!S) return { ok: false, msg: 'Sessiya eskirgan — qaytadan boshlang.' };
+    if (a === 'upDel') { await admin.from('crm_bot_upload_tmp').delete().eq('chat_id', tgId).eq('scope', S.sc).eq('id', Number(p.id) || 0); return { ok: true, files: await miniUpList(tgId, S.sc) }; }
+    if (a === 'upList') return { ok: true, files: await miniUpList(tgId, S.sc) };
+    const have = await miniUpList(tgId, S.sc);
+    if (have.length >= (S.kind === 'mph' ? 1 : MINI_UP_N)) return { ok: false, msg: S.kind === 'mph' ? 'Rasm allaqachon yuklangan — almashtirish uchun avval o‘chiring.' : `Ko‘pi bilan ${MINI_UP_N} ta fayl.` };
+    const b64 = String(p.data || '').replace(/^data:[^,]*,/, '');
+    if (!b64) return { ok: false, msg: 'Fayl bo‘sh.' };
+    if (b64.length > Math.ceil(MINI_UP_MAX / 3) * 4 + 8) return { ok: false, msg: 'Fayl juda katta — 9 MB gacha bo‘lsin (PDF yoki rasm).' };
+    let bytes: Uint8Array;
+    try { const bin = atob(b64); bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); } catch { return { ok: false, msg: 'Fayl o‘qilmadi — qayta tanlang.' }; }
+    const mime = String(p.mime || 'application/octet-stream').toLowerCase().slice(0, 80);
+    const name = String(p.name || 'fayl').replace(/[\\/\r\n\t\0]+/g, '_').trim().slice(0, 80) || 'fayl';
+    const photo = /^image\/(jpeg|png|webp)$/.test(mime) && bytes.length <= 9.5 * 1024 * 1024;
+    if (S.kind === 'mph' && !photo) return { ok: false, msg: '📸 Jamoaviy rasmni rasm sifatida yuklang (JPG/PNG).' };
+    const f = new FormData();
+    f.append('chat_id', String(tgId));
+    f.append(photo ? 'photo' : 'document', new Blob([bytes.buffer as ArrayBuffer], { type: mime }), name);
+    f.append('caption', `${MINI_UP_LABEL[S.kind]} — ilovadan yuklandi${p.label ? ` · ${String(p.label).slice(0, 120)}` : ''}`);
+    f.append('disable_notification', 'true');
+    const res = await tg(await token(), photo ? 'sendPhoto' : 'sendDocument', f).catch(() => null);
+    if (!res?.ok || !res.result) return { ok: false, msg: `⚠️ Telegram faylni qabul qilmadi${res?.description ? ': ' + String(res.description).slice(0, 120) : ''}.` };
+    if (!(await upPut(tgId, S.sc, res.result))) return { ok: false, msg: 'Fayl saqlanmadi.' };
+    return { ok: true, files: await miniUpList(tgId, S.sc) };
+  }
+  // 🎓 Ustoz: guruhlar va so'rovlarim
+  if (a === 'grInit') {
+    if (!can(B_GRAD)) return deny;
+    if (!emp) return noEmp;
+    const [groups, { data: mine }] = await Promise.all([grGroups(emp), admin.from('crm_grad_requests').select('*').eq('teacher_tg', tgId).order('created_at', { ascending: false }).limit(30)]);
+    return { ok: true, groups: groups.map(gOut), mine: (mine || []).map(grRow) };
+  }
+  if (a === 'grStuds') {
+    if (!can(B_GRAD)) return deny;
+    if (!emp) return noEmp;
+    const g = await myGroup(p.gid);
+    if (!g) return { ok: false, msg: 'Guruh topilmadi yoki sizniki emas.' };
+    const [L, { data: ex }] = await Promise.all([grStudents(g.id, emp), admin.from('crm_grad_requests').select('student_id,status').eq('group_id', g.id).eq('source', 'bot').neq('status', 'rejected')]);
+    const done = new Map((ex || []).map((x: any) => [String(x.student_id), String(x.status)]));
+    return { ok: true, group: gOut(g), studs: L.map(x => ({ id: x.id, name: x.name, st: done.get(x.id) || '' })) };
+  }
+  if (a === 'grSend') {
+    if (!can(B_GRAD)) return deny;
+    if (!emp) return noEmp;
+    const S = miniScope(p.scope);
+    if (!S || S.kind !== 'mgr') return { ok: false, msg: 'Sessiya eskirgan — qaytadan boshlang.' };
+    const g = await myGroup(p.gid);
+    if (!g) return { ok: false, msg: 'Guruh topilmadi yoki sizniki emas.' };
+    const st = (await grStudents(g.id, emp)).find(x => x.id === String(p.sid || ''));
+    if (!st) return { ok: false, msg: 'O‘quvchi bu guruhda topilmadi.' };
+    const files = await upTake(tgId, S.sc);
+    if (!files.length) return { ok: false, msg: '📎 Avval imtihon ruxsatnomasini yuklang — ruxsatnomasiz so‘rov menejerga bormaydi.' };
+    const note = String(p.note || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+    const R = await grCreate({ group: g, student: { id: st.id, name: st.name }, files, note, scope: S.sc }, from, tgId);
+    if (R.dup) return { ok: false, msg: `ℹ️ ${st.name} uchun bu guruhdan so‘rov allaqachon yuborilgan.` };
+    if (R.error !== undefined || !R.x) return { ok: false, msg: `⚠️ Saqlanmadi: ${R.error || ''}` };
+    return { ok: true, id: R.x.id, refs: R.refs };
+  }
+  // 📈 Ustoz: daraja ko'tarish
+  if (a === 'luInit') {
+    if (!can(B_LVUP)) return deny;
+    if (!emp) return noEmp;
+    const [groups, { data: mine }] = await Promise.all([grGroups(emp), admin.from('crm_level_ups').select('*').eq('teacher_tg', tgId).order('created_at', { ascending: false }).limit(20)]);
+    return { ok: true, groups: groups.filter(g => isEnglishCourse(`${g.course} ${g.name}`)).map(gOut), mine: (mine || []).map(luRow), levels: LU_LEVELS, voucher: LU_VOUCHER, min: LU_MIN };
+  }
+  if (a === 'luStuds') {
+    if (!can(B_LVUP)) return deny;
+    if (!emp) return noEmp;
+    const g = await myGroup(p.gid, true);
+    if (!g) return { ok: false, msg: 'Guruh topilmadi (faqat sizning ingliz tili guruhlaringiz).' };
+    const L = await grStudents(g.id, emp);
+    const births = await grBirths(L.map(x => x.id));
+    return { ok: true, group: gOut(g), studs: L.map(x => ({ id: x.id, name: x.name, age: ageInSchoolYear(births.get(x.id)) })) };
+  }
+  if (a === 'luSend') {
+    if (!can(B_LVUP)) return deny;
+    if (!emp) return noEmp;
+    const g = await myGroup(p.gid, true);
+    if (!g) return { ok: false, msg: 'Guruh topilmadi (faqat sizning ingliz tili guruhlaringiz).' };
+    const lv = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const levelFrom = lv(p.levelFrom), levelTo = lv(p.levelTo);
+    if (!levelFrom || !levelTo) return { ok: false, msg: '🎚 Qaysi darajadan va qaysi darajaga — ikkalasini tanlang.' };
+    if (levelFrom.toLowerCase() === levelTo.toLowerCase()) return { ok: false, msg: '🎚 Darajalar bir xil bo‘lmasin.' };
+    const all = await grStudents(g.id, emp);
+    const want = new Set<string>((Array.isArray(p.sel) ? p.sel : []).map(String));
+    const sel = all.filter(x => want.has(x.id)).map(x => x.id);
+    if (!sel.length) return { ok: false, msg: '👥 Kamida bitta qatnashchini belgilang.' };
+    const w = all.find(x => x.id === String(p.winnerId || '') && sel.includes(x.id));
+    const winner = w ? { id: w.id, name: w.name } : null;
+    if (p.dry) {
+      const births = await grBirths(sel);
+      const chk = luCheck({ course: g.course, group_name: g.name, sub_course: g.level, level_from: levelFrom, winner_id: winner?.id, participants: sel.map(id => ({ id, age: ageInSchoolYear(births.get(id)) })) });
+      return { ok: true, chk: chk.ok ? '' : chk.reason, n: sel.length };
+    }
+    const S = miniScope(p.scope);
+    if (!S || S.kind !== 'mlu') return { ok: false, msg: 'Sessiya eskirgan — qaytadan boshlang.' };
+    const files = await upTake(tgId, S.sc);
+    if (!files.length) return { ok: false, msg: '📂 Avval o‘quvchilar natijasini yuklang (Excel, rasm yoki fayl).' };
+    const { data: dup } = await admin.from('crm_level_ups').select('id').eq('group_id', g.id).eq('level_from', levelFrom).eq('level_to', levelTo).in('status', ['sent', 'approved', 'photo']).gte('created_at', new Date(Date.now() - DAY).toISOString()).limit(1);
+    if (dup?.length) return { ok: false, msg: `ℹ️ Bu guruh uchun ${levelFrom} → ${levelTo} so‘rovi bugun allaqachon yuborilgan (#${dup[0].id}).` };
+    const R = await luCreate({ group: g, levelFrom, levelTo, files, all, sel, winner, scope: S.sc }, from, tgId);
+    if (R.error !== undefined || !R.x) return { ok: false, msg: `⚠️ Saqlanmadi: ${R.error || ''}` };
+    return { ok: true, id: R.x.id, refs: R.refs, chk: R.chk?.ok ? '' : R.chk?.reason || '' };
+  }
+  if (a === 'luPhotoSet') {
+    if (!can(B_LVUP)) return deny;
+    const S = miniScope(p.scope);
+    if (!S || S.kind !== 'mph') return { ok: false, msg: 'Sessiya eskirgan — qaytadan boshlang.' };
+    const id = Number(p.id) || 0;
+    const { data: x } = await admin.from('crm_level_ups').select('id,teacher_tg,status').eq('id', id).maybeSingle();
+    if (!x || Number(x.teacher_tg) !== tgId) return { ok: false, msg: 'So‘rov topilmadi.' };
+    if (x.status !== 'approved') return { ok: false, msg: x.status === 'sent' ? '⏳ Avval menejer tasdiqlashi kerak.' : `ℹ️ #${id} — ${LU_ST[x.status] || x.status}.` };
+    const ph = (await upTake(tgId, S.sc)).find(f => f.kind === 'photo');
+    if (!ph) return { ok: false, msg: '📸 Avval jamoaviy rasmni yuklang.' };
+    await luPhoto(tgId, id, ph.file_id, from);
+    await upClear(tgId, S.sc);
+    const { data: y } = await admin.from('crm_level_ups').select('*').eq('id', id).maybeSingle();
+    return { ok: true, row: y ? luRow(y) : null };
+  }
+  // 🎓 Menejer: ro'yxat va amallar
+  if (a === 'grList') {
+    if (!can(B_GRADS)) return deny;
+    const st = ['new', 'accepted', 'graduated', 'rejected', 'all'].includes(String(p.st)) ? String(p.st) : 'new';
+    const [rows, { data: lus }] = await Promise.all([grAll(), admin.from('crm_level_ups').select('*').order('created_at', { ascending: false }).limit(60)]);
+    const cnt: Record<string, number> = { all: rows.length, new: 0, accepted: 0, graduated: 0, rejected: 0 };
+    rows.forEach(x => { if (x.status in cnt) cnt[x.status]++; });
+    const L = rows.filter(x => st === 'all' || x.status === st);
+    return {
+      ok: true, st, counts: cnt, late: rows.filter(x => x.status === 'new' && Date.now() - Date.parse(x.created_at) > DAY).length, total: L.length,
+      list: L.slice(0, 200).map(grRow), lus: (lus || []).map(luRow), luWait: (lus || []).filter((x: any) => x.status === 'sent').length, formUrl: GR_FORM_URL
+    };
+  }
+  if (a === 'grAct') {
+    if (!can(B_GRADS)) return deny;
+    const act = String(p.act), reason = String(p.reason || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const st = act === 'a' ? 'accepted' : act === 'd' ? 'graduated' : act === 'r' ? 'rejected' : '';
+    if (!st) return { ok: false, msg: 'Amal noto‘g‘ri.' };
+    if (st === 'rejected' && reason.length < 3) return { ok: false, msg: 'Rad etish sababini yozing.' };
+    const R = await grSetStatus(tgId, Number(p.id) || 0, st as any, from, reason, undefined, true);
+    if (!R.ok) return { ok: false, msg: R.msg || 'Bajarilmadi.' };
+    const { data: x } = await admin.from('crm_grad_requests').select('*').eq('id', Number(p.id)).maybeSingle();
+    return { ok: true, row: x ? grRow(x) : null };
+  }
+  if (a === 'luAct') {
+    if (!can(B_GRADS)) return deny;
+    const act = String(p.act), reason = String(p.reason || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (act !== 'a' && act !== 'r') return { ok: false, msg: 'Amal noto‘g‘ri.' };
+    if (act === 'r' && reason.length < 3) return { ok: false, msg: 'Rad etish sababini yozing.' };
+    const { data: x } = await admin.from('crm_level_ups').select('*').eq('id', Number(p.id) || 0).maybeSingle();
+    if (!x) return { ok: false, msg: 'So‘rov topilmadi.' };
+    const R = await luDecide(tgId, x, act === 'a', from, reason, undefined, true);
+    if (!R.ok) return { ok: false, msg: R.msg || 'Bajarilmadi.' };
+    const { data: y } = await admin.from('crm_level_ups').select('*').eq('id', x.id).maybeSingle();
+    return { ok: true, row: y ? luRow(y) : null };
+  }
+  // 📥 Fayl/ro'yxatni bot chatiga yuborish yoki 📚 kitob buyurtmasini botda boshlash (ruxsatlar bot tugmalaridagi bilan bir xil)
+  if (a === 'botCb') {
+    const cb = String(p.cb || '');
+    if (!/^(gr:f|lu:f|lu:xl|lu:pv|lu:bk):\d{1,9}$/.test(cb)) return { ok: false, msg: 'Amal noto‘g‘ri.' };
+    if (!can(B_GRAD) && !can(B_LVUP) && !can(B_GRADS)) return deny;
+    const q = { from, message: undefined };
+    if (cb.startsWith('gr:')) await grCallback(tgId, cb, { step: null, data: {} }, q);
+    else await luCallback(tgId, cb, { step: null, data: {} }, q);
+    return { ok: true };
+  }
+  return null;
+}
 async function miniApi(a: string, p: any, tgId: number): Promise<any> {
   const r = role();
   if (a === 'home') return miniHome(tgId);
@@ -10523,6 +10749,8 @@ async function miniApi(a: string, p: any, tgId: number): Promise<any> {
   if (st) return st;
   const jd = await miniJadvalApi(a, p);
   if (jd) return jd;
+  const gr = await miniGradApi(a, p, tgId);
+  if (gr) return gr;
   if (a === 'tasks') return miniTasks(tgId);
   if (a === 'taskDone') {
     const rep = String(p.report || '').trim();
