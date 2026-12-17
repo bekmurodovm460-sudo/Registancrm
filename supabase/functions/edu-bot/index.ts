@@ -2525,7 +2525,7 @@ async function scheduleSend(chatId: number, refresh: boolean, all = false) {
   form.append('caption', caption);
   const kb = [[{ text: '🔄 Yangilash (Edutizim’dan hozir)', callback_data: 'sch:r' }]];
   if (own) kb.push([{ text: '🏫 Butun markaz jadvali', callback_data: 'sch:a' }], [{ text: '✍️ Daraja/unitni to‘ldirish', callback_data: 'dj:s' }, { text: '📄 Mening jadvalim', callback_data: 'dj:me' }]);
-  else if (['top', 'senior', 'service'].includes(role())) kb.push([{ text: '👩‍🏫 Ustozlar jadvali (daraja · unit) — PDF', callback_data: 'dj:m' }]);
+  else if (['top', 'senior', 'service'].includes(role())) kb.push([{ text: '👩‍🏫 Globus — ustozlar jadvali (PDF)', callback_data: 'dj:m' }]);
   form.append('reply_markup', JSON.stringify({ inline_keyboard: kb }));
   const res = await tg(await token(), 'sendDocument', form);
   if (!res?.ok) await send(chatId, `⚠️ Fayl yuborilmadi: ${esc(res?.description || '')}`, { reply_markup: menu() });
@@ -7944,19 +7944,20 @@ async function grStep(chatId: number, s: any, m: any, text: string): Promise<boo
 
 // =========================================================
 // ✍️ Dars jadvalini to'ldirish — ustoz: guruh → 🎚 daraja → 🚦 bosqich → 📖 unit → 📝 mavzu nomi
-// Menejer: filial bo'yicha "o'quv jarayoni" PDF (teacherBoardPdf), to'ldirmaganlarga eslatma.
+// Menejer: "o'quv jarayoni" PDF (teacherBoardPdf), to'ldirmaganlarga eslatma.
+// Faqat Globus filiali: ikkala filialda ishlaydigan ustoz ham faqat Globus guruhlarini ko'radi; Imperial yo'q.
 // Vaqt, kun, xona, o'quvchi soni — Edutizim (crm_edu_groups); faqat o'qiladi.
 // =========================================================
 const DJ_MGR: Role[] = ['top', 'senior', 'service'];
+const DJ_BRANCH_ID = '668bda61c41ca0f9aa5e4b72'; // Qarshi Globus filiali (Edutizim)
+const DJ_BRANCH_NAME = 'Globus filiali';
 const DJ_OTHER_LV = ['Kids', 'Boshlang‘ich', 'O‘rta guruh', 'Katta guruh', 'Milliy sertifikat', 'A1', 'A2', 'B1', 'B2'];
-const djBrName = (n: string) => `${brShort(String(n || '')).replace(/^Qarshi\s+/i, '') || 'Markaz'} filiali`;
 const djDay = (l: Lesson) => { const k = daysLabel(l.days); return k === 'Du·Ch·Ju' ? 'Toq' : k === 'Se·Pa·Sh' ? 'Juft' : k; };
 const djOrd = (a: Lesson, b: Lesson) => { const o = (l: Lesson) => ({ Toq: 0, Juft: 1 } as Record<string, number>)[djDay(l)] ?? 2; return o(a) - o(b) || a.start.localeCompare(b.start); };
 const djSummary = (l: Lesson | null, p: Progress) => [p.level || l?.sub || '', unitLabel(p.unit), p.stage ? STAGE_UZ[p.stage] || '' : '', p.topic ? `«${p.topic}»` : ''].filter(Boolean).join(' · ');
-async function djLoad(f: { empId?: string; branchId?: string }) {
-  let q = admin.from('crm_edu_groups').select('id,name,data,synced_at');
+async function djLoad(f: { empId?: string } = {}) {
+  let q = admin.from('crm_edu_groups').select('id,name,data,synced_at').eq('data->_branch->>id', DJ_BRANCH_ID);
   if (f.empId) q = q.eq('data->>teacherId', f.empId);
-  if (f.branchId) q = q.eq('data->_branch->>id', f.branchId);
   const { data: rows } = await q;
   const lessons = toLessons(rows || []).sort(djOrd);
   const synced = Math.max(0, ...(rows || []).map((x: any) => new Date(x.synced_at).getTime() || 0));
@@ -7974,7 +7975,7 @@ async function djStart(chatId: number) {
   if (!emp) return void send(chatId, '⚠️ Profilingiz Edutizimdagi ustozga bog‘lanmagan — top menejerga ayting.', { reply_markup: menu() });
   await typing(chatId);
   const { lessons, prog } = await djLoad({ empId: String(emp) });
-  if (!lessons.length) return void send(chatId, '✍️ Edutizim’da aktiv guruhingiz topilmadi. Guruh yaqinda ochilgan bo‘lsa, ma’lumot har soatda yangilanadi.', { reply_markup: menu() });
+  if (!lessons.length) return void send(chatId, `✍️ Dars jadvali faqat <b>${DJ_BRANCH_NAME}</b> guruhlari uchun — sizda ${DJ_BRANCH_NAME}da aktiv guruh yo‘q.\nGuruh yaqinda ochilgan bo‘lsa, Edutizim ma’lumoti har soatda yangilanadi.`, { reply_markup: menu() });
   const done = lessons.filter(l => isFilled(prog.get(l.id))).length;
   const lines = lessons.map(l => { const p = prog.get(l.id); return `${isFilled(p) ? '✅' : '⚪'} <b>${esc(l.name)}</b> · ${djDay(l)} ${l.start}\n   ${isFilled(p) ? esc(djSummary(l, p!)) + (p!.updated_at ? ` <i>(${tsUz(p!.updated_at).slice(0, 5)})</i>` : '') : '<i>to‘ldirilmagan</i>'}`; });
   await sendLong(chatId, `✍️ <b>Dars jadvalini to‘ldirish</b> · ${done}/${lessons.length}\n\nHar guruh uchun: 🎚 daraja → 🚦 bosqich (boshi / o‘rtasi / oxiri) → 📖 qaysi unitgacha keldingiz → 📝 mavzu nomi.\nVaqt va xona Edutizim’dan o‘zi olinadi.\n\n${lines.join('\n')}`, {
@@ -7985,6 +7986,7 @@ async function djGroup(chatId: number, gid: string, mode?: string) {
   const { data: row } = await admin.from('crm_edu_groups').select('id,name,data').eq('id', gid).maybeSingle();
   const l = row ? toLessons([row])[0] : null;
   if (!l) return void send(chatId, 'Guruh topilmadi (Edutizim’da yopilgan bo‘lishi mumkin).');
+  if (l.branchId !== DJ_BRANCH_ID) return void send(chatId, `ℹ️ Dars jadvali faqat ${DJ_BRANCH_NAME} guruhlari uchun.`);
   if (l.teacherId !== String(me()?.employee_id || '') && role() !== 'top') return void send(chatId, '⛔ Bu guruh sizniki emas.');
   const { data: p } = await admin.from('crm_lesson_progress').select('*').eq('group_id', gid).maybeSingle();
   const d = { gid, name: l.name, course: l.course, sub: l.sub, branchId: l.branchId, teacherId: l.teacherId, level: p?.level || '', stage: p?.stage || '', unit: p?.unit || '', topic: p?.topic || '' };
@@ -8055,41 +8057,27 @@ async function djMyPdf(chatId: number) {
   const { lessons, prog, stamp } = await djLoad({ empId: String(emp) });
   const name = String(u.full_name || 'Ustoz').split('|')[0].trim();
   let pdf;
-  try { pdf = await teacherBoardPdf(lessons, prog, { stamp, branch: djBrName(lessons[0]?.branchName || ''), title: `${name} — o‘quv jarayoni` }); }
+  try { pdf = await teacherBoardPdf(lessons, prog, { stamp, branch: DJ_BRANCH_NAME, title: `${name} — o‘quv jarayoni` }); }
   catch (e) { return void send(chatId, `⚠️ PDF tayyorlanmadi: ${esc((e as Error).message)}`); }
   await djSendPdf(chatId, pdf.bytes, `Jadval_${safeName(name)}_${ymdNow()}.pdf`, `📄 <b>${esc(name)} — o‘quv jarayoni</b>\nTo‘ldirilgan: ${pdf.filled}/${pdf.groups}`, [[ib('✍️ To‘ldirish', 'dj:s')]]);
 }
-async function djBranchPick(chatId: number) {
-  const { data: rows } = await admin.from('crm_edu_groups').select('id,name,data');
-  const lessons = toLessons(rows || []);
-  const brs = new Map<string, { name: string; n: number; ids: string[] }>();
-  lessons.forEach(l => { const k = l.branchId || '-'; const v = brs.get(k) || { name: l.branchName, n: 0, ids: [] }; v.n++; v.ids.push(l.id); brs.set(k, v); });
-  if (!brs.size) return void send(chatId, 'Aktiv guruh topilmadi.');
-  if (brs.size === 1) return djBranchPdf(chatId, [...brs.keys()][0]);
-  const { data: pr } = await admin.from('crm_lesson_progress').select('group_id,stage,unit,topic');
-  const ok = new Set((pr || []).filter((x: any) => isFilled(x)).map((x: any) => String(x.group_id)));
-  const list = [...brs.entries()].sort((a, b) => b[1].n - a[1].n);
-  await send(chatId, `👩‍🏫 <b>O‘quv jarayoni jadvali</b> — qaysi filial?\n\n${list.map(([, v]) => `🏫 ${esc(djBrName(v.name))} — to‘ldirilgan ${Math.round(v.ids.filter(i => ok.has(i)).length / v.n * 100)}%`).join('\n')}`, {
-    reply_markup: { inline_keyboard: list.map(([k, v]) => [ib(`📄 ${djBrName(v.name)} — PDF`, `dj:p:${k}`)]) }
-  });
-}
-async function djBranchPdf(chatId: number, brId: string) {
+async function djBranchPdf(chatId: number) {
   await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'upload_document' }).catch(() => {});
-  const { lessons, prog, stamp } = await djLoad({ branchId: brId === '-' ? undefined : brId });
-  if (!lessons.length) return void send(chatId, 'Bu filialda aktiv guruh topilmadi.');
-  const br = djBrName(lessons[0].branchName);
+  const { lessons, prog, stamp } = await djLoad();
+  if (!lessons.length) return void send(chatId, `${DJ_BRANCH_NAME}da aktiv guruh topilmadi.`);
+  const br = DJ_BRANCH_NAME;
   let pdf;
   try { pdf = await teacherBoardPdf(lessons, prog, { stamp, branch: br }); }
   catch (e) { return void send(chatId, `⚠️ PDF tayyorlanmadi: ${esc((e as Error).message)}`); }
   const miss = pdf.missing.sort((a, b) => b.n - a.n);
   const pct = pdf.groups ? Math.round(pdf.filled / pdf.groups * 100) : 0;
   const cap = `👩‍🏫 <b>${esc(br)} — o‘quv jarayoni</b>\n${pdf.teachers} ustoz · to‘ldirilgan <b>${pct}%</b>${miss.length ? `\n⚠️ To‘ldirmagan: ${miss.slice(0, 12).map(x => esc(x.teacher)).join(', ')}${miss.length > 12 ? '…' : ''}` : '\n✅ Hammasi to‘ldirilgan'}`;
-  const kb: any[][] = [[ib('🔄 Yangilash', `dj:p:${brId}`)]];
-  if (miss.length) kb.push([ib(`🔔 To‘ldirmaganlarga eslatma (${miss.length} ustoz)`, `dj:n:${brId}`)]);
+  const kb: any[][] = [[ib('🔄 Yangilash', 'dj:p')]];
+  if (miss.length) kb.push([ib(`🔔 To‘ldirmaganlarga eslatma (${miss.length} ustoz)`, 'dj:n')]);
   await djSendPdf(chatId, pdf.bytes, `Oquv_jarayoni_${safeName(br)}_${ymdNow()}.pdf`, cap, kb);
 }
-async function djRemind(chatId: number, brId: string, from: any) {
-  const { lessons, prog } = await djLoad({ branchId: brId === '-' ? undefined : brId });
+async function djRemind(chatId: number, from: any) {
+  const { lessons, prog } = await djLoad();
   const miss = new Map<string, number>();
   lessons.forEach(l => { if (!isFilled(prog.get(l.id)) && l.teacherId) miss.set(l.teacherId, (miss.get(l.teacherId) || 0) + 1); });
   if (!miss.size) return void send(chatId, '✅ Hammasi to‘ldirilgan.');
@@ -8098,7 +8086,7 @@ async function djRemind(chatId: number, brId: string, from: any) {
   for (const u of us || []) {
     const n = miss.get(String(u.employee_id));
     if (!n) continue;
-    const r = await send(u.tg_id, `✍️ <b>Dars jadvalini to‘ldiring</b>\n${n} ta guruhingizda daraja, unit va mavzu kiritilmagan.\n— ${esc(whoOf(from))}`, { reply_markup: { inline_keyboard: [[ib('✍️ To‘ldirish', 'dj:s')]] } }).catch(() => null);
+    const r = await send(u.tg_id, `✍️ <b>Dars jadvalini to‘ldiring</b> (${DJ_BRANCH_NAME})\n${n} ta guruhingizda daraja, unit va mavzu kiritilmagan.\n— ${esc(whoOf(from))}`, { reply_markup: { inline_keyboard: [[ib('✍️ To‘ldirish', 'dj:s')]] } }).catch(() => null);
     if (r?.ok) reached.add(String(u.employee_id));
   }
   const notIn = [...new Set(lessons.filter(l => miss.has(l.teacherId) && !reached.has(l.teacherId)).map(l => l.teacher))];
@@ -8130,9 +8118,8 @@ async function djCallback(chatId: number, data: string, s: any, q: any) {
   if (p[1] === 'un') { if (s.step !== 'dj_un') return djStart(chatId); return djAskTopic(chatId, { ...s.data, unit: p[2] === '-' ? '' : p[2] }); }
   if (p[1] === 'tp') { if (s.step !== 'dj_tp') return djStart(chatId); return djSave(chatId, { ...s.data, topic: p[2] === '-' ? '' : s.data.topic }, from); }
   if (!DJ_MGR.includes(r)) return void send(chatId, '⛔ Faqat menejerlar.');
-  if (data === 'dj:m') return djBranchPick(chatId);
-  if (p[1] === 'p') return djBranchPdf(chatId, p[2]);
-  if (p[1] === 'n') return djRemind(chatId, p[2], from);
+  if (data === 'dj:m' || p[1] === 'p') return djBranchPdf(chatId);
+  if (p[1] === 'n') return djRemind(chatId, from);
 }
 
 // ================= 📝 Google Forma'larni botda to'ldirish =================
@@ -8793,7 +8780,7 @@ async function onMessage(m: any) {
   if (r === 'teacher' && (text === B_GRAD || cmd === '/bitiruvchi')) { await setSession(chatId, null); return grStart(chatId); }
   if (r === 'teacher' && (text === B_LVUP || cmd === '/daraja')) { await setSession(chatId, null); return luStart(chatId); }
   if (r === 'teacher' && (text === B_DJ || cmd === '/djadval')) { await setSession(chatId, null); return djStart(chatId); }
-  if (isStaff && cmd === '/djadval') { await setSession(chatId, null); return djBranchPick(chatId); }
+  if (isStaff && cmd === '/djadval') { await setSession(chatId, null); return djBranchPdf(chatId); }
   if (isStaff && (text === B_GRADS || cmd === '/bitiruvchilar')) { await setSession(chatId, null); return grReport(chatId); }
   if (isFin && (text === B_VOUCH || cmd === '/vaucher')) { await setSession(chatId, null); return bonusVouchersView(chatId); }
 
