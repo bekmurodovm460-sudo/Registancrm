@@ -328,6 +328,10 @@ async function findAnswer(chatId: number, q: string) {
   if (q.trim().length < 3) return void send(chatId, 'Kamida 3 harf yoki telefon raqamini yozing.');
   const list = await eduFind(q);
   if (!list.length) return void send(chatId, '😕 Topilmadi. Boshqacha yozib ko‘ring (ma’lumot har soatda yangilanadi, “🔄 Sinxron” bilan darhol yangilash mumkin).');
+  return findShow(chatId, list);
+}
+// Topilgan o'quvchilar + amal tugmalari (Mini App'dagi “🤖 Botda amallar” ham shu xabarni ochadi)
+async function findShow(chatId: number, list: any[]) {
   await setSession(chatId, 'find', { found: list });
   const cm = (await edu('commentsFor', { studentIds: list.map(x => x.id), limit: 2 })).comments || {};
   const body = list.map((x, i) => line(x, i) + ((cm[x.id] || []).length ? '\n   ' + cm[x.id].map((c: any) => noteLine(c, 90)).join('\n   ') : '\n   💬 izoh yo‘q')).join('\n\n');
@@ -337,10 +341,13 @@ async function findAnswer(chatId: number, q: string) {
   await send(chatId, `🔍 Topildi (${list.length}):\n\n${body}\n\nYana qidirish uchun ism yoki raqam yozing.`.slice(0, 4000), { reply_markup: { inline_keyboard: rows } });
 }
 
+async function debtorsData(scope: 'active' | 'all', b: string | null) {
+  return (await allBalances(b)).filter(s => s.balance < 0 && (scope === 'all' || s.active)).sort((a, b) => a.balance - b.balance);
+}
 async function debtors(chatId: number, scope: 'active' | 'all' = 'active', branch?: string | null) {
   await typing(chatId);
   const b = branch !== undefined ? branch : await viewBranch();
-  const list = (await allBalances(b)).filter(s => s.balance < 0 && (scope === 'all' || s.active)).sort((a, b) => a.balance - b.balance);
+  const list = await debtorsData(scope, b);
   if (!list.length) return void send(chatId, `✅ Qarzdorlar yo‘q${await brTitle(b)}.`, { reply_markup: { inline_keyboard: await brRow('dbt', b) } });
   const top = list.slice(0, 20);
   await setSession(chatId, 'find', { found: top });
@@ -404,12 +411,16 @@ async function teacherPercents(ids: string[]) {
 }
 const share = (amount: number, pct: number | null) => pct ? Math.round(amount * pct / 100) : 0;
 
+async function debtTeachersData() {
+  const { list, loose, unique } = await debtByTeacher();
+  const total = list.reduce((a, t) => a + t.total, 0) + loose.reduce((a, x) => a + x.balance, 0);
+  const pcts = list.length ? await teacherPercents(list.map(t => t.id)) : {};
+  return { list, loose, unique, total, pcts };
+}
 async function debtTeachers(chatId: number) {
   await typing(chatId);
-  const { list, loose, unique } = await debtByTeacher();
+  const { list, loose, unique, total, pcts } = await debtTeachersData();
   if (!list.length && !loose.length) return void send(chatId, '✅ Aktiv qarzdorlar yo‘q.', { reply_markup: menu() });
-  const total = list.reduce((a, t) => a + t.total, 0) + loose.reduce((a, x) => a + x.balance, 0);
-  const pcts = await teacherPercents(list.map(t => t.id));
   const lines = list.map((t, i) => { const p = pcts[t.id]?.pct ?? null; return `<b>${i + 1}.</b> ${esc(t.name)} — <b>${t.list.length}</b> ta · ${sum(-t.total)}${p ? `\n    👩‍🏫 ustoz ${p}% → <b>${sum(share(-t.total, p))}</b>` : '\n    👩‍🏫 foiz Edutizimda ko‘rsatilmagan'}`; });
   if (loose.length) lines.push(`• <i>Faol guruhda emas</i> — <b>${loose.length}</b> ta · ${sum(-loose.reduce((a, x) => a + x.balance, 0))}`);
   const rows: any[] = list.slice(0, 40).map(t => [ib(`👩‍🏫 ${t.name.slice(0, 24)} · ${t.list.length} ta`, `dbt:t:${t.id}`)]);
@@ -417,12 +428,11 @@ async function debtTeachers(chatId: number) {
   rows.push([ib('⬅️ Qarzdorlar', 'dbt:active')]);
   await sendLong(chatId, `👩‍🏫 <b>Qarzdorlar ustozlar bo‘yicha</b>\n${unique} ta aktiv qarzdor · jami <b>${sum(-total)}</b>\n<i>Ikki ustozda o‘qiydigan o‘quvchi ikkalasida ham ko‘rinadi. Ustoz foizi — Edutizimdagi ustoz profilidan; “→” qarz to‘lansa ustozga tegadigan summa.</i>\n\n${lines.join('\n')}`, { reply_markup: { inline_keyboard: rows } });
 }
-async function debtTeacher(chatId: number, tid: string, own = false) {
-  await typing(chatId);
+// Bitta ustozning qarzdorlari + Edutizim "To'lanishi kerak" + ustoz foizi (bot va Mini App uchun)
+async function debtTeacherData(tid: string) {
   const { list, loose } = await debtByTeacher();
   const t = tid === 'loose' ? { name: 'Faol guruhda emas', list: loose } : list.find(x => x.id === tid);
-  if (!t && own) return void send(chatId, '✅ Guruhlaringizda qarzdor o‘quvchi yo‘q.', { reply_markup: menu() });
-  if (!t) return debtTeachers(chatId);
+  if (!t) return null;
   const L = [...t.list].sort((a, b) => a.balance - b.balance);
   const total = L.reduce((a, x) => a + x.balance, 0);
   // Edutizim kartasidagi "To'lanish kerak" (bitta kirishda)
@@ -430,7 +440,14 @@ async function debtTeacher(chatId: number, tid: string, own = false) {
   const must: Record<string, any> = mp?.ok ? mp.must || {} : {};
   const mustTotal = L.reduce((a, x) => a + (Number(must[x.id]?.mustPay) || 0), 0);
   const pc = tid === 'loose' ? null : ((await teacherPercents([tid]))[tid] || null);
-  const p = pc?.pct ?? null;
+  return { t, L, total, mp, must, mustTotal, pc, p: pc?.pct ?? null };
+}
+async function debtTeacher(chatId: number, tid: string, own = false) {
+  await typing(chatId);
+  const D = await debtTeacherData(tid);
+  if (!D && own) return void send(chatId, '✅ Guruhlaringizda qarzdor o‘quvchi yo‘q.', { reply_markup: menu() });
+  if (!D) return debtTeachers(chatId);
+  const { t, L, total, mp, must, mustTotal, pc, p } = D;
   // To'lov tugmalari uchun (top menejer) — mavjud “find” oqimi
   await setSession(chatId, 'find', { found: L.slice(0, 20) });
   const body = L.map((x, i) => `<b>${i + 1}. ${esc(x.name)}</b> — qarz <b>${sum(-x.balance)}</b>${must[x.id] ? `\n   💳 To‘lanishi kerak: <b>${sum(must[x.id].mustPay)}</b>${p ? ` · ustozga ${sum(share(must[x.id].mustPay, p))}` : ''}` : ''}${x.group ? `\n   👥 ${esc(String(x.group).slice(0, 40))}` : ''}${x.phone ? `\n   📱 <code>${esc(x.phone)}</code>` : ''}`).join('\n');
@@ -6511,17 +6528,25 @@ async function accountSave(chatId: number, s: Session, password: string, msgId?:
   await send(chatId, `✅ Edutizim akkauntingiz ulandi (${esc(s.data.phone)}). Endi izohlar sizning nomingizdan tushadi.\n🔒 Parol xabaringiz chatdan o‘chirildi.`, { reply_markup: menu() });
 }
 
+// ⚠️ Ketma-ket kelmayotganlar + oxirgi izoh (bot va Mini App uchun)
+async function riskData(b: string | null) {
+  const r = await eduByBranch('absenceRisk', { days: 21 }, b);
+  if (!r.ok) return { ok: false as const, error: String(r.error || 'xato'), rows: [] as any[], cm: {} as Record<string, any[]> };
+  const rows = (r.rows || []) as any[];
+  const cm = rows.length ? (await edu('commentsFor', { studentIds: rows.map((x: any) => x.studentId), limit: 1 })).comments || {} : {};
+  return { ok: true as const, error: '', rows, cm: cm as Record<string, any[]> };
+}
 async function riskView(chatId: number, branch?: string | null) {
   await typing(chatId);
   const b = branch !== undefined ? branch : await viewBranch();
-  const r = await eduByBranch('absenceRisk', { days: 21 }, b);
+  const r = await riskData(b);
   const br0 = await brRow('risk', b);
   if (!r.ok) return void send(chatId, `⚠️ Edutizim${await brTitle(b)}: ${esc(r.error)}`, { reply_markup: { inline_keyboard: br0 } });
-  const rows = r.rows || [];
+  const rows = r.rows;
   if (!rows.length) return void send(chatId, `✅ Ketma-ket 2+ dars qoldirgan aktiv o‘quvchi yo‘q${await brTitle(b)}.`, { reply_markup: { inline_keyboard: br0 } });
   const red = rows.filter((x: any) => x.streak >= 3).length;
   await setSession(chatId, 'risk', { list: rows.map((x: any) => ({ id: x.studentId, name: x.name, phone: x.phone })) });
-  const cm = (await edu('commentsFor', { studentIds: rows.map((x: any) => x.studentId), limit: 1 })).comments || {};
+  const cm = r.cm;
   const list = rows.map((x: any, i: number) => `<b>${i + 1}. ${x.streak >= 3 ? '🔴' : '🟠'} ${esc(x.name)}</b>${x._br ? ` · 🏫 ${esc(x._br)}` : ''} — <b>${x.streak} dars</b> ketma-ket${x.unreasonable ? ` (sababsiz ${x.unreasonable})` : ''}\n   ${esc(x.group)} · ${esc(firstName(x.teacher))} · ${esc(x.phone)}\n   📆 ${x.dates.map((d: string) => dmy(new Date(d).getTime())).join(', ')} · mas’ul: ${esc(firstName(x.manager) || '—')}` +
     ((cm[x.studentId] || [])[0] ? `\n   ${noteLine(cm[x.studentId][0], 80)}` : '\n   ⚠️ izoh yo‘q')).join('\n');
   const btns = rows.slice(0, 24).map((x: any, i: number) => ib(`✍️ ${i + 1}. ${x.name.slice(0, 22)}`, `rc:${i}`));
@@ -9491,7 +9516,7 @@ async function onCallback(q: any) {
 // =========================================================
 const MINI_ROLES = ['top', 'senior', 'service', 'teacher', 'media', 'finance'];
 // Ilova ichida ishlaydiganlar (qolganlari botga havola)
-const MINI_NATIVE = new Set(['dmy', 'myvazifa', 'davomat', 'kassa']);
+const MINI_NATIVE = new Set(['dmy', 'myvazifa', 'davomat', 'kassa', 'qidir', 'qarz', 'xavf', 'myqarz']);
 // "⭐ Asosiy" guruhi — shaxsiy ish bo'limlari; qolganlari botdagi katta bo'limlar (SECTIONS) bo'yicha
 const MINI_MAIN = ['dmy', 'myvazifa', 'natijam', 'myqarz', 'bitir', 'lvup', 'djadval', 'p25', 'chal'];
 const MINI_KASSA_ROLES = ['top', 'senior', 'finance'];
@@ -9553,9 +9578,112 @@ async function miniTTask(tgId: number, id: number) {
   if (!t || Number(t.teacher_tg) !== tgId) return null;
   return t;
 }
+// ---- 🔍 O'quvchi / 🔴 Qarzdorlar / ⚠️ Xavf ostida (ma'lumot — botdagi funksiyalardan) ----
+const miniNote = (c: any) => { const n = noteOf(c); return { who: String(n.who || ''), via: n.via, at: n.at ? `${dmy(new Date(n.at).getTime())} ${hm(n.at)}` : '', text: String(n.text || '').slice(0, 500) }; };
+const miniStu = (x: any, notes: any[] = []) => ({
+  id: String(x.id), name: String(x.name || ''), phone: String(x.phone || ''), balance: Number(x.balance) || 0, groups: String(x.groups || '').slice(0, 200), status: String(x.status || ''), active: !!x.active,
+  month: x.month ? { until: x.month.until, lessons: x.month.lessons, total: x.month.total, due: x.month.due, unknown: !!x.month.unknown } : null, notes: (notes || []).map(miniNote)
+});
+// Filial tanlash: qarzdorlarda — top/katta menejer, xavfda — servis ham (botdagi vb: qoidasi)
+const MINI_BR: Record<string, string[]> = { debt: ['top', 'senior'], risk: ['top', 'senior', 'service'] };
+async function miniBranch(view: 'debt' | 'risk', p: any) {
+  const can = MINI_BR[view].includes(role());
+  if (can && p.branch !== undefined) await setViewBranch(!p.branch || p.branch === 'all' ? null : String(p.branch));
+  const b = await viewBranch();
+  const brs = can ? await finBranches() : [];
+  return { b, branch: b, branches: brs.length >= 2 ? brs.map(x => ({ id: x.id, name: brShort(x.name).replace(/^Qarshi\s+/i, '') })) : [] };
+}
+async function miniStudentRow(id: string) {
+  const { data } = await admin.from('crm_edu_students').select('id,full_name,phone,groups,data').eq('id', id).maybeSingle();
+  if (!data) return null;
+  const [st] = await withMonthDue([toStudent(data)]);
+  return { st, branch: brShort(String((data as any).data?._branch?.name || '')) };
+}
+async function miniStudentApi(a: string, p: any, tgId: number): Promise<any> {
+  const r = role();
+  const can = (label: string) => !!ACCESS[label]?.includes(r);
+  const deny = { ok: false, msg: '⛔ Bu bo‘lim sizning rolingiz uchun yopiq.' };
+  if (a === 'find') {
+    if (!can(B_FIND)) return deny;
+    const q = String(p.q || '').trim();
+    if (q.length < 3) return { ok: true, list: [] };
+    const list = await eduFind(q);
+    const cm = list.length ? (await edu('commentsFor', { studentIds: list.map(x => x.id), limit: 2 })).comments || {} : {};
+    return { ok: true, list: list.map(x => miniStu(x, cm[x.id])) };
+  }
+  if (a === 'student') {
+    if (!can(B_FIND) && !can(B_RISK)) return deny;
+    const row = await miniStudentRow(String(p.id || ''));
+    if (!row) return { ok: false, msg: 'O‘quvchi topilmadi.' };
+    const cm = (await edu('commentsFor', { studentIds: [row.st.id], limit: 10 })).comments || {};
+    return { ok: true, student: { ...miniStu(row.st, cm[row.st.id]), branch: row.branch }, canBot: can(B_FIND), canPay: r === 'top' };
+  }
+  if (a === 'note') {
+    if (!can(B_FIND) && !can(B_RISK)) return deny;
+    const text = String(p.text || '').trim();
+    if (text.length < 3) return { ok: false, msg: 'Izohni to‘liqroq yozing.' };
+    const row = await miniStudentRow(String(p.id || ''));
+    if (!row) return { ok: false, msg: 'O‘quvchi topilmadi.' };
+    const res = await edu('comment', { studentId: row.st.id, text: text.slice(0, 950), prefix: `[Bot · ${me()?.full_name || als.getStore()?.from?.first_name || 'Xodim'}] `, asTg: tgId });
+    if (!res.ok) return { ok: false, msg: `⚠️ Yozilmadi: ${String(res.error || 'Edutizim javob bermadi')}` };
+    mgrSnapReset();
+    return { ok: true, personal: !!res.personal };
+  }
+  // 🤖 To'lov / va'da / SMS — botdagi o'quvchi xabari (tugmalari bilan) chatda ochiladi
+  if (a === 'botStudent') {
+    if (!can(B_FIND)) return deny;
+    const row = await miniStudentRow(String(p.id || ''));
+    if (!row) return { ok: false, msg: 'O‘quvchi topilmadi.' };
+    const job = findShow(tgId, [row.st]).catch(e => console.error('mini botStudent', e));
+    if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(job); else await job;
+    return { ok: true };
+  }
+  if (a === 'debtors') {
+    if (!can(B_DEBT)) return deny;
+    const scope = p.scope === 'all' ? 'all' : 'active';
+    const B = await miniBranch('debt', p);
+    const list = await debtorsData(scope, B.b);
+    return { ok: true, scope, branch: B.branch, branches: B.branches, count: list.length, total: list.reduce((x, y) => x + y.balance, 0), list: list.slice(0, 400).map(x => ({ id: String(x.id), name: String(x.name || ''), phone: String(x.phone || ''), balance: x.balance, active: !!x.active, groups: String(x.groups || '').slice(0, 80) })) };
+  }
+  if (a === 'debtTeachers') {
+    if (!can(B_DEBT)) return deny;
+    const D = await debtTeachersData();
+    return {
+      ok: true, unique: D.unique, total: D.total,
+      list: D.list.map(t => { const pc = D.pcts[t.id]?.pct ?? null; return { id: t.id, name: t.name, n: t.list.length, total: t.total, pct: pc, share: share(-t.total, pc) }; }),
+      loose: { n: D.loose.length, total: D.loose.reduce((x, y) => x + y.balance, 0) }
+    };
+  }
+  if (a === 'debtTeacher') {
+    const own = r === 'teacher';
+    if (!own && !can(B_DEBT)) return deny;
+    const tid = own ? String(me()?.employee_id || '') : String(p.tid || '');
+    if (!tid) return { ok: false, msg: '⚠️ Profilingiz Edutizimdagi ustozga bog‘lanmagan — top menejerga ayting.' };
+    const D = await debtTeacherData(tid);
+    if (!D) return { ok: true, empty: true, own };
+    return {
+      ok: true, own, name: D.t.name, n: D.L.length, total: D.total, mustOk: !!D.mp?.ok, mustTotal: D.mustTotal, pct: D.p, pctLabel: D.pc?.label || '',
+      share: share(-D.total, D.p), mustShare: share(D.mustTotal, D.p),
+      list: D.L.map((x: any) => ({ id: String(x.id), name: String(x.name || ''), balance: x.balance, must: D.must[x.id] ? Number(D.must[x.id].mustPay) || 0 : null, group: String(x.group || '').slice(0, 60), phone: String(x.phone || '') }))
+    };
+  }
+  if (a === 'risk') {
+    if (!can(B_RISK)) return deny;
+    const B = await miniBranch('risk', p);
+    const R = await riskData(B.b);
+    if (!R.ok) return { ok: false, msg: `⚠️ Edutizim: ${R.error}` };
+    return {
+      ok: true, branch: B.branch, branches: B.branches, red: R.rows.filter((x: any) => x.streak >= 3).length,
+      rows: R.rows.map((x: any) => ({ id: String(x.studentId), name: String(x.name || ''), streak: Number(x.streak) || 0, unreasonable: Number(x.unreasonable) || 0, group: String(x.group || ''), teacher: firstName(x.teacher), phone: String(x.phone || ''), dates: (x.dates || []).map((d: string) => dmy(new Date(d).getTime())), manager: firstName(x.manager) || '', br: String(x._br || ''), note: (R.cm[x.studentId] || [])[0] ? miniNote(R.cm[x.studentId][0]) : null }))
+    };
+  }
+  return null;
+}
 async function miniApi(a: string, p: any, tgId: number): Promise<any> {
   const r = role();
   if (a === 'home') return miniHome(tgId);
+  const stu = await miniStudentApi(a, p, tgId);
+  if (stu) return stu;
   if (a === 'tasks') return miniTasks(tgId);
   if (a === 'taskDone') {
     const rep = String(p.report || '').trim();
