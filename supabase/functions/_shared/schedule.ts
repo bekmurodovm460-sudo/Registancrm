@@ -19,7 +19,7 @@ export async function fonts() {
   return fontCache;
 }
 
-export type Lesson = { id: string; name: string; room: string; start: string; end: string; days: number[]; course: string; sub: string; teacher: string; teacherId: string; students: number; branchId: string; branchName: string };
+export type Lesson = { id: string; name: string; room: string; start: string; end: string; days: number[]; course: string; sub: string; teacher: string; teacherId: string; students: number; branchId: string; branchName: string; manual?: boolean };
 
 // Edutizim kunlari: 1 = Yakshanba … 7 = Shanba → [2,4,6] = Du·Ch·Ju (toq), [3,5,7] = Se·Pa·Sh (juft)
 const DAY_UZ: Record<number, string> = { 1: 'Ya', 2: 'Du', 3: 'Se', 4: 'Ch', 5: 'Pa', 6: 'Ju', 7: 'Sh' };
@@ -178,7 +178,7 @@ const STAGE_N: Record<string, number> = { new: 0, start: 1, mid: 2, end: 3 };
 export const unitLabel = (u?: string | null) => { const s = String(u || '').trim(); return !s ? '' : /^\d+$/.test(s) ? `Unit ${s}` : s; };
 export const isFilled = (p?: Progress | null) => !!(p && (p.stage || p.unit || p.topic));
 const DAYC = { toq: rgb(0.03, 0.52, 0.58), juft: rgb(0.44, 0.29, 0.74), other: rgb(0.42, 0.45, 0.5) };
-const dayKind = (days: number[]): [string, any] => { const lb = daysLabel(days); return lb === 'Du·Ch·Ju' ? ['Toq', DAYC.toq] : lb === 'Se·Pa·Sh' ? ['Juft', DAYC.juft] : [lb || '—', DAYC.other]; };
+const dayKind = (days: number[]): [string, any] => { const lb = daysLabel(days); if ([2, 3, 4, 5, 6, 7].every(d => days.includes(d))) return ['Har kuni', DAYC.other]; return lb === 'Du·Ch·Ju' ? ['Toq', DAYC.toq] : lb === 'Se·Pa·Sh' ? ['Juft', DAYC.juft] : [lb || '—', DAYC.other]; };
 function rrect(w: number, h: number, r: number) {
   return `M ${r},0 H ${w - r} Q ${w},0 ${w},${r} V ${h - r} Q ${w},${h} ${w - r},${h} H ${r} Q 0,${h} 0,${h - r} V ${r} Q 0,0 ${r},0 Z`;
 }
@@ -202,7 +202,7 @@ export async function teacherBoardPdf(lessons: Lesson[], prog: Map<string, Progr
   const stN: Record<string, number> = { new: 0, start: 0, mid: 0, end: 0, none: 0 };
   list.forEach(l => { const st = prog.get(l.id)?.stage; stN[st && STAGE_C[st] ? st : 'none']++; });
   const PW = 841.89, PH = 595.28, M = 22, W = PW - 2 * M;
-  const widths = { time: 98, grp: 150, lvl: 100, topic: 0, stage: 120, cnt: 44, upd: 56 };
+  const widths = { time: 112, grp: 140, lvl: 96, topic: 0, stage: 120, cnt: 44, upd: 56 };
   widths.topic = W - (widths.time + widths.grp + widths.lvl + widths.stage + widths.cnt + widths.upd);
   const keys = ['time', 'grp', 'lvl', 'topic', 'stage', 'cnt', 'upd'] as const;
   const X: Record<string, number> = {};
@@ -293,10 +293,13 @@ export async function teacherBoardPdf(lessons: Lesson[], prog: Map<string, Progr
     const pw = F.b.widthOfTextAtSize(dk, 7) + 10;
     page.drawSvgPath(rrect(pw, 13, 6.5), { x: X.time + 8, y: y - 6.5, color: dc });
     page.drawText(dk, { x: X.time + 13, y: y - 16, size: 7, font: F.b, color: C.white });
-    page.drawText(fit(`${l.start}–${l.end}`, F.b, 8.4, widths.time - pw - 20), { x: X.time + pw + 13, y: y - 16, size: 8.4, font: F.b, color: C.navy });
+    const tt = `${l.start}–${l.end}`, tAvail = widths.time - pw - 18;
+    let ts = 8.4;
+    while (ts > 6.6 && F.b.widthOfTextAtSize(tt, ts) > tAvail) ts -= 0.2;
+    page.drawText(fit(tt, F.b, ts, tAvail), { x: X.time + pw + 13, y: y - 16, size: ts, font: F.b, color: C.navy });
     // Guruh · xona
     page.drawText(fit(l.name, F.b, 8, widths.grp - 12), { x: X.grp + 8, y: y - 11, size: 8, font: F.b, color: C.navy });
-    page.drawText(fit(l.room, F.r, 6.9, widths.grp - 12), { x: X.grp + 8, y: y - 20.5, size: 6.9, font: F.r, color: C.muted });
+    page.drawText(fit(l.manual ? `${l.room} · qo‘lda qo‘shilgan` : l.room, F.r, 6.9, widths.grp - 12), { x: X.grp + 8, y: y - 20.5, size: 6.9, font: F.r, color: l.manual ? C.orange : C.muted });
     // Daraja (chip)
     const lv = fit(p.level || l.sub || l.course || '—', F.b, 7.6, widths.lvl - 26);
     const cw = F.b.widthOfTextAtSize(lv, 7.6) + 12;
