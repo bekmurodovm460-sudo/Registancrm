@@ -46,6 +46,7 @@
         <div class="font-black text-lg leading-tight">Registan LC</div>
         <div id="hello" class="text-xs text-orange-50 font-semibold">Xush kelibsiz!</div>
       </div>
+      <button id="app-gear" type="button" aria-label="Ilova sozlamalari" class="hidden ml-auto w-11 h-11 rounded-2xl bg-white/20 text-xl">⚙️</button>
     </div>
   </header>
 
@@ -316,6 +317,17 @@
       <button id="cam-gal" type="button" style="color:#fff;font-weight:800;padding:10px 14px">🖼 Galereya</button>
     </div>
   </div>
+  <!-- Faqat Android ilovada (window.RegApp): akkaunt, yangilash, chiqish -->
+  <div id="app-sheet" class="hidden" style="position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.45);display:flex;align-items:flex-end">
+    <div class="card w-full p-5 space-y-3" style="border-radius:24px 24px 0 0">
+      <div class="flex items-center justify-between"><div class="text-lg font-black">⚙️ Ilova</div><button id="app-x" type="button" class="text-xl px-2 muted">✖</button></div>
+      <div id="app-who" class="text-sm"></div>
+      <button id="app-reload" type="button" class="btn btn-soft">🔄 Sahifani yangilash</button>
+      <button id="app-upd" type="button" class="btn btn-soft">⬆️ Yangi versiyani tekshirish</button>
+      <button id="app-bot" type="button" class="btn btn-soft">🤖 Telegram botni ochish</button>
+      <button id="app-out" type="button" class="btn" style="background:var(--bad)">🚪 Akkauntdan chiqish</button>
+    </div>
+  </div>
   <script src="config.js"></script>
   <script type="module">
     import { readSheet, rgbaToGray } from './omr.js';
@@ -342,6 +354,39 @@
       tg.onEvent?.('themeChanged', () => document.documentElement.classList.toggle('dark', tg.colorScheme === 'dark'));
     }
 
+    // ---------- Android ilova «Registan Imtihon» (Telegram'da window.RegApp yo'q — bu qism ishlamaydi) ----------
+    const RA = window.RegApp;
+    if (RA) {
+      const sheet = $('app-sheet'), close = () => sheet.classList.add('hidden');
+      $('app-gear').classList.remove('hidden');
+      $('m-contact').classList.add('hidden'); // raqam qo'lda yoziladi
+      $('app-gear').onclick = () => {
+        haptic();
+        const u = RA.user || {};
+        $('app-who').innerHTML = `👤 <b>${esc(u.first_name || 'Foydalanuvchi')}</b>${u.username ? ' · @' + esc(u.username) : ''}
+          <div class="text-xs muted mt-1">📱 ${esc(RA.device)} · ilova v${esc(RA.ver)}</div>`;
+        $('app-out').disabled = false;
+        sheet.classList.remove('hidden');
+      };
+      sheet.onclick = e => { if (e.target === sheet) close(); };
+      $('app-x').onclick = close;
+      $('app-reload').onclick = () => { close(); RA.reload(); };
+      $('app-upd').onclick = () => { close(); RA.checkUpdate(); };
+      $('app-bot').onclick = () => { close(); RA.openBot(); };
+      $('app-out').onclick = async () => {
+        if (!(await askConfirm('Shu telefonda ilovadan chiqasizmi?'))) return;
+        $('app-out').disabled = true;
+        await api('appLogout').catch(() => {});
+        RA.logout();
+      };
+      // Android «orqaga»: avval ochiq oynalarni yopamiz
+      RA.onBack = () => {
+        if (!sheet.classList.contains('hidden')) { close(); return true; }
+        if ($('cam').style.display === 'flex') { $('cam-x').click(); return true; }
+        return false;
+      };
+    }
+
     async function api(action, payload = {}) {
       const res = await fetch(API, {
         method: 'POST',
@@ -356,7 +401,7 @@
     function fatal(msg) {
       $('fatal').classList.remove('hidden');
       $('fatal').innerHTML = `<div class="text-3xl mb-2">🤖</div><div class="font-black">${esc(msg)}</div>
-        <div class="text-xs muted mt-2">Botni oching va pastdagi “Ilova” tugmasini bosing.</div>`;
+        ${window.RegApp ? '<button type="button" class="btn mt-3" onclick="RegApp.reload()">🔄 Qayta urinish</button>' : '<div class="text-xs muted mt-2">Botni oching va pastdagi “Ilova” tugmasini bosing.</div>'}`;
       ['v-mock', 'v-check', 'v-keys', 'v-proctor', 'v-km', 'v-teacher'].forEach(id => $(id).classList.add('hidden'));
     }
 

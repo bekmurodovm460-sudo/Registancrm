@@ -4,7 +4,7 @@
 //  • Kids Mock ro'yxati, e'lon qilingan javoblar kaliti, varaq natijasini serverda baholash
 // Javob kaliti mijozga yuborilmaydi (faqat e'lon qilinganlari) — baholash shu yerda.
 // =========================================================
-import { admin, cors, getSecret, getSetting, json, tg } from '../_shared/common.ts';
+import { admin, cors, getSecret, getSetting, json, sha256Hex, tg } from '../_shared/common.ts';
 import { pickKmTest } from '../_shared/kmtest.ts';
 import { gradeAnswers } from '../_shared/omr.js';
 import * as XLSX from 'npm:xlsx@0.18.5';
@@ -29,6 +29,56 @@ async function verifyInitData(initData: string, token: string) {
   const authDate = Number(params.get('auth_date') || 0);
   if (!authDate || Date.now() / 1000 - authDate > 86400) return null; // 24 soatdan eski
   try { return JSON.parse(params.get('user') || 'null'); } catch { return null; }
+}
+
+// ================= 📱 Android ilova: Telegram orqali kirish =================
+// Ilova: appStart(nonce) → botda /start app_<nonce> → ✅ Tasdiqlash → appPoll(nonce) → token (bir marta).
+// Keyingi so'rovlarda initData = "app:<token>". Bazada faqat nonce va tokenning sha256 xeshi saqlanadi.
+const APP_TTL = 10 * 60_000;
+const APP_NONCE = /^[0-9a-f]{32}$/;
+const APP_TOKEN = /^[0-9a-f]{64}$/;
+const clip = (v: unknown, n: number) => String(v ?? '').replace(/[\r\n\t<>]+/g, ' ').trim().slice(0, n);
+let BOT_USER = '';
+async function botUsername(token: string) {
+  if (!BOT_USER && token) { const r = await tg(token, 'getMe', {}).catch(() => null); BOT_USER = r?.result?.username || ''; }
+  return BOT_USER;
+}
+/** Auth'dan oldingi amallar (ilova hali kirmagan) */
+async function appPre(body: any, token: string): Promise<Response | null> {
+  const a = String(body.action || '');
+  if (a === 'appConfig') {
+    const [webUrl, apk, bot] = await Promise.all([getSetting<string>('miniAppUrl', ''), getSetting<any>('examApk', null), botUsername(token)]);
+    return json({ ok: true, webUrl, bot, apk: apk?.url ? { code: Number(apk.code) || 0, name: String(apk.name || ''), url: String(apk.url), minCode: Number(apk.minCode) || 0, notes: String(apk.notes || '') } : null });
+  }
+  if (a !== 'appStart' && a !== 'appPoll') return null;
+  const nonce = String(body.nonce || '');
+  if (!APP_NONCE.test(nonce)) return json({ ok: false, error: 'Kirish so‘rovi noto‘g‘ri — ilovani qayta oching.' }, 400);
+  const nh = await sha256Hex(nonce);
+  if (a === 'appStart') {
+    admin.from('crm_app_logins').delete().lt('created_at', new Date(Date.now() - 86400_000).toISOString()).then(() => {}, () => {});
+    const { error } = await admin.from('crm_app_logins').insert({ nonce_hash: nh, device: clip(body.device, 80) || 'Android', app_ver: clip(body.ver, 20) || null });
+    if (error) return json({ ok: false, error: 'Kirish so‘rovi saqlanmadi — qayta urinib ko‘ring.' }, 400);
+    return json({ ok: true, bot: await botUsername(token) });
+  }
+  const { data: x } = await admin.from('crm_app_logins').select('*').eq('nonce_hash', nh).maybeSingle();
+  if (!x || Date.now() - Date.parse(x.created_at) > APP_TTL) return json({ ok: false, code: 'expired', error: '⌛ Kirish vaqti tugadi — «Telegram orqali kirish» ni qayta bosing.' });
+  if (x.rejected_at) return json({ ok: false, code: 'rejected', error: '❌ Kirish botda rad etildi.' });
+  if (!x.confirmed_at || !x.tg_id) return json({ ok: true, wait: true });
+  // Token faqat bir marta beriladi
+  const { data: up } = await admin.from('crm_app_logins').update({ used_at: new Date().toISOString() }).eq('id', x.id).is('used_at', null).select('id');
+  if (!up?.length) return json({ ok: false, code: 'used', error: 'Bu kirish allaqachon ishlatilgan — qayta kiring.' });
+  const raw = crypto.getRandomValues(new Uint8Array(32)), tok = hex(raw);
+  const { error } = await admin.from('crm_app_sessions').insert({ token_hash: await sha256Hex(tok), tg_id: x.tg_id, first_name: x.first_name, username: x.username, device: x.device, app_ver: x.app_ver });
+  if (error) return json({ ok: false, code: 'db', error: 'Sessiya saqlanmadi — qayta urinib ko‘ring.' }, 500);
+  return json({ ok: true, token: tok, user: { id: Number(x.tg_id), first_name: x.first_name || '', username: x.username || '' } });
+}
+/** "app:<token>" → foydalanuvchi (sessiya bekor qilinmagan bo'lsa) */
+async function appUser(tok: string): Promise<{ id: number; first_name: string; username: string; sess: number } | null> {
+  if (!APP_TOKEN.test(tok)) return null;
+  const { data: s } = await admin.from('crm_app_sessions').select('id,tg_id,first_name,username,last_seen').eq('token_hash', await sha256Hex(tok)).is('revoked_at', null).maybeSingle();
+  if (!s) return null;
+  if (Date.now() - Date.parse(s.last_seen) > APP_TTL) admin.from('crm_app_sessions').update({ last_seen: new Date().toISOString() }).eq('id', s.id).then(() => {}, () => {});
+  return { id: Number(s.tg_id), first_name: s.first_name || '', username: s.username || '', sess: Number(s.id) };
 }
 
 
@@ -234,8 +284,16 @@ Deno.serve(async req => {
   if (req.method !== 'POST') return json({ ok: false, error: 'POST kerak' }, 405);
   const body = await req.json().catch(() => ({}));
   const token = await getSecret('telegram_bot_token');
-  const user = await verifyInitData(String(body.initData || ''), token);
-  if (!user?.id) return json({ ok: false, error: 'Ilovani Telegram bot ichidan oching' }, 401);
+  const pre = await appPre(body, token).catch(e => { console.error('miniapp app', e); return json({ ok: false, error: 'Server xatosi' }, 500); });
+  if (pre) return pre;
+  const initData = String(body.initData || '');
+  const inApp = initData.startsWith('app:');
+  const user: any = inApp ? await appUser(initData.slice(4)) : await verifyInitData(initData, token);
+  if (!user?.id) return json({ ok: false, code: inApp ? 'session' : 'auth', error: inApp ? 'Sessiya tugagan — ilovaga qaytadan kiring.' : 'Ilovani Telegram bot ichidan oching' }, 401);
+  if (body.action === 'appLogout') {
+    if (inApp) await admin.from('crm_app_sessions').update({ revoked_at: new Date().toISOString() }).eq('id', user.sess);
+    return json({ ok: true });
+  }
   const chatId = Number(user.id);
   const getProctor = async () => {
     const { data } = await admin.from('crm_proctors').select('*').eq('tg_user_id', chatId).eq('active', true).maybeSingle();

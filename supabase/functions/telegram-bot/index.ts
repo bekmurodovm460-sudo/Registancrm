@@ -7,7 +7,7 @@
 // =========================================================
 import jpeg from 'npm:jpeg-js@0.4.4';
 import { addProctorRequest, approveProctor, rejectProctor, PR_ROLE, schoolsList, olqLine, OLQ_KIND, OLQ_ST } from '../_shared/proctors.ts';
-import { admin, getSecret, getSetting, ownerAdminChat, tg, webhookSecret } from '../_shared/common.ts';
+import { admin, getSecret, getSetting, ownerAdminChat, sha256Hex, tg, webhookSecret } from '../_shared/common.ts';
 import { readSheet, rgbaToGray, gradeAnswers } from '../_shared/omr.js';
 import { cardPng, money, PRIZES, promoCode } from '../_shared/card.ts';
 import * as XLSX from 'npm:xlsx@0.18.5';
@@ -2814,6 +2814,99 @@ async function ebImportMock(chatId: number) {
 }
 
 // ---------------------------------------------------------
+// 📱 Android ilova «Registan Imtihon»: kirishni tasdiqlash, APK tarqatish
+// Ilova: miniapp appStart(nonce) → shu yerda /start app_<nonce> → ✅ → ilova appPoll bilan token oladi.
+// ---------------------------------------------------------
+const APP_TTL = 10 * 60_000;
+const APK_MIME = 'application/vnd.android.package-archive';
+const hhmm = (iso: string) => new Date(Date.parse(iso) + 5 * 3600_000).toISOString().slice(11, 16);
+
+async function appLoginAsk(chatId: number, nonce: string, from: any) {
+  const { data: x } = await admin.from('crm_app_logins').select('*').eq('nonce_hash', await sha256Hex(nonce)).maybeSingle();
+  if (!x || Date.now() - Date.parse(x.created_at) > APP_TTL) return void send(chatId, '⌛ Kirish havolasi eskirgan.\nIlovada «Telegram orqali kirish» tugmasini qayta bosing.', { reply_markup: MENU });
+  if (x.confirmed_at || x.rejected_at) return void send(chatId, 'ℹ️ Bu kirish so‘rovi allaqachon ko‘rib chiqilgan.', { reply_markup: MENU });
+  if (x.asked_tg && Number(x.asked_tg) !== Number(from?.id)) return void send(chatId, '⛔ Bu kirish havolasi boshqa akkauntda ochilgan. Ilovada qayta bosing.', { reply_markup: MENU });
+  if (!x.asked_tg) await admin.from('crm_app_logins').update({ asked_tg: from?.id }).eq('id', x.id).is('asked_tg', null);
+  await send(chatId, `📱 <b>Android ilovaga kirish</b>\n\nQurilma: <b>${esc(x.device || 'Android')}</b>${x.app_ver ? ` · ilova v${esc(x.app_ver)}` : ''}\nSo‘rov vaqti: ${hhmm(x.created_at)}\n\n` +
+    'Tasdiqlasangiz, shu qurilmadagi <b>Registan Imtihon</b> ilovasi Telegram akkauntingiz nomidan ishlaydi: arizalar, natijalar, ustoz va nazoratchi bo‘limlari.\n\n' +
+    '⚠️ Ilovada tugmani <b>o‘zingiz bosmagan</b> bo‘lsangiz — tasdiqlamang.',
+    { reply_markup: { inline_keyboard: [[ib('✅ Tasdiqlash', `app:ok:${x.id}`), ib('❌ Rad etish', `app:no:${x.id}`)]] } });
+}
+
+async function appCallback(chatId: number, data: string, q: any) {
+  const [, act, arg] = data.split(':');
+  if (act === 'ok' || act === 'no') {
+    const now = new Date().toISOString();
+    const patch = act === 'ok' ? { confirmed_at: now, tg_id: q.from?.id, first_name: q.from?.first_name || null, username: q.from?.username || null } : { rejected_at: now };
+    const { data: up } = await admin.from('crm_app_logins').update(patch).eq('id', Number(arg) || 0).eq('asked_tg', q.from?.id || 0)
+      .is('confirmed_at', null).is('rejected_at', null).gte('created_at', new Date(Date.now() - APP_TTL).toISOString()).select('device');
+    const text = !up?.length ? 'ℹ️ Bu kirish so‘rovi eskirgan yoki allaqachon ko‘rib chiqilgan.\nKerak bo‘lsa, ilovada qayta bosing.'
+      : act === 'ok' ? `✅ <b>Kirish tasdiqlandi</b> — ${esc(up[0].device || 'Android')}\n\nEndi <b>Registan Imtihon</b> ilovasiga qayting 📱`
+      : '❌ Kirish rad etildi — ilovaga hech kim kirmaydi.';
+    const r = q.message?.message_id ? await tg(await token(), 'editMessageText', { chat_id: chatId, message_id: q.message.message_id, text, parse_mode: 'HTML' }).catch(() => null) : null;
+    if (!r?.ok) await send(chatId, text);
+    return;
+  }
+  if (act === 'out') {
+    const { data: rows } = await admin.from('crm_app_sessions').update({ revoked_at: new Date().toISOString() }).eq('tg_id', q.from?.id || 0).is('revoked_at', null).select('id');
+    return void send(chatId, `🚪 ${rows?.length || 0} ta qurilmada ilovadan chiqildi.\nQayta kirish uchun ilovada «Telegram orqali kirish» ni bosing.`, { reply_markup: MENU });
+  }
+}
+
+// Ilovadagi «Raqamni ulashish» (nazoratchi/ustoz): raqam yuborilgach pastdagi umumiy handler CRM ro'yxati bilan bog'laydi
+async function pjoinAsk(chatId: number) {
+  await send(chatId, '📱 <b>Raqamni ulash</b>\n\nCRM’dagi nazoratchi yoki ustozlar ro‘yxatida bo‘lsangiz, pastdagi tugma bilan raqamingizni yuboring — 🏫 Maktab bo‘limi avtomatik ochiladi.\nKeyin ilovaga qayting.',
+    { reply_markup: { keyboard: [[{ text: '📱 Raqamni yuborish', request_contact: true }], [{ text: BTN_CANCEL }]], resize_keyboard: true, one_time_keyboard: true } });
+}
+
+async function androidHome(chatId: number, from: any) {
+  const [apk, { count }] = await Promise.all([getSetting<any>('examApk', null), admin.from('crm_app_sessions').select('id', { count: 'exact', head: true }).eq('tg_id', from?.id || 0).is('revoked_at', null)]);
+  if (!apk?.url) return void send(chatId, '📱 Android ilova tez orada chiqadi. Hozircha pastki chapdagi «Ilova» tugmasidan foydalaning.', { reply_markup: MENU });
+  const caption = `📱 <b>Registan Imtihon</b> — Android ilova · v${esc(apk.name)}\n\n<b>O‘rnatish:</b>\n1) Faylni bosing → «O‘rnatish»\n2) Telefon so‘rasa — «Noma’lum manbalardan o‘rnatish»ga ruxsat bering\n3) Ilovani oching → «Telegram orqali kirish» → shu botda «✅ Tasdiqlash»` +
+    (apk.notes ? `\n\n🆕 ${esc(apk.notes)}` : '');
+  const kbd = { inline_keyboard: [[{ text: '⬇️ Havola orqali yuklab olish', url: String(apk.url) }], ...(count ? [[ib(`🚪 Ilovadan chiqish (${count} ta qurilma)`, 'app:out')]] : [])] };
+  const t = await token();
+  let r = apk.fileId ? await tg(t, 'sendDocument', { chat_id: chatId, document: apk.fileId, caption, parse_mode: 'HTML', reply_markup: kbd }).catch(() => null) : null;
+  if (r?.ok) return;
+  // Birinchi marta: faylni yuklab Telegram'ga yuboramiz va file_id ni eslab qolamiz (URL orqali APK yuborib bo'lmaydi)
+  const res = await fetch(String(apk.url)).catch(() => null);
+  if (res?.ok) {
+    const f = new FormData();
+    f.append('chat_id', String(chatId)); f.append('caption', caption); f.append('parse_mode', 'HTML'); f.append('reply_markup', JSON.stringify(kbd));
+    f.append('document', new Blob([await res.arrayBuffer()], { type: APK_MIME }), `Registan-Imtihon-v${apk.name}.apk`);
+    r = await tg(t, 'sendDocument', f).catch(() => null);
+    const fid = r?.result?.document?.file_id;
+    const cur = fid ? await getSetting<any>('examApk', null) : null;
+    if (fid && Number(cur?.code) === Number(apk.code)) await setSettingNow('examApk', { ...cur, fileId: fid });
+    if (r?.ok) return;
+  }
+  await send(chatId, caption, { reply_markup: kbd });
+}
+
+// CRON (x-cron-secret): yangi APK'ni GitHub'dagi aniq commit'dan Storage'ga ko'chirish va sozlamani yangilash
+async function apkPublish(b: any) {
+  const src = String(b.url || '');
+  const m = /^https:\/\/raw\.githubusercontent\.com\/bekmurodovm460-sudo\/Registancrm\/([0-9a-f]{40})\/android\/release\/[\w.-]+\.apk$/.exec(src);
+  if (!m) throw new Error('url');
+  const code = Math.floor(Number(b.code) || 0), name = String(b.name || '').replace(/[^\w.]/g, '').slice(0, 20);
+  if (!code || !name) throw new Error('code/name');
+  const res = await fetch(src);
+  if (!res.ok) throw new Error('fetch ' + res.status);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length < 50_000 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('APK emas');
+  const file = `registan-imtihon-${name}.apk`;
+  for (const p of [file, 'registan-imtihon.apk']) {
+    const { error } = await admin.storage.from('app').upload(p, bytes, { contentType: APK_MIME, upsert: true, cacheControl: p === file ? '31536000' : '300' });
+    if (error) throw new Error(`storage ${p}: ${error.message}`);
+  }
+  const prev = await getSetting<any>('examApk', null);
+  const base = `${SUPABASE_URL}/storage/v1/object/public/app/`;
+  const apk = { code, name, url: base + file, latest: base + 'registan-imtihon.apk', minCode: Math.floor(Number(b.minCode ?? prev?.minCode) || 0), notes: String(b.notes ?? '').slice(0, 300), size: bytes.length, sha: m[1], at: new Date().toISOString(), fileId: null };
+  await setSettingNow('examApk', apk);
+  return { ok: true, ...apk };
+}
+
+// ---------------------------------------------------------
 // 🏠 Bosh menyu va bo'limlar (inline tugmalar bilan)
 // ---------------------------------------------------------
 async function miniAppUrl() {
@@ -2840,6 +2933,7 @@ async function sendHome(chatId: number, firstName = '', userId?: number) {
   if (te?.mgr) rows.unshift([ib('🖥 CRM boshqaruvi (Kids Mock)', 'trk')], [ib('🧒 Kids Mock: ro‘yxatga olish (menejer)', te.acting ? 'tm:h' : 'tmg')], [ib('📋 Kids Mock: ro‘yxat va xonalar', 'trl')], [ib('📝 Kids Mock testlari (yuklash)', 'tt')], [ib('📱 Kids Mock: ota-onalarga SMS', 'tsm')]);
   else if (te?.status === 'active') rows.unshift([ib('👩‍🏫 Kids Mock: o‘quvchilarim', 'tm:h')]);
   if (app) rows.push([{ text: '📱 Ilovani ochish', web_app: { url: app } }]);
+  if ((await cachedSetting<any>('examApk', null))?.url) rows.push([ib('🤖 Android ilova (APK)', 'go:android')]);
   const caption = '<b>Registan LC</b> — you belong here! 🧡\n\n' +
     '🧒 <b>Kids Mock</b> — ro‘yxatni Kids ustozi qiladi, arizangizni ko‘rish\n' +
     '📸 <b>Natija</b> — varaq rasmini yuborib ballni bilish\n' +
@@ -2891,8 +2985,9 @@ async function sendHelp(chatId: number) {
     `${M_RESULTS} — farzand natijasi, TOP-3, yutuqli karta\n` +
     `${M_TEACHER} — ustozlar: o‘quvchilarning Kids Mock darajasini belgilash\n` +
     `${M_PROCTOR} — maktab testlari nazoratchilari uchun\n` +
-    '📱 <b>Ilova</b> — pastki chapdagi tugma\n\n' +
-    '<b>Buyruqlar:</b> /start · /royxat · /tekshir · /javoblar · /natija · /top · /karta · /mening · /aloqa · /cancel',
+    '📱 <b>Ilova</b> — pastki chapdagi tugma\n' +
+    '🤖 <b>Android ilova</b> — /android (telefonga o‘rnatiladigan ilova)\n\n' +
+    '<b>Buyruqlar:</b> /start · /royxat · /tekshir · /javoblar · /natija · /top · /karta · /mening · /aloqa · /android · /cancel',
     { reply_markup: MENU });
 }
 
@@ -3726,6 +3821,11 @@ async function onMessage(m: any) {
   // Ota-ona paneli havolasi (SMS'dan): /start k<id>_<imzo>
   const kp = raw.match(/^\/start\s+k(\d+)_([0-9a-f]{8})$/);
   if (kp) { await setSession(chatId, null); return kmParentStart(chatId, Number(kp[1]), kp[2], m.from); }
+  // 📱 Android ilova: kirishni tasdiqlash va raqam ulash
+  const ap = raw.match(/^\/start\s+app_([0-9a-f]{32})$/);
+  if (ap) { await setSession(chatId, null); return appLoginAsk(chatId, ap[1], m.from); }
+  if (/^\/start\s+pjoin$/.test(raw)) { await setSession(chatId, null); return pjoinAsk(chatId); }
+  if (text === '/android' || /^\/start\s+android$/.test(raw)) { await setSession(chatId, null); return androidHome(chatId, m.from); }
   if (text === '/start' || text === '/menu' || text === BTN_HOME) {
     await setSession(chatId, null);
     return sendHome(chatId, m.from?.first_name || '', m.from?.id);
@@ -3977,6 +4077,7 @@ async function routeCallback(q: any) {
         case 'help': return await sendHelp(chatId);
         case 'proctor': return await startProctor(chatId, q.from?.id);
         case 'teacher': return await startTeacher(chatId, q.from?.id);
+        case 'android': return await androidHome(chatId, q.from);
         default: return await sendHome(chatId, q.from?.first_name || '', q.from?.id);
       }
     } finally {
@@ -3984,6 +4085,7 @@ async function routeCallback(q: any) {
     }
   }
   if (data === 'noop') return;
+  if (data.startsWith('app:')) return appCallback(chatId, data, q);
   if (data.startsWith('pr:')) { if (data !== 'pr:link') await setSession(chatId, null); return parentCallback(chatId, data, q.from, q.message?.message_id); }
   if (data.startsWith('pq:')) return proctorDecision(chatId, data, q.from?.id);
   if (data.startsWith('sp:')) return schoolCallback(chatId, data, q.from?.id);
@@ -4256,6 +4358,7 @@ Deno.serve(async req => {
     const fail = (e: unknown) => ({ ok: false, error: String((e as Error).message || e) });
     const out = body.internal === 'km' ? await kmInternal(body).catch(fail)
       : body.internal === 'rooms' && body.session ? await (body.op === 'apply' ? applyRoomPlan(String(body.session), String(body.by || 'CRM')) : kmRoomPlan(String(body.session))).then(r => ({ ok: true, ...r })).catch(fail)
+      : body.internal === 'apk' ? await apkPublish(body).catch(fail)
       : { ok: false, error: 'unknown' };
     return new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json' } });
   }
