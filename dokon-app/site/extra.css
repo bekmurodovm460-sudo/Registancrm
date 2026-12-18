@@ -28,3 +28,20 @@ small.gain,b.gain{color:var(--ac);font-weight:700}small.debt{color:var(--er);fon
  .wrap td .sm{display:flex;gap:6px;width:100%}.wrap td .sm .btn{flex:none}
 }
 @media(max-width:700px){.wrap table{min-width:0!important}}
+
+/* ===== Kassalar (Edu tizim uslubi) ===== */
+.dk-kas{margin-bottom:6px}
+.dk-mrow{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 10px;scrollbar-width:none}
+.dk-mrow::-webkit-scrollbar{display:none}
+.dk-mc{flex:0 0 auto;min-width:130px;background:var(--deep);color:#fff;border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.dk-mc b{font-size:13px;font-weight:600;opacity:.85}.dk-mc span{font-size:17px;font-weight:800}
+.dk-mc a{font-size:12px;text-align:right;opacity:.75;cursor:pointer;text-decoration:underline}
+.dk-mc.add{align-items:center;justify-content:center;background:transparent;color:var(--ac);border:2px dashed var(--ac);font-weight:700;cursor:pointer;min-width:90px}
+.dk-main{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;background:linear-gradient(135deg,var(--deep),var(--ac));color:#fff;border-radius:18px;padding:16px 18px;margin-bottom:12px}
+.dk-nm{opacity:.85;font-size:14px}.dk-big{font-size:26px;font-weight:800;margin-top:2px}
+.dk-act{display:flex;gap:8px;flex-wrap:wrap}
+.dk-act button{border:0;border-radius:10px;padding:10px 14px;font-weight:700;color:#fff;cursor:pointer;font-size:14px}
+.dk-in{background:#2e9e4f}.dk-out{background:#e0452c}.dk-mv{background:#1e9de0}
+.dk-flt{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px}
+.dk-flt input,.dk-flt select{width:100%;min-width:0}
+.dk-sum{display:flex;gap:16px;flex-wrap:wrap;font-weight:700;margin:0 2px 10px}
