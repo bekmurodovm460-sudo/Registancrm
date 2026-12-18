@@ -86,12 +86,73 @@
     save(); $('#ov').style.display = 'none'; toast('Saqlandi'); window.pul();
   };
 
+  /* Direktor kassasi — alohida karta, faqat Direktor roliga ko'rinadi */
+  var dirOpen = 0, OPEN_MS = 5 * 60 * 1000;
+  var hash = function (x) { var h1 = 0xdeadbeef, h2 = 0x41c6ce57, i, c; x = 'dk:' + x; for (i = 0; i < x.length; i++) { c = x.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36); };
+  function dirGate() {
+    if (!S.dirPin) return '<div class="dk-main dk-dir"><div><div class="dk-nm">\ud83d\udd12 Direktor kassasi</div><div class="dk-sub">Alohida PIN bilan himoyalanadi. Avval PIN o\u02bbrnating (4\u20136 raqam).</div></div>' +
+      '<div class="dk-pin"><input id="dpn" type="password" inputmode="numeric" maxlength="6" placeholder="Yangi PIN"><button class="dk-in" onclick="dkDirPinSet()">O\u02bbrnatish</button></div></div>';
+    return '<div class="dk-main dk-dir"><div><div class="dk-nm">\ud83d\udd12 Direktor kassasi</div><div class="dk-sub">Ko\u02bbrish uchun direktor PIN-kodini kiriting.</div></div>' +
+      '<div class="dk-pin"><input id="dpn" type="password" inputmode="numeric" maxlength="6" placeholder="PIN" onkeydown="if(event.key===\'Enter\')dkDirUnlock()"><button class="dk-in" onclick="dkDirUnlock()">Ochish</button></div></div>';
+  }
+  window.dkDirPinSet = function () {
+    var v = ($('#dpn').value || '').trim();
+    if (!/^\d{4,6}$/.test(v)) { toast('PIN 4\u20136 ta raqam bo\u02bblsin'); return; }
+    S.dirPin = hash(v); dirOpen = Date.now(); save(); toast('PIN o\u02bbrnatildi'); window.pul();
+  };
+  window.dkDirUnlock = function () {
+    var v = ($('#dpn').value || '').trim();
+    if (hash(v) !== S.dirPin) { toast('PIN noto\u02bbg\u02bbri'); return; }
+    dirOpen = Date.now(); window.pul();
+  };
+  window.dkDirLock = function () { dirOpen = 0; window.pul(); };
+  window.dkDirChange = function () {
+    var o = prompt('Eski PIN:'); if (o === null) return;
+    if (hash((o || '').trim()) !== S.dirPin) { toast('Eski PIN noto\u02bbg\u02bbri'); return; }
+    var n = (prompt('Yangi PIN (4\u20136 raqam):') || '').trim();
+    if (!/^\d{4,6}$/.test(n)) { toast('PIN 4\u20136 ta raqam bo\u02bblsin'); return; }
+    S.dirPin = hash(n); save(); toast('PIN almashtirildi');
+  };
+  function dirBlock() {
+    if (typeof role !== 'function' || role() !== 'Direktor') return '';
+    if (!S.dirPin || !dirOpen || Date.now() - dirOpen > OPEN_MS) { dirOpen = 0; return dirGate(); }
+    dirOpen = Date.now();
+    var ops = (S.ops || []).filter(function (o) { return o.k === 'top' || o.k === 'dir_kirim' || o.k === 'dir_chiqim'; }).sort(function (a, b) { return b.t - a.t; });
+    var DL = { top: 'Kunlik kassadan topshirildi', dir_kirim: 'Kirim', dir_chiqim: 'Chiqim' };
+    return '<div class="dk-main dk-dir"><div><div class="dk-nm">\ud83d\udd12 Direktor kassasi <small>(faqat sizga ko\u02bbrinadi)</small></div><div class="dk-big">' + fm(dirBal()) + '</div></div>' +
+      '<div class="dk-act"><button class="dk-in" onclick="dkDirModal(\'dir_kirim\')">+ Kirim</button><button class="dk-out" onclick="dkDirModal(\'dir_chiqim\')">\u2212 Chiqim</button><button class="dk-mv" onclick="dkDirLock()">\ud83d\udd12 Qulflash</button><button class="dk-mv" onclick="dkDirChange()">PIN</button></div></div>' +
+      (ops.length ? '<div class="pan wrap"><table><tr><th>Sana</th><th>Izoh</th><th>Summa</th></tr>' + ops.slice(0, 30).map(function (o) {
+        var out = o.k === 'dir_chiqim';
+        return '<tr><td>' + fmt(o.t) + '</td><td>' + DL[o.k] + (o.n ? ': ' + esc(o.n) : '') + '</td><td><b style="color:' + (out ? 'var(--er)' : 'var(--ac)') + '">' + (out ? '\u2212' : '+') + fm(o.a) + '</b></td></tr>';
+      }).join('') + '</table></div>' : '');
+  }
+  window.dkDirModal = function (k) {
+    var ov = $('#ov');
+    ov.innerHTML = '<div class="rc"><h2>Direktor kassasi: ' + (k === 'dir_kirim' ? 'Kirim' : 'Chiqim') + '</h2>' +
+      '<input id="dda" type="number" min="1" inputmode="numeric" placeholder="Summa"><input id="ddn" placeholder="Izoh (nima uchun)" style="margin-top:8px">' +
+      '<div class="row" style="margin-top:12px"><button class="btn g" onclick="$(\'#ov\').style.display=\'none\'">Bekor</button><button class="btn" onclick="dkDirSave(\'' + k + '\')">Saqlash</button></div></div>';
+    ov.style.display = 'flex'; setTimeout(function () { var a = $('#dda'); a && a.focus(); }, 50);
+  };
+  window.dkDirSave = function (k) {
+    var a = +$('#dda').value;
+    if (!(a > 0)) { toast('Summani yozing'); return; }
+    if (k === 'dir_chiqim' && a > dirBal()) { toast('Direktor kassasida yetarli pul yo\u02bbq'); return; }
+    (S.ops = S.ops || []).push({ id: uid(), t: Date.now(), k: k, a: a, n: $('#ddn').value.trim() });
+    save(); $('#ov').style.display = 'none'; toast('Saqlandi'); window.pul();
+  };
+
+  var og = window.go;
+  if (typeof og === 'function') window.go = function (t) { if (t !== 'pul') dirOpen = 0; return og.apply(this, arguments); };
+
   var op = window.pul;
   window.pul = function () {
     op.apply(this, arguments);
     var m = $('#main'); if (!m) return;
-    var d = document.createElement('div'); d.innerHTML = render();
+    /* eski direktor paneli o'rniga yangi alohida karta */
+    Array.prototype.forEach.call(m.querySelectorAll('.pan'), function (p) { var h = p.querySelector('h2'); if (h && /Direktor kassasi/.test(h.textContent)) p.remove(); });
+    var d = document.createElement('div'); d.innerHTML = render() + dirBlock();
     var h = document.createElement('h2'); h.textContent = 'Kunlik kassa va kunni yopish'; h.style.margin = '20px 0 10px';
-    m.insertBefore(h, m.firstChild); m.insertBefore(d.firstChild, m.firstChild);
+    var first = m.firstChild; m.insertBefore(h, first);
+    while (d.firstChild) m.insertBefore(d.firstChild, h);
   };
 })();
