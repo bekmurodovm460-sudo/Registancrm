@@ -83,7 +83,7 @@ Deno.serve(async req => {
         const { tg_id: _t, ...safe } = m;
         return json({ ...safe, is_admin: await isAdminMember(m), debt: await debtOf(m.id), trainer: tr?.name || null, visits_month: count || 0, days_left: left, today: todayTk() });
       }
-      case 'adm_stats': case 'adm_plans': case 'adm_plan_save': case 'adm_trainers': case 'adm_trainer_save': case 'adm_members': case 'adm_member_add': case 'adm_member_get': case 'adm_member_save': case 'adm_member_del': case 'adm_sell': case 'adm_pay_debt': case 'adm_expense': case 'adm_classes': case 'adm_class_save': case 'adm_class_del': case 'adm_contact_save': case 'adm_plan_del': case 'adm_trainer_del': {
+      case 'adm_stats': case 'adm_plans': case 'adm_plan_save': case 'adm_trainers': case 'adm_trainer_save': case 'adm_members': case 'adm_member_add': case 'adm_member_get': case 'adm_member_save': case 'adm_member_del': case 'adm_sell': case 'adm_pay_debt': case 'adm_expense': case 'adm_classes': case 'adm_class_save': case 'adm_class_del': case 'adm_contact_save': case 'adm_plan_del': case 'adm_trainer_del': case 'adm_cash_boxes': case 'adm_cash_list': case 'adm_cash_pay': case 'adm_cash_transfer': case 'adm_cash_cancel': case 'adm_box_save': {
         if (!(await isAdminMember(m))) return json({ error: 'Ruxsat yo\'q' }, 403);
         if (action === 'adm_stats') return json((await admin.rpc('gym_bot_stats')).data);
         if (action === 'adm_plans') return json((await admin.from('gym_plans').select('*').order('price')).data || []);
@@ -137,6 +137,40 @@ Deno.serve(async req => {
           const amount = int(b.amount); if (!amount) return json({ error: 'Summa noto\'g\'ri' }, 400);
           const { data, error } = await admin.rpc('gym_pay_debt', { p_member: Number(b.member_id), p_amount: amount, p_method: String(b.method || 'naqd') });
           return error ? json({ error: error.message }, 400) : json(data);
+        }
+        if (action === 'adm_cash_boxes') {
+          const [boxes, types, methods] = await Promise.all([admin.rpc('gym_cashbox_balances'), admin.from('gym_tx_types').select('id,name,kind,subtype').order('id'), admin.from('gym_methods').select('name').order('id')]);
+          const list = (boxes.data || []) as any[];
+          const withM = await Promise.all(list.map(async (x) => ({ ...x, methods: (await admin.rpc('gym_cashbox_methods', { p_cashbox: x.id })).data || {} })));
+          return json({ boxes: withM, types: types.data || [], methods: (methods.data || []).map((x: any) => x.name) });
+        }
+        if (action === 'adm_cash_list') {
+          const { data } = await admin.from('gym_ledger').select('*').eq('cashbox_id', Number(b.cashbox_id)).order('ts', { ascending: false }).limit(60);
+          const ids = [...new Set((data || []).map((x: any) => x.member_id).filter(Boolean))];
+          const nm: Record<string, string> = {};
+          if (ids.length) for (const x of (await admin.from('gym_members').select('id,name').in('id', ids as number[])).data || []) nm[x.id] = x.name;
+          return json((data || []).map((x: any) => ({ ...x, member: nm[x.member_id] || null })));
+        }
+        if (action === 'adm_cash_pay') {
+          const amount = int(b.amount); if (!amount) return json({ error: 'Summa noto\'g\'ri' }, 400);
+          const { data, error } = await admin.rpc('gym_cash_pay', { p_kind: b.kind === 'out' ? 'out' : 'in', p_cashbox: Number(b.cashbox_id), p_type: Number(b.type_id), p_method: String(b.method || 'naqd'), p_amount: amount, p_member: b.member_id ? Number(b.member_id) : null, p_comment: String(b.comment || '').slice(0, 300) || null, p_by_name: 'Ilova: ' + m.name, p_by_tg: null });
+          return error ? json({ error: error.message }, 400) : json(data);
+        }
+        if (action === 'adm_cash_transfer') {
+          const amount = int(b.amount); if (!amount) return json({ error: 'Summa noto\'g\'ri' }, 400);
+          const { data, error } = await admin.rpc('gym_cash_transfer', { p_from: Number(b.from), p_to: Number(b.to), p_method: String(b.method || 'naqd'), p_amount: amount, p_comment: String(b.comment || '').slice(0, 300) || null, p_by_name: 'Ilova: ' + m.name });
+          return error ? json({ error: error.message }, 400) : json(data);
+        }
+        if (action === 'adm_cash_cancel') {
+          const { data, error } = await admin.rpc('gym_cash_cancel', { p_id: Number(b.id) });
+          return error ? json({ error: error.message }, 400) : json(data);
+        }
+        if (action === 'adm_box_save') {
+          const name = String(b.name || '').trim().slice(0, 60);
+          const row: Record<string, unknown> = {}; if (name) row.name = name; if (typeof b.frozen === 'boolean') row.frozen = b.frozen;
+          if (b.id) { const r = await admin.from('gym_cashboxes').update(row).eq('id', Number(b.id)); return r.error ? json({ error: r.error.message }, 400) : json({ ok: true }); }
+          if (!name) return json({ error: 'Nomini kiriting' }, 400);
+          const r = await admin.from('gym_cashboxes').insert({ name }); return r.error ? json({ error: r.error.message }, 400) : json({ ok: true });
         }
         if (action === 'adm_expense') {
           const amount = int(b.amount); if (!amount) return json({ error: 'Summa noto\'g\'ri' }, 400);
