@@ -3,11 +3,12 @@
 //  • /start KOD — do'konni ulash (kod ilovada: Hisobot → Telegram bot)
 //  • 📊 hisobot, 🛒 sotish, 📦 qidirish, ➕ kirim, 💸 xarajat, 📒 qarzdorlar, 💵 to'lov, ⚠️ tugayotgan
 //  • Ilova yagona yozuvchi: bot o'zgarishlarni dokon_events ga qo'shadi, ilova qo'llaydi (qarang: migrations/060).
-//  • Kunlik hisobot: POST ?job=daily  (x-cron-secret sarlavhasi bilan, pg_cron orqali)
+//  • Kunlik hisobot: pg_cron → dokon_run_daily() → POST ?job=daily (kalit bazada: dokon_cfg.cron_key)
+//  • Webhook'ni ulash: brauzerda ...?setup=1 ni oching (idempotent, faqat o'z manzilini o'rnatadi)
 // Maxfiy kalit: DOKON_BOT_TOKEN (supabase secrets set DOKON_BOT_TOKEN=...) — kodga yozilmaydi.
 // =========================================================
-import { admin, json, sha256Hex, tg } from '../_shared/common.ts';
-import '../_shared/dokon-core.js';
+import { admin, json, SUPABASE_URL, sha256Hex, tg } from './common.ts';
+import './dokon-core.js';
 
 // deno-lint-ignore no-explicit-any
 const K = (globalThis as any).DokonCore;
@@ -224,15 +225,16 @@ Deno.serve(async req => {
   const secret = (await sha256Hex('dokon-bot:' + TOKEN)).slice(0, 48);
   const url = new URL(req.url);
 
-  // bir martalik sozlash: ?setup=1 (x-cron-secret o'rniga bot tokenining o'zi bilan emas — maxfiy kalit sarlavhada)
   if (url.searchParams.get('job') === 'daily') {
-    if (req.headers.get('x-cron-secret') !== secret) return json({ ok: false }, 403);
+    const { data: cfg } = await admin.from('dokon_cfg').select('value').eq('key', 'cron_key').maybeSingle();
+    if (!cfg || req.headers.get('x-cron-secret') !== (cfg as A).value) return json({ ok: false }, 403);
     return json({ ok: true, sent: await dailyJob() });
   }
   if (url.searchParams.get('setup') === '1') {
-    if (req.headers.get('x-setup-secret') !== secret) return json({ ok: false, error: 'secret' }, 403);
-    const hook = `${url.origin}${url.pathname}`;
-    return json(await tg(TOKEN, 'setWebhook', { url: hook, secret_token: secret, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true }));
+    const hook = `${SUPABASE_URL}/functions/v1/dokon-bot`;
+    const r = await tg(TOKEN, 'setWebhook', { url: hook, secret_token: secret, allowed_updates: ['message', 'callback_query'] });
+    const me = await tg(TOKEN, 'getMe', {});
+    return json({ ok: !!r.ok, webhook: hook, bot: me?.result?.username ? '@' + me.result.username : null, error: r.ok ? undefined : r.description });
   }
 
   if (req.headers.get('x-telegram-bot-api-secret-token') !== secret) return new Response('forbidden', { status: 403 });
