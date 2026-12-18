@@ -69,17 +69,24 @@
       var av = await B.isGoogleBarcodeScannerModuleAvailable();
       if (!av.available) {
         msg('Skaner moduli yuklanmoqda (bir marta, internet kerak)…');
+        var failed = '';
+        try { B.addListener('googleBarcodeScannerModuleInstallProgress', function (e) { if (e && e.state === 3) failed = 'yuklab bo\'lmadi'; if (e && e.state === 4) failed = 'bekor qilindi'; }); } catch (e0) {}
         await B.installGoogleBarcodeScannerModule();
-        for (var i = 0; i < 60; i++) {
+        for (var i = 0; i < 120 && !failed; i++) {
           await new Promise(function (r) { setTimeout(r, 1000); });
           if ((await B.isGoogleBarcodeScannerModuleAvailable()).available) break;
         }
+        if (!(await B.isGoogleBarcodeScannerModuleAvailable()).available) throw new Error('Skaner moduli o\'rnatilmadi' + (failed ? ' (' + failed + ')' : '') + '. Google Play xizmatlari va internetni tekshiring');
       }
       var res = await B.scan();
       var b = res && res.barcodes && res.barcodes[0];
       return b ? String(b.rawValue || b.displayValue || '') : '';
     } catch (e) {
-      if (!/cancel/i.test(String(e && e.message))) msg('Skaner xatosi: ' + (e.message || e));
+      if (!/cancel/i.test(String(e && e.message))) {
+        msg('Skaner xatosi: ' + (e.message || e));
+        var man = prompt('Skaner ishlamadi. Shtrixkodni qo\'lda kiriting:', '');
+        return man ? man.trim() : '';
+      }
       return '';
     }
   }
