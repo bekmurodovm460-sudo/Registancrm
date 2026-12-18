@@ -407,6 +407,7 @@
       if (Q('#dk-lock')) return;
       if (scanCancel) { scanCancel(); return; }
       if (Q('#dk-drawer')) { window.dkDrawerClose(); return; }
+      if (document.documentElement.classList.contains('ed-open')) { window.dkEduMenu(false); return; }
       if (ov && ov.style.display === 'flex' && !Q('#lu')) { ov.style.display = 'none'; return; }
       var first = tabs()[0];
       if (user !== undefined && first && tab !== first && !Q('#lu')) { go(first); return; }

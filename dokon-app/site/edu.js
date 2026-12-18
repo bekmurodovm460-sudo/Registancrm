@@ -41,7 +41,9 @@
     h += '<div class="ed-sp"></div><button class="ed-it" onclick="logout()"><i>\ud83d\udd12</i><span>Qulflash / chiqish</span></button>';
     a.innerHTML = h;
   }
+  window.dkEduMenu = function (open) { html.classList.toggle('ed-open', open === undefined ? !html.classList.contains('ed-open') : !!open); };
   window.dkEduGo = function (k) {
+    dkEduMenu(false);
     if (k[0] === '@') { go('yana'); dkSub(k.slice(1)); } else { if (typeof dkSub === 'function' && tab === 'yana') dkSub(''); go(k); }
   };
 
@@ -56,7 +58,7 @@
       ? '<select class="ed-br" onchange="dkBrGo(this.value)">' + bs.map(function (b) { return '<option value="' + b.id + '"' + (b.k === cur ? ' selected' : '') + '>' + esc((S.shop || 'Do\u2018kon') + ' \u00b7 ' + b.n) + '</option>'; }).join('') + '</select>'
       : '<div class="ed-br one">\ud83c\udfea ' + esc(S.shop || 'Do\u2018kon.uz') + '</div>';
     var lc = lowCount();
-    t.innerHTML = '<button class="ed-ic" title="Orqaga" onclick="dkEduGo(tabs()[0])">\u21a9</button>' + pill +
+    t.innerHTML = '<button class="ed-burger" aria-label="Menyu" onclick="dkEduMenu()">\u2630</button><button class="ed-ic" title="Orqaga" onclick="dkEduGo(tabs()[0])">\u21a9</button>' + pill +
       '<div class="ed-search"><span>\ud83d\udd0d</span><input id="edQ" placeholder="Tovar qidirish\u2026" autocomplete="off"><kbd>Ctrl K</kbd></div><span class="ed-fill"></span>' +
       '<button class="ed-ic" title="Tungi rejim" onclick="toggleTheme()">\ud83c\udf13</button>' +
       '<button class="ed-ic" title="Tugayotgan tovarlar" onclick="dkEduGo(\'ombor\')">\ud83d\udd14' + (lc ? '<em>' + lc + '</em>' : '') + '</button>' +
@@ -84,6 +86,7 @@
     if (classic || Q('#eduSide')) return;
     var side = document.createElement('aside'); side.id = 'eduSide';
     var top = document.createElement('div'); top.id = 'eduTop';
+    var ov = document.createElement('div'); ov.id = 'eduOv'; ov.onclick = function () { dkEduMenu(false); }; document.body.insertBefore(ov, document.body.firstChild);
     document.body.insertBefore(side, document.body.firstChild);
     var m = Q('main'); m.parentNode.insertBefore(top, m);
     refresh();

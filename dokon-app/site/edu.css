@@ -23,19 +23,20 @@ html[data-edu] .cards .card:nth-child(4)::before{content:"\1F4D2";background:#ff
 html[data-edu] .cards .card.d::before{background:#ffe3e1}
 html[data-edu] .cards .card span{align-self:end;font-size:13px}html[data-edu] .cards .card b{align-self:start;font-size:21px;margin-top:0}
 
-/* ---- katta ekran: chap menyu ---- */
+/* ---- chap menyu ---- */
 #eduSide,#eduTop{display:none}
+.ed-brand{display:flex;align-items:center;gap:10px;padding:4px 10px 14px;font-size:19px;color:var(--ac)}.ed-logo{font-size:22px}
+.ed-grp{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:14px 12px 4px}
+.ed-it{display:flex;align-items:center;gap:12px;border:0;background:none;color:var(--ink);font:inherit;font-weight:500;padding:10px 12px;border-radius:10px;cursor:pointer;text-align:left;position:relative}
+.ed-it i{font-style:normal;width:22px;text-align:center;font-size:17px}
+.ed-it:hover{background:rgba(120,130,150,.12)}
+.ed-it.on{background:var(--acs);color:var(--ac);font-weight:700}.ed-it.on::before{content:"";position:absolute;left:-10px;top:8px;bottom:8px;width:4px;border-radius:0 4px 4px 0;background:var(--ac)}
+.ed-sp{flex:1}
+
 @media(min-width:901px){
   html[data-edu] header{display:none}
   html[data-edu] body{padding-left:236px}
   html[data-edu] #eduSide{display:flex;flex-direction:column;gap:2px;position:fixed;left:0;top:0;bottom:0;width:236px;background:var(--side);border-right:1px solid var(--ln);padding:14px 10px;overflow-y:auto;z-index:20}
-  .ed-brand{display:flex;align-items:center;gap:10px;padding:4px 10px 14px;font-size:19px;color:var(--ac)}.ed-logo{font-size:22px}
-  .ed-grp{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:14px 12px 4px}
-  .ed-it{display:flex;align-items:center;gap:12px;border:0;background:none;color:var(--ink);font:inherit;font-weight:500;padding:10px 12px;border-radius:10px;cursor:pointer;text-align:left;position:relative}
-  .ed-it i{font-style:normal;width:22px;text-align:center;font-size:17px}
-  .ed-it:hover{background:rgba(120,130,150,.12)}
-  .ed-it.on{background:var(--acs);color:var(--ac);font-weight:700}.ed-it.on::before{content:"";position:absolute;left:-10px;top:8px;bottom:8px;width:4px;border-radius:0 4px 4px 0;background:var(--ac)}
-  .ed-sp{flex:1}
   html[data-edu] #eduTop{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:15;background:var(--bg);padding:10px 20px;border-bottom:1px solid transparent}
   html[data-edu] main{max-width:none;padding:6px 20px 24px}
   .ed-ic{position:relative;border:0;background:var(--sf);width:40px;height:40px;border-radius:10px;font-size:17px;cursor:pointer;box-shadow:var(--sh);color:var(--ink)}
@@ -65,3 +66,33 @@ html[data-edu] .ed-search input{border:0!important;background:none!important;box
 html[data-edu] .ed-search kbd{white-space:nowrap;font-family:inherit}
 @media(min-width:901px){#dk-bk{display:none!important}}
 @media(max-width:900px){html[data-edu] header{background:var(--sf)!important;border:0}html[data-edu] header .logo{color:var(--ac)}html[data-edu] .thb{background:var(--acs)!important;color:var(--ac)}}
+
+/* ===== Edu tizim: tekis (flat) ko'rinish va shrift ===== */
+html[data-edu],html[data-edu] body,html[data-edu] button,html[data-edu] input,html[data-edu] select,html[data-edu] textarea{font-family:Nunito,Onest,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+html[data-edu] body{background-image:none!important}
+html[data-edu] .btn{background-image:none;box-shadow:none}
+html[data-edu] .pan>h2:first-child:not([style])::before{background:var(--ac)}
+html[data-edu] .dk-hubc i{background:var(--acs)}
+html[data-edu] .pan,html[data-edu] .card,html[data-edu] .pc,html[data-edu] .it{box-shadow:0 1px 2px rgba(20,40,80,.06)}
+html[data-edu] [class*=confetti],html[data-edu] .cf{display:none!important}
+.ed-burger,#eduOv{display:none}
+/* ---- telefon/planshet: yon menyu (☰) ---- */
+@media(max-width:900px){
+  html[data-edu] header,html[data-edu] nav{display:none!important}
+  html[data-edu] main{padding:4px 12px 24px!important}
+  html[data-edu] body{padding-bottom:0!important}
+  html[data-edu] #eduTop{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:15;background:var(--sf);padding:8px 12px;padding-top:calc(8px + env(safe-area-inset-top,0px));box-shadow:0 1px 0 var(--ln)}
+  html[data-edu] .ed-burger{display:flex;align-items:center;justify-content:center;border:0;background:var(--acs);color:var(--ac);width:40px;height:40px;border-radius:10px;font-size:20px}
+  html[data-edu] #eduTop .ed-search,html[data-edu] #eduTop .ed-ic[title=Orqaga],html[data-edu] #eduTop select.ed-br{display:none}
+  html[data-edu] #eduTop .ed-br.one{flex:1;display:flex;align-items:center;font-weight:700;color:var(--ink);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:none;border:0;box-shadow:none;padding:0 4px;min-width:0}
+  html[data-edu] #eduTop select.ed-br{display:block;flex:1;min-width:0;border:0;background:none;box-shadow:none;font-weight:700}
+  html[data-edu] .ed-fill{display:none}
+  html[data-edu] .ed-ic{position:relative;border:0;background:var(--acs);width:40px;height:40px;border-radius:10px;font-size:17px;color:var(--ink)}
+  html[data-edu] .ed-ic em{position:absolute;top:-5px;right:-5px;background:#e0452c;color:#fff;font-style:normal;font-size:11px;font-weight:700;border-radius:10px;padding:1px 6px}
+  html[data-edu] .ed-av{width:38px;height:38px;border-radius:50%;background:var(--acs);color:var(--ac);display:flex;align-items:center;justify-content:center;font-weight:800}
+  html[data-edu] #eduSide{display:flex;flex-direction:column;gap:2px;position:fixed;left:0;top:0;bottom:0;width:272px;max-width:84vw;background:var(--sf);padding:14px 10px calc(14px + env(safe-area-inset-bottom,0px));overflow-y:auto;z-index:60;transform:translateX(-102%);transition:transform .22s ease;box-shadow:none}
+  html[data-edu].ed-open #eduSide{transform:none;box-shadow:0 0 40px rgba(0,0,0,.25)}
+  html[data-edu] #eduOv{display:block;position:fixed;inset:0;background:rgba(10,20,40,.45);z-index:55;opacity:0;pointer-events:none;transition:opacity .2s}
+  html[data-edu].ed-open #eduOv{opacity:1;pointer-events:auto}
+  html[data-edu] .ed-it.on::before{left:-10px}
+}
