@@ -145,11 +145,15 @@ Deno.serve(async req => {
           return json({ boxes: withM, types: types.data || [], methods: (methods.data || []).map((x: any) => x.name) });
         }
         if (action === 'adm_cash_list') {
-          const { data } = await admin.from('gym_ledger').select('*').eq('cashbox_id', Number(b.cashbox_id)).order('ts', { ascending: false }).limit(60);
-          const ids = [...new Set((data || []).map((x: any) => x.member_id).filter(Boolean))];
+          let qy = admin.from('gym_ledger').select('*').eq('cashbox_id', Number(b.cashbox_id)).order('ts', { ascending: false }).limit(300);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(String(b.from || ''))) qy = qy.gte('ts', `${b.from}T00:00:00+05:00`);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(String(b.to || ''))) qy = qy.lt('ts', `${addDays(String(b.to), 1)}T00:00:00+05:00`);
+          const { data } = await qy;
+          const on = (await admin.from('gym_payments').select('id,amount,provider,status,created_at,paid_at,member_id').not('provider', 'is', null).order('created_at', { ascending: false }).limit(100)).data || [];
+          const ids = [...new Set([...(data || []), ...on].map((x: any) => x.member_id).filter(Boolean))];
           const nm: Record<string, string> = {};
           if (ids.length) for (const x of (await admin.from('gym_members').select('id,name').in('id', ids as number[])).data || []) nm[x.id] = x.name;
-          return json((data || []).map((x: any) => ({ ...x, member: nm[x.member_id] || null })));
+          return json({ tx: (data || []).map((x: any) => ({ ...x, member: nm[x.member_id] || null })), online: on.map((x: any) => ({ ...x, member: nm[x.member_id] || null })) });
         }
         if (action === 'adm_cash_pay') {
           const amount = int(b.amount); if (!amount) return json({ error: 'Summa noto\'g\'ri' }, 400);
