@@ -49,7 +49,7 @@ async function start() {
   go(location.hash.slice(1) || 'dash');
 }
 async function logout() { await sb.auth.signOut(); location.reload() }
-function go(p) { if (!pages[p]) p = 'dash'; location.hash = p; document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.p === p)); act(pages[p]) }
+function go(p) { document.body.classList.toggle('kl', p === 'cash'); if (!pages[p]) p = 'dash'; location.hash = p; document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.p === p)); act(pages[p]) }
 
 // ---------- A'zo tanlash ----------
 function pickMember(cb, onlyDebt) {
