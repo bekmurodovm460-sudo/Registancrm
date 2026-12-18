@@ -1,0 +1,23 @@
+# Render Blueprint: Kanal boti (Background Worker + doimiy disk)
+services:
+  - type: worker
+    name: channel-bot
+    runtime: docker
+    plan: starter
+    rootDir: bots/channel-bot
+    dockerfilePath: ./Dockerfile
+    disk:
+      name: bot-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: BOT_TOKEN
+        sync: false   # Render panelida qo'lda kiritiladi
+      - key: ADMIN_IDS
+        sync: false
+      - key: DB_PATH
+        value: /data/bot.db
+      - key: TZ
+        value: Asia/Tashkent
+      - key: FEED_INTERVAL
+        value: "600"
