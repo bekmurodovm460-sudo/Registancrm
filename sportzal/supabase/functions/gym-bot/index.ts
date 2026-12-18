@@ -11,7 +11,7 @@ const ik = (rows: { text: string; callback_data?: string; url?: string }[][]) =>
 
 const MEMBER_ROWS = [['✅ Keldim', '📋 Abonementim'], ['🎟 QR kodim', '💳 Tariflar'], ['🏋️ Murabbiy', '📅 Jadval'], ['🧾 To\'lovlarim', '📈 Tashriflarim'], ['👤 Profil', '✍️ Fikr bildirish'], ['📱 Ilova', '📞 Aloqa']];
 const STAFF_ROWS = [['📊 Statistika', '💵 Kassa'], ['⚠️ Qarzdorlar', '🔎 A\'zo qidirish'], ['➕ Yangi a\'zo', '🏋️ Bugungi PT']];
-const KASSA_ROWS = [['📈 Kassa hisoboti', '💵 Naqd inkassa'], ['🧾 Xarajatlar', '🤝 To\'lov va\'dalari']];
+const KASSA_ROWS = [['💰 Kirim', '💸 Chiqim'], ['📒 Kassa tarixi', '📈 Kassa hisoboti'], ['💵 Naqd inkassa', '🧾 Xarajatlar'], ['🤝 To\'lov va\'dalari']];
 const EXP_CATS = ['ijara', 'maosh', 'kommunal', 'reklama', 'jihoz', 'boshqa'];
 const ADMIN_ROWS = [['📣 Xabar yuborish', '⏰ Tugayotganlar'], ['🧾 Bugungi tashriflar', '🛠 Tariflarni boshqarish'], ['🏋️ Murabbiylarni boshqarish']];
 const TRAINER_ROWS = [['🏋️ Bugungi PT']];
@@ -32,6 +32,58 @@ const staffByChat = async (chat: number) => (await staffRow(chat)) || (await isB
 const isBotAdmin = async (chat: number) => (await getSecret('bot_admins')).split(',').map(x => x.trim()).includes(String(chat));
 const staffRow = async (chat: number) => (await admin.from('gym_staff').select('id,role,trainer_id').eq('tg_user_id', chat).in('role', ['admin', 'operator', 'kassir', 'trainer']).maybeSingle()).data;
 
+// ---------- Edutizim uslubidagi kassa: tur → (a'zo) → summa → usul → kassa → izoh → tasdiq → yozish → bekor qilish ----------
+const parseAmt = (t: string) => { const s = t.toLowerCase().replace(/\s/g, '').replace(',', '.'); const mt = s.match(/^(\d+(?:\.\d+)?)(k|ming|m|mln)?$/); if (!mt) return 0; let v = parseFloat(mt[1]); if (mt[2] === 'k' || mt[2] === 'ming') v *= 1000; else if (mt[2] === 'm' || mt[2] === 'mln') v *= 1e6; return Math.round(v); };
+const cap = (x: string) => x ? x.charAt(0).toUpperCase() + x.slice(1) : x;
+const rows2 = (btns: any[]) => { const r = []; for (let i = 0; i < btns.length; i += 2) r.push(btns.slice(i, i + 2)); return r; };
+const kSummary = (d: any) => `${d.kind === 'in' ? '💰 <b>KIRIM</b>' : '💸 <b>CHIQIM</b>'} · ${esc(d.typeName)}\n` + (d.memberName ? `👤 ${esc(d.memberName)}\n` : '') + `💵 <b>${money(d.amount)}</b> · 💳 ${esc(cap(d.method))}\n🏦 ${esc(d.cashboxName)}${d.comment ? `\n📝 ${esc(d.comment)}` : ''}`;
+async function kassaStart(chat: number, kind: 'in' | 'out', member: any = null) {
+  const { data: types } = await admin.from('gym_tx_types').select('id,name,subtype').eq('kind', kind).order('id');
+  const list = (types || []).filter((t: any) => !member || t.subtype === 'member');
+  if (!list.length) return send(chat, '⚠️ Kassa turlari topilmadi.');
+  if (member) {
+    const t = list[0]; await setState(chat, { mode: 'k_amount', kind, typeId: t.id, typeName: t.name, memberId: member.id, memberName: member.name });
+    return send(chat, `💰 <b>Kirim</b> · ${esc(t.name)}\n👤 ${esc(member.name)}\n\n💵 Summani yozing (masalan: <code>350000</code> yoki <code>350k</code>):`);
+  }
+  await setState(chat, { mode: 'k_type', kind });
+  return send(chat, kind === 'in' ? '💰 <b>Kassaga kirim</b> — turini tanlang:' : '💸 <b>Kassadan chiqim</b> — turini tanlang:', ik(rows2(list.map((t: any) => ({ text: String(t.name).slice(0, 32), callback_data: `kt:${t.id}` })))));
+}
+async function kAskMethod(chat: number, d: any) {
+  const { data: ms } = await admin.from('gym_methods').select('name').order('id');
+  await setState(chat, { ...d, mode: 'k_method' });
+  return send(chat, `💵 Summa: <b>${money(d.amount)}</b>\n\n💳 To'lov usuli:`, ik(rows2((ms || []).map((m: any) => ({ text: cap(m.name), callback_data: `km:${m.name}` })))));
+}
+async function kAfterMethod(chat: number, d: any) {
+  const { data: boxes } = await admin.from('gym_cashboxes').select('id,name,is_main').eq('frozen', false).order('id');
+  if (!boxes?.length) return send(chat, '⚠️ Faol kassa topilmadi.');
+  if (boxes.length > 1 && !d.cashboxId) { await setState(chat, { ...d, mode: 'k_box' }); return send(chat, '🏦 Kassani tanlang:', ik(rows2(boxes.map((b: any) => ({ text: b.name, callback_data: `kb:${b.id}` }))))); }
+  const b = boxes.find((x: any) => x.id === d.cashboxId) || boxes.find((x: any) => x.is_main) || boxes[0];
+  await setState(chat, { ...d, cashboxId: b.id, cashboxName: b.name, mode: 'k_comment' });
+  return send(chat, '📝 Izoh yozing (masalan: “Dekabr to\'lovi”, “Suv, 5 ta”) yoki o\'tkazib yuboring:', ik([[{ text: '⏭ O\'tkazib yuborish', callback_data: 'kskip' }]]));
+}
+async function kConfirm(chat: number, d: any) {
+  await setState(chat, { ...d, mode: 'k_confirm' });
+  return send(chat, `${kSummary(d)}\n\nTasdiqlaysizmi? Amal kassaga darhol yoziladi.`, ik([[{ text: '✅ Tasdiqlash', callback_data: 'kok' }, { text: '❌ Bekor', callback_data: 'kno' }]]));
+}
+async function notifyOthers(text: string, except: number) {
+  const ids = new Set<number>();
+  const { data } = await admin.from('gym_staff').select('tg_user_id').in('role', ['admin', 'operator', 'kassir']).not('tg_user_id', 'is', null);
+  (data || []).forEach((x: any) => ids.add(Number(x.tg_user_id)));
+  (await getSecret('bot_admins')).split(',').map(x => x.trim()).filter(Boolean).forEach(x => ids.add(Number(x)));
+  ids.delete(except); for (const id of ids) await send(id, text);
+}
+async function kassaHistory(chat: number, p: string) {
+  const [f, t] = periodRange(p);
+  const { data } = await admin.from('gym_ledger').select('src,kind,ts,amount,method,type_name,comment,member_id').gte('ts', `${f}T00:00:00+05:00`).lt('ts', `${addDays(t, 1)}T00:00:00+05:00`).order('ts', { ascending: false }).limit(30);
+  const ids = [...new Set((data || []).map((x: any) => x.member_id).filter(Boolean))];
+  const names: Record<number, string> = {}; if (ids.length) (await admin.from('gym_members').select('id,name').in('id', ids)).data?.forEach((x: any) => names[x.id] = x.name);
+  const { data: bal } = await admin.rpc('gym_cashbox_balances');
+  const inc = (data || []).filter((x: any) => x.kind === 'in').reduce((a: number, x: any) => a + x.amount, 0), out = (data || []).filter((x: any) => x.kind === 'out').reduce((a: number, x: any) => a + x.amount, 0);
+  return send(chat, `📒 <b>Kassa tarixi · ${PNAME[p]}</b>\n\n` + ((bal || []) as any[]).map(b => `🏦 <b>${esc(b.name)}</b>: 💵 ${money(b.cash)} · 💳 ${money(b.card)} · 🖥 ${money(b.terminal)} · 🔁 ${money(b.transfer)}`).join('\n') +
+    `\n\n💰 Kirim: <b>${money(inc)}</b> · 💸 Chiqim: <b>${money(out)}</b>${(data?.length || 0) >= 30 ? ' <i>(oxirgi 30 ta)</i>' : ''}\n\n` +
+    ((data || []).map((x: any) => `${x.kind === 'in' ? '🟢' : '🔴'} ${fmtDT(x.ts)} · <b>${money(x.amount)}</b> · ${esc(x.type_name)} · ${esc(cap(x.method))}${x.member_id ? ' · ' + esc(names[x.member_id]) : ''}${x.comment ? ' · ' + esc(x.comment) : ''}`).join('\n') || '—'),
+    ik([periodBtns('kh')]));
+}
 const fmtD = (d: string) => d.slice(8) + '.' + d.slice(5, 7);
 function parseDate(t: string): string | null {
   const mt = t.match(/^(\d{1,2})[.\/-](\d{1,2})(?:[.\/-](\d{2,4}))?/); if (!mt) return null;
@@ -47,7 +99,7 @@ const periodBtns = (k: string) => [['d', 'Bugun'], ['w', '7 kun'], ['m', 'Shu oy
 async function kassaReport(chat: number, p: string, staff: any) {
   const [f, t] = periodRange(p); const { data: r, error } = await admin.rpc('gym_kassa_report', { p_from: f, p_to: t });
   if (error || !r) return send(chat, '⚠️ Hisobotni olib bo\'lmadi.');
-  const lines = (o: Record<string, number>) => Object.entries(o).map(([k, v]) => `   • ${esc(k)}: ${money(v)}`).join('\n') || '   —';
+  const lines = (o: Record<string, number>) => Object.entries(o).map(([k, v]) => `   • ${esc(cap(k))}: ${money(v)}`).join('\n') || '   —';
   const prog = r.month_target ? `\n\n🎯 <b>Oylik reja</b>: ${money(r.month_income)} / ${money(r.month_target)} (${Math.round(r.month_income / r.month_target * 100)}%)\n${'▰'.repeat(Math.min(10, Math.round(r.month_income / r.month_target * 10)))}${'▱'.repeat(10 - Math.min(10, Math.round(r.month_income / r.month_target * 10)))}` : '';
   return send(chat, `📈 <b>Kassa hisoboti · ${PNAME[p]}</b> (${fmtD(f)}${f === t ? '' : ' – ' + fmtD(t)})\n\n💰 Kirim: <b>${money(r.income)}</b>\n${lines(r.by_method)}\n\n💸 Chiqim: <b>${money(r.expense)}</b>\n${lines(r.by_category)}\n\n🏦 Bankka topshirilgan: <b>${money(r.inkassa)}</b>\n💵 Kassadagi naqd: <b>${money(r.cash_balance)}</b>\n⚠️ Umumiy qarz: <b>${money(r.debt_total)}</b>${prog}`,
     ik([periodBtns('kr'), ...(staff.role === 'admin' ? [[{ text: '🎯 Oylik reja belgilash', callback_data: 'tgt' }]] : [])]));
@@ -86,7 +138,7 @@ async function memberCard(chat: number, id: number, staff: any) {
   const t = `👤 <b>${esc(m.name)}</b> ${m.tg_id ? '✈️' : ''}\n${esc(m.phone) || 'telefon yo\'q'}\n\n${m.plan_name ? `${esc(m.plan_name)}: ${m.start_date} → <b>${m.end_date}</b> (${m.status})${m.visits_left != null ? `\nQolgan mashg'ulot: ${m.visits_left}` : ''}` : 'Abonement yo\'q'}` +
     (debt ? `\n⚠️ Qarz: <b>${money(debt)}</b>` : '') + `\nOxirgi tashrif: ${m.last_visit ? fmtDT(m.last_visit) : '—'}`;
   const rows = [[{ text: '✅ Keldi', callback_data: `mci:${id}` }]];
-  if (MONEY_ROLES.includes(staff.role)) { rows.push([{ text: '💵 Abonement sotish', callback_data: `mcs:${id}` }]); if (debt) { rows.push([{ text: `💳 Qarzni olish (${money(debt)})`, callback_data: `mcd:${id}` }]); rows.push([{ text: '🤝 To\'lov va\'dasi', callback_data: `mpr:${id}` }]); } }
+  if (MONEY_ROLES.includes(staff.role)) { rows.push([{ text: '💵 Abonement sotish', callback_data: `mcs:${id}` }]); if (debt) { rows.push([{ text: `💳 Qarzni olish (${money(debt)})`, callback_data: `mcd:${id}` }]); rows.push([{ text: '🤝 To\'lov va\'dasi', callback_data: `mpr:${id}` }]); } rows.push([{ text: '💰 Kirim qabul qilish', callback_data: `kcm:${id}` }]); }
   return send(chat, t, ik(rows));
 }
 
@@ -178,6 +230,17 @@ async function onMessage(msg: any) {
       await setState(chat, null); const { error } = await admin.from('gym_trainers').insert({ name: mt[1].slice(0, 80), pt_price: mt[2] ? parseInt(mt[2].replace(/\s/g, '')) : 0 });
       return send(chat, error ? '⚠️ Xatolik yuz berdi.' : `✅ Murabbiy qo'shildi: ${esc(mt[1])}`, menu);
     }
+    if (st?.mode === 'k_member' && staff && MONEY_ROLES.includes(staff.role)) {
+      const s = text.replace(/[%,()]/g, '');
+      const { data } = await admin.from('gym_members_v').select('id,name,phone').or(`name.ilike.%${s}%,phone.ilike.%${s}%`).limit(8);
+      if (!data?.length) return send(chat, 'Topilmadi. Boshqa ism/raqam yozing:');
+      return send(chat, 'A\'zoni tanlang:', ik(data.map((x: any) => [{ text: `${x.name} · ${x.phone || ''}`, callback_data: `kmb:${x.id}` }])));
+    }
+    if (st?.mode === 'k_amount' && staff && MONEY_ROLES.includes(staff.role)) {
+      const v = parseAmt(text); if (!v || v <= 0 || v > 2e9) return send(chat, 'Summani raqam bilan yozing (masalan <code>350000</code> yoki <code>350k</code>):');
+      return kAskMethod(chat, { ...st, amount: v });
+    }
+    if (st?.mode === 'k_comment' && staff && MONEY_ROLES.includes(staff.role)) return kConfirm(chat, { ...st, comment: text.slice(0, 300) });
     if (st?.mode === 'inkamt' && staff && MONEY_ROLES.includes(staff.role)) {
       const v = parseInt(text.replace(/\s/g, '')); if (!v || v < 0) return send(chat, 'Faqat raqam yozing (so\'mda):');
       const { data: r } = await admin.rpc('gym_kassa_report', { p_from: todayTk() });
@@ -213,12 +276,7 @@ async function onMessage(msg: any) {
       const { data: s } = await admin.rpc('gym_bot_stats');
       return send(chat, `📊 <b>Bugun, ${s.day}</b>\n\n👥 A'zolar: <b>${s.members}</b> (faol ${s.active}, tugagan ${s.expired})\n✅ Bugun kelganlar: <b>${s.visits}</b>\n⏰ 3 kunda tugaydi: <b>${s.expiring}</b>\n💰 Bugungi kirim: <b>${money(s.income)}</b>\n📆 Oylik tushum: <b>${money(s.month_income)}</b>\n⚠️ Qarz: <b>${money(s.debt_total)}</b> (${s.debtors} kishi)`, menu);
     }
-    if (text === '💵 Kassa' && MONEY_ROLES.includes(staff.role)) {
-      const { data: s } = await admin.rpc('gym_bot_stats');
-      const { data: pays } = await admin.from('gym_payments').select('amount,method,note,member:gym_members(name)').eq('status', 'paid').gte('paid_at', `${s.day}T00:00:00+05:00`).order('paid_at', { ascending: false }).limit(10);
-      return send(chat, `💵 <b>Kassa, ${s.day}</b>\n\nKirim: <b>${money(s.income)}</b>\nChiqim: <b>${money(s.expense)}</b>\nKassadagi naqd: <b>${money(s.cash_in - s.cash_out)}</b>\n\n` + ((pays || []).map((p: any) => `• ${esc(p.member?.name)} — ${money(p.amount)} (${esc(p.method)})`).join('\n') || 'Bugun to\'lov yo\'q'),
-        ik([[{ text: '➖ Chiqim qo\'shish', callback_data: 'exp' }]]));
-    }
+    if (text === '💵 Kassa' && MONEY_ROLES.includes(staff.role)) return kassaHistory(chat, 'd');
     if (text === '⚠️ Qarzdorlar' && MONEY_ROLES.includes(staff.role)) {
       const { data } = await admin.from('gym_debts_v').select('member_id,name,debt').order('debt', { ascending: false }).limit(15);
       if (!data?.length) return send(chat, 'Qarzdor yo\'q 🎉', menu);
@@ -227,12 +285,15 @@ async function onMessage(msg: any) {
     if (text === '🔎 A\'zo qidirish' && MONEY_ROLES.includes(staff.role)) { await setState(chat, { mode: 'search' }); return send(chat, 'Ism yoki telefon raqamning bir qismini yozing:'); }
     if (text === '➕ Yangi a\'zo' && MONEY_ROLES.includes(staff.role)) { await setState(chat, { mode: 'newname' }); return send(chat, 'Yangi a\'zoning ismini yozing:'); }
     if (MONEY_ROLES.includes(staff.role)) {
+      if (text === '💰 Kirim') return kassaStart(chat, 'in');
+      if (text === '💸 Chiqim') return kassaStart(chat, 'out');
+      if (text === '📒 Kassa tarixi') return kassaHistory(chat, 'd');
       if (text === '📈 Kassa hisoboti') return kassaReport(chat, 'd', staff);
       if (text === '🤝 To\'lov va\'dalari') return promisesView(chat);
       if (text === '🧾 Xarajatlar') {
         const [f, t] = periodRange('w'); const { data: r } = await admin.rpc('gym_kassa_report', { p_from: f, p_to: t });
-        const { data: last } = await admin.from('gym_expenses').select('amount,category,note,created_at').order('created_at', { ascending: false }).limit(8);
-        return send(chat, `🧾 <b>Xarajatlar · 7 kun</b>: ${money(r?.expense || 0)}\n${Object.entries(r?.by_category || {}).map(([k, v]) => `   • ${esc(k)}: ${money(v as number)}`).join('\n') || '   —'}\n\n<b>So'nggilari</b>\n${(last || []).map((x: any) => `• ${fmtDT(x.created_at)} · ${esc(x.category)} · ${money(x.amount)} ${esc(x.note)}`).join('\n') || '—'}`, ik([[{ text: '➖ Chiqim qo\'shish', callback_data: 'exp' }]]));
+        const { data: last } = await admin.from('gym_ledger').select('amount,type_name,comment,ts').eq('kind', 'out').neq('src', 'ink').order('ts', { ascending: false }).limit(8);
+        return send(chat, `🧾 <b>Xarajatlar · 7 kun</b>: ${money(r?.expense || 0)}\n${Object.entries(r?.by_category || {}).map(([k, v]) => `   • ${esc(k)}: ${money(v as number)}`).join('\n') || '   —'}\n\n<b>So'nggilari</b>\n${(last || []).map((x: any) => `• ${fmtDT(x.ts)} · ${esc(x.type_name)} · ${money(x.amount)} ${esc(x.comment)}`).join('\n') || '—'}`, ik([[{ text: '➖ Chiqim qo\'shish', callback_data: 'exp' }]]));
       }
       if (text === '💵 Naqd inkassa') {
         const { data: r } = await admin.rpc('gym_kassa_report', { p_from: todayTk() });
@@ -335,10 +396,48 @@ async function onCallback(cb: any) {
   const [m, staff] = [await memberByChat(chat), await staffByChat(chat)];
 
   // ----- xodim amallari -----
-  if (['mc', 'mci', 'mcs', 'mcp', 'mcm', 'mcd', 'mcdm', 'exp', 'exc', 'kr', 'ink', 'inkv', 'pr', 'prd', 'prp', 'prx', 'mpr', 'tgt'].includes(k)) {
+  if (['mc', 'mci', 'mcs', 'mcp', 'mcm', 'mcd', 'mcdm', 'exp', 'exc', 'kr', 'ink', 'inkv', 'pr', 'prd', 'prp', 'prx', 'mpr', 'tgt', 'kt', 'kmb', 'km', 'kb', 'kskip', 'kok', 'kno', 'kcx', 'kh', 'kcm'].includes(k)) {
     if (!staff || !MONEY_ROLES.includes(staff.role)) return send(chat, 'Ruxsat yo\'q.');
     const menu = menuFor(staff, m);
     if (k === 'mc') return memberCard(chat, +a, staff);
+    if (k === 'exp') return kassaStart(chat, 'out');
+    if (k === 'kh') return kassaHistory(chat, a);
+    if (k === 'kcm') { const mm = (await admin.from('gym_members').select('id,name').eq('id', +a).maybeSingle()).data; return mm ? kassaStart(chat, 'in', mm) : undefined; }
+    if (['kt', 'kmb', 'km', 'kb', 'kskip', 'kok', 'kno'].includes(k)) {
+      const st = await getState(chat); if (k === 'kno') { await setState(chat, null); return send(chat, '❌ Bekor qilindi.', menu); }
+      if (!st || !String(st.mode || '').startsWith('k_')) return send(chat, 'Amal eskirgan. Qaytadan boshlang.', menu);
+      if (k === 'kt' && st.mode === 'k_type') {
+        const t = (await admin.from('gym_tx_types').select('id,name,subtype').eq('id', +a).maybeSingle()).data; if (!t) return;
+        const d = { kind: st.kind, typeId: t.id, typeName: t.name };
+        if (t.subtype === 'member') { await setState(chat, { ...d, mode: 'k_member' }); return send(chat, `${esc(t.name)}: a'zoning ismi yoki telefonini yozing:`, ik([[{ text: '⏭ A\'zosiz', callback_data: 'kmb:0' }]])); }
+        await setState(chat, { ...d, mode: 'k_amount' }); return send(chat, `${st.kind === 'in' ? '💰 Kirim' : '💸 Chiqim'} · ${esc(t.name)}\n\n💵 Summani yozing (masalan: <code>350000</code> yoki <code>350k</code>):`);
+      }
+      if (k === 'kmb' && st.mode === 'k_member') {
+        const mm = +a ? (await admin.from('gym_members').select('id,name').eq('id', +a).maybeSingle()).data : null;
+        await setState(chat, { ...st, mode: 'k_amount', memberId: mm?.id || null, memberName: mm?.name || null });
+        return send(chat, `${mm ? '👤 ' + esc(mm.name) + '\n' : ''}💵 Summani yozing (masalan: <code>350000</code> yoki <code>350k</code>):`);
+      }
+      if (k === 'km' && st.mode === 'k_method') return kAfterMethod(chat, { ...st, method: a });
+      if (k === 'kb' && st.mode === 'k_box') return kAfterMethod(chat, { ...st, cashboxId: +a });
+      if (k === 'kskip' && st.mode === 'k_comment') return kConfirm(chat, { ...st, comment: '' });
+      if (k === 'kok' && st.mode === 'k_confirm') {
+        await setState(chat, null);
+        const by = [cb.from?.first_name, cb.from?.last_name].filter(Boolean).join(' ') || (cb.from?.username ? '@' + cb.from.username : '');
+        const { data: r, error } = await admin.rpc('gym_cash_pay', { p_kind: st.kind, p_cashbox: st.cashboxId, p_type: st.typeId, p_method: st.method, p_amount: st.amount, p_member: st.memberId || null, p_comment: st.comment || null, p_by_name: by, p_by_tg: chat });
+        if (error) return send(chat, `⚠️ Kassaga yozilmadi: ${esc(error.message)}\n\n${kSummary(st)}`, menu);
+        const note = r?.applied_to_debt ? `\n\n<i>${money(r.applied_to_debt)} a'zo qarziga yo'naltirildi${r.recorded ? `, ${money(r.recorded)} kassaga yozildi` : ''}.</i>` : '';
+        await send(chat, `✅ <b>Kassaga yozildi</b>\n\n${kSummary(st)}${note}`, r?.id ? ik([[{ text: '↩️ Bu amalni bekor qilish', callback_data: `kcx:${r.id}` }]]) : menu);
+        await notifyOthers(`${st.kind === 'in' ? '💰 Kirim' : '💸 Chiqim'}: ${esc(st.typeName)} · <b>${money(st.amount)}</b>${st.memberName ? ' · ' + esc(st.memberName) : ''}${st.comment ? ' · ' + esc(st.comment) : ''} · ${esc(by)}`, chat);
+        return;
+      }
+      return;
+    }
+    if (k === 'kcx') {
+      const { error } = await admin.rpc('gym_cash_cancel', { p_id: +a });
+      if (error) return send(chat, `⚠️ ${esc(error.message)}`);
+      await notifyOthers(`↩️ Kassa amali #${a} bekor qilindi (${esc(cb.from?.first_name || '')})`, chat);
+      return send(chat, '↩️ Amal bekor qilindi.', menu);
+    }
     if (k === 'exp') return send(chat, 'Chiqim turini tanlang:', ik([EXP_CATS.slice(0, 3), EXP_CATS.slice(3)].map(r => r.map(c => ({ text: c, callback_data: `exc:${EXP_CATS.indexOf(c)}` })))));
     if (k === 'exc') { await setState(chat, { mode: 'expense', cat: EXP_CATS[+a] || 'boshqa' }); return send(chat, `«${esc(EXP_CATS[+a] || 'boshqa')}» chiqimi: summa va izohni yozing. Masalan: <code>50000 may oyi</code>`); }
     if (k === 'kr') return kassaReport(chat, a, staff);

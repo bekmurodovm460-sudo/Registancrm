@@ -89,7 +89,25 @@ async function debtModal(id) {
   <label>Summa</label><input name="a" type="number" value="${total}"><label>Usul</label><select name="meth">${methOpts()}</select><br><br><button id="ok" class="ok">Qabul qilish</button>`);
   m.querySelector('#ok').onclick = () => act(async () => { const r = await q(sb.rpc('gym_pay_debt', { p_member: id, p_amount: num(val(m, 'a')), p_method: val(m, 'meth') })); toast(`Qabul qilindi. Qolgan qarz: ${M(r.debt_left)}`); m.remove(); refresh() });
 }
-function expenseModal() {
+async function cashModal(kind, member) {
+  const [types, methods, boxes] = await Promise.all([q(sb.from('gym_tx_types').select('*').eq('kind', kind).order('id')), q(sb.from('gym_methods').select('name').order('id')), q(sb.from('gym_cashboxes').select('*').eq('frozen', false).order('id'))]);
+  let mem = member || null;
+  const m = modal(`<h3>${kind === 'in' ? '💰 Kassaga kirim' : '💸 Kassadan chiqim'}</h3><label>Turi</label><select name="t">${types.map(t => `<option value="${t.id}" data-s="${t.subtype}">${E(t.name)}</option>`).join('')}</select>
+  <div id="mw"><label>A'zo (ixtiyoriy)</label><div class="row"><span id="mn">${mem ? E(mem.name) : '—'}</span><button class="g s" id="mp" type="button">Tanlash</button></div></div>
+  <label>Summa (masalan 350000 yoki 350k)</label><input name="a"><label>To'lov usuli</label><select name="meth">${methods.map(x => `<option value="${E(x.name)}">${E(x.name)}</option>`).join('')}</select>
+  ${boxes.length > 1 ? `<label>Kassa</label><select name="b">${boxes.map(b => `<option value="${b.id}">${E(b.name)}</option>`).join('')}</select>` : ''}
+  <label>Izoh</label><input name="n"><br><br><button id="ok">Tasdiqlash va yozish</button>`);
+  const sync = () => { m.querySelector('#mw').style.display = m.querySelector('[name=t] option:checked').dataset.s === 'member' ? '' : 'none' }; m.querySelector('[name=t]').onchange = sync; sync();
+  m.querySelector('#mp').onclick = () => pickMember(id => q(sb.from('gym_members').select('id,name').eq('id', id).single()).then(x => { mem = x; m.querySelector('#mn').textContent = x.name }));
+  m.querySelector('#ok').onclick = () => act(async () => {
+    const raw = val(m, 'a').toLowerCase().replace(/\s/g, '').replace(',', '.'), mt = raw.match(/^(\d+(?:\.\d+)?)(k|ming|m|mln)?$/); if (!mt) throw new Error('Summa noto\'g\'ri');
+    const amt = Math.round(parseFloat(mt[1]) * (mt[2] === 'k' || mt[2] === 'ming' ? 1e3 : mt[2] ? 1e6 : 1));
+    const r = await q(sb.rpc('gym_cash_pay', { p_kind: kind, p_cashbox: +(m.querySelector('[name=b]')?.value || boxes[0].id), p_type: +val(m, 't'), p_method: val(m, 'meth'), p_amount: amt, p_member: m.querySelector('[name=t] option:checked').dataset.s === 'member' && mem ? mem.id : null, p_comment: val(m, 'n') || null, p_by_name: ME.name || null }));
+    m.remove(); toast(r.applied_to_debt ? `Qarzga ${M(r.applied_to_debt)} yo'naltirildi` + (r.recorded ? `, kassaga ${M(r.recorded)}` : '') : '✅ Kassaga yozildi'); refresh();
+  });
+}
+function expenseModal() { cashModal('out'); }
+function _oldExpenseModal() {
   const m = modal(`<h3>Chiqim</h3><label>Summa</label><input name="a" type="number"><label>Turi</label><select name="c">${['ijara', 'maosh', 'kommunal', 'jihoz', 'reklama', 'boshqa'].map(x => `<option>${x}</option>`).join('')}</select><label>Usul</label><select name="meth">${methOpts()}</select><label>Izoh</label><input name="n"><br><br><button id="ok">Saqlash</button>`);
   m.querySelector('#ok').onclick = () => act(async () => { await q(sb.from('gym_expenses').insert({ amount: num(val(m, 'a')), category: val(m, 'c'), method: val(m, 'meth'), note: val(m, 'n') || null })); m.remove(); refresh() });
 }
@@ -113,7 +131,7 @@ G_EXTRA = {
   inkDel: id => confirm("Inkassa yozuvi o'chirilsinmi?") && act(async () => { await q(sb.from('gym_inkassa').delete().eq('id', id)); pages.report() }),
   addPromise: () => pickMember(promiseModal, true)
 };
-window.G = { ...G_EXTRA, sellModal, debtModal, expenseModal, member: id => memberModal(id), pickSell: () => pickMember(sellModal), pickDebt: () => pickMember(debtModal, true), ci: id => ci(id) };
+window.G = { ...G_EXTRA, kirim: () => cashModal('in'), cashModal, cashCancel: id => confirm('Bu amal bekor qilinsinmi?') && act(async () => { await q(sb.rpc('gym_cash_cancel', { p_id: id })); pages.kassa() }), sellModal, debtModal, expenseModal, member: id => memberModal(id), pickSell: () => pickMember(sellModal), pickDebt: () => pickMember(debtModal, true), ci: id => ci(id) };
 
 const ci = id => act(async () => { const r = await q(sb.rpc('gym_checkin', { p_member: id })); toast(r.ok ? `✅ ${r.name} — qayd etildi` : `⚠️ ${r.name ? r.name + ': ' : ''}${r.error}`); refresh() });
 var G_EXTRA;
@@ -132,15 +150,17 @@ const pages = {
   },
   async kassa() {
     const day = sessionStorage.kd || today(); const next = addDays(day, 1);
-    const [k, pays, exps] = await Promise.all([q(sb.rpc('gym_kassa', { p_from: day })),
-      q(sb.from('gym_payments').select('*,member:gym_members(name)').eq('status', 'paid').gte('paid_at', day + 'T00:00:00+05:00').lt('paid_at', next + 'T00:00:00+05:00').order('paid_at', { ascending: false })),
-      q(sb.from('gym_expenses').select('*').gte('created_at', day + 'T00:00:00+05:00').lt('created_at', next + 'T00:00:00+05:00').order('created_at', { ascending: false }))]);
-    $('#main').innerHTML = `<h2>Kassa</h2><div class="row"><input id="kd" type="date" value="${day}" style="max-width:170px"><button class="ok" onclick="G.pickSell()">💵 Abonement sotish</button><button onclick="G.pickDebt()">⚠️ Qarz to'lovi</button><button class="g" onclick="G.expenseModal()">➖ Chiqim</button></div>
+    const [k, led, bal] = await Promise.all([q(sb.rpc('gym_kassa', { p_from: day })),
+      q(sb.from('gym_ledger').select('*').gte('ts', day + 'T00:00:00+05:00').lt('ts', next + 'T00:00:00+05:00').order('ts', { ascending: false })),
+      q(sb.rpc('gym_cashbox_balances'))]);
+    const ids = [...new Set(led.map(x => x.member_id).filter(Boolean))]; const nm = {};
+    if (ids.length) (await q(sb.from('gym_members').select('id,name').in('id', ids))).forEach(x => nm[x.id] = x.name);
+    $('#main').innerHTML = `<h2>Kassa</h2><div class="row"><input id="kd" type="date" value="${day}" style="max-width:170px"><button class="ok" onclick="G.pickSell()">💵 Abonement sotish</button><button onclick="G.pickDebt()">⚠️ Qarz to'lovi</button><button class="ok" onclick="G.kirim()">💰 Kirim</button><button class="g" onclick="G.expenseModal()">💸 Chiqim</button></div>
     <div class="cards"><div class="card"><span>Kirim</span><b style="color:var(--ok)">${M(k.income)}</b></div><div class="card"><span>Chiqim</span><b>${M(k.expense)}</b></div>
     <div class="card"><span>Kassadagi naqd (kirim − chiqim)</span><b>${M(k.cash_in - k.cash_out)}</b></div><div class="card"><span>Umumiy qarzdorlik</span><b class="debt">${M(k.debt_total)}</b></div></div>
     <p class="mut">Usullar bo'yicha: ${Object.entries(k.by_method).map(([a, b]) => `${E(a)} — <b>${M(b)}</b>`).join(' · ') || '—'}</p>
-    <h3>Kirimlar</h3>${tbl(['Vaqt', "A'zo", 'Summa', 'Usul', 'Izoh'], pays.map(p => `<tr><td>${L(p.paid_at)}</td><td>${E(p.member?.name)}</td><td>${M(p.amount)}</td><td>${E(p.method)}</td><td>${E(p.note)}</td></tr>`))}
-    <h3>Chiqimlar</h3>${tbl(['Vaqt', 'Turi', 'Summa', 'Usul', 'Izoh', ''], exps.map(x => `<tr><td>${L(x.created_at)}</td><td>${E(x.category)}</td><td>${M(x.amount)}</td><td>${E(x.method)}</td><td>${E(x.note)}</td><td>${ME.role === 'admin' ? `<button class="s r" onclick="G.delExp(${x.id})">🗑</button>` : ''}</td></tr>`))}`;
+    <h3>Kassalar qoldig'i</h3>${tbl(['Kassa', '💵 Naqd', '💳 Karta', '🖥 Terminal', "🔁 O'tkazma"], bal.map(b => `<tr><td>${E(b.name)}</td><td>${M(b.cash)}</td><td>${M(b.card)}</td><td>${M(b.terminal)}</td><td>${M(b.transfer)}</td></tr>`))}
+    <h3>Kassa harakatlari</h3>${tbl(['Vaqt', '', 'Tur', "A'zo", 'Summa', 'Usul', 'Izoh', ''], led.map(x => `<tr><td>${L(x.ts)}</td><td>${x.kind === 'in' ? '🟢' : '🔴'}</td><td>${E(x.type_name)}</td><td>${E(nm[x.member_id])}</td><td>${M(x.amount)}</td><td>${E(x.method)}</td><td>${E(x.comment)}</td><td>${x.src === 'tx' ? `<button class="s r" onclick="G.cashCancel(${x.src_id})">↩️</button>` : x.src === 'exp' && ME.role === 'admin' ? `<button class="s r" onclick="G.delExp(${x.src_id})">🗑</button>` : ''}</td></tr>`))}`;
     $('#kd').onchange = e => { sessionStorage.kd = e.target.value; pages.kassa() };
   },
   async report() {
