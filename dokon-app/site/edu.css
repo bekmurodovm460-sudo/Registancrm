@@ -1,0 +1,67 @@
+/* ===== Edu tizim uslubi (html[data-edu]) ===== */
+html[data-edu][data-edu][data-edu]{--ac:#3b63fb;--acs:#e6ecff;--onac:#fff;--bg:#f0f2f6;--sf:#fff;--ink:#1c2430;--mut:#6a7686;--ln:#e2e6ee;--deep:#0a5078;--mid:#0b6a9a;--glow:#3b63fb;--lime:#fff;--shc:20,40,80;--sh:0 1px 3px rgba(20,40,80,.06),0 6px 18px rgba(20,40,80,.06);--er:#d8402a;--ers:#fde6e2;--wr:#a8620a;--wrs:#fdf0d8;--side:#f6f7fa}
+html[data-edu][data-edu][data-edu][data-theme=dark]{--bg:#10141b;--sf:#1a212b;--ink:#e6eaf1;--mut:#8f9bad;--ln:#2a3340;--ac:#6f8bff;--acs:#1f2a52;--onac:#0b1330;--deep:#0c4466;--side:#151b24;--er:#f2806e;--ers:#3a1f1b}
+@media(prefers-color-scheme:dark){html[data-edu][data-edu][data-edu]:not([data-theme=light]){--bg:#10141b;--sf:#1a212b;--ink:#e6eaf1;--mut:#8f9bad;--ln:#2a3340;--ac:#6f8bff;--acs:#1f2a52;--onac:#0b1330;--deep:#0c4466;--side:#151b24;--er:#f2806e;--ers:#3a1f1b}}
+html[data-edu] body{background:var(--bg);background-attachment:scroll}
+html[data-edu] .btn,html[data-edu] #cart .btn:not(:disabled){background:var(--ac);background-size:auto;color:#fff;box-shadow:none;border-radius:8px;animation:none}
+html[data-edu] .btn.g{background:var(--acs);color:var(--ac);border:0}
+html[data-edu] .pan,html[data-edu] .card,html[data-edu] .pc,html[data-edu] .it{border:0;border-radius:14px;box-shadow:var(--sh);background:var(--sf)}
+html[data-edu] input,html[data-edu] select{border-radius:8px;background:var(--sf);border:1px solid var(--ln)}
+html[data-edu] .chip.on,html[data-edu] .seg button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+html[data-edu] .okq{background:var(--acs);color:var(--ac)}
+html[data-edu] table th{color:var(--ink);font-weight:700;font-size:12px;letter-spacing:.02em;text-transform:uppercase}
+html[data-edu] .hero{background:var(--deep);box-shadow:var(--sh);border:0;border-radius:14px}
+html[data-edu] .hero::after{display:none}html[data-edu] .hero b{text-shadow:none;color:#fff}html[data-edu] .hero span{color:#bcd8e8}
+html[data-edu] .card.p{background:var(--deep);box-shadow:var(--sh)}html[data-edu] .card.p b{color:#fff}html[data-edu] .card.p span{color:#bcd8e8}
+html[data-edu] .card::after{display:none}
+/* Statistika kartalari: rangli belgi + yozuv (Edu tizim "Dars jadvali" kartalari kabi) */
+html[data-edu] .cards{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+html[data-edu] .cards .card{display:grid;grid-template-columns:46px 1fr;column-gap:12px;align-items:center;padding:12px}
+html[data-edu] .cards .card::before{grid-row:1/3;content:"\1F4B5";width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;background:#d9f7e6}
+html[data-edu] .cards .card:nth-child(2)::before{content:"\1F4C8";background:#e0e8ff}html[data-edu] .cards .card:nth-child(3)::before{content:"\1F9FE";background:#f1e2ff}
+html[data-edu] .cards .card:nth-child(4)::before{content:"\1F4D2";background:#ffe3e1}html[data-edu] .cards .card:nth-child(5)::before{content:"\1F4E6";background:#ffefc9}html[data-edu] .cards .card:nth-child(6)::before{content:"\1F4B3";background:#dbf1ff}
+html[data-edu] .cards .card.d::before{background:#ffe3e1}
+html[data-edu] .cards .card span{align-self:end;font-size:13px}html[data-edu] .cards .card b{align-self:start;font-size:21px;margin-top:0}
+
+/* ---- katta ekran: chap menyu ---- */
+#eduSide,#eduTop{display:none}
+@media(min-width:901px){
+  html[data-edu] header{display:none}
+  html[data-edu] body{padding-left:236px}
+  html[data-edu] #eduSide{display:flex;flex-direction:column;gap:2px;position:fixed;left:0;top:0;bottom:0;width:236px;background:var(--side);border-right:1px solid var(--ln);padding:14px 10px;overflow-y:auto;z-index:20}
+  .ed-brand{display:flex;align-items:center;gap:10px;padding:4px 10px 14px;font-size:19px;color:var(--ac)}.ed-logo{font-size:22px}
+  .ed-grp{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:14px 12px 4px}
+  .ed-it{display:flex;align-items:center;gap:12px;border:0;background:none;color:var(--ink);font:inherit;font-weight:500;padding:10px 12px;border-radius:10px;cursor:pointer;text-align:left;position:relative}
+  .ed-it i{font-style:normal;width:22px;text-align:center;font-size:17px}
+  .ed-it:hover{background:rgba(120,130,150,.12)}
+  .ed-it.on{background:var(--acs);color:var(--ac);font-weight:700}.ed-it.on::before{content:"";position:absolute;left:-10px;top:8px;bottom:8px;width:4px;border-radius:0 4px 4px 0;background:var(--ac)}
+  .ed-sp{flex:1}
+  html[data-edu] #eduTop{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:15;background:var(--bg);padding:10px 20px;border-bottom:1px solid transparent}
+  html[data-edu] main{max-width:none;padding:6px 20px 24px}
+  .ed-ic{position:relative;border:0;background:var(--sf);width:40px;height:40px;border-radius:10px;font-size:17px;cursor:pointer;box-shadow:var(--sh);color:var(--ink)}
+  .ed-ic em{position:absolute;top:-6px;right:-6px;background:#e0452c;color:#fff;font-style:normal;font-size:11px;font-weight:700;border-radius:10px;padding:1px 6px}
+  .ed-br{background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:9px 12px;min-width:210px;max-width:280px;width:auto;box-shadow:var(--sh);font-weight:500}
+  .ed-br.one{display:flex;align-items:center;gap:8px}
+  .ed-search{display:flex;align-items:center;gap:8px;background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:0 12px;width:340px;max-width:40vw;box-shadow:var(--sh)}
+  .ed-search input{border:0;background:none;padding:10px 0;box-shadow:none;outline:none}.ed-search kbd{font-size:11px;color:var(--mut);border:1px solid var(--ln);border-radius:6px;padding:1px 6px}
+  .ed-fill{flex:1}
+  .ed-av{width:40px;height:40px;border-radius:50%;background:var(--acs);color:var(--ac);display:flex;align-items:center;justify-content:center;font-weight:700}
+  .ed-title{font-size:22px;font-weight:700;margin:6px 0 14px;color:var(--ink)}
+}
+@media(max-width:900px){
+  html[data-edu] header{background:var(--sf);box-shadow:var(--sh);backdrop-filter:none}
+  html[data-edu] .logo{color:var(--ac)}
+  html[data-edu] nav,html[data-edu] nav button{color:var(--mut)}
+  html[data-edu] nav button.on{background:var(--acs);color:var(--ac)}
+  .ed-title{font-size:19px;font-weight:700;margin:2px 0 10px}
+}
+@media(max-width:700px){
+  html[data-edu] nav{background:var(--sf);border:0;border-radius:18px;box-shadow:0 -4px 22px rgba(20,40,80,.16)}
+  html[data-edu] nav button.on{background:var(--ac);color:#fff}
+  html[data-edu] nav button{color:var(--mut)}
+}
+html[data-edu] body,html[data-edu]{background:var(--bg)!important}
+html[data-edu] .ed-search input{border:0!important;background:none!important;box-shadow:none!important;width:100%;padding:10px 0}
+html[data-edu] .ed-search kbd{white-space:nowrap;font-family:inherit}
+@media(min-width:901px){#dk-bk{display:none!important}}
+@media(max-width:900px){html[data-edu] header{background:var(--sf)!important;border:0}html[data-edu] header .logo{color:var(--ac)}html[data-edu] .thb{background:var(--acs)!important;color:var(--ac)}}

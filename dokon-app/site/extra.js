@@ -28,6 +28,7 @@
     ['filial', '🏬', 'Filiallar', 'Bir nechta do\'kon, ko\'chirish', ['Direktor']]
   ];
   var sub = '';
+  window.DK_SUB = SUB; window.dkSubCur = function () { return sub; };
   var allowed = function (k) { if (k[0] === '@') return true; var s = SUB.find(function (x) { return x[0] === k; }); return s && s[4].indexOf(role()) >= 0; };
   var back = '<button class="dk-btn" onclick="dkSub(\'\')" style="margin-bottom:12px">← Orqaga</button>';
   window.dkSub = function (k) { sub = k; yana(); window.scrollTo(0, 0); };
