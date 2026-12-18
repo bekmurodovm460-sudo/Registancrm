@@ -14,9 +14,12 @@
   ens();
 
   /* ---------- tab ro'yxatga qo'shish ---------- */
+  for (var ti = TABS.length - 1; ti >= 0; ti--) if (TABS[ti][0] === 'pul' || TABS[ti][0] === 'xodim') TABS.splice(ti, 1);
   TABS.push(['yana', '🧰 Yana']);
   ['Direktor', 'Kassir', 'Sotuvchi', 'Omborchi'].forEach(function (r) { if (ROLES[r].indexOf('yana') < 0) ROLES[r].push('yana'); });
   var SUB = [
+    ['@pul', '💰', 'Kassalar', 'Kunlik kassa, direktor kassasi', ['Direktor', 'Kassir']],
+    ['@xodim', '👥', 'Xodimlar', 'Xodimlar, lavozim va PIN', ['Direktor']],
     ['xarid', '🚚', 'Yetkazib beruvchilar va tovar qabuli', 'Kirim, tannarx, qarzlarimiz', ['Direktor', 'Omborchi']],
     ['qayt', '↩️', 'Qaytarish', 'Sotilgan tovarni qaytarib olish', ['Direktor', 'Kassir', 'Sotuvchi']],
     ['inv', '🧮', 'Inventarizatsiya', 'Qoldiqni sanab tuzatish', ['Direktor', 'Omborchi']],
@@ -25,7 +28,7 @@
     ['filial', '🏬', 'Filiallar', 'Bir nechta do\'kon, ko\'chirish', ['Direktor']]
   ];
   var sub = '';
-  var allowed = function (k) { var s = SUB.find(function (x) { return x[0] === k; }); return s && s[4].indexOf(role()) >= 0; };
+  var allowed = function (k) { if (k[0] === '@') return true; var s = SUB.find(function (x) { return x[0] === k; }); return s && s[4].indexOf(role()) >= 0; };
   var back = '<button class="dk-btn" onclick="dkSub(\'\')" style="margin-bottom:12px">← Orqaga</button>';
   window.dkSub = function (k) { sub = k; yana(); window.scrollTo(0, 0); };
   window.yana = function () {
@@ -33,7 +36,7 @@
     var m = Q('#main'); if (sub && !allowed(sub)) sub = '';
     if (!sub) {
       m.innerHTML = '<h2 style="margin-bottom:12px">🧰 Qo\'shimcha bo\'limlar</h2><div class="dk-hub">' + SUB.filter(function (x) { return x[4].indexOf(role()) >= 0; }).map(function (x) {
-        return '<button class="dk-hubc" onclick="dkSub(\'' + x[0] + '\')"><i>' + x[1] + '</i><b>' + x[2] + '</b><small>' + x[3] + '</small></button>';
+        return '<button class="dk-hubc" onclick="' + (x[0][0] === '@' ? 'go(\'' + x[0].slice(1) + '\')' : 'dkSub(\'' + x[0] + '\')') + '"><i>' + x[1] + '</i><b>' + x[2] + '</b><small>' + x[3] + '</small></button>';
       }).join('') + '</div>';
       return;
     }
@@ -331,6 +334,23 @@
     S.transfers.push({ id: uid(), t: Date.now(), to: dest.n, n: p.n, q: q }); save(); TR = {}; toast('Ko\'chirildi: ' + p.n + ' ×' + num(q) + ' → ' + dest.n); VIEWS.filial();
   };
   wrapAfter('setLogo', function () { var b = curB(); if (branches().length > 1 && b) { var e = Q('#lg'); if (e) e.textContent = (S.shop || 'Do‘kon.uz') + ' · ' + b.n; } });
+
+  wrapAfter('go', function () {
+    var on = tab === 'pul' || tab === 'xodim', nb = document.querySelectorAll('#nav button');
+    if (on) nb.forEach(function (b) { b.classList.toggle('on', /Yana/.test(b.textContent)); });
+    if (tab === 'pul' || tab === 'xodim') { var m = Q('#main'); if (m && !Q('#dk-bk')) { var d = document.createElement('div'); d.id = 'dk-bk'; d.innerHTML = '<button class="dk-btn" onclick="sub=\'\';go(\'yana\')">← Yana</button>'; d.firstChild.onclick = function () { dkSub(''); go('yana'); }; m.insertBefore(d, m.firstChild); d.style.marginBottom = '12px'; } }
+  });
+
+  /* ---------- jadvallarga ustun nomlarini qo'yish (telefonda kartaga aylanadi) ---------- */
+  function labelTables() {
+    document.querySelectorAll('#main table:not([data-dk])').forEach(function (t) {
+      var h = Array.prototype.map.call(t.querySelectorAll('tr:first-child th'), function (x) { return x.textContent.trim(); });
+      t.dataset.dk = '1'; if (!h.length) return;
+      t.querySelectorAll('tr').forEach(function (tr) { Array.prototype.forEach.call(tr.children, function (td, i) { if (td.tagName === 'TD' && h[i]) td.dataset.l = h[i]; }); });
+    });
+  }
+  new MutationObserver(labelTables).observe(Q('#main'), { childList: true });
+  labelTables();
 
   /* ---------- boshlash ---------- */
   setLogo();

@@ -73,3 +73,53 @@ html[data-store=oziq] .dk-type[data-store=oziq].on{border-color:#0B7A66;backgrou
 .cards.dk3{grid-template-columns:repeat(3,1fr);gap:10px}
 .cards.dk3 .card{padding:14px 12px}.cards.dk3 .card b{font-size:20px}.cards.dk3 .card span{font-size:12px}
 @media(max-width:420px){.cards.dk3 .card b{font-size:15px;line-height:1.2}}
+
+/* ================= Jozibador dizayn ================= */
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:no-preference){
+ .it,.pc,.card,.pan,.dk-hubc,.dk-type{animation:rise .45s cubic-bezier(.2,.8,.2,1) both}
+ .it:nth-child(2n),.pc:nth-child(2n){animation-delay:.04s}.it:nth-child(3n),.pc:nth-child(3n){animation-delay:.08s}
+ .it:nth-child(4n){animation-delay:.12s}.card:nth-child(2){animation-delay:.05s}.card:nth-child(3){animation-delay:.1s}
+}
+h2{display:flex;align-items:center;gap:8px}
+.pan>h2:first-child:not([style]){position:relative}
+.pan>h2:first-child:not([style])::before{content:"";width:5px;height:20px;border-radius:4px;background:linear-gradient(var(--ac),var(--glow));flex:none}
+.btn:active,.dk-btn:active{transform:scale(.97)}
+.btn:focus-visible,.dk-btn:focus-visible,.chip:focus-visible,nav button:focus-visible{outline:3px solid color-mix(in srgb,var(--ac) 45%,transparent);outline-offset:2px}
+.dk-hubc i{display:grid;place-items:center;width:52px;height:52px;border-radius:16px;font-size:28px;background:linear-gradient(135deg,var(--acs),color-mix(in srgb,var(--glow) 30%,var(--acs)))}
+.dk-hubc{border:1px solid color-mix(in srgb,var(--ln) 60%,transparent)}
+.dk-hubc:hover{transform:translateY(-3px);box-shadow:0 14px 30px rgba(var(--shc),.16)}
+.hero b{font-size:clamp(15px,4.3vw,30px);white-space:nowrap}
+.pc:hover{box-shadow:0 14px 30px rgba(var(--shc),.14)}
+.logo{letter-spacing:-.02em}
+.thb{background:rgba(255,255,255,.1)!important;border-radius:12px!important;color:#fff}
+input,select{background:var(--sf)}
+.chips{padding:4px 2px 8px}
+
+@media (max-width:700px){
+ /* pastki suzuvchi navigatsiya */
+ .bar{padding:10px 14px;flex-wrap:nowrap}
+ .logo{font-size:19px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ nav{position:fixed!important;top:auto!important;left:12px!important;right:12px!important;bottom:calc(10px + max(env(safe-area-inset-bottom,0px),var(--safe-area-inset-bottom,0px)))!important;margin:0!important;
+  display:grid!important;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px!important;padding:6px!important;border-radius:26px!important;overflow:visible!important;
+  background:color-mix(in srgb,var(--deep) 94%,transparent)!important;-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);
+  box-shadow:0 14px 34px rgba(var(--shc),.42),0 0 0 1px rgba(255,255,255,.07)!important;z-index:9}
+ nav button{display:grid!important;justify-items:center;gap:1px;padding:7px 2px!important;border-radius:20px!important;font-size:10.5px!important;line-height:1.15;min-width:0;white-space:nowrap}
+ nav button i{font-style:normal;font-size:20px;line-height:1.1}
+ nav button.on{box-shadow:0 6px 16px color-mix(in srgb,var(--lime) 40%,transparent)}
+ main{padding-bottom:120px!important}
+ #toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))!important}
+ .cards:not(.dk3){grid-template-columns:repeat(2,1fr)!important;gap:10px!important}
+ .cards:not(.dk3) .card{padding:14px!important}.cards:not(.dk3) .card b{font-size:19px!important}
+ .cards:not(.dk3) .card.d,.cards:not(.dk3) .card:only-child{grid-column:auto}
+ .hero{padding:20px 2px!important;border-radius:22px!important;grid-template-columns:1.3fr 1.15fr .7fr!important}.hero div{padding:0 9px!important}.hero span{font-size:11.5px!important}
+}
+@media (min-width:701px){
+ nav button{border-radius:14px}
+ main{max-width:1100px}
+}
+@media (max-width:700px){
+ header{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:var(--deep)!important}
+ .dk-hub{grid-template-columns:repeat(2,1fr);gap:10px}
+ .dk-hubc{padding:14px}.dk-hubc b{font-size:14px}.dk-hubc small{font-size:12px}
+}
