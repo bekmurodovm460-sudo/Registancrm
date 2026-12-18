@@ -9,7 +9,7 @@ on:
     paths: ['web/sport/app/**', 'sportzal/android/**', '.github/workflows/android-gym.yml']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   apk:
@@ -41,8 +41,20 @@ jobs:
       - name: APK yig'ish
         working-directory: sportzal/android/android
         run: ./gradlew assembleDebug --no-daemon
+      - name: APK nomini tayyorlash
+        working-directory: ${{ github.workspace }}
+        run: cp sportzal/android/android/app/build/outputs/apk/debug/app-debug.apk redbull-gym.apk
       - uses: actions/upload-artifact@v4
         with:
           name: redbull-gym-apk
-          path: sportzal/android/android/app/build/outputs/apk/debug/app-debug.apk
+          path: redbull-gym.apk
           if-no-files-found: error
+      # Bot shu havoladan yuboradi: https://github.com/<repo>/releases/download/gym-app/redbull-gym.apk
+      - name: Release (gym-app) — botdan yuklab olish uchun
+        if: github.ref == 'refs/heads/main'
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view gym-app >/dev/null 2>&1 || gh release create gym-app --title "Redbull Gym ilovasi" --notes "A'zolar ilovasi (Android). Telefonga o'rnatish: APK'ni yuklab oching va «noma'lum manbalar»ga ruxsat bering." --latest=false
+          gh release upload gym-app redbull-gym.apk --clobber

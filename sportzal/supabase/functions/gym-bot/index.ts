@@ -9,10 +9,12 @@ const MONEY_ROLES = ['admin', 'operator', 'kassir'];
 const normPhone = (p: string) => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 9 ? '+' + (d.length === 9 ? '998' + d : d) : null; };
 const ik = (rows: { text: string; callback_data?: string; url?: string }[][]) => ({ reply_markup: { inline_keyboard: rows } });
 
-const MEMBER_ROWS = [['✅ Keldim', '📋 Abonementim'], ['🎟 QR kodim', '💳 Tariflar'], ['🏋️ Murabbiy', '📅 Jadval'], ['🧾 To\'lovlarim', '📈 Tashriflarim'], ['👤 Profil', '✍️ Fikr bildirish'], ['📞 Aloqa']];
+const MEMBER_ROWS = [['✅ Keldim', '📋 Abonementim'], ['🎟 QR kodim', '💳 Tariflar'], ['🏋️ Murabbiy', '📅 Jadval'], ['🧾 To\'lovlarim', '📈 Tashriflarim'], ['👤 Profil', '✍️ Fikr bildirish'], ['📱 Ilova', '📞 Aloqa']];
 const STAFF_ROWS = [['📊 Statistika', '💵 Kassa'], ['⚠️ Qarzdorlar', '🔎 A\'zo qidirish'], ['➕ Yangi a\'zo', '🏋️ Bugungi PT']];
 const TRAINER_ROWS = [['🏋️ Bugungi PT']];
 const menuFor = (staff: any, m: any) => ({ reply_markup: { keyboard: [...(staff ? (MONEY_ROLES.includes(staff.role) ? STAFF_ROWS : staff.role === 'trainer' ? TRAINER_ROWS : []) : []), ...(m ? MEMBER_ROWS : [])], resize_keyboard: true } });
+const APK_URL = 'https://github.com/bekmurodovm460-sudo/Registancrm/releases/download/gym-app/redbull-gym.apk';
+const PWA_URL = 'https://bekmurodovm460-sudo.github.io/Registancrm/sport/app/';
 const ALL_BUTTONS = new Set([...MEMBER_ROWS, ...STAFF_ROWS, ...TRAINER_ROWS].flat());
 
 // ---------- holat ----------
@@ -194,6 +196,16 @@ async function onMessage(msg: any) {
     const rows = (tr || []).map((x: any) => [{ text: `${x.name}${x.pt_price ? ' · ' + money(x.pt_price) : ''}`, callback_data: `pt:${x.id}` }]);
     (my || []).forEach((x: any) => rows.push([{ text: `❌ Bekor: ${fmtDT(x.starts_at)}`, callback_data: `ptc:${x.id}` }]));
     return send(chat, t + (tr?.length ? '\nMurabbiyni tanlang:' : '\nMurabbiylar hali kiritilmagan.'), ik(rows));
+  }
+  if (text === '📱 Ilova') {
+    const apk = await getSetting('app_apk_url', APK_URL), pwa = await getSetting('app_pwa_url', PWA_URL);
+    let have = false; try { have = (await fetch(apk, { method: 'HEAD', redirect: 'follow' })).ok; } catch { /* tarmoq xatosi */ }
+    const how = '📱 <b>Redbull Gym ilovasi</b>\n\n1. APK faylni yuklab oling\n2. Ochib, «O\'rnatish» ni bosing (kerak bo\'lsa «noma\'lum manbalar»ga ruxsat bering)\n3. Telefon raqamingiz bilan kiring — kod shu botga keladi';
+    if (have) {
+      const r = await tg('sendDocument', { chat_id: chat, document: apk, caption: '📱 Redbull Gym — Android ilovasi (APK)' });
+      return send(chat, how + `\n\nAyfon yoki APK ochilmasa, brauzerda oching va «Bosh ekranga qo'shish» ni bosing.`, ik([...(r.ok ? [] : [[{ text: '⬇️ APK yuklab olish', url: apk }]]), [{ text: '🌐 Brauzerda ochish', url: pwa }]]));
+    }
+    return send(chat, '📱 <b>Redbull Gym ilovasi</b>\n\nAndroid APK hali tayyor emas. Hozircha brauzer versiyasidan foydalaning va «Bosh ekranga qo\'shish» ni bosing:', ik([[{ text: '🌐 Ilovani ochish', url: pwa }]]));
   }
   if (text === '📞 Aloqa') return send(chat, esc(await getSetting('contact', 'Administrator bilan zalda bog\'laning.')), menu);
   return send(chat, 'Menyudan tanlang 👇', menu);
