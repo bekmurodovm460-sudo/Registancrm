@@ -5561,6 +5561,7 @@ async function finTick(force: string | boolean = false) {
   res.cards = await cardsRefreshStep().catch(e => ({ error: String(e) }));
   if (await due('finChalDay', h >= 19)) res.chal = await chalDaily().catch(e => ({ error: String(e) }));
   if (await due('indRemindDay', h >= 19.5)) res.ind = await indRemind().catch(e => ({ error: String(e) }));
+  if (await due('indDueDay', h >= 9)) res.indDue = await indDueRemind().catch(e => ({ error: String(e) }));
   res.nudge = await finNudge(force === 'nudge').catch(e => ({ error: String(e) }));
   if (await due('finDebtSmsDay', h >= 10 && new Date(Date.now() + TZ).getUTCDay() !== 0)) res.debtSms = await debtorSms(force === 'finDebtSmsDay').catch(e => ({ error: String(e) }));
   if (await due('finRentDay', h >= 9)) res.rent = await rentRemind().catch(e => ({ error: String(e) }));
@@ -8866,7 +8867,45 @@ function indMonthLessons(days: string, d: string) {
 }
 const indPrice = (x: any, d = ymdNow()) => { const c = indMonthLessons(x.days, d); return c ? Math.round((Number(x.monthly_price) || 0) / c) : 0; };
 const indShare = (charge: number, pct: number) => { const t = Math.round(charge * (pct ?? 50) / 100); return { teacher: t, center: charge - t }; };
-const indDot = (x: any) => x.status === 'left' ? '🗄' : x.status === 'frozen' ? '❄️' : x.balance < 0 ? '🔴' : x.balance < x.price ? '🟡' : '🟢';
+const indDot = (x: any) => x.status === 'left' ? '🗄' : x.status === 'frozen' ? '❄️' : x.balance < 0 || x.daysLeft < 0 ? '🔴' : x.balance < x.price || x.daysLeft <= 3 ? '🟡' : '🟢';
+// 📅 Oyma-oy to'lov muddati: boshlash sanasi + to'langan oylar (har to'lov o'z "months"ini saqlaydi — narx o'zgarsa ham siljimaydi)
+const ymdAddDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
+const ymdDiff = (a: string, b: string) => Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / DAY);
+function ymdAddMonths(d: string, n: number) {
+  const [y, m, dd] = d.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m + n, 0)).getUTCDate(); // oy oxiri: 31.01 + 1 oy = 28/29.02
+  return new Date(Date.UTC(y, m - 1 + n, Math.min(dd, last))).toISOString().slice(0, 10);
+}
+function indUntil(start: string, months: number) {
+  const mo = Math.max(0, Math.round((Number(months) || 0) * 10000) / 10000);
+  const whole = Math.floor(mo), frac = mo - whole;
+  const base = ymdAddMonths(start, whole);
+  return frac > 0 ? ymdAddDays(base, Math.round(frac * ymdDiff(ymdAddMonths(start, whole + 1), base))) : base;
+}
+const indMo = (n: unknown) => { const v = Math.round((Number(n) || 0) * 100) / 100; return `${String(v).replace('.', ',')} oy`; };
+function indDue(x: any, short = false) {
+  const D = (d: string) => short ? dmyY(d).slice(0, 5) : dmyY(d);
+  if (!(x.months > 0)) return x.start > ymdNow() ? `💳 to‘lov qilinmagan · ${D(x.start)} dan boshlaydi` : '⏰ <b>to‘lov qilinmagan</b>';
+  const n = x.daysLeft;
+  if (n > 3) return `💳 ${D(x.until)} gacha to‘langan (${n} kun qoldi)`;
+  if (n > 0) return `🟡 ${D(x.until)} gacha to‘langan (<b>${n} kun qoldi</b>)`;
+  if (n === 0) return `🟡 <b>bugun to‘lov kuni</b> (${D(x.until)})`;
+  return `⏰ <b>${D(x.until)} da tugagan</b> (${-n} kun o‘tdi)`;
+}
+// Sana: 15.12 / 15.12.2026 / 2026-12-15 — bugundan −365…+60 kun. Yil yozilmasa — bugunga eng yaqini
+function indParseDate(t: string): string | null {
+  const s0 = String(t).trim(), today = ymdNow();
+  let d: string | null = null, m = s0.match(/^(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?$/);
+  if (m) {
+    const dd = Number(m[1]), mo = Number(m[2]);
+    const mk = (yy: number) => { const x = new Date(Date.UTC(yy, mo - 1, dd)); return x.getUTCDate() === dd && x.getUTCMonth() === mo - 1 ? x.toISOString().slice(0, 10) : null; };
+    if (m[3]) d = mk(Number(m[3].length === 2 ? '20' + m[3] : m[3]));
+    else { const y = Number(today.slice(0, 4)); d = [y - 1, y, y + 1].map(mk).filter((v): v is string => !!v).sort((a, b) => Math.abs(ymdDiff(a, today)) - Math.abs(ymdDiff(b, today)))[0] || null; }
+  } else if ((m = s0.match(/^(\d{4})-(\d{2})-(\d{2})$/))) { const x = new Date(s0 + 'T00:00:00Z'); d = !isNaN(+x) && x.toISOString().slice(0, 10) === s0 ? s0 : null; }
+  if (!d) return null;
+  const k = ymdDiff(d, today);
+  return k >= -365 && k <= 60 ? d : null;
+}
 const indBal = (x: any) => x.balance < 0 ? `🔴 qarz <b>${sum(-x.balance)}</b>` : `balans <b>${sum(x.balance)}</b>${x.price ? ` (~${Math.floor(x.balance / x.price)} dars)` : ''}`;
 const indFin = () => role() === 'top' || role() === 'finance';
 // Moliyachining filiali (bo'lsa — faqat shu filial o'quvchilari)
@@ -8908,7 +8947,9 @@ async function indList(f: IndF = {}) {
   return S.map((s: any) => {
     const b: any = bm.get(Number(s.id)) || {};
     const paid = Number(b.paid) || 0, charged = Number(b.charged) || 0;
-    return { ...s, id: Number(s.id), monthly_price: Number(s.monthly_price) || 0, pct: Number(s.teacher_pct ?? 50), paid, charged, balance: paid - charged, lessons: Number(b.lessons) || 0, price: indPrice(s), lastLesson: b.last_lesson || null, lastPaid: b.last_paid || null };
+    const start = String(s.start_date || ymdOf(new Date(s.created_at).getTime())).slice(0, 10), months = Math.round((Number(b.months) || 0) * 10000) / 10000, until = indUntil(start, months);
+    return { ...s, id: Number(s.id), monthly_price: Number(s.monthly_price) || 0, pct: Number(s.teacher_pct ?? 50), paid, charged, balance: paid - charged, lessons: Number(b.lessons) || 0, price: indPrice(s), lastLesson: b.last_lesson || null, lastPaid: b.last_paid || null,
+      start, months, until, daysLeft: ymdDiff(until, ymdNow()) };
   });
 }
 const indOne = async (id: number) => (await indList({ id }))[0] || null;
@@ -8948,28 +8989,31 @@ async function indHub(chatId: number) {
     admin.from('crm_ind_calls').select('id', { count: 'exact', head: true }).eq('status', 'open')]);
   const act = L.filter(x => x.status === 'active'), fz = L.filter(x => x.status === 'frozen');
   const deb = L.filter(x => x.balance < 0), low = act.filter(x => x.balance >= 0 && x.balance < x.price);
+  const over = act.filter(x => x.daysLeft < 0), due3 = act.filter(x => x.daysLeft >= 0 && x.daysLeft <= 3);
   const bn = br ? brShort(brs.find((b: any) => b.id === br)?.name || '') : '';
   const text = `👤 <b>Individual o‘quvchilar</b>${bn ? ' · 🏫 ' + esc(bn) : ''}\n<i>To‘lovi Edutizim’ga kiritilmaydi · faqat naqd · 1 dars = oylik narx ÷ oydagi darslar · ustozga har yechilgan darsdan 50%</i>\n\n` +
-    `👥 Aktiv: <b>${act.length}</b>${fz.length ? ` · ❄️ muzlatilgan: ${fz.length}` : ''}\n🔴 Qarzdor: <b>${deb.length}</b>${deb.length ? ` · ${sum(deb.reduce((a, x) => a - x.balance, 0))}` : ''}\n🟡 Balansi 1 darsga yetmaydi: <b>${low.length}</b>${calls ? `\n📞 Menejerda ochiq vazifa: <b>${calls}</b>` : ''}\n\n` +
+    `👥 Aktiv: <b>${act.length}</b>${fz.length ? ` · ❄️ muzlatilgan: ${fz.length}` : ''}\n🔴 Qarzdor: <b>${deb.length}</b>${deb.length ? ` · ${sum(deb.reduce((a, x) => a - x.balance, 0))}` : ''}\n🟡 Balansi 1 darsga yetmaydi: <b>${low.length}</b>\n📅 To‘lov muddati: ⏰ o‘tgan <b>${over.length}</b> · 🟡 3 kun ichida <b>${due3.length}</b>${calls ? `\n📞 Menejerda ochiq vazifa: <b>${calls}</b>` : ''}\n\n` +
     `🗓 <b>Bu oy</b>\n💵 To‘lovlar (naqd): <b>${sum(t.sum)}</b> · ${t.n} ta\n📚 Davomatdan yechildi: <b>${sum(c.sum)}</b> · ${c.n} dars\n   👩‍🏫 Ustozlarga: ${sum(c.teacher)} · 🏫 Markazga: ${sum(c.center)}`;
   await send(chatId, text, { reply_markup: { inline_keyboard: [
     [ib('💰 To‘lov olish', 'ind:pay'), ib('➕ Yangi o‘quvchi', 'ind:new')],
     [ib('📋 Ro‘yxat', 'ind:ls'), ib(`🔴 Qarzdorlar${deb.length + low.length ? ` (${deb.length + low.length})` : ''}`, 'ind:db')],
+    [ib(`📅 To‘lov muddati${over.length + due3.length ? ` (${over.length + due3.length})` : ''}`, 'ind:due')],
     [ib('📊 Oylik hisobot', 'ind:rep:m'), ib('📊 Excel', 'ind:xl')],
     [ib('🔍 Qidirish', 'ind:q:o'), ib('❄️ Muzlatilganlar', 'ind:fz'), ib('🗄 Arxiv', 'ind:arc')]
   ] } });
 }
 // Ro'yxat: mode o — karta, p — to'lov
-async function indPick(chatId: number, mode: 'o' | 'p', kind: 'all' | 'debt' | 'frozen' | 'left' = 'all', qtext = '') {
+async function indPick(chatId: number, mode: 'o' | 'p', kind: 'all' | 'debt' | 'frozen' | 'left' | 'due' = 'all', qtext = '') {
   const br = await indBr();
   let L = await indList({ branch: br, status: kind === 'left' ? 'left' : kind === 'frozen' ? 'frozen' : 'open' });
   if (kind === 'debt') L = L.filter(x => x.balance < x.price).sort((a, b) => a.balance - b.balance);
+  if (kind === 'due') L = L.filter(x => x.status === 'active' && x.daysLeft <= 3).sort((a, b) => a.daysLeft - b.daysLeft);
   if (qtext) { const qn = qtext.toLowerCase(), qd = qtext.replace(/\D/g, ''); L = L.filter(x => String(x.full_name).toLowerCase().includes(qn) || String(x.group_name || '').toLowerCase().includes(qn) || (qd.length >= 4 && String(x.phone || '').replace(/\D/g, '').includes(qd))); }
-  const title = qtext ? `🔍 <b>“${esc(qtext)}”</b>` : { all: mode === 'p' ? '💰 <b>To‘lov — o‘quvchini tanlang</b>' : '📋 <b>Individual o‘quvchilar</b>', debt: '🔴 <b>Qarzdorlar va balansi tugayotganlar</b>', frozen: '❄️ <b>Muzlatilganlar</b>', left: '🗄 <b>Arxiv — ketganlar</b>' }[kind];
+  const title = qtext ? `🔍 <b>“${esc(qtext)}”</b>` : { all: mode === 'p' ? '💰 <b>To‘lov — o‘quvchini tanlang</b>' : '📋 <b>Individual o‘quvchilar</b>', debt: '🔴 <b>Qarzdorlar va balansi tugayotganlar</b>', due: '📅 <b>To‘lov muddati — o‘tgan va 3 kun ichida</b>', frozen: '❄️ <b>Muzlatilganlar</b>', left: '🗄 <b>Arxiv — ketganlar</b>' }[kind];
   const back = [ib('🔍 Qidirish', `ind:q:${mode}`), ib('⬅️ Individual', 'ind:h')];
   if (!L.length) return void send(chatId, `${title}\n\n${qtext ? 'Topilmadi.' : 'Ro‘yxat bo‘sh.'}`, { reply_markup: { inline_keyboard: [...(kind === 'all' && !qtext ? [[ib('➕ Yangi o‘quvchi', 'ind:new')]] : []), back] } });
   const shown = L.slice(0, 40);
-  const lines = shown.map((x, i) => `${i + 1}. ${indDot(x)} <b>${esc(x.full_name)}</b>${x.group_name ? ` · 👥 ${esc(x.group_name)}` : ''} · ${esc(x.subject || '—')} · 👩‍🏫 ${esc(tn(x.teacher_name))}\n    ${indBal(x)} · oyiga ${sum(x.monthly_price)}`);
+  const lines = shown.map((x, i) => `${i + 1}. ${indDot(x)} <b>${esc(x.full_name)}</b>${x.group_name ? ` · 👥 ${esc(x.group_name)}` : ''} · ${esc(x.subject || '—')} · 👩‍🏫 ${esc(tn(x.teacher_name))}\n    ${indBal(x)} · oyiga ${sum(x.monthly_price)}\n    ${indDue(x, true)}`);
   const tot = kind === 'debt' ? `\n\n🔴 Jami qarz: <b>${sum(L.filter(x => x.balance < 0).reduce((a, x) => a - x.balance, 0))}</b>` : '';
   const more = L.length > shown.length ? `\n\n… yana ${L.length - shown.length} ta — 🔍 qidiruvdan foydalaning.` : '';
   await sendLong(chatId, `${title} · ${L.length} ta\n\n${lines.join('\n')}${tot}${more}`, { reply_markup: { inline_keyboard: [...pairs(shown.map(x => ib(`${indDot(x)} ${x.full_name.slice(0, 26)}`, `ind:${mode}:${x.id}`))), back] } });
@@ -8986,15 +9030,17 @@ async function indCard(chatId: number, id: number) {
   const text = `${indDot(x)} <b>${esc(x.full_name)}</b>${x.group_name ? ` · 👥 ${esc(x.group_name)}` : ''}${st}\n` +
     `📘 ${esc(x.subject || '—')} · 👩‍🏫 ${esc(tn(x.teacher_name))}${x.branch_name ? ` · 🏫 ${esc(x.branch_name)}` : ''}\n` + (x.phone ? `📱 ${esc(x.phone)}\n` : '') +
     `💲 Oyiga <b>${sum(x.monthly_price)}</b> · ${IND_DAYS_LBL[x.days as IndDays] || x.days}\n   Shu oy ${indMonthLessons(x.days, ymdNow())} dars → 1 dars <b>${sum(x.price)}</b> · ustozga ${x.pct}%\n\n` +
+    `📅 O‘qishni boshlagan: <b>${dmyY(x.start)}</b>${x.start > ymdNow() ? ' · <i>hali boshlamagan</i>' : ''}\n${indDue(x)}\n` +
     `💰 ${indBal(x)}\n   to‘langan ${sum(x.paid)} − yechilgan ${sum(x.charged)} (${x.lessons} dars)` +
-    (x.status === 'frozen' ? `\n❄️ Muzlatilgan${x.frozen_at ? ' ' + tsUz(x.frozen_at).slice(0, 10) : ''}${x.frozen_reason ? ` — ${esc(x.frozen_reason)}` : ''}\n<i>Ustoz “✅ Keldi” bossa — o‘zi ochiladi.</i>` : '') +
+    (x.status === 'frozen' ? `\n❄️ Muzlatilgan${x.frozen_at ? ' ' + tsUz(x.frozen_at).slice(0, 10) : ''}${x.frozen_reason ? ` — ${esc(x.frozen_reason)}` : ''}\n<i>Ustoz “✅ Keldi” bossa — o‘zi ochiladi. Muzlatish to‘lov muddatini surmaydi — kerak bo‘lsa “🗓 Boshlash sanasi”ni o‘zgartiring.</i>` : '') +
     `\n\n<b>Davomat (oxirgi 10):</b>\n${(Ls || []).length ? (Ls || []).map((l: any) => `${IND_ST[l.state]?.i || '•'} ${dmyY(l.lesson_date).slice(0, 5)}${l.reason ? ` ${esc(l.reason)}` : ''} · ${Number(l.charge) ? sum(l.charge) : '<i>yechilmadi</i>'}`).join('\n') : '—'}` +
-    `\n\n<b>To‘lovlar:</b>\n${(P || []).length ? (P || []).map((p: any) => `${p.cancelled_at ? '<s>' : ''}• ${tsUz(p.paid_at).slice(0, 10)} · <b>${sum(p.amount)}</b> · ${esc(p.by_name || '')}${p.cancelled_at ? `</s> ↩️ ${esc(p.cancel_reason || '')}` : ''}`).join('\n') : '—'}`;
+    `\n\n<b>To‘lovlar:</b>\n${(P || []).length ? (P || []).map((p: any) => `${p.cancelled_at ? '<s>' : ''}• ${tsUz(p.paid_at).slice(0, 10)} · <b>${sum(p.amount)}</b>${p.months ? ` (${indMo(p.months)})` : ''} · ${esc(p.by_name || '')}${p.cancelled_at ? `</s> ↩️ ${esc(p.cancel_reason || '')}` : ''}`).join('\n') : '—'}`;
   const kb = x.status === 'left'
     ? [[ib('♻️ Qaytarish (aktiv)', `ind:rv:${id}`)], [ib('⬅️ Individual', 'ind:h')]]
     : [[ib('💰 To‘lov olish', `ind:p:${id}`)],
       [ib('✏️ Oylik narx', `ind:pr:${id}`), ib('📅 Dars kunlari', `ind:dy:${id}`)],
       [ib('👩‍🏫 Ustoz', `ind:tc:${id}`), ib('👥 Guruh nomi', `ind:gn:${id}`)],
+      [ib('🗓 Boshlash sanasi', `ind:sd0:${id}`)],
       [x.status === 'frozen' ? ib('▶️ Muzlatishni ochish', `ind:uf:${id}`) : ib('❄️ Muzlatish', `ind:fr:${id}`), ib('🚪 Ketdi', `ind:lv:${id}`)],
       [ib('↩️ To‘lovni bekor qilish', `ind:pc:${id}`), ib('⬅️ Individual', 'ind:h')]];
   await send(chatId, text.slice(0, 4000), { reply_markup: { inline_keyboard: kb } });
@@ -9013,6 +9059,30 @@ async function indAskTeacher(chatId: number, filter = '') {
 async function indAskDays(chatId: number, cb: string) {
   await send(chatId, '📅 <b>Dars kunlari</b> — 1 dars narxi shu bo‘yicha hisoblanadi (oylik ÷ oydagi dars kunlari):', { reply_markup: { inline_keyboard: [...(Object.keys(IND_DAYS) as IndDays[]).map(k => [ib(IND_DAYS_LBL[k], `${cb}${k}`)]), [ib('❌ Bekor', 'x')]] } });
 }
+// 🗓 O'qishni boshlash sanasi (yangi o'quvchi yoki kartadan o'zgartirish: d.mode === 'sd')
+async function indAskStart(chatId: number, d: any, x?: any) {
+  await setSession(chatId, 'ind_sd', d);
+  const t = ymdNow(), t1 = ymdAddDays(t, 1);
+  let nx: string | null = null;
+  for (let i = 1; i <= 7 && !nx; i++) { const c = ymdAddDays(t, i); if (indDay(d.days || x?.days, c)) nx = c; }
+  const rows: any[][] = [[ib(`Bugun ${dmyY(t).slice(0, 5)}`, `ind:sd:${t}`), ib(`Ertaga ${dmyY(t1).slice(0, 5)}`, `ind:sd:${t1}`)]];
+  if (nx && nx !== t1) rows.push([ib(`Keyingi dars: ${WD_LONG[indWd(nx)].slice(0, 2)} ${dmyY(nx).slice(0, 5)}`, `ind:sd:${nx}`)]);
+  rows.push([ib('❌ Bekor', x ? `ind:o:${x.id}` : 'x')]);
+  const head = x ? `🗓 <b>${esc(x.full_name)}</b> — hozir: <b>${dmyY(x.start)}</b>\nYangi boshlash sanasi — to‘lov muddati shunga qarab suriladi.` : '🗓 <b>O‘qishni boshlash sanasi</b>\nOylik to‘lov shu kundan hisoblanadi (masalan 10.12 → 1 oy 10.01 gacha).';
+  await send(chatId, `${head}\n\nTugmani bosing yoki sanani yozing: <code>15.12</code> yoki <code>15.12.2026</code>`, { reply_markup: { inline_keyboard: rows } });
+}
+async function indStartSet(chatId: number, d: any, ymd: string, from: any) {
+  if (d?.mode !== 'sd') return indAskBranch(chatId, { ...d, start: ymd });
+  await setSession(chatId, null);
+  const x = await indOne(Number(d.id));
+  if (!x || !(await indCan(x))) return void send(chatId, '⚠️ O‘quvchi topilmadi.', { reply_markup: menu() });
+  if (x.start === ymd) { await send(chatId, 'ℹ️ Sana o‘zgarmadi.', { reply_markup: menu() }); return indCard(chatId, x.id); }
+  await admin.from('crm_ind_students').update({ start_date: ymd, updated_at: new Date().toISOString() }).eq('id', x.id);
+  await send(chatId, `✅ Boshlash sanasi: ${dmyY(x.start)} → <b>${dmyY(ymd)}</b>\n💳 To‘lov muddati: ${x.months > 0 ? `<b>${dmyY(indUntil(ymd, x.months))}</b> gacha` : 'to‘lov qilinmagan'}`, { reply_markup: menu() });
+  if (x.teacher_tg) await send(x.teacher_tg, `🗓 <b>${esc(x.full_name)}</b> — o‘qishni boshlash sanasi: <b>${dmyY(ymd)}</b>`).catch(() => {});
+  void from;
+  return indCard(chatId, x.id);
+}
 async function indAskBranch(chatId: number, d: any) {
   const br = await indBr();
   const brs = await finBranches();
@@ -9023,7 +9093,7 @@ async function indAskBranch(chatId: number, d: any) {
 async function indNewConfirm(chatId: number, d: any) {
   await setSession(chatId, 'ind_ok', d);
   const c = indMonthLessons(d.days, ymdNow());
-  await send(chatId, `👤 <b>Yangi individual o‘quvchi — tekshiring</b>\n\n👤 ${esc(d.name)}${d.group ? ` · 👥 ${esc(d.group)}` : ''}\n📱 ${esc(d.phone || '—')}\n📘 ${esc(d.subject)}\n👩‍🏫 ${esc(d.tName)}\n💲 Oyiga <b>${sum(d.price)}</b> · ${IND_DAYS_LBL[d.days as IndDays]}\n   shu oy ${c} dars → 1 dars ≈ <b>${sum(c ? Math.round(d.price / c) : 0)}</b> · ustozga 50%${d.branch_name ? `\n🏫 ${esc(d.branch_name)}` : ''}\n\n<i>To‘lovi Edutizim’ga kiritilmaydi. Saqlagach ustozga xabar boradi.</i>`, { reply_markup: { inline_keyboard: [[ib('✅ Saqlash', 'ind:ns')], [ib('❌ Bekor', 'x')]] } });
+  await send(chatId, `👤 <b>Yangi individual o‘quvchi — tekshiring</b>\n\n👤 ${esc(d.name)}${d.group ? ` · 👥 ${esc(d.group)}` : ''}\n📱 ${esc(d.phone || '—')}\n📘 ${esc(d.subject)}\n👩‍🏫 ${esc(d.tName)}\n💲 Oyiga <b>${sum(d.price)}</b> · ${IND_DAYS_LBL[d.days as IndDays]}\n   shu oy ${c} dars → 1 dars ≈ <b>${sum(c ? Math.round(d.price / c) : 0)}</b> · ustozga 50%\n🗓 Boshlaydi: <b>${dmyY(d.start || ymdNow())}</b> · 1 oylik to‘lov → ${dmyY(indUntil(d.start || ymdNow(), 1))} gacha${d.branch_name ? `\n🏫 ${esc(d.branch_name)}` : ''}\n\n<i>To‘lovi Edutizim’ga kiritilmaydi. Saqlagach ustozga xabar boradi.</i>`, { reply_markup: { inline_keyboard: [[ib('✅ Saqlash', 'ind:ns')], [ib('❌ Bekor', 'x')]] } });
 }
 async function indNewSave(chatId: number, d: any, from: any) {
   await setSession(chatId, null);
@@ -9031,11 +9101,11 @@ async function indNewSave(chatId: number, d: any, from: any) {
   if (dup?.length) { await send(chatId, 'ℹ️ Bu o‘quvchi shu ustozda allaqachon bor.', { reply_markup: menu() }); return indCard(chatId, dup[0].id); }
   const { data: x, error } = await admin.from('crm_ind_students').insert({
     full_name: d.name, phone: d.phone || null, subject: d.subject, group_name: d.group || null, teacher_tg: d.tTg, teacher_id: d.tEmp || null, teacher_name: d.tName,
-    monthly_price: d.price, days: d.days, teacher_pct: 50, branch_id: d.branch_id || null, branch_name: d.branch_name || null, status: 'active', created_by: whoOf(from), created_by_tg: from?.id || null
+    monthly_price: d.price, days: d.days, start_date: d.start || ymdNow(), teacher_pct: 50, branch_id: d.branch_id || null, branch_name: d.branch_name || null, status: 'active', created_by: whoOf(from), created_by_tg: from?.id || null
   }).select('*').single();
   if (error || !x) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error?.message || '')}`, { reply_markup: menu() });
   await send(chatId, `✅ <b>${esc(x.full_name)}</b> qo‘shildi. Endi “💰 To‘lov olish” — naqd to‘lovni hisobiga kiriting.`, { reply_markup: menu() });
-  if (x.teacher_tg) await send(x.teacher_tg, `👤 <b>Sizga individual o‘quvchi biriktirildi</b>\n\n👤 ${esc(x.full_name)}${x.group_name ? ` · 👥 ${esc(x.group_name)}` : ''} · 📘 ${esc(x.subject || '')}\n📅 ${IND_DAYS_LBL[x.days as IndDays]}\n\nHar darsda pastdagi “${B_INDT}” tugmasi orqali davomat qiling: ✅ keldi · 🟡 sababli · 🔴 sababsiz. Har o‘tilgan darsdan ulushingiz (50%) hisoblanadi.`, { reply_markup: await indTeacherMenu(x.teacher_id) }).catch(() => {});
+  if (x.teacher_tg) await send(x.teacher_tg, `👤 <b>Sizga individual o‘quvchi biriktirildi</b>\n\n👤 ${esc(x.full_name)}${x.group_name ? ` · 👥 ${esc(x.group_name)}` : ''} · 📘 ${esc(x.subject || '')}\n📅 ${IND_DAYS_LBL[x.days as IndDays]}\n🗓 Boshlanish: <b>${dmyY(x.start_date || ymdNow())}</b>\n\nHar darsda pastdagi “${B_INDT}” tugmasi orqali davomat qiling: ✅ keldi · 🟡 sababli · 🔴 sababsiz. Har o‘tilgan darsdan ulushingiz (50%) hisoblanadi.`, { reply_markup: await indTeacherMenu(x.teacher_id) }).catch(() => {});
   return indCard(chatId, x.id);
 }
 
@@ -9049,15 +9119,16 @@ async function indPayAsk(chatId: number, id: number) {
   if (m) opts.push([`💵 1 oy — ${sum(m)}`, m]);
   if (debt) { opts.push([`🔴 Qarzni yopish — ${sum(debt)}`, debt]); if (m) opts.push([`🔴 Qarz + 1 oy — ${sum(debt + m)}`, debt + m]); }
   if (m) opts.push([`💵 2 oy — ${sum(2 * m)}`, 2 * m]);
-  await send(chatId, `💰 <b>To‘lov · ${esc(x.full_name)}</b>\n💲 Oyiga ${sum(m)} · hozir ${indBal(x)}\n\nQancha naqd oldingiz?`, { reply_markup: { inline_keyboard: [...opts.map(([t, a]) => [ib(t, `ind:pa:${id}:${a}`)]), [ib('✍️ Boshqa summa', `ind:po:${id}`), ib('❌ Bekor', 'x')]] } });
+  await send(chatId, `💰 <b>To‘lov · ${esc(x.full_name)}</b>\n💲 Oyiga ${sum(m)} · hozir ${indBal(x)}\n${indDue(x)}\n\nQancha naqd oldingiz?`, { reply_markup: { inline_keyboard: [...opts.map(([t, a]) => [ib(t, `ind:pa:${id}:${a}`)]), [ib('✍️ Boshqa summa', `ind:po:${id}`), ib('❌ Bekor', 'x')]] } });
 }
 async function indPayConfirm(chatId: number, id: number, amount: number) {
   const x = await indOne(id);
   if (!x || x.status === 'left' || !(await indCan(x))) return void send(chatId, '⚠️ O‘quvchi topilmadi.');
   if (!(amount >= 1000 && amount <= 200_000_000)) return void send(chatId, '⚠️ Summa noto‘g‘ri.');
   const after = x.balance + amount;
+  const dueLn = x.monthly_price > 0 ? `\n💳 Muddat: ${x.months > 0 ? dmyY(x.until) : 'to‘lov qilinmagan'} → <b>${dmyY(indUntil(x.start, x.months + amount / x.monthly_price))}</b> gacha (+${indMo(amount / x.monthly_price)})` : '';
   await setSession(chatId, 'ind_pay', { id, amount });
-  await send(chatId, `💰 <b>Tasdiqlang · ${esc(x.full_name)}</b>\n\n💵 Naqd: <b>${sum(amount)}</b>\n📊 Hisob: ${indBal(x)} → ${after < 0 ? `🔴 qarz <b>${sum(-after)}</b>` : `<b>${sum(after)}</b>${x.price ? ` (~${Math.floor(after / x.price)} dars)` : ''}`}\n\n<i>Edutizim’ga kiritilmaydi. Ustoz ulushi darslar o‘tilganda hisoblanadi.</i>`, { reply_markup: { inline_keyboard: [[ib('✅ Naqd olindi — saqlash', `ind:pk:${id}`)], [ib('❌ Bekor', 'x')]] } });
+  await send(chatId, `💰 <b>Tasdiqlang · ${esc(x.full_name)}</b>\n\n💵 Naqd: <b>${sum(amount)}</b>\n📊 Hisob: ${indBal(x)} → ${after < 0 ? `🔴 qarz <b>${sum(-after)}</b>` : `<b>${sum(after)}</b>${x.price ? ` (~${Math.floor(after / x.price)} dars)` : ''}`}${dueLn}\n\n<i>Edutizim’ga kiritilmaydi. Ustoz ulushi darslar o‘tilganda hisoblanadi.</i>`, { reply_markup: { inline_keyboard: [[ib('✅ Naqd olindi — saqlash', `ind:pk:${id}`)], [ib('❌ Bekor', 'x')]] } });
 }
 async function indPaySave(chatId: number, id: number, s: Session, from: any) {
   if (s.step !== 'ind_pay' || Number(s.data?.id) !== id) return void send(chatId, 'ℹ️ Bu tasdiq eskirgan — to‘lovni qaytadan oching.', { reply_markup: menu() });
@@ -9068,10 +9139,12 @@ async function indPaySave(chatId: number, id: number, s: Session, from: any) {
   // Takroriy bosish: 2 daqiqa ichida xuddi shu summa
   const { data: dup } = await admin.from('crm_ind_payments').select('id').eq('student_id', id).eq('amount', amount).is('cancelled_at', null).gte('paid_at', new Date(Date.now() - 120_000).toISOString()).limit(1);
   if (dup?.length) return void send(chatId, `ℹ️ Bu to‘lov allaqachon saqlangan (#${dup[0].id}).`, { reply_markup: menu() });
-  const { data: p, error } = await admin.from('crm_ind_payments').insert({ student_id: id, amount, branch_id: x.branch_id, by_name: whoOf(from), by_tg: from?.id || null }).select('*').single();
+  const months = x.monthly_price > 0 ? Math.round(amount / x.monthly_price * 10000) / 10000 : null;
+  const { data: p, error } = await admin.from('crm_ind_payments').insert({ student_id: id, amount, months, branch_id: x.branch_id, by_name: whoOf(from), by_tg: from?.id || null }).select('*').single();
   if (error || !p) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error?.message || '')}`, { reply_markup: menu() });
-  const y = { ...x, balance: x.balance + amount };
-  await send(chatId, `✅ <b>To‘lov saqlandi</b> #${p.id}\n👤 ${esc(x.full_name)}\n💵 <b>${sum(amount)}</b> (naqd)\n📊 Endi: ${indBal(y)}\n🕐 ${tsUz(p.paid_at)} · ${esc(p.by_name || '')}`, { reply_markup: { inline_keyboard: [[ib('👤 Karta', `ind:o:${id}`), ib('↩️ Bekor qilish', `ind:pc1:${p.id}`)], [ib('⬅️ Individual', 'ind:h')]] } });
+  const mo2 = x.months + (months || 0), until2 = indUntil(x.start, mo2);
+  const y = { ...x, balance: x.balance + amount, months: mo2, until: until2, daysLeft: ymdDiff(until2, ymdNow()) };
+  await send(chatId, `✅ <b>To‘lov saqlandi</b> #${p.id}\n👤 ${esc(x.full_name)}\n💵 <b>${sum(amount)}</b> (naqd)${months ? ` = ${indMo(months)}` : ''}\n📊 Endi: ${indBal(y)}\n${indDue(y)}\n🕐 ${tsUz(p.paid_at)} · ${esc(p.by_name || '')}`, { reply_markup: { inline_keyboard: [[ib('👤 Karta', `ind:o:${id}`), ib('↩️ Bekor qilish', `ind:pc1:${p.id}`)], [ib('⬅️ Individual', 'ind:h')]] } });
 }
 async function indPayList(chatId: number, id: number) {
   const { data: P } = await admin.from('crm_ind_payments').select('id,amount,paid_at').eq('student_id', id).is('cancelled_at', null).order('paid_at', { ascending: false }).limit(6);
@@ -9144,8 +9217,8 @@ async function indExcel(chatId: number) {
   const sIds = new Set(S.map(x => x.id)), nameOf = new Map(S.map(x => [x.id, x.full_name]));
   const [P, Lz] = await Promise.all([indRows('crm_ind_payments', '*', q => br ? q.eq('branch_id', br) : q), indRows('crm_ind_lessons', '*', q => br ? q.eq('branch_id', br) : q)]);
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(S.map((x, i) => ({ '№': i + 1, 'O‘quvchi': x.full_name, 'Guruh': x.group_name || '', 'Telefon': x.phone || '', 'Fan': x.subject || '', 'Ustoz': tn(x.teacher_name), 'Filial': x.branch_name || '', 'Oylik narx': x.monthly_price, 'Dars kunlari': IND_DAYS_LBL[x.days as IndDays] || x.days, '1 dars (shu oy)': x.price, 'To‘langan': x.paid, 'Yechilgan': x.charged, 'Balans': x.balance, 'Darslar': x.lessons, 'Holat': x.status === 'left' ? 'Ketgan' : x.status === 'frozen' ? 'Muzlatilgan' : 'Aktiv', 'Qo‘shilgan': tsUz(x.created_at) }))), 'O‘quvchilar');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(P.sort((a, b) => String(b.paid_at).localeCompare(String(a.paid_at))).map((p: any) => ({ '#': p.id, 'Sana': tsUz(p.paid_at), 'O‘quvchi': nameOf.get(Number(p.student_id)) || p.student_id, 'Summa': Number(p.amount), 'Kim oldi': p.by_name || '', 'Bekor': p.cancelled_at ? `${tsUz(p.cancelled_at)} · ${p.cancelled_by || ''} · ${p.cancel_reason || ''}` : '' }))), 'To‘lovlar');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(S.map((x, i) => ({ '№': i + 1, 'O‘quvchi': x.full_name, 'Guruh': x.group_name || '', 'Telefon': x.phone || '', 'Fan': x.subject || '', 'Ustoz': tn(x.teacher_name), 'Filial': x.branch_name || '', 'Oylik narx': x.monthly_price, 'Dars kunlari': IND_DAYS_LBL[x.days as IndDays] || x.days, 'Boshlagan': dmyY(x.start), 'To‘langan (gacha)': x.months > 0 ? dmyY(x.until) : 'to‘lanmagan', 'Qolgan kun': x.daysLeft, 'To‘langan oy': x.months, '1 dars (shu oy)': x.price, 'To‘langan': x.paid, 'Yechilgan': x.charged, 'Balans': x.balance, 'Darslar': x.lessons, 'Holat': x.status === 'left' ? 'Ketgan' : x.status === 'frozen' ? 'Muzlatilgan' : 'Aktiv', 'Qo‘shilgan': tsUz(x.created_at) }))), 'O‘quvchilar');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(P.sort((a, b) => String(b.paid_at).localeCompare(String(a.paid_at))).map((p: any) => ({ '#': p.id, 'Sana': tsUz(p.paid_at), 'O‘quvchi': nameOf.get(Number(p.student_id)) || p.student_id, 'Summa': Number(p.amount), 'Oy': p.months != null ? Number(p.months) : '', 'Kim oldi': p.by_name || '', 'Bekor': p.cancelled_at ? `${tsUz(p.cancelled_at)} · ${p.cancelled_by || ''} · ${p.cancel_reason || ''}` : '' }))), 'To‘lovlar');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Lz.filter((l: any) => sIds.has(Number(l.student_id))).sort((a, b) => String(b.lesson_date).localeCompare(String(a.lesson_date))).map((l: any) => ({ 'Sana': dmyY(l.lesson_date), 'O‘quvchi': nameOf.get(Number(l.student_id)) || '', 'Davomat': IND_ST[l.state]?.l || l.state, 'Sabab': l.reason || '', 'Yechildi': Number(l.charge), 'Ustoz ulushi': Number(l.teacher_share), 'Markaz ulushi': Number(l.center_share), 'Ustoz': tn(l.teacher_name), 'Belgilangan': tsUz(l.created_at), 'Bekor': l.cancelled_at ? tsUz(l.cancelled_at) : '' }))), 'Davomat');
   await xlsxSend(chatId, wb, `Individual_${ymdNow()}.xlsx`, `📊 <b>Individual o‘quvchilar</b> · ${S.length} o‘quvchi · ${P.length} to‘lov · ${Lz.length} dars`);
 }
@@ -9168,11 +9241,11 @@ async function indTeacherView(chatId: number, from: any, day?: string, note = ''
   let grp: string | null = null;
   for (const x of sorted) {
     if ((x.group_name || '') !== grp) { grp = x.group_name || ''; if (grp) lines.push(`\n👥 <b>${esc(grp)}</b>`); }
-    const l: any = mk.get(x.id);
-    const tag = x.status === 'frozen' ? ' · ❄️ muzlatilgan' : x.balance < 0 ? ' · 🔴 to‘lov kechikkan' : '';
-    lines.push(`${l ? IND_ST[l.state].i : indDay(x.days, d) ? '⬜️' : '▫️'} <b>${esc(x.full_name)}</b> · ${esc(x.subject || '')}${tag}${l ? ` — ${IND_ST[l.state].l}${l.reason ? ` (${esc(l.reason)})` : ''}` : indDay(x.days, d) ? '' : ' — <i>dars kuni emas</i>'}`);
+    const l: any = mk.get(x.id), notYet = !l && x.start > d;
+    const tag = x.status === 'frozen' ? ' · ❄️ muzlatilgan' : x.daysLeft < 0 ? ' · ⏰ to‘lov muddati o‘tgan' : x.balance < 0 ? ' · 🔴 to‘lov kechikkan' : '';
+    lines.push(`${l ? IND_ST[l.state].i : notYet ? '⏳' : indDay(x.days, d) ? '⬜️' : '▫️'} <b>${esc(x.full_name)}</b> · ${esc(x.subject || '')}${tag}${l ? ` — ${IND_ST[l.state].l}${l.reason ? ` (${esc(l.reason)})` : ''}` : notYet ? ` — <i>${dmyY(x.start).slice(0, 5)} dan boshlaydi</i>` : indDay(x.days, d) ? '' : ' — <i>dars kuni emas</i>'}`);
     if (l) kb.push([ib(`↩️ ${x.full_name.slice(0, 22)} — ${IND_ST[l.state].l} (bekor)`, `ind:tu1:${l.id}`)]);
-    else kb.push([ib(`✅ ${x.full_name.slice(0, 24)}`, `ind:ta:${x.id}:c:${d}`), ib('🟡', `ind:ta:${x.id}:e:${d}`), ib('🔴', `ind:ta:${x.id}:u:${d}`)]);
+    else if (!notYet) kb.push([ib(`✅ ${x.full_name.slice(0, 24)}`, `ind:ta:${x.id}:c:${d}`), ib('🟡', `ind:ta:${x.id}:e:${d}`), ib('🔴', `ind:ta:${x.id}:u:${d}`)]);
   }
   kb.push([ib('📅 Boshqa kun', 'ind:td'), ib('🔄 Yangilash', `ind:tv:${d}`)]);
   const text = `${note ? note + '\n\n' : ''}👤 <b>Individual davomat</b> · ${WD_LONG[indWd(d)]}, ${dmyY(d)}${d === ymdNow() ? ' (bugun)' : ''}\n💵 Bu oy ulushingiz: <b>${sum(share)}</b>\n${lines.join('\n')}\n\n<i>✅ keldi · 🟡 kelmadi (sababli) · 🔴 sababsiz. Har belgida o‘quvchi hisobidan 1 dars puli yechiladi, sizga 50%.</i>`;
@@ -9190,6 +9263,7 @@ async function indMark(chatId: number, id: number, d: string, state: 'came' | 'e
   const x = await indOne(id);
   if (!x || x.status === 'left' || Number(x.teacher_tg) !== tgId) return void send(chatId, '⚠️ Bu o‘quvchi sizga biriktirilmagan.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > ymdNow() || d < ymdBack(7)) return void send(chatId, '⚠️ Faqat oxirgi 7 kun davomatini belgilash mumkin.');
+  if (d < x.start) return void send(chatId, `⏳ <b>${esc(x.full_name)}</b> o‘qishni ${dmyY(x.start)} dan boshlaydi — undan oldingi kunga davomat qo‘yilmaydi.`);
   const price = indPrice(x, d);
   if (!price) return void send(chatId, '⚠️ Bu o‘quvchining oylik narxi kiritilmagan — moliyachiga ayting.');
   // Ketma-ket qoldirishlar (shu darsdan oldingilar)
@@ -9221,8 +9295,8 @@ async function indMark(chatId: number, id: number, d: string, state: 'came' | 'e
     }
   }
   // Balans chegaralari: 🟡 1 darsga yetmay qoldi / 🔴 qarzga o'tdi
-  if (charge && x.balance >= 0 && after < 0) await indNotifyFin(y, `🔴 <b>Individual: qarzdor bo‘ldi</b>\n${head}\n💰 Hisob: qarz <b>${sum(-after)}</b> · oyiga ${sum(x.monthly_price)}`, { inline_keyboard: [[ib('💰 To‘lov olish', `ind:p:${id}`), ib('👤 Karta', `ind:o:${id}`)]] });
-  else if (charge && x.balance >= 2 * price && after < 2 * price && after >= 0) await indNotifyFin(y, `🟡 <b>Individual: balans tugayapti</b>\n${head}\n💰 Qoldi: <b>${sum(after)}</b> (~${Math.floor(after / price)} dars) — keyingi oy to‘lovini eslating.`, { inline_keyboard: [[ib('💰 To‘lov olish', `ind:p:${id}`), ib('👤 Karta', `ind:o:${id}`)]] });
+  if (charge && x.balance >= 0 && after < 0) await indNotifyFin(y, `🔴 <b>Individual: qarzdor bo‘ldi</b>\n${head}\n💰 Hisob: qarz <b>${sum(-after)}</b> · oyiga ${sum(x.monthly_price)}\n${indDue(x)}`, { inline_keyboard: [[ib('💰 To‘lov olish', `ind:p:${id}`), ib('👤 Karta', `ind:o:${id}`)]] });
+  else if (charge && x.balance >= 2 * price && after < 2 * price && after >= 0) await indNotifyFin(y, `🟡 <b>Individual: balans tugayapti</b>\n${head}\n💰 Qoldi: <b>${sum(after)}</b> (~${Math.floor(after / price)} dars) — keyingi oy to‘lovini eslating.\n${indDue(x)}`, { inline_keyboard: [[ib('💰 To‘lov olish', `ind:p:${id}`), ib('👤 Karta', `ind:o:${id}`)]] });
   return indTeacherView(chatId, from, d, notes.join('\n'));
 }
 async function indUndo(chatId: number, lid: number, from: any) {
@@ -9239,7 +9313,7 @@ async function indUndo(chatId: number, lid: number, from: any) {
 // 🔔 Kechki eslatma (finTick, 19:30): dars kuni bo'lib belgilanmagan individual darslar — ustozga
 async function indRemind() {
   const d = ymdNow();
-  const due = (await indList({ status: 'active' })).filter(x => x.teacher_tg && indDay(x.days, d));
+  const due = (await indList({ status: 'active' })).filter(x => x.teacher_tg && indDay(x.days, d) && x.start <= d);
   if (!due.length) return { due: 0 };
   const { data: M } = await admin.from('crm_ind_lessons').select('student_id').eq('lesson_date', d).is('cancelled_at', null).in('student_id', due.map(x => x.id));
   const done = new Set((M || []).map((l: any) => Number(l.student_id)));
@@ -9251,6 +9325,33 @@ async function indRemind() {
     if (r?.ok) sent++;
   }
   return { due: due.length, unmarked: [...by.values()].flat().length, sent };
+}
+
+// 📅 09:00 (finTick) — to'lov muddati: moliyachiga ro'yxat (o'tgan + 3 kun ichida), ustozga 3 kun oldin / shu kuni / 3 kun o'tganda (summasiz)
+async function indDueRemind(onlyIds?: number[]) {
+  let L = (await indList({ status: 'active' })).filter(x => x.daysLeft <= 3);
+  if (onlyIds) L = L.filter(x => onlyIds.includes(x.id));
+  const res = { due3: L.filter(x => x.daysLeft >= 0).length, overdue: L.filter(x => x.daysLeft < 0).length, fin: 0, teacher: 0 };
+  if (!L.length) return res;
+  const cache = new Map<string, string[]>(), byFin = new Map<string, any[]>();
+  for (const x of L) {
+    const k = String(x.branch_id || '');
+    if (!cache.has(k)) cache.set(k, await indFinIds(x));
+    for (const id of cache.get(k)!) byFin.set(id, [...(byFin.get(id) || []), x]);
+  }
+  for (const [id, xs0] of byFin) {
+    const xs = [...xs0].sort((a, b) => a.daysLeft - b.daysLeft), o = xs.filter(x => x.daysLeft < 0).length;
+    const text = `📅 <b>Individual · to‘lov muddati</b>\n⏰ Muddati o‘tgan: <b>${o}</b> · 🟡 3 kun ichida: <b>${xs.length - o}</b>\n\n` +
+      xs.slice(0, 15).map((x, i) => `${i + 1}. <b>${esc(x.full_name)}</b> · 👩‍🏫 ${esc(tn(x.teacher_name))}\n    ${indDue(x, true)} · ${indBal(x)}`).join('\n') + (xs.length > 15 ? `\n… yana ${xs.length - 15} ta` : '');
+    const r = await send(id, text, { reply_markup: { inline_keyboard: [...pairs(xs.slice(0, 6).map(x => ib(`💰 ${x.full_name.slice(0, 22)}`, `ind:p:${x.id}`))), [ib('📅 Ro‘yxatni ochish', 'ind:due')]] } }).catch(() => null);
+    if (r?.ok) res.fin++;
+  }
+  for (const x of L.filter(x => x.teacher_tg && [3, 0, -3].includes(x.daysLeft))) {
+    const when = x.daysLeft === 3 ? '3 kun qoldi' : x.daysLeft === 0 ? 'bugun' : '3 kun o‘tdi';
+    const r = await send(x.teacher_tg, `💳 <b>${esc(x.full_name)}</b>${x.group_name ? ` · 👥 ${esc(x.group_name)}` : ''} — to‘lov muddati: <b>${dmyY(x.until)}</b> (${when}).\nDarsda o‘quvchiga / ota-onasiga to‘lovni eslatib qo‘ying 🙏`).catch(() => null);
+    if (r?.ok) res.teacher++;
+  }
+  return res;
 }
 
 // ---------- 🎧 Servis menejer: qo'ng'iroq / aniqlashtirish vazifalari ----------
@@ -9339,7 +9440,7 @@ async function indStep(chatId: number, s: Session, m: any, text: string): Promis
       if (d.mode === 'price') {
         await setSession(chatId, null);
         await admin.from('crm_ind_students').update({ monthly_price: p, updated_at: new Date().toISOString() }).eq('id', Number(d.id));
-        await send(chatId, `✅ Yangi oylik narx: <b>${sum(p)}</b> — keyingi darslardan hisoblanadi.`, { reply_markup: menu() });
+        await send(chatId, `✅ Yangi oylik narx: <b>${sum(p)}</b> — keyingi darslar va to‘lovlardan hisoblanadi (oldingi to‘lovlar muddati o‘zgarmaydi).`, { reply_markup: menu() });
         await indCard(chatId, Number(d.id)); return true;
       }
       await setSession(chatId, 'ind_days', { ...d, price: p });
@@ -9358,6 +9459,12 @@ async function indStep(chatId: number, s: Session, m: any, text: string): Promis
       await admin.from('crm_ind_students').update({ group_name: g, updated_at: new Date().toISOString() }).eq('id', Number(d.id));
       await send(chatId, g ? `✅ Guruh: <b>${esc(g)}</b>` : '✅ Guruh nomi olib tashlandi.', { reply_markup: menu() });
       await indCard(chatId, Number(d.id)); return true;
+    }
+    case 'ind_sd': {
+      const ymd = indParseDate(clean);
+      if (!ymd) { await send(chatId, 'Sanani to‘g‘ri yozing: <code>15.12</code> yoki <code>15.12.2026</code> (bugundan 1 yil oldin … 60 kun keyin).'); return true; }
+      await send(chatId, `🗓 ${dmyY(ymd)}`, { reply_markup: menu() });
+      await indStartSet(chatId, d, ymd, m.from); return true;
     }
     case 'ind_pcr':
       if (clean.length < 3) { await send(chatId, 'Sababni yozing (kamida 3 harf).'); return true; }
@@ -9413,7 +9520,7 @@ async function indCallback(chatId: number, data: string, s: Session, q: any) {
     }
     case 'nd': {
       if (s.step !== 'ind_days' || !IND_DAYS[a[2] as IndDays]) return stale();
-      return indAskBranch(chatId, { ...s.data, days: a[2] });
+      return indAskStart(chatId, { ...s.data, days: a[2] });
     }
     case 'nb': {
       if (s.step !== 'ind_br') return stale();
@@ -9421,6 +9528,16 @@ async function indCallback(chatId: number, data: string, s: Session, q: any) {
       if (!b) return void send(chatId, 'Filial topilmadi.');
       return indNewConfirm(chatId, { ...s.data, branch_id: b.id, branch_name: brShort(b.name) });
     }
+    case 'sd': {
+      if (s.step !== 'ind_sd' || !/^\d{4}-\d{2}-\d{2}$/.test(a[2] || '')) return stale();
+      return indStartSet(chatId, s.data, a[2], from);
+    }
+    case 'sd0': {
+      const x = await indOne(id);
+      if (!x || !(await indCan(x))) return void send(chatId, '⚠️ O‘quvchi topilmadi.');
+      return indAskStart(chatId, { mode: 'sd', id }, x);
+    }
+    case 'due': return indPick(chatId, 'o', 'due');
     case 'ns': if (s.step !== 'ind_ok') return stale(); return indNewSave(chatId, s.data, from);
     case 'p': return indPayAsk(chatId, id);
     case 'pa': return indPayConfirm(chatId, id, Number(a[3]));
@@ -9475,12 +9592,12 @@ async function indTeacherChange(chatId: number, id: number, t: { tg: number; nam
 async function indSelfTest() {
   const TT = 1; // soxta ustoz tg — haqiqiy foydalanuvchi emas
   const dry: any[] = [], steps: any[] = [];
-  const { data: x0, error } = await admin.from('crm_ind_students').insert({ full_name: 'TEST individual (sinov, o‘chiriladi)', subject: 'Test', teacher_tg: TT, teacher_name: 'Test ustoz', monthly_price: 1300000, days: 'odd', status: 'active', created_by: 'indTest' }).select('*').single();
+  const { data: x0, error } = await admin.from('crm_ind_students').insert({ full_name: 'TEST individual (sinov, o‘chiriladi)', subject: 'Test', teacher_tg: TT, teacher_name: 'Test ustoz', monthly_price: 1300000, days: 'odd', start_date: ymdBack(40), status: 'active', created_by: 'indTest' }).select('*').single();
   if (error || !x0) return { ok: false, error: error?.message };
   const id = Number(x0.id);
   const strip = (t: string) => String(t || '').split('\n')[0].replace(/<[^>]+>/g, '');
   try {
-    await admin.from('crm_ind_payments').insert({ student_id: id, amount: 300000, by_name: 'indTest' });
+    await admin.from('crm_ind_payments').insert({ student_id: id, amount: 300000, months: Math.round(300000 / 1300000 * 10000) / 10000, by_name: 'indTest' });
     const ctxT: Ctx = { role: 'teacher', user: { full_name: 'Test ustoz' }, menu: MENU_TEACHER, from: { id: TT }, dry };
     const plan: [number, 'came' | 'excused' | 'unexcused', string | null][] = [[6, 'came', null], [5, 'unexcused', null], [4, 'excused', '🤒 Kasal'], [3, 'unexcused', null], [2, 'came', null]];
     for (const [back, st, rsn] of plan) {
@@ -9505,7 +9622,28 @@ async function indSelfTest() {
     const [tot, ch] = await Promise.all([indTotals(from, Date.now()), indCharged(from, Date.now())]);
     const viewDry: any[] = [];
     await als.run({ ...ctxT, dry: viewDry }, () => indTeacherView(TT, { id: TT }, ymdBack(4)));
-    return { ok: true, monthLessons: indMonthLessons('odd', ymdNow()), price: indPrice(x0, ymdNow()), steps, dupMsg, undoMsg, afterUndo: { status: afterUndo?.status, balance: afterUndo?.balance },
+    // 📅 To'lov muddati: sof hisob, to'lov/bekor, boshlashdan oldingi davomat, eslatmalar (dry)
+    const pure = { jan31: indUntil('2027-01-31', 1), leap: indUntil('2024-01-31', 1), half: indUntil('2026-12-10', 1.5), zero: indUntil('2026-12-10', 0), two: indUntil('2026-12-10', 2), parse: [indParseDate('15.12'), indParseDate('2026-12-15'), indParseDate('31.02'), indParseDate('01.01.2020')] };
+    await admin.from('crm_ind_students').update({ status: 'active', frozen_at: null, frozen_lesson: null }).eq('id', id);
+    const m0 = (await indOne(id))!;
+    const { data: p1 } = await admin.from('crm_ind_payments').insert({ student_id: id, amount: 1300000, months: 1, by_name: 'indTest' }).select('id').single();
+    const m1 = (await indOne(id))!;
+    await admin.from('crm_ind_payments').update({ cancelled_at: new Date().toISOString() }).eq('id', p1!.id);
+    const m2 = (await indOne(id))!;
+    const due = { start: m0.start, months0: m0.months, until0: m0.until, months1: m1.months, until1: m1.until, expect1: indUntil(m0.start, m0.months + 1), daysLeft1: m1.daysLeft, monthsAfterCancel: m2.months };
+    await admin.from('crm_ind_payments').update({ cancelled_at: new Date().toISOString() }).eq('student_id', id).is('cancelled_at', null);
+    await admin.from('crm_ind_students').update({ start_date: ymdAddDays(ymdNow(), 1) }).eq('id', id);
+    const preDry: any[] = [];
+    await als.run({ ...ctxT, dry: preDry }, () => indMark(TT, id, ymdNow(), 'came', null, { id: TT }));
+    const { count: preCnt } = await admin.from('crm_ind_lessons').select('id', { count: 'exact', head: true }).eq('student_id', id).eq('lesson_date', ymdNow()).is('cancelled_at', null);
+    const remind: any[] = [];
+    for (const k of [3, 0, -3, 10]) {
+      await admin.from('crm_ind_students').update({ start_date: ymdAddDays(ymdNow(), k) }).eq('id', id);
+      const dd: any[] = [];
+      const r = await als.run({ ...ctxT, dry: dd }, () => indDueRemind([id]));
+      remind.push({ daysLeft: k, ...r, toTeacher: dd.filter(m => m.to === String(TT)).length, toFin: dd.filter(m => m.to !== String(TT)).length, finHead: strip(dd.find(m => m.to !== String(TT))?.text || ''), teacherHasSum: dd.some(m => m.to === String(TT) && /so‘m/.test(m.text)) });
+    }
+    return { ok: true, pure, due, beforeStart: { msg: strip(preDry[0]?.text), lessons: preCnt }, remind, monthLessons: indMonthLessons('odd', ymdNow()), price: indPrice(x0, ymdNow()), steps, dupMsg, undoMsg, afterUndo: { status: afterUndo?.status, balance: afterUndo?.balance },
       totals: { payN: tot.n, paySum: tot.sum, chargedN: ch.n, chargedSum: ch.sum, teacher: ch.teacher, center: ch.center }, viewHead: strip(viewDry[0]?.text), viewKbRows: (JSON.parse(viewDry[0]?.kb || '{}').inline_keyboard || []).length };
   } finally {
     await admin.from('crm_ind_students').delete().eq('id', id);
