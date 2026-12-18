@@ -19,7 +19,7 @@
       } else if (s.pay === 'qarz' && s.paid > 0) L.push({ t: s.t, k: 'in', m: 'Naqd', a: s.paid, n: 'Qarz to\u02bblovi' });
     });
     (S.exp || []).forEach(function (e) { L.push({ t: e.t, k: 'out', m: 'Naqd', a: e.a, n: 'Xarajat: ' + e.n }); });
-    (S.ops || []).forEach(function (o) { if (o.k === 'top') L.push({ t: o.t, k: 'out', m: 'Naqd', a: o.a, n: 'Direktorga topshirildi' }); });
+    (S.ops || []).forEach(function (o) { if (o.k === 'top') L.push({ t: o.t, k: 'out', m: 'Naqd', a: o.a, n: 'Direktor kassasiga' + (o.n ? ' \u2014 ' + o.n : '') }); });
     (S.cashLog || []).forEach(function (c) { L.push({ t: c.t, k: c.k, m: c.m, to: c.to, a: c.a, n: c.n || '' }); });
     return L.sort(function (a, b) { return b.t - a.t; });
   }
@@ -70,7 +70,7 @@
     var ov = $('#ov');
     ov.innerHTML = '<div class="rc"><h2>' + TYPE[k] + '</h2>' +
       '<label class="mut">' + (k === 'move' ? 'Qayerdan' : 'To\u02bblov usuli') + '</label><select id="kam">' + o(pre) + '</select>' +
-      (k === 'move' ? '<label class="mut">Qayerga</label><select id="kat">' + o(ms.filter(function (m) { return m !== pre; })[0]) + '</select>' : '') +
+      (k === 'move' ? '<label class="mut">Qayerga</label><select id="kat">' + o(ms.filter(function (m) { return m !== pre; })[0]) + '<option value="@dir">\ud83d\udc51 Direktor kassasi</option></select>' : '') +
       '<input id="kaa" type="number" min="1" inputmode="numeric" placeholder="Summa" style="margin-top:8px">' +
       '<input id="kan" placeholder="Izoh (ixtiyoriy)" style="margin-top:8px">' +
       '<div class="row" style="margin-top:12px"><button class="btn g" onclick="$(\'#ov\').style.display=\'none\'">Bekor</button><button class="btn" onclick="dkKasSave(\'' + k + '\')">Saqlash</button></div></div>';
@@ -82,6 +82,13 @@
     if (k === 'move' && m === to) { toast('Usullar har xil bo\u02bblsin'); return; }
     var bal = balances(txs());
     if ((k === 'out' || k === 'move') && a > (bal[m] || 0)) { toast(m + ' kassada buncha pul yo\u02bbq (' + fm(bal[m] || 0) + ')'); return; }
+    if (k === 'move' && to === '@dir') {
+      var who = (typeof me === 'function' && me()) ? me().n : '', note = $('#kan').value.trim();
+      var txt = 'Kassirdan' + (who ? ': ' + who : '') + (m !== 'Naqd' ? ' (' + m + ')' : '') + (note ? ' \u00b7 ' + note : '');
+      if (m === 'Naqd') (S.ops = S.ops || []).push({ id: uid(), t: Date.now(), k: 'top', a: a, n: txt });
+      else { (S.cashLog = S.cashLog || []).push({ id: uid(), t: Date.now(), k: 'out', m: m, a: a, n: 'Direktor kassasiga ko\u02bbchirildi' }); (S.ops = S.ops || []).push({ id: uid(), t: Date.now(), k: 'dir_kirim', a: a, n: txt }); }
+      save(); $('#ov').style.display = 'none'; toast('Direktor kassasiga o\u02bbtkazildi: ' + fm(a)); window.pul(); return;
+    }
     (S.cashLog = S.cashLog || []).push({ id: uid(), t: Date.now(), k: k, m: m, to: to, a: a, n: $('#kan').value.trim() });
     save(); $('#ov').style.display = 'none'; toast('Saqlandi'); window.pul();
   };
@@ -123,7 +130,7 @@
       '<div class="dk-act"><button class="dk-in" onclick="dkDirModal(\'dir_kirim\')">+ Kirim</button><button class="dk-out" onclick="dkDirModal(\'dir_chiqim\')">\u2212 Chiqim</button><button class="dk-mv" onclick="dkDirLock()">\ud83d\udd12 Qulflash</button><button class="dk-mv" onclick="dkDirChange()">PIN</button></div></div>' +
       (ops.length ? '<div class="pan wrap"><table><tr><th>Sana</th><th>Izoh</th><th>Summa</th></tr>' + ops.slice(0, 30).map(function (o) {
         var out = o.k === 'dir_chiqim';
-        return '<tr><td>' + fmt(o.t) + '</td><td>' + DL[o.k] + (o.n ? ': ' + esc(o.n) : '') + '</td><td><b style="color:' + (out ? 'var(--er)' : 'var(--ac)') + '">' + (out ? '\u2212' : '+') + fm(o.a) + '</b></td></tr>';
+        return '<tr><td>' + fmt(o.t) + '</td><td>' + (o.k === 'top' && o.n ? '' : DL[o.k]) + (o.n ? (o.k === 'top' ? '' : ': ') + esc(o.n) : '') + '</td><td><b style="color:' + (out ? 'var(--er)' : 'var(--ac)') + '">' + (out ? '\u2212' : '+') + fm(o.a) + '</b></td></tr>';
       }).join('') + '</table></div>' : '');
   }
   window.dkDirModal = function (k) {
