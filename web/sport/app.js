@@ -41,7 +41,7 @@ async function start() {
   ME = await q(sb.rpc('gym_claim_staff'));
   $('#login').style.display = 'none'; $('#app').style.display = 'block';
   if (ME.role === 'pending') { $('#nav').innerHTML = '<h1>🏋️ Sport Zal</h1><a id="lo">🚪 Chiqish</a>'; $('#lo').onclick = logout; $('#main').innerHTML = '<h2>Kutilmoqda</h2><p>Hisobingiz yaratildi. Administrator rol bergach, tizimdan foydalana olasiz.</p>'; return }
-  const tabs = [['dash', '📊 Boshqaruv'], ['kassa', '💵 Kassa', 'k'], ['debts', '⚠️ Qarzdorlar', 'k'], ['members', "👤 A'zolar"], ['visits', '✅ Davomat', 'k'], ['payments', "💰 To'lovlar", 'k'], ['pt', '🏋️ Murabbiylar'], ['plans', '💳 Tariflar', 'k'], ['classes', '📅 Jadval'], ['broadcast', '📢 Xabar', 'k'], ['settings', '⚙️ Sozlamalar', 'a']];
+  const tabs = [['dash', '📊 Boshqaruv'], ['kassa', '💵 Kassa', 'k'], ['report', '📈 Hisobot', 'k'], ['debts', '⚠️ Qarzdorlar', 'k'], ['members', "👤 A'zolar"], ['visits', '✅ Davomat', 'k'], ['payments', "💰 To'lovlar", 'k'], ['pt', '🏋️ Murabbiylar'], ['plans', '💳 Tariflar', 'k'], ['classes', '📅 Jadval'], ['broadcast', '📢 Xabar', 'k'], ['settings', '⚙️ Sozlamalar', 'a']];
   const ok = t => !t[2] || (t[2] === 'a' ? ME.role === 'admin' : ME.role !== 'trainer');
   $('#nav').innerHTML = '<h1>🏋️ ' + E(window.GYM_CONFIG.GYM_NAME) + '</h1>' + tabs.filter(ok).map(t => `<a data-p="${t[0]}">${t[1]}</a>`).join('') + '<a id="lo" style="margin-top:auto">🚪 Chiqish</a>';
   $('#lo').onclick = logout;
@@ -93,9 +93,30 @@ function expenseModal() {
   const m = modal(`<h3>Chiqim</h3><label>Summa</label><input name="a" type="number"><label>Turi</label><select name="c">${['ijara', 'maosh', 'kommunal', 'jihoz', 'reklama', 'boshqa'].map(x => `<option>${x}</option>`).join('')}</select><label>Usul</label><select name="meth">${methOpts()}</select><label>Izoh</label><input name="n"><br><br><button id="ok">Saqlash</button>`);
   m.querySelector('#ok').onclick = () => act(async () => { await q(sb.from('gym_expenses').insert({ amount: num(val(m, 'a')), category: val(m, 'c'), method: val(m, 'meth'), note: val(m, 'n') || null })); m.remove(); refresh() });
 }
-window.G = { sellModal, debtModal, expenseModal, member: id => memberModal(id), pickSell: () => pickMember(sellModal), pickDebt: () => pickMember(debtModal, true), ci: id => ci(id) };
+function inkModal() {
+  const m = modal(`<h3>Bankka topshirish (inkassa)</h3><label>Summa (naqd)</label><input name="a" type="number"><label>Sana</label><input name="d" type="date" value="${today()}"><label>Izoh</label><input name="n"><p class="mut">Chek rasmini Telegram bot orqali yuklash mumkin.</p><button id="ok">Saqlash</button>`);
+  m.querySelector('#ok').onclick = () => act(async () => { await q(sb.from('gym_inkassa').insert({ amount: num(val(m, 'a')), bank_date: val(m, 'd'), note: val(m, 'n') || null, by_name: ME.name || null })); m.remove(); pages.report() });
+}
+function promiseModal(id) {
+  const m = modal(`<h3>To'lov va'dasi</h3><label>Sana</label><input name="d" type="date" value="${addDays(today(), 3)}"><label>Summa (ixtiyoriy)</label><input name="a" type="number"><label>Izoh</label><input name="n"><br><br><button id="ok">Saqlash</button>`);
+  m.querySelector('#ok').onclick = () => act(async () => { await q(sb.from('gym_promises').insert({ member_id: id, promise_date: val(m, 'd'), amount: val(m, 'a') ? num(val(m, 'a')) : null, note: val(m, 'n') || null })); m.remove(); pages.report() });
+}
+function targetModal(cur) {
+  const m = modal(`<h3>Oylik tushum rejasi</h3><label>Summa (so'm, bo'sh = o'chirish)</label><input name="a" type="number" value="${cur || ''}"><br><br><button id="ok">Saqlash</button>`);
+  m.querySelector('#ok').onclick = () => act(async () => { const v = val(m, 'a'); if (v) await q(sb.from('gym_settings').upsert({ key: 'month_target', value: num(v) })); else await q(sb.from('gym_settings').delete().eq('key', 'month_target')); m.remove(); pages.report() });
+}
+G_EXTRA = {
+  inkModal, promiseModal, targetModal,
+  prDone: id => act(async () => { await q(sb.from('gym_promises').update({ done: true }).eq('id', id)); pages.report() }),
+  prPost: (id, d) => act(async () => { await q(sb.from('gym_promises').update({ promise_date: addDays(d < today() ? today() : d, 3) }).eq('id', id)); pages.report() }),
+  prDel: id => confirm("Va'da o'chirilsinmi?") && act(async () => { await q(sb.from('gym_promises').delete().eq('id', id)); pages.report() }),
+  inkDel: id => confirm("Inkassa yozuvi o'chirilsinmi?") && act(async () => { await q(sb.from('gym_inkassa').delete().eq('id', id)); pages.report() }),
+  addPromise: () => pickMember(promiseModal, true)
+};
+window.G = { ...G_EXTRA, sellModal, debtModal, expenseModal, member: id => memberModal(id), pickSell: () => pickMember(sellModal), pickDebt: () => pickMember(debtModal, true), ci: id => ci(id) };
 
 const ci = id => act(async () => { const r = await q(sb.rpc('gym_checkin', { p_member: id })); toast(r.ok ? `✅ ${r.name} — qayd etildi` : `⚠️ ${r.name ? r.name + ': ' : ''}${r.error}`); refresh() });
+var G_EXTRA;
 const tbl = (head, rows, empty = "Ma'lumot yo'q") => `<table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.join('') || `<tr><td colspan="${head.length}" class="mut">${empty}</td></tr>`}</table>`;
 const badge = s => `<span class="b ${s}">${s}</span>`;
 
@@ -121,6 +142,22 @@ const pages = {
     <h3>Kirimlar</h3>${tbl(['Vaqt', "A'zo", 'Summa', 'Usul', 'Izoh'], pays.map(p => `<tr><td>${L(p.paid_at)}</td><td>${E(p.member?.name)}</td><td>${M(p.amount)}</td><td>${E(p.method)}</td><td>${E(p.note)}</td></tr>`))}
     <h3>Chiqimlar</h3>${tbl(['Vaqt', 'Turi', 'Summa', 'Usul', 'Izoh', ''], exps.map(x => `<tr><td>${L(x.created_at)}</td><td>${E(x.category)}</td><td>${M(x.amount)}</td><td>${E(x.method)}</td><td>${E(x.note)}</td><td>${ME.role === 'admin' ? `<button class="s r" onclick="G.delExp(${x.id})">🗑</button>` : ''}</td></tr>`))}`;
     $('#kd').onchange = e => { sessionStorage.kd = e.target.value; pages.kassa() };
+  },
+  async report() {
+    const to = sessionStorage.rt || today(), from = sessionStorage.rf || to.slice(0, 8) + '01';
+    const [r, ink, pr] = await Promise.all([q(sb.rpc('gym_kassa_report', { p_from: from, p_to: to })),
+      q(sb.from('gym_inkassa').select('*').order('created_at', { ascending: false }).limit(30)),
+      q(sb.from('gym_promises').select('*,member:gym_members(name,phone)').eq('done', false).order('promise_date').limit(100))]);
+    const pct = r.month_target ? Math.round(r.month_income / r.month_target * 100) : 0;
+    $('#main').innerHTML = `<h2>Kassa hisoboti</h2><div class="row"><input id="rf" type="date" value="${from}" style="max-width:170px"><span>—</span><input id="rt" type="date" value="${to}" style="max-width:170px"><button class="g" id="rm">Shu oy</button><button class="g" id="rw">7 kun</button><button class="g" id="rd">Bugun</button></div>
+    <div class="cards"><div class="card"><span>Kirim</span><b style="color:var(--ok)">${M(r.income)}</b></div><div class="card"><span>Chiqim</span><b>${M(r.expense)}</b></div><div class="card"><span>Bankka topshirilgan</span><b>${M(r.inkassa)}</b></div><div class="card"><span>Kassadagi naqd</span><b>${M(r.cash_balance)}</b></div><div class="card"><span>Umumiy qarz</span><b class="debt">${M(r.debt_total)}</b></div></div>
+    <p class="mut">Kirim usullari: ${Object.entries(r.by_method).map(([a, b]) => `${E(a)} — <b>${M(b)}</b>`).join(' · ') || '—'}<br>Chiqim turlari: ${Object.entries(r.by_category).map(([a, b]) => `${E(a)} — <b>${M(b)}</b>`).join(' · ') || '—'}</p>
+    <h3>🎯 Oylik reja</h3><div class="row"><b>${M(r.month_income)}${r.month_target ? ' / ' + M(r.month_target) + ' (' + pct + '%)' : ''}</b>${ME.role === 'admin' ? `<button class="g" onclick="G.targetModal(${r.month_target || 0})">Rejani o'zgartirish</button>` : ''}</div>${r.month_target ? `<div style="height:10px;background:#262b37;border-radius:9px;overflow:hidden;margin:6px 0"><div style="height:100%;width:${Math.min(100, pct)}%;background:var(--ok)"></div></div>` : ''}
+    <h3>🏦 Naqd inkassa</h3><div class="row"><button onclick="G.inkModal()">+ Bankka topshirish</button></div>${tbl(['Sana', 'Summa', 'Kim', 'Izoh', 'Chek', ''], ink.map(x => `<tr><td>${x.bank_date}</td><td>${M(x.amount)}</td><td>${E(x.by_name)}</td><td>${E(x.note)}</td><td>${x.photo_file_id ? '🧾 (botda)' : ''}</td><td>${ME.role === 'admin' ? `<button class="s r" onclick="G.inkDel(${x.id})">🗑</button>` : ''}</td></tr>`))}
+    <h3>🤝 To'lov va'dalari</h3><div class="row"><button onclick="G.addPromise()">+ Va'da qo'shish (qarzdor)</button></div>${tbl(['Sana', "A'zo", 'Telefon', 'Summa', 'Izoh', ''], pr.map(x => `<tr><td>${x.promise_date < today() ? '🔴' : x.promise_date === today() ? '🟡' : '⚪️'} ${x.promise_date}</td><td>${E(x.member?.name)}</td><td>${E(x.member?.phone)}</td><td>${x.amount ? M(x.amount) : '—'}</td><td>${E(x.note)}</td><td><button class="s ok" onclick="G.prDone(${x.id})">✅</button> <button class="s" onclick="G.prPost(${x.id},'${x.promise_date}')">+3 kun</button> <button class="s r" onclick="G.prDel(${x.id})">🗑</button></td></tr>`), "Ochiq va'da yo'q")}`;
+    const set = (f, t) => { sessionStorage.rf = f; sessionStorage.rt = t; pages.report() };
+    $('#rf').onchange = e => set(e.target.value, $('#rt').value); $('#rt').onchange = e => set($('#rf').value, e.target.value);
+    $('#rm').onclick = () => set(today().slice(0, 8) + '01', today()); $('#rw').onclick = () => set(addDays(today(), -6), today()); $('#rd').onclick = () => set(today(), today());
   },
   async debts() {
     const d = await q(sb.from('gym_debts_v').select('*').order('debt', { ascending: false })); const tot = d.reduce((a, x) => a + x.debt, 0);
