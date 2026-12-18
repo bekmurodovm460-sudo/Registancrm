@@ -19,7 +19,7 @@ const refresh = () => pages[(location.hash.slice(1) || 'dash')]?.();
 const normPhone = p => { const d = String(p || '').replace(/\D/g, ''); return d ? '+' + (d.length === 9 ? '998' + d : d) : null };
 
 let ME = null, plans = [];
-const loadPlans = async () => plans = await q(sb.from('gym_plans').select('*').eq('active', true).order('price'));
+const loadPlans = async () => plans = await q(sb.from('gym_plans').select('*').eq('active', true).eq('archived', false).order('price'));
 const planOpts = () => plans.map(p => `<option value="${p.id}">${E(p.name)} — ${M(p.price)}</option>`).join('');
 const METHODS = ['naqd', 'karta', 'click/payme', 'o\'tkazma'];
 const methOpts = () => METHODS.map(x => `<option>${x}</option>`).join('');
@@ -158,6 +158,8 @@ async function transferModal(from) {
   m.querySelector('#ok').onclick = () => act(async () => { await q(sb.rpc('gym_cash_transfer', { p_from: +val(m, 'f'), p_to: +val(m, 't'), p_method: val(m, 'meth'), p_amount: num(val(m, 'a')), p_comment: val(m, 'c') || null, p_by_name: ME.name || null })); m.remove(); toast('✅ Ko\'chirildi'); pages.cash() });
 }
 Object.assign(G, {
+  arcView: (k, p) => { if (sessionStorage[k]) delete sessionStorage[k]; else sessionStorage[k] = '1'; pages[p]() },
+  arcSet: (t, id, v, p) => act(async () => { await q(sb.from(t).update({ archived: v }).eq('id', id)); toast(v ? 'Arxivga olindi' : 'Arxivdan chiqarildi'); pages[p]() }),
   boxNew: () => boxModal(), boxEdit: async id => boxModal(await q(sb.from('gym_cashboxes').select('*').eq('id', id).single())),
   boxSel: id => { sessionStorage.cb = id; pages.cash() },
   boxIn: id => { sessionStorage.cb = id; cashModal('in') }, boxOut: id => { sessionStorage.cb = id; cashModal('out') }, boxMove: id => transferModal(id),
@@ -252,10 +254,10 @@ const pages = {
   },
   async members() {
     const st = sessionStorage.mst || '', qq = sessionStorage.mq || '';
-    let r = sb.from('gym_members_v').select('*').order('id', { ascending: false }).limit(300); if (st) r = r.eq('status', st);
+    let r = sb.from('gym_members_v').select('*').order('id', { ascending: false }).limit(300); r = r.eq('archived', st === 'arxiv'); if (st && st !== 'arxiv') r = r.eq('status', st);
     const s = qq.replace(/[%,()]/g, ''); if (s) r = r.or(`name.ilike.%${s}%,phone.ilike.%${s}%`);
     const list = await q(r); const dm = {}; (await q(sb.from('gym_debts_v').select('member_id,debt'))).forEach(x => dm[x.member_id] = x.debt);
-    $('#main').innerHTML = `<h2>A'zolar <span class="cnt">${list.length}</span></h2><div class="row"><input id="sq" placeholder="Ism yoki telefon" value="${E(qq)}" style="max-width:260px"><select id="ss" style="max-width:150px"><option value="">Hammasi</option>${['faol', 'tugagan', 'yangi'].map(x => `<option ${x === st ? 'selected' : ''}>${x}</option>`).join('')}</select>${ME.role !== 'trainer' ? `<button onclick="G.addMember()">+ Yangi a'zo</button>` : ''}</div>
+    $('#main').innerHTML = `<h2>A'zolar <span class="cnt">${list.length}</span></h2><div class="row"><input id="sq" placeholder="Ism yoki telefon" value="${E(qq)}" style="max-width:260px"><select id="ss" style="max-width:150px"><option value="">Hammasi</option>${['faol', 'tugagan', 'yangi', 'arxiv'].map(x => `<option ${x === st ? 'selected' : ''}>${x}</option>`).join('')}</select>${ME.role !== 'trainer' ? `<button onclick="G.addMember()">+ Yangi a'zo</button>` : ''}</div>
     ${tbl(["A'zo", 'Tarif', 'Boshlanish', 'Tugash', 'Qarz', 'Holat', 'Oxirgi tashrif', ''], list.map(m => `<tr class="c" onclick="G.member(${m.id})"><td>${who(m.name, m.phone, m.tg_id)}</td><td>${E(m.plan_name) || '—'}</td><td>${dmy(m.start_date)}</td><td>${dmy(m.end_date)}</td><td class="${dm[m.id] ? 'debt' : 'mut'}">${dm[m.id] ? M(dm[m.id]) : '—'}</td><td>${badge(m.status)}</td><td>${dts(m.last_visit)}</td><td>${ME.role !== 'trainer' ? `<button class="s" onclick="event.stopPropagation();G.ci(${m.id})">✅</button>` : ''}</td></tr>`))}`;
     let t; $('#sq').oninput = e => { clearTimeout(t); t = setTimeout(() => { sessionStorage.mq = e.target.value; pages.members().then(() => { const i = $('#sq'); i.focus(); i.setSelectionRange(99, 99) }) }, 300) }; $('#ss').onchange = e => { sessionStorage.mst = e.target.value; pages.members() };
   },
@@ -286,18 +288,18 @@ const pages = {
     $('#main').innerHTML = `<h2>To'lovlar <span class="cnt">${p.length}</span></h2>${tbl(['Sana', "A'zo", 'Izoh', "To'lov usuli", 'Summa', 'Holat'], p.map(x => `<tr><td>${dts(x.paid_at || x.created_at)}</td><td>${who(x.member?.name, x.member?.phone)}</td><td>${E(x.note) || '—'}</td><td>${E(cap(x.method))}</td><td><b>${M(x.amount)}</b></td><td>${x.status === 'paid' ? '<span class="b faol">to\'langan</span>' : '<span class="b yangi">kutilmoqda</span>'}</td></tr>`))}`;
   },
   async pt() {
-    const [tr, bk] = await Promise.all([q(sb.from('gym_trainers').select('*').order('name')), q(sb.from('gym_pt').select('*,member:gym_members(name),trainer:gym_trainers(name)').eq('status', 'booked').gte('starts_at', new Date(Date.now() - 36e5).toISOString()).order('starts_at'))]);
+    const [tr, bk] = await Promise.all([q(sb.from('gym_trainers').select('*').eq('archived', !!sessionStorage.tarc).order('name')), q(sb.from('gym_pt').select('*,member:gym_members(name),trainer:gym_trainers(name)').eq('status', 'booked').gte('starts_at', new Date(Date.now() - 36e5).toISOString()).order('starts_at'))]);
     const w = ME.role !== 'trainer';
-    $('#main').innerHTML = `<h2>Murabbiylar</h2>${w ? `<div class="row"><button onclick="G.trainerForm()">+ Murabbiy</button><button class="g" onclick="G.ptForm()">+ PT yozish</button></div>` : ''}
-    ${tbl(['Ism', 'Telefon', 'PT narxi', 'Telegram', ''], tr.map(t => `<tr><td>${t.photo_url ? `<img src="${E(t.photo_url)}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px">` : ''}${E(t.name)} ${t.active ? '' : '⚪'}</td><td>${E(t.phone)}</td><td>${M(t.pt_price)}</td><td>${t.tg_id ? '✈️ ' + t.tg_id : '—'}</td><td>${w ? `<button class="s g" onclick='G.trainerForm(${JSON.stringify(t).replace(/'/g, '&#39;')})'>✏️</button>` : ''}</td></tr>`))}
+    $('#main').innerHTML = `<h2>Murabbiylar</h2>${w ? `<div class="row"><button onclick="G.trainerForm()">+ Murabbiy</button><button class="g" onclick="G.arcView('tarc','pt')">${sessionStorage.tarc ? '← Faol murabbiylar' : '🗄 Arxiv'}</button><button class="g" onclick="G.ptForm()">+ PT yozish</button></div>` : ''}
+    ${tbl(['Ism', 'Telefon', 'PT narxi', 'Telegram', ''], tr.map(t => `<tr><td>${t.photo_url ? `<img src="${E(t.photo_url)}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px">` : ''}${E(t.name)} ${t.active ? '' : '⚪'}</td><td>${E(t.phone)}</td><td>${M(t.pt_price)}</td><td>${t.tg_id ? '✈️ ' + t.tg_id : '—'}</td><td>${w ? `<button class="s g" onclick='G.trainerForm(${JSON.stringify(t).replace(/'/g, '&#39;')})'>✏️</button> <button class="s g" onclick="G.arcSet('gym_trainers',${t.id},${!t.archived},'pt')">${t.archived ? '♻️' : '🗄'}</button>` : ''}</td></tr>`))}
     <h3>Kutilayotgan shaxsiy treninglar</h3>${tbl(['Vaqt', "A'zo", 'Murabbiy', ''], bk.filter(b => ME.role !== 'trainer' || b.trainer_id === ME.trainer_id).map(b => `<tr><td>${L(b.starts_at)}</td><td>${E(b.member?.name)}</td><td>${E(b.trainer?.name)}</td><td><button class="s ok" onclick="G.ptSet(${b.id},'done')">✔ O'tkazildi</button> <button class="s r" onclick="G.ptSet(${b.id},'cancelled')">✖</button></td></tr>`))}`;
   },
   async plans() {
-    const p = await q(sb.from('gym_plans').select('*').order('price'));
-    $('#main').innerHTML = `<h2>Tariflar</h2><div class="row"><button onclick="G.planForm()">+ Yangi tarif</button></div>${tbl(['Nomi', 'Kun', "Mashg'ulot", 'Narx', 'Holat', ''], p.map(x => `<tr><td>${E(x.name)}</td><td>${x.days}</td><td>${x.visits ?? 'cheksiz'}</td><td>${M(x.price)}</td><td>${x.active ? '🟢' : '⚪ yashirin'}</td><td><button class="s g" onclick='G.planForm(${JSON.stringify(x)})'>✏️</button></td></tr>`))}`;
+    const p = await q(sb.from('gym_plans').select('*').eq('archived', !!sessionStorage.parc).order('price'));
+    $('#main').innerHTML = `<h2>Tariflar</h2><div class="row"><button onclick="G.planForm()">+ Yangi tarif</button><button class="g" onclick="G.arcView('parc','plans')">${sessionStorage.parc ? '← Faol tariflar' : '🗄 Arxiv'}</button></div>${tbl(['Nomi', 'Kun', "Mashg'ulot", 'Narx', 'Holat', ''], p.map(x => `<tr><td>${E(x.name)}</td><td>${x.days}</td><td>${x.visits ?? 'cheksiz'}</td><td>${M(x.price)}</td><td>${x.active ? '🟢' : '⚪ yashirin'}</td><td><button class="s g" onclick='G.planForm(${JSON.stringify(x)})'>✏️</button> <button class="s g" onclick="G.arcSet('gym_plans',${x.id},${!x.archived},'plans')">${x.archived ? '♻️' : '🗄'}</button></td></tr>`))}`;
   },
   async classes() {
-    const [c, tr] = [await q(sb.from('gym_classes').select('*,trainer:gym_trainers(name)').order('weekday').order('time')), await q(sb.from('gym_trainers').select('id,name').eq('active', true))];
+    const [c, tr] = [await q(sb.from('gym_classes').select('*,trainer:gym_trainers(name)').order('weekday').order('time')), await q(sb.from('gym_trainers').select('id,name').eq('active', true).eq('archived', false))];
     G.trainers = tr; const w = ME.role !== 'trainer';
     $('#main').innerHTML = `<h2>Dars jadvali</h2>${w ? `<div class="row"><button onclick="G.classForm()">+ Dars qo'shish</button></div>` : ''}${tbl(['Kun', 'Vaqt', 'Dars', 'Murabbiy', 'Joy', ''], c.map(x => `<tr><td>${DAYS[x.weekday]}</td><td>${E(x.time)}</td><td>${E(x.title)}</td><td>${E(x.trainer?.name)}</td><td>${x.capacity ?? ''}</td><td>${ME.role === 'admin' ? `<button class="s r" onclick="G.delClass(${x.id})">🗑</button>` : ''}</td></tr>`))}`;
   },
@@ -329,14 +331,16 @@ async function memberModal(id) {
   await loadPlans();
   const [d, subs, pays, vis] = await Promise.all([q(sb.from('gym_members_v').select('*').eq('id', id).single()), q(sb.from('gym_subs_v').select('*').eq('member_id', id).order('id', { ascending: false })), q(sb.from('gym_payments').select('*').eq('member_id', id).eq('status', 'paid').order('id', { ascending: false })), q(sb.from('gym_visits').select('at').eq('member_id', id).order('id', { ascending: false }).limit(10))]);
   const debt = subs.reduce((a, s) => a + Math.max(0, s.debt), 0), w = ME.role !== 'trainer';
-  const m = modal(`<h3>${E(d.name)} ${badge(d.status)}</h3><p class="mut">${E(d.phone) || 'telefon yo\'q'} · ${d.tg_id ? '✈️ botga ulangan' : 'bot yo\'q'}${d.plan_name ? `<br>${E(d.plan_name)}: ${d.start_date} → <b>${d.end_date}</b>${d.visits_left != null ? ` · qoldi ${d.visits_left} mashg'ulot` : ''}` : ''}<br>QR kod: <code>${E(d.qr_code)}</code></p>
+  const m = modal(`<h3>${E(d.name)} ${d.archived ? '<span class="b tugagan">arxivda</span>' : badge(d.status)}</h3><p class="mut">${E(d.phone) || 'telefon yo\'q'} · ${d.tg_id ? '✈️ botga ulangan' : 'bot yo\'q'}${d.plan_name ? `<br>${E(d.plan_name)}: ${d.start_date} → <b>${d.end_date}</b>${d.visits_left != null ? ` · qoldi ${d.visits_left} mashg'ulot` : ''}` : ''}<br>QR kod: <code>${E(d.qr_code)}</code></p>
   ${debt ? `<p class="debt">Qarz: ${M(debt)}</p>` : ''}
   ${w ? `<div class="row"><button onclick="G.ci(${id});this.closest('.modal').remove()">✅ Keldi</button><button class="ok" onclick="this.closest('.modal').remove();G.sellModal(${id})">💵 Abonement sotish</button>${debt ? `<button onclick="this.closest('.modal').remove();G.debtModal(${id})">⚠️ Qarz to'lovi</button>` : ''}</div>
+  <div class="row"><button class="g" id="arc">${d.archived ? '♻️ Arxivdan chiqarish' : '🗄 Arxivga olish'}</button></div>
   <details><summary>Tahrirlash</summary><label>Ism</label><input name="name" value="${E(d.name)}"><label>Telefon</label><input name="phone" value="${E(d.phone)}"><label>Tug'ilgan sana</label><input name="birth" type="date" value="${E(d.birth)}"><label>Izoh</label><input name="note" value="${E(d.note)}"><br><br><button id="sv">Saqlash</button> ${ME.role === 'admin' ? `<button class="r" id="del">O'chirish</button>` : ''}</details>` : ''}
   <h4>Abonementlar</h4>${subs.map(s => `<div>${E(s.plan_name)} ${s.start_date}→${s.end_date} · ${M(s.price)}${s.debt > 0 ? ` · <span class="debt">qarz ${M(s.debt)}</span>` : ''}</div>`).join('') || '—'}
   <h4>To'lovlar</h4>${pays.map(p => `<div>${L(p.paid_at)} — ${M(p.amount)} (${E(p.method)}) ${E(p.note)}</div>`).join('') || '—'}
   <h4>So'nggi tashriflar</h4>${vis.map(v => `<div>${L(v.at)}</div>`).join('') || '—'}`);
   m.querySelector('#sv')?.addEventListener('click', () => act(async () => { await q(sb.from('gym_members').update({ name: val(m, 'name').trim(), phone: normPhone(val(m, 'phone')), birth: val(m, 'birth') || null, note: val(m, 'note') || null }).eq('id', id)); m.remove(); refresh() }));
+  m.querySelector('#arc')?.addEventListener('click', () => act(async () => { await q(sb.from('gym_members').update({ archived: !d.archived }).eq('id', id)); m.remove(); toast(d.archived ? 'Arxivdan chiqarildi' : 'Arxivga olindi'); refresh() }));
   m.querySelector('#del')?.addEventListener('click', () => confirm("A'zo va uning barcha ma'lumotlari o'chiriladi. Davom etasizmi?") && act(async () => { await q(sb.from('gym_members').delete().eq('id', id)); m.remove(); refresh() }));
 }
 G.addMember = async () => {
@@ -370,7 +374,7 @@ G.trainerForm = (t = {}) => {
   });
 };
 G.ptForm = async () => {
-  const tr = await q(sb.from('gym_trainers').select('id,name').eq('active', true));
+  const tr = await q(sb.from('gym_trainers').select('id,name').eq('active', true).eq('archived', false));
   pickMember(mid => {
     const m = modal(`<h3>PT yozish</h3><label>Murabbiy</label><select name="t">${tr.map(t => `<option value="${t.id}">${E(t.name)}</option>`).join('')}</select><label>Sana va vaqt (Toshkent)</label><input name="at" type="datetime-local"><br><br><button id="ok">Yozish</button>`);
     m.querySelector('#ok').onclick = () => act(async () => { if (!val(m, 'at')) throw new Error('Vaqtni tanlang'); await q(sb.from('gym_pt').insert({ member_id: mid, trainer_id: +val(m, 't'), starts_at: new Date(val(m, 'at') + ':00+05:00').toISOString() })); m.remove(); pages.pt() });

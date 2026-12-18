@@ -83,10 +83,11 @@ Deno.serve(async req => {
         const { tg_id: _t, ...safe } = m;
         return json({ ...safe, is_admin: await isAdminMember(m), debt: await debtOf(m.id), trainer: tr?.name || null, visits_month: count || 0, days_left: left, today: todayTk() });
       }
-      case 'adm_stats': case 'adm_plans': case 'adm_plan_save': case 'adm_trainers': case 'adm_trainer_save': case 'adm_members': case 'adm_member_add': case 'adm_member_get': case 'adm_member_save': case 'adm_member_del': case 'adm_sell': case 'adm_pay_debt': case 'adm_expense': case 'adm_classes': case 'adm_class_save': case 'adm_class_del': case 'adm_contact_save': case 'adm_plan_del': case 'adm_trainer_del': case 'adm_cash_boxes': case 'adm_cash_list': case 'adm_cash_pay': case 'adm_cash_transfer': case 'adm_cash_cancel': case 'adm_box_save': {
+      case 'adm_stats': case 'adm_plans': case 'adm_plan_save': case 'adm_trainers': case 'adm_trainer_save': case 'adm_members': case 'adm_member_add': case 'adm_member_get': case 'adm_member_save': case 'adm_member_del': case 'adm_sell': case 'adm_pay_debt': case 'adm_expense': case 'adm_classes': case 'adm_class_save': case 'adm_class_del': case 'adm_contact_save': case 'adm_plan_del': case 'adm_trainer_del': case 'adm_cash_boxes': case 'adm_cash_list': case 'adm_cash_pay': case 'adm_cash_transfer': case 'adm_cash_cancel': case 'adm_box_save': case 'adm_archive': {
         if (!(await isAdminMember(m))) return json({ error: 'Ruxsat yo\'q' }, 403);
         if (action === 'adm_stats') return json((await admin.rpc('gym_bot_stats')).data);
-        if (action === 'adm_plans') return json((await admin.from('gym_plans').select('*').order('price')).data || []);
+        if (action === 'adm_plans') return json((await admin.from('gym_plans').select('*').eq('archived', !!b.archived).order('price')).data || []);
+        if (action === 'adm_archive') { const t = ({ member: 'gym_members', trainer: 'gym_trainers', plan: 'gym_plans' } as Record<string, string>)[String(b.kind)]; if (!t) return json({ error: 'Noto\'g\'ri' }, 400); const { error } = await admin.from(t).update({ archived: !!b.value }).eq('id', Number(b.id)); return error ? json({ error: 'Saqlanmadi' }, 400) : json({ ok: true }); }
         if (action === 'adm_plan_save') {
           const name = String(b.name || '').trim().slice(0, 60), price = int(b.price), days = int(b.days, 3650), visits = b.visits ? int(b.visits, 10000) : null;
           if (!name || price === null || !days) return json({ error: 'Nom, narx va kun to\'g\'ri kiritilsin' }, 400);
@@ -94,7 +95,7 @@ Deno.serve(async req => {
           const r = b.id ? await admin.from('gym_plans').update(row).eq('id', Number(b.id)) : await admin.from('gym_plans').insert(row);
           return r.error ? json({ error: 'Saqlanmadi' }, 400) : json({ ok: true });
         }
-        if (action === 'adm_trainers') return json((await admin.from('gym_trainers').select('id,name,phone,pt_price,active,photo_url').order('name')).data || []);
+        if (action === 'adm_trainers') return json((await admin.from('gym_trainers').select('id,name,phone,pt_price,active,photo_url,archived').eq('archived', !!b.archived).order('name')).data || []);
         if (action === 'adm_trainer_save') {
           const name = String(b.name || '').trim().slice(0, 80), pt_price = int(b.pt_price);
           if (!name || pt_price === null) return json({ error: 'Ism va narx to\'g\'ri kiritilsin' }, 400);
@@ -104,7 +105,7 @@ Deno.serve(async req => {
         }
         if (action === 'adm_members') {
           const q = String(b.q || '').replace(/[%,()]/g, '').trim().slice(0, 40);
-          let qq = admin.from('gym_members_v').select('id,name,phone,status,plan_name,end_date').order('name').limit(30);
+          let qq = admin.from('gym_members_v').select('id,name,phone,status,plan_name,end_date,archived').eq('archived', !!b.archived).order('name').limit(30);
           if (q) qq = qq.or(`name.ilike.%${q}%,phone.ilike.%${q}%`);
           return json((await qq).data || []);
         }
@@ -202,9 +203,9 @@ Deno.serve(async req => {
         const { data: r } = await admin.rpc('gym_checkin', { p_member: m.id, p_src: 'app' });
         return json(r);
       }
-      case 'plans': return json((await admin.from('gym_plans').select('id,name,days,visits,price').eq('active', true).order('price')).data || []);
+      case 'plans': return json((await admin.from('gym_plans').select('id,name,days,visits,price').eq('active', true).eq('archived', false).order('price')).data || []);
       case 'buy': {
-        const pl = (await admin.from('gym_plans').select('*').eq('id', Number(b.plan_id)).eq('active', true).maybeSingle()).data;
+        const pl = (await admin.from('gym_plans').select('*').eq('id', Number(b.plan_id)).eq('active', true).eq('archived', false).maybeSingle()).data;
         if (!pl) return json({ error: 'Tarif topilmadi' }, 404);
         const { data: p } = await admin.from('gym_payments').insert({ member_id: m.id, plan_id: pl.id, amount: pl.price, method: 'online', status: 'pending', note: pl.name }).select('id').single();
         const payme = await payLink('payme', p!.id, pl.price), click = await payLink('click', p!.id, pl.price);
@@ -215,7 +216,7 @@ Deno.serve(async req => {
         const { data } = await admin.from('gym_classes').select('id,title,weekday,time,capacity,trainer:gym_trainers(name)').order('weekday').order('time');
         return json(data || []);
       }
-      case 'trainers': return json((await admin.from('gym_trainers').select('id,name,pt_price,photo_url').eq('active', true).order('name')).data || []);
+      case 'trainers': return json((await admin.from('gym_trainers').select('id,name,pt_price,photo_url').eq('active', true).eq('archived', false).order('name')).data || []);
       case 'pt_my': {
         const { data } = await admin.from('gym_pt').select('id,starts_at,trainer:gym_trainers(name)').eq('member_id', m.id).eq('status', 'booked').gt('starts_at', new Date().toISOString()).order('starts_at');
         return json(data || []);
