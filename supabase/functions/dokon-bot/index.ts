@@ -152,6 +152,15 @@ async function onText(chat: number, text: string, from: A, row: A) {
 async function onCallback(cb: A) {
   const chat = cb.message.chat.id, data: string = cb.data || '';
   tg(TOKEN, 'answerCallbackQuery', { callback_query_id: cb.id });
+  if (data.startsWith('adel:') || data.startsWith('adno:')) {
+    if (!(await isAdmin(chat))) return;
+    if (data.startsWith('adno:')) return send(chat, 'Bekor qilindi.');
+    const sid = data.slice(5);
+    await admin.from('dokon_events').delete().eq('shop_id', sid);
+    await admin.from('dokon_chats').delete().eq('shop_id', sid);
+    const { error } = await admin.from('dokon_shops').delete().eq('id', sid);
+    return send(chat, error ? '❌ O‘chirib bo‘lmadi: ' + esc(error.message) : '🗑 Do‘kon o‘chirildi.');
+  }
   const row = await chatRow(chat); if (!row) return;
   const by = [cb.from.first_name, cb.from.last_name].filter(Boolean).join(' ') || 'Telegram';
   const { S } = await shopState(row.shop_id);
@@ -209,6 +218,30 @@ async function onStart(chat: number, text: string, from: A) {
   return send(chat, `✅ Ulandi: <b>${esc((shop as A).name || 'Do‘kon')}</b>\nEndi savdo, ombor va qarzlarni shu yerdan boshqarishingiz mumkin.`, MENU);
 }
 
+// ---------- asoschi (admin) ----------
+async function isAdmin(chat: number) {
+  const { data } = await admin.from('dokon_admins').select('chat_id').eq('chat_id', chat).maybeSingle();
+  return !!data;
+}
+async function adminList(chat: number) {
+  const { data: shops } = await admin.from('dokon_shops').select('id,code,name,state,chats,created_at,updated_at').order('created_at');
+  const list = (shops || []) as A[];
+  let total = 0;
+  const lines = list.map((sh, i) => {
+    const S = K.norm(K.clone(sh.state || {}));
+    const r = K.summary(S, 1);
+    total += r.rev;
+    const last = sh.updated_at ? new Date(sh.updated_at).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+    return `${i + 1}. <b>${esc(sh.name || 'Do‘kon')}</b> · <code>${esc(sh.code)}</code>\n   bugun ${K.fm(r.rev)} · tovar ${S.products.length} · chat ${(sh.chats || []).length} · oxirgi: ${last}`;
+  });
+  return send(chat, `👑 <b>Asoschi paneli</b>\nDo‘konlar: <b>${list.length}</b> · bugungi jami savdo: <b>${K.fm(total)}</b>\n\n` + (lines.join('\n') || 'Hali do‘kon yo‘q.') + '\n\nO‘chirish: <code>/ochir KOD</code>');
+}
+async function adminDelete(chat: number, code: string) {
+  const { data: sh } = await admin.from('dokon_shops').select('id,name').eq('code', code.toUpperCase()).maybeSingle();
+  if (!sh) return send(chat, '❌ Bunday kod topilmadi.');
+  return send(chat, `⚠️ <b>${esc((sh as A).name || 'Do‘kon')}</b> (${esc(code.toUpperCase())}) butunlay o‘chiriladi: hamma ma’lumot va ulangan chatlar. Davom etasizmi?`, inline([[['🗑 Ha, o‘chirish', 'adel:' + (sh as A).id], ['Bekor', 'adno:x']]]));
+}
+
 // ---------- kunlik hisobot ----------
 async function dailyJob() {
   const { data: shops } = await admin.from('dokon_shops').select('id,name,chats').not('chats', 'eq', '{}');
@@ -249,7 +282,13 @@ Deno.serve(async req => {
     else if (upd.message?.text) {
       const m = upd.message, chat = m.chat.id as number, text = String(m.text).trim();
       if (m.chat.type !== 'private') return new Response('ok');
-      if (/^\/(ilova|app|yordam)(@\w+)?$/i.test(text)) await send(chat, APP_TEXT);
+      if (/^\/(asoschi|admin|ochir|id)(@\w+)?(\s|$)/i.test(text)) {
+        const [c, arg] = text.split(/\s+/);
+        if (/^\/id/i.test(c)) await send(chat, 'Chat ID: <code>' + chat + '</code>');
+        else if (!(await isAdmin(chat))) await send(chat, 'Bu buyruq faqat asoschi uchun.');
+        else if (/^\/ochir/i.test(c)) await (arg ? adminDelete(chat, arg) : send(chat, 'Format: <code>/ochir KOD</code>'));
+        else await adminList(chat);
+      } else if (/^\/(ilova|app|yordam)(@\w+)?$/i.test(text)) await send(chat, APP_TEXT);
       else if (text.startsWith('/start')) await onStart(chat, text, m.from || {});
       else {
         const row = await chatRow(chat);
