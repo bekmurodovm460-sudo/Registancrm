@@ -164,6 +164,8 @@ const $=s=>document.querySelector(s);
 const fm=n=>Math.round(n).toLocaleString('ru-RU')+' soʻm';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+const SKEY=(()=>{try{return localStorage.getItem('dokon-skey')||'savdo1'}catch(e){return'savdo1'}})();
+let priceMode='chakana';const PR=p=>priceMode=='ulgurji'&&p.w>0?p.w:p.p;
 const demo=()=>({products:[
 {id:'a1',n:'Non (patir)',b:'1001',p:4000,c:3000,q:40},
 {id:'a2',n:'Sut 1 l',b:'1002',p:12000,c:9500,q:24},
@@ -172,12 +174,12 @@ const demo=()=>({products:[
 {id:'a5',n:'Choy qora',b:'1005',p:18000,c:14000,q:4},
 {id:'a6',n:'Pepsi 1.5 l',b:'1006',p:11000,c:8500,q:36}],
 customers:[{id:'k1',n:'Karim aka',t:'+998 90 123 45 67',d:85000}],sales:[]});
-function load(){try{const r=localStorage.getItem('savdo1');if(r)return JSON.parse(r)}catch(e){}return demo()}
-function save(){try{localStorage.setItem('savdo1',JSON.stringify(S))}catch(e){}}
+function load(){try{const r=localStorage.getItem(SKEY);if(r)return JSON.parse(r)}catch(e){}return demo()}
+function save(){try{localStorage.setItem(SKEY,JSON.stringify(S))}catch(e){}}
 let S=load(),tab='kassa',cart={},pay='naqd',cust='',q='',quick=[],disc=0,given=0;
 const TABS=[['kassa','🛒 Kassa'],['ombor','📦 Ombor'],['nasiya','📒 Qarz daftari'],['pul','💰 Kassalar'],['xodim','👥 Xodimlar'],['hisobot','📊 Hisobot']];
 function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',2400)}
-function go(t){if(!tabs().includes(t))t=tabs()[0]||'kassa';tab=t;const mm=$('#main');mm.style.animation='none';void mm.offsetWidth;mm.style.animation='';$('#nav').innerHTML=TABS.filter(x=>tabs().includes(x[0])).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l.replace(/^(\S+) (.*)$/,'<i>$1</i>$2')}</button>`).join('');({kassa,ombor,nasiya,pul,xodim,hisobot})[t]()}
+function go(t){if(!tabs().includes(t))t=tabs()[0]||'kassa';tab=t;const mm=$('#main');mm.style.animation='none';void mm.offsetWidth;mm.style.animation='';$('#nav').innerHTML=TABS.filter(x=>tabs().includes(x[0])).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l.replace(/^(\S+) (.*)$/,'<i>$1</i>$2')}</button>`).join('');(window.EXTRA_TABS&&EXTRA_TABS[t]?EXTRA_TABS[t]:{kassa,ombor,nasiya,pul,xodim,hisobot}[t])()}
 const P=id=>S.products.find(x=>x.id==id);
 /* ---- KASSA ---- */
 function kassa(){
@@ -189,16 +191,16 @@ function grid(){const s=q.trim().toLowerCase();const ks=[...new Set(S.products.m
 $('#grid').innerHTML=l.length?l.map(p=>`<button class="it ${p.q<=0?'out':''}" onclick="add('${p.id}')"><i class="av ${p.e?'em':''}" style="--h:${(p.n.charCodeAt(0)*37)%360}">${p.e||esc(p.n[0].toUpperCase())}</i><b>${esc(p.n)}</b><span class="pr">${fm(p.p)}</span><small>Qoldiq: ${p.q}</small><u class="sb"><s style="width:${Math.min(100,p.q*5)}%;background:${p.q<=5?'var(--er)':'var(--ac)'}"></s></u></button>`).join(''):'<p class="mut">Mahsulot topilmadi. Omborga qoʻshing.</p>'}
 function add(id,d=1){const p=P(id),n=(cart[id]||0)+d;if(n>p.q){toast('Omborda yetarli emas');return}
 if(n<=0)delete cart[id];else cart[id]=n;cartV()}
-const sum=()=>Object.keys(cart).reduce((s,id)=>s+P(id).p*cart[id],0)+quick.reduce((a,b)=>a+b,0);function qadd(){const v=+$('#qa').value;if(v<=0){toast('Summani yozing');return}quick.push(v);$('#qa').value='';cartV()}
+const sum=()=>Object.keys(cart).reduce((s,id)=>s+PR(P(id))*cart[id],0)+quick.reduce((a,b)=>a+b,0);function qadd(){const v=+$('#qa').value;if(v<=0){toast('Summani yozing');return}quick.push(v);$('#qa').value='';cartV()}
 function cartV(){const ids=Object.keys(cart);
-$('#cart').innerHTML=`<h2>Chek</h2>`+quick.map((v,i)=>`<div class="ln"><div>Tez sotish<br><small class="mut">${fm(v)}</small></div><button class="qx" onclick="quick.splice(${i},1);cartV()" aria-label="Olib tashlash">✕</button></div>`).join('')+(ids.length?ids.map(id=>{const p=P(id);return`<div class="ln"><div>${p.e||''} ${esc(p.n)}<br><small class="mut">${fm(p.p)}</small></div><div class="qty"><button onclick="add('${id}',-1)" aria-label="Kamaytirish">−</button><b>${cart[id]}</b><button onclick="add('${id}',1)" aria-label="Koʻpaytirish">+</button></div></div>`}).join(''):quick.length?'':'<p class="mut">Chek boʻsh. Summani yozing yoki mahsulotni bosing.</p>')+
+$('#cart').innerHTML=`<h2>Chek</h2>`+quick.map((v,i)=>`<div class="ln"><div>Tez sotish<br><small class="mut">${fm(v)}</small></div><button class="qx" onclick="quick.splice(${i},1);cartV()" aria-label="Olib tashlash">✕</button></div>`).join('')+(ids.length?ids.map(id=>{const p=P(id);return`<div class="ln"><div>${p.e||''} ${esc(p.n)}<br><small class="mut">${fm(PR(p))}</small></div><div class="qty"><button onclick="add('${id}',-1)" aria-label="Kamaytirish">−</button><b>${cart[id]}</b><button onclick="add('${id}',1)" aria-label="Koʻpaytirish">+</button></div></div>`}).join(''):quick.length?'':'<p class="mut">Chek boʻsh. Summani yozing yoki mahsulotni bosing.</p>')+
 `${user?`<p class="mut" style="margin:8px 0 0;font-size:13px">Sotuvchi: <b>${esc(empName())}</b></p>`:''}${0?`<select onchange="S.cur=this.value;save()" style="margin-top:10px"><option value="">Sotuvchi tanlang</option>${S.staff.map(e=>`<option value="${e.id}" ${S.cur==e.id?'selected':''}>${esc(e.n)}</option>`).join('')}</select>`:''}<div class="sm" style="justify-content:space-between;margin-top:10px"><span class="mut">Chegirma (soʻm)</span><input type="number" min="0" value="${disc||''}" placeholder="0" style="width:120px" onchange="disc=+this.value||0;cartV()"></div><div class="tot"><span>Jami</span><span>${fm(net())}</span></div>
 <div class="seg">${[['naqd','Naqd'],['karta','Karta'],['nasiya','Qarz']].map(([k,l])=>`<button class="${pay==k?'on':''}" onclick="pay='${k}';cartV()">${l}</button>`).join('')}</div>`+
 (pay=='naqd'?`<div class="sm" style="justify-content:space-between;margin-bottom:6px"><span class="mut">Mijoz berdi</span><input type="number" min="0" value="${given||''}" placeholder="0" style="width:120px" onchange="given=+this.value||0;cartV()"></div>${given>net()?`<div class="ln"><span>Qaytim</span><b style="color:var(--ac);font-size:18px">${fm(given-net())}</b></div>`:''}`:'')+(pay=='nasiya'?`<select id="cs" onchange="cust=this.value"><option value="">Mijozni tanlang</option>${S.customers.map(c=>`<option value="${c.id}" ${cust==c.id?'selected':''}>${esc(c.n)}</option>`).join('')}</select><div class="sm" style="justify-content:space-between;margin-top:8px"><span class="mut">Qachon toʻlaydi</span><input type="date" value="${dueSel||iso(Date.now()+7*864e5)}" style="width:150px" onchange="dueSel=this.value"></div><p class="mut" style="margin:6px 0 0;font-size:13px">Mijoz yoʻq boʻlsa, avval “Qarz daftari” boʻlimida qoʻshing.</p>`:'')+
 `<button class="btn" style="width:100%;margin-top:12px" ${ids.length||quick.length?'':'disabled'} onclick="checkout()">Sotish</button>`}
 function checkout(){const ids=Object.keys(cart);if(!ids.length&&!quick.length)return;
 if(pay=='nasiya'&&!cust){toast('Nasiya uchun mijozni tanlang');return}
-const items=ids.map(id=>{const p=P(id);p.q-=cart[id];return{id,n:p.n,q:cart[id],p:p.p,c:p.c,u:p.u||''}}).concat(quick.map(v=>({n:'Tez sotish',q:1,p:v,c:v})));
+const items=ids.map(id=>{const p=P(id);p.q-=cart[id];return{id,n:p.n,q:cart[id],p:PR(p),c:p.c,u:p.u||''}}).concat(quick.map(v=>({n:'Tez sotish',q:1,p:v,c:v})));
 const s={id:uid(),t:Date.now(),items,sum:net(),en:empName(),emp:S.cur||'',disc:sum()-net(),given:pay=='naqd'?given:0,pay,cid:pay=='nasiya'?cust:''};
 if(s.cid){const cc=S.customers.find(c=>c.id==s.cid);const prev=cc.d>0&&cc.due;s.due=dueSel||iso(Date.now()+7*864e5);cc.d+=s.sum;cc.due=prev&&prev<s.due?prev:s.due}
 S.sales.push(s);save();cart={};quick=[];disc=0;given=0;dueSel='';showChek(s);kassa();boom()}
@@ -301,7 +303,9 @@ S.products.forEach(p=>{if(p.e==null)p.e=guessE(p.n)});(S.staff||[]).forEach(e=>{
 </script>
 <link rel="stylesheet" href="native.css">
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="extra.css">
 <script src="store.js"></script>
+<script src="extra.js"></script>
 <script src="native.js"></script>
 </body>
 </html>

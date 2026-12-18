@@ -127,7 +127,7 @@
     $('#grid').innerHTML = l.length ? l.map(function (p) {
       var sub = '';
       if (p.x) { var d = ST().xt === 'date' ? daysTo(p.x) : null; sub = d === null ? '<small class="dk-sub">' + esc(p.x) + '</small>' : '<small class="dk-sub' + (d <= 7 ? ' warn' : '') + '">' + (d < 0 ? 'Muddati oʻtgan' : 'Muddat: ' + dmy(p.x)) + '</small>'; }
-      return '<button class="it ' + (p.q <= 0 ? 'out' : '') + '" onclick="add(\'' + p.id + '\')"><i class="av ' + (p.e ? 'em' : '') + '" style="--h:' + ((p.n.charCodeAt(0) * 37) % 360) + '">' + (p.e || esc(p.n[0].toUpperCase())) + '</i><b>' + esc(p.n) + '</b>' + sub + '<span class="pr">' + fm(p.p) + (unit(p) !== 'dona' ? '<em>/' + unit(p) + '</em>' : '') + '</span><small>Qoldiq: ' + qs(p, p.q).replace(/^(\S+)$/, '$1 ta') + '</small><u class="sb"><s style="width:' + Math.min(100, p.q * 5) + '%;background:' + (p.q <= 5 ? 'var(--er)' : 'var(--ac)') + '"></s></u></button>';
+      return '<button class="it ' + (p.q <= 0 ? 'out' : '') + '" onclick="add(\'' + p.id + '\')"><i class="av ' + (p.e ? 'em' : '') + '" style="--h:' + ((p.n.charCodeAt(0) * 37) % 360) + '">' + (p.e || esc(p.n[0].toUpperCase())) + '</i><b>' + esc(p.n) + '</b>' + sub + '<span class="pr">' + fm(PR(p)) + (unit(p) !== 'dona' ? '<em>/' + unit(p) + '</em>' : '') + '</span><small>Qoldiq: ' + qs(p, p.q).replace(/^(\S+)$/, '$1 ta') + '</small><u class="sb"><s style="width:' + Math.min(100, p.q * 5) + '%;background:' + (p.q <= 5 ? 'var(--er)' : 'var(--ac)') + '"></s></u></button>';
     }).join('') : '<p class="mut">Mahsulot topilmadi. Omborga qoʻshing.</p>';
   };
   window.add = function (id, d) {
@@ -188,7 +188,7 @@
         '<div class="fl dk-scanrow"><input id="b" placeholder="' + ST().bl + '"><button type="button" class="dk-btn" onclick="dkScanFill(\'#b\')">📷</button></div>' +
         '<div class="fl"><input id="pk" list="kl" placeholder="Kategoriya"><datalist id="kl">' + catList().map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist></div>' +
         '<div class="fl">' + xInput('px', '') + '</div>' +
-        '<div class="fl"><input id="p" type="number" min="0" inputmode="decimal" placeholder="Sotish narxi"></div><div class="fl"><input id="c" type="number" min="0" inputmode="decimal" placeholder="Tannarxi"></div>' +
+        '<div class="fl"><input id="p" type="number" min="0" inputmode="decimal" placeholder="Sotish narxi"></div><div class="fl"><input id="c" type="number" min="0" inputmode="decimal" placeholder="Tannarxi"></div><div class="fl"><input id="pw" type="number" min="0" inputmode="decimal" placeholder="Ulgurji narx (ixtiyoriy)"></div>' +
         '<div class="fl"><input id="q0" type="number" min="0" step="any" inputmode="decimal" placeholder="Miqdori"></div><div class="fl">' + unitSel('pu', 'dona') + '</div>' +
         '<p class="mut" style="margin:6px 0">Stiker tanlang:</p><div class="emo" id="emoA">' + emoBtns(pe, 'setPE') + '</div><button class="btn" onclick="addP()">Qoʻshish</button></div>' : '') + '</div>' +
       '<div class="dk-tools"><input id="oq" class="dk-search" placeholder="🔍 Nomi, ' + ST().bl.toLowerCase() + ' yoki ' + ST().xl.toLowerCase() + '" value="' + esc(oq) + '" oninput="dkOF()">' +
@@ -198,7 +198,7 @@
   };
   window.addP = function () {
     var n = $('#n').value.trim(), p = +$('#p').value; if (!n || !p) { toast('Nomi va sotish narxini kiriting'); return; }
-    S.products.push({ id: uid(), n: n, e: pe || guessE(n), b: $('#b').value.trim(), k: $('#pk').value.trim(), x: $('#px').value.trim(), u: $('#pu').value, p: p, c: +$('#c').value || 0, q: +$('#q0').value || 0 });
+    S.products.push({ id: uid(), n: n, e: pe || guessE(n), b: $('#b').value.trim(), k: $('#pk').value.trim(), x: $('#px').value.trim(), u: $('#pu').value, w: +$('#pw').value || 0, p: p, c: +$('#c').value || 0, q: +$('#q0').value || 0 });
     pe = ''; oform = false; save(); toast('Mahsulot qoʻshildi'); ombor();
   };
   window.kirim = function (id) {
@@ -209,7 +209,7 @@
     var p = P(id); ee = p.e || '';
     $('#ov').innerHTML = '<div class="rc"><h2>Mahsulotni tahrirlash</h2><div style="display:grid;gap:8px"><input id="en" value="' + esc(p.n) + '" placeholder="Nomi">' +
       '<div class="dk-scanrow"><input id="eb" value="' + esc(p.b || '') + '" placeholder="' + ST().bl + '"><button type="button" class="dk-btn" onclick="dkScanFill(\'#eb\')">📷</button></div>' +
-      '<input id="ep" type="number" inputmode="decimal" value="' + p.p + '" placeholder="Sotish narxi"><input id="ec" type="number" inputmode="decimal" value="' + p.c + '" placeholder="Tannarxi">' +
+      '<input id="ep" type="number" inputmode="decimal" value="' + p.p + '" placeholder="Sotish narxi"><input id="ec" type="number" inputmode="decimal" value="' + p.c + '" placeholder="Tannarxi"><input id="ew" type="number" inputmode="decimal" value="' + (p.w || '') + '" placeholder="Ulgurji narx (ixtiyoriy)">' +
       '<div class="dk-scanrow"><input id="eq" type="number" step="any" inputmode="decimal" value="' + p.q + '" placeholder="Qoldiq">' + unitSel('eu', p.u) + '</div>' +
       '<input id="ek" list="kl2" value="' + esc(p.k || '') + '" placeholder="Kategoriya"><datalist id="kl2">' + catList().map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' + xInput('ex', p.x) + '</div>' +
       '<p class="mut" style="margin:10px 0 6px">Stiker:</p><div class="emo" id="emoE">' + emoBtns(ee, 'setEE') + '</div><button class="btn" style="width:100%;margin-top:12px" onclick="saveP(\'' + id + '\')">Saqlash</button><button class="btn g" id="dl" style="width:100%;margin-top:8px;color:var(--er)" onclick="delP(\'' + id + '\')">Oʻchirish</button><button class="btn g" style="width:100%;margin-top:8px" onclick="$(\'#ov\').style.display=\'none\'">Yopish</button></div>';
@@ -217,7 +217,7 @@
   };
   window.saveP = function (id) {
     var p = P(id), n = $('#en').value.trim(), pr = +$('#ep').value; if (!n || !pr) { toast('Nomi va narxini kiriting'); return; }
-    Object.assign(p, { n: n, e: ee, k: $('#ek').value.trim(), x: $('#ex').value.trim(), u: $('#eu').value, b: $('#eb').value.trim(), p: pr, c: +$('#ec').value || 0, q: Math.max(0, +$('#eq').value || 0) });
+    Object.assign(p, { n: n, e: ee, k: $('#ek').value.trim(), x: $('#ex').value.trim(), u: $('#eu').value, w: +$('#ew').value || 0, b: $('#eb').value.trim(), p: pr, c: +$('#ec').value || 0, q: Math.max(0, +$('#eq').value || 0) });
     save(); $('#ov').style.display = 'none'; toast('Saqlandi'); ombor();
   };
 

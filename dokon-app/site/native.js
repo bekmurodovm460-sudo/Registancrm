@@ -239,17 +239,17 @@
     var r = origSave.apply(this, arguments);
     clearTimeout(saveT);
     saveT = setTimeout(function () {
-      if (NATIVE) P('Filesystem').writeFile({ path: 'dokon-auto.json', data: JSON.stringify(S), directory: 'DATA', encoding: 'utf8' }).catch(function () {});
+      if (NATIVE) P('Filesystem').writeFile({ path: 'dokon-auto-' + SKEY + '.json', data: JSON.stringify(S), directory: 'DATA', encoding: 'utf8' }).catch(function () {});
       syncNotifs();
     }, 1500);
     return r;
   };
   async function autoRestore() {
-    if (!NATIVE || localStorage.getItem('savdo1') || sessionStorage.getItem('dk-restored')) return;
+    if (!NATIVE || localStorage.getItem(SKEY) || sessionStorage.getItem('dk-restored')) return;
     try {
-      var r = await P('Filesystem').readFile({ path: 'dokon-auto.json', directory: 'DATA', encoding: 'utf8' });
+      var r = await P('Filesystem').readFile({ path: 'dokon-auto-' + SKEY + '.json', directory: 'DATA', encoding: 'utf8' });
       var d = JSON.parse(r.data);
-      if (d && d.products) { localStorage.setItem('savdo1', JSON.stringify(d)); sessionStorage.setItem('dk-restored', '1'); location.reload(); }
+      if (d && d.products) { localStorage.setItem(SKEY, JSON.stringify(d)); sessionStorage.setItem('dk-restored', '1'); location.reload(); }
     } catch (e) { /* zaxira yo'q */ }
   }
 
@@ -320,6 +320,7 @@
     }
     shareFile(name, csv(rows), 'text/csv', name);
   };
+  window.dkShareCsv = function (name, rows) { shareFile(name, csv(rows), 'text/csv', name); };
   window.dkBackupShare = function () { var n = 'dokon-zaxira-' + iso(Date.now()) + '.json'; shareFile(n, JSON.stringify(S), 'application/json', n); };
   window.dkBackupLoad = function () {
     var f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json,text/plain';
