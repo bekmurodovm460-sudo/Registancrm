@@ -83,7 +83,7 @@ Deno.serve(async req => {
         const { tg_id: _t, ...safe } = m;
         return json({ ...safe, is_admin: await isAdminMember(m), debt: await debtOf(m.id), trainer: tr?.name || null, visits_month: count || 0, days_left: left, today: todayTk() });
       }
-      case 'adm_stats': case 'adm_plans': case 'adm_plan_save': case 'adm_trainers': case 'adm_trainer_save': case 'adm_members': case 'adm_member_add': {
+      case 'adm_stats': case 'adm_plans': case 'adm_plan_save': case 'adm_trainers': case 'adm_trainer_save': case 'adm_members': case 'adm_member_add': case 'adm_member_get': case 'adm_member_save': case 'adm_member_del': case 'adm_sell': case 'adm_pay_debt': case 'adm_expense': case 'adm_classes': case 'adm_class_save': case 'adm_class_del': case 'adm_contact_save': case 'adm_plan_del': case 'adm_trainer_del': {
         if (!(await isAdminMember(m))) return json({ error: 'Ruxsat yo\'q' }, 403);
         if (action === 'adm_stats') return json((await admin.rpc('gym_bot_stats')).data);
         if (action === 'adm_plans') return json((await admin.from('gym_plans').select('*').order('price')).data || []);
@@ -108,6 +108,53 @@ Deno.serve(async req => {
           if (q) qq = qq.or(`name.ilike.%${q}%,phone.ilike.%${q}%`);
           return json((await qq).data || []);
         }
+        const fail = (e: any) => json({ error: e ? 'Saqlanmadi' : '' }, 400);
+        if (action === 'adm_member_get') {
+          const id = Number(b.id), mem = (await admin.from('gym_members_v').select('*').eq('id', id).maybeSingle()).data;
+          if (!mem) return json({ error: 'Topilmadi' }, 404);
+          const { tg_id, ...safe } = mem;
+          const pays = (await admin.from('gym_payments').select('amount,method,note,paid_at').eq('member_id', id).eq('status', 'paid').order('paid_at', { ascending: false }).limit(10)).data || [];
+          return json({ ...safe, has_tg: !!tg_id, debt: await debtOf(id), payments: pays });
+        }
+        if (action === 'adm_member_save') {
+          const name = String(b.name || '').trim().slice(0, 100), phone = b.phone ? normPhone(b.phone) : null;
+          if (!name || (b.phone && !phone)) return json({ error: 'Ism yoki telefon noto\'g\'ri' }, 400);
+          const birth = /^\d{4}-\d{2}-\d{2}$/.test(String(b.birth || '')) ? b.birth : null;
+          const { error } = await admin.from('gym_members').update({ name, phone, birth, trainer_id: b.trainer_id ? Number(b.trainer_id) : null, note: String(b.note || '').slice(0, 500) || null }).eq('id', Number(b.id));
+          return error ? json({ error: /duplicate|unique/i.test(error.message) ? 'Bu raqam mavjud' : 'Saqlanmadi' }, 400) : json({ ok: true });
+        }
+        if (action === 'adm_member_del') { const { error } = await admin.from('gym_members').delete().eq('id', Number(b.id)); return error ? fail(1) : json({ ok: true }); }
+        if (action === 'adm_sell') {
+          const price = b.price === '' || b.price == null ? null : int(b.price), paid = b.paid === '' || b.paid == null ? null : int(b.paid);
+          if ((b.price !== '' && b.price != null && price === null) || (b.paid !== '' && b.paid != null && paid === null)) return json({ error: 'Summa noto\'g\'ri' }, 400);
+          const { data, error } = await admin.rpc('gym_sell', { p_member: Number(b.member_id), p_plan: Number(b.plan_id), p_method: String(b.method || 'naqd'), p_amount: paid, p_price: price });
+          if (error) return json({ error: error.message }, 400);
+          const mem = (await admin.from('gym_members').select('tg_id').eq('id', Number(b.member_id)).maybeSingle()).data;
+          if (mem?.tg_id) await send(mem.tg_id, `✅ Abonement faollashtirildi: <b>${data.end}</b> gacha.`);
+          return json(data);
+        }
+        if (action === 'adm_pay_debt') {
+          const amount = int(b.amount); if (!amount) return json({ error: 'Summa noto\'g\'ri' }, 400);
+          const { data, error } = await admin.rpc('gym_pay_debt', { p_member: Number(b.member_id), p_amount: amount, p_method: String(b.method || 'naqd') });
+          return error ? json({ error: error.message }, 400) : json(data);
+        }
+        if (action === 'adm_expense') {
+          const amount = int(b.amount); if (!amount) return json({ error: 'Summa noto\'g\'ri' }, 400);
+          const { error } = await admin.from('gym_expenses').insert({ amount, category: String(b.category || 'boshqa').slice(0, 40), method: String(b.method || 'naqd'), note: String(b.note || '').slice(0, 300) || null });
+          return error ? fail(1) : json({ ok: true });
+        }
+        if (action === 'adm_classes') return json((await admin.from('gym_classes').select('*').order('weekday').order('time')).data || []);
+        if (action === 'adm_class_save') {
+          const title = String(b.title || '').trim().slice(0, 80), weekday = int(b.weekday, 6), time = String(b.time || '').trim();
+          if (!title || weekday === null || !/^\d{1,2}:\d{2}$/.test(time)) return json({ error: 'Nom, kun va vaqt (SS:DD) kerak' }, 400);
+          const row = { title, weekday, time, capacity: b.capacity ? int(b.capacity, 1000) : null, trainer_id: b.trainer_id ? Number(b.trainer_id) : null };
+          const r = b.id ? await admin.from('gym_classes').update(row).eq('id', Number(b.id)) : await admin.from('gym_classes').insert(row);
+          return r.error ? fail(1) : json({ ok: true });
+        }
+        if (action === 'adm_class_del') { const { error } = await admin.from('gym_classes').delete().eq('id', Number(b.id)); return error ? fail(1) : json({ ok: true }); }
+        if (action === 'adm_contact_save') { const { error } = await admin.from('gym_settings').upsert({ key: 'contact', value: String(b.text || '').slice(0, 1000) }); return error ? fail(1) : json({ ok: true }); }
+        if (action === 'adm_plan_del') { const { error } = await admin.from('gym_plans').delete().eq('id', Number(b.id)); return error ? json({ error: 'O\'chirib bo\'lmadi (sotuvlarda ishlatilgan). Faolsizlantiring.' }, 400) : json({ ok: true }); }
+        if (action === 'adm_trainer_del') { const { error } = await admin.from('gym_trainers').delete().eq('id', Number(b.id)); return error ? fail(1) : json({ ok: true }); }
         const name = String(b.name || '').trim().slice(0, 100), phone = b.phone ? normPhone(b.phone) : null;
         if (!name || (b.phone && !phone)) return json({ error: 'Ism yoki telefon noto\'g\'ri' }, 400);
         const { error } = await admin.from('gym_members').insert({ name, phone });
