@@ -41,7 +41,7 @@ async function start() {
   ME = await q(sb.rpc('gym_claim_staff'));
   $('#login').style.display = 'none'; $('#app').style.display = 'block';
   if (ME.role === 'pending') { $('#nav').innerHTML = '<h1>🏋️ Sport Zal</h1><a id="lo">🚪 Chiqish</a>'; $('#lo').onclick = logout; $('#main').innerHTML = '<h2>Kutilmoqda</h2><p>Hisobingiz yaratildi. Administrator rol bergach, tizimdan foydalana olasiz.</p>'; return }
-  const tabs = [['dash', '📊 Boshqaruv'], ['kassa', '💵 Kassa', 'k'], ['report', '📈 Hisobot', 'k'], ['debts', '⚠️ Qarzdorlar', 'k'], ['members', "👤 A'zolar"], ['visits', '✅ Davomat', 'k'], ['payments', "💰 To'lovlar", 'k'], ['pt', '🏋️ Murabbiylar'], ['plans', '💳 Tariflar', 'k'], ['classes', '📅 Jadval'], ['broadcast', '📢 Xabar', 'k'], ['settings', '⚙️ Sozlamalar', 'a']];
+  const tabs = [['dash', '📊 Boshqaruv'], ['kassa', '💵 Kassa', 'k'], ['cash', '🏦 Kassalar', 'k'], ['report', '📈 Hisobot', 'k'], ['debts', '⚠️ Qarzdorlar', 'k'], ['members', "👤 A'zolar"], ['visits', '✅ Davomat', 'k'], ['payments', "💰 To'lovlar", 'k'], ['pt', '🏋️ Murabbiylar'], ['plans', '💳 Tariflar', 'k'], ['classes', '📅 Jadval'], ['broadcast', '📢 Xabar', 'k'], ['settings', '⚙️ Sozlamalar', 'a']];
   const ok = t => !t[2] || (t[2] === 'a' ? ME.role === 'admin' : ME.role !== 'trainer');
   $('#nav').innerHTML = '<h1>🏋️ ' + E(window.GYM_CONFIG.GYM_NAME) + '</h1>' + tabs.filter(ok).map(t => `<a data-p="${t[0]}">${t[1]}</a>`).join('') + '<a id="lo" style="margin-top:auto">🚪 Chiqish</a>';
   $('#lo').onclick = logout;
@@ -95,7 +95,7 @@ async function cashModal(kind, member) {
   const m = modal(`<h3>${kind === 'in' ? '💰 Kassaga kirim' : '💸 Kassadan chiqim'}</h3><label>Turi</label><select name="t">${types.map(t => `<option value="${t.id}" data-s="${t.subtype}">${E(t.name)}</option>`).join('')}</select>
   <div id="mw"><label>A'zo (ixtiyoriy)</label><div class="row"><span id="mn">${mem ? E(mem.name) : '—'}</span><button class="g s" id="mp" type="button">Tanlash</button></div></div>
   <label>Summa (masalan 350000 yoki 350k)</label><input name="a"><label>To'lov usuli</label><select name="meth">${methods.map(x => `<option value="${E(x.name)}">${E(x.name)}</option>`).join('')}</select>
-  ${boxes.length > 1 ? `<label>Kassa</label><select name="b">${boxes.map(b => `<option value="${b.id}">${E(b.name)}</option>`).join('')}</select>` : ''}
+  ${boxes.length > 1 ? `<label>Kassa</label><select name="b">${boxes.map(b => `<option value="${b.id}" ${String(b.id) === sessionStorage.cb ? 'selected' : ''}>${E(b.name)}</option>`).join('')}</select>` : ''}
   <label>Izoh</label><input name="n"><br><br><button id="ok">Tasdiqlash va yozish</button>`);
   const sync = () => { m.querySelector('#mw').style.display = m.querySelector('[name=t] option:checked').dataset.s === 'member' ? '' : 'none' }; m.querySelector('[name=t]').onchange = sync; sync();
   m.querySelector('#mp').onclick = () => pickMember(id => q(sb.from('gym_members').select('id,name').eq('id', id).single()).then(x => { mem = x; m.querySelector('#mn').textContent = x.name }));
@@ -131,12 +131,38 @@ G_EXTRA = {
   inkDel: id => confirm("Inkassa yozuvi o'chirilsinmi?") && act(async () => { await q(sb.from('gym_inkassa').delete().eq('id', id)); pages.report() }),
   addPromise: () => pickMember(promiseModal, true)
 };
-window.G = { ...G_EXTRA, kirim: () => cashModal('in'), cashModal, cashCancel: id => confirm('Bu amal bekor qilinsinmi?') && act(async () => { await q(sb.rpc('gym_cash_cancel', { p_id: id })); pages.kassa() }), sellModal, debtModal, expenseModal, member: id => memberModal(id), pickSell: () => pickMember(sellModal), pickDebt: () => pickMember(debtModal, true), ci: id => ci(id) };
+window.G = { ...G_EXTRA, kirim: () => cashModal('in'), cashModal, cashCancel: id => confirm('Bu amal bekor qilinsinmi?') && act(async () => { await q(sb.rpc('gym_cash_cancel', { p_id: id })); refresh() }), sellModal, debtModal, expenseModal, member: id => memberModal(id), pickSell: () => pickMember(sellModal), pickDebt: () => pickMember(debtModal, true), ci: id => ci(id) };
 
 const ci = id => act(async () => { const r = await q(sb.rpc('gym_checkin', { p_member: id })); toast(r.ok ? `✅ ${r.name} — qayd etildi` : `⚠️ ${r.name ? r.name + ': ' : ''}${r.error}`); refresh() });
 var G_EXTRA;
 const tbl = (head, rows, empty = "Ma'lumot yo'q") => `<table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.join('') || `<tr><td colspan="${head.length}" class="mut">${empty}</td></tr>`}</table>`;
 const badge = s => `<span class="b ${s}">${s}</span>`;
+
+// ---------- Kassalar sahifasi (Edutizim uslubi) ----------
+const sumBox = b => (b.cash || 0) + (b.card || 0) + (b.terminal || 0) + (b.transfer || 0);
+function boxModal(b) {
+  const m = modal(`<h3>${b ? 'Kassani tahrirlash' : "Yangi kassa qo'shish"}</h3><label>Nomi</label><input name="n" value="${E(b?.name || '')}"><br><br><button id="ok">Saqlash</button>`);
+  m.querySelector('#ok').onclick = () => act(async () => { const n = val(m, 'n').trim(); if (!n) throw new Error('Nomini kiriting'); await q(b ? sb.from('gym_cashboxes').update({ name: n }).eq('id', b.id) : sb.from('gym_cashboxes').insert({ name: n })); m.remove(); pages.cash() });
+}
+async function transferModal(from) {
+  const [boxes, methods] = await Promise.all([q(sb.rpc('gym_cashbox_balances')), q(sb.from('gym_methods').select('name').order('id'))]);
+  const act_ = boxes.filter(b => !b.frozen);
+  const m = modal(`<h3>🔁 Kassalar orasida ko'chirish</h3><label>Qaysi kassadan</label><select name="f">${act_.map(b => `<option value="${b.id}" ${b.id === from ? 'selected' : ''}>${E(b.name)}</option>`).join('')}</select>
+  <label>Qaysi kassaga</label><select name="t">${act_.map(b => `<option value="${b.id}" ${b.id !== from ? 'selected' : ''}>${E(b.name)}</option>`).join('')}</select>
+  <label>To'lov usuli</label><select name="meth">${methods.map(x => `<option value="${E(x.name)}">${E(x.name)}</option>`).join('')}</select>
+  <label>Summa</label><input name="a" type="number"><label>Izoh</label><input name="c"><br><br><button id="ok">Ko'chirish</button>`);
+  m.querySelector('#ok').onclick = () => act(async () => { await q(sb.rpc('gym_cash_transfer', { p_from: +val(m, 'f'), p_to: +val(m, 't'), p_method: val(m, 'meth'), p_amount: num(val(m, 'a')), p_comment: val(m, 'c') || null, p_by_name: ME.name || null })); m.remove(); toast('✅ Ko\'chirildi'); pages.cash() });
+}
+Object.assign(G, {
+  boxNew: () => boxModal(), boxEdit: async id => boxModal(await q(sb.from('gym_cashboxes').select('*').eq('id', id).single())),
+  boxSel: id => { sessionStorage.cb = id; pages.cash() },
+  boxIn: id => { sessionStorage.cb = id; cashModal('in') }, boxOut: id => { sessionStorage.cb = id; cashModal('out') }, boxMove: id => transferModal(id),
+  boxFreeze: (id, f) => act(async () => { await q(sb.from('gym_cashboxes').update({ frozen: f }).eq('id', id)); pages.cash() }),
+  boxDel: id => confirm("Kassa o'chirilsinmi? (Harakatlari bo'lsa o'chmaydi)") && act(async () => { await q(sb.from('gym_cashboxes').delete().eq('id', id)); delete sessionStorage.cb; pages.cash() }),
+  cashSt: v => { sessionStorage.cst = v; pages.cash() }, cashTab: v => { sessionStorage.ctab = v; pages.cash() },
+  cashFilt: () => { for (const k of ['cf', 'ct', 'ck', 'cty', 'cm', 'cmem']) sessionStorage[k] = $('#' + k).value; pages.cash() },
+  cashReset: () => { for (const k of ['cf', 'ct', 'ck', 'cty', 'cm', 'cmem']) delete sessionStorage[k]; pages.cash() }
+});
 
 const pages = {
   async dash() {
@@ -162,6 +188,42 @@ const pages = {
     <h3>Kassalar qoldig'i</h3>${tbl(['Kassa', '💵 Naqd', '💳 Karta', '🖥 Terminal', "🔁 O'tkazma"], bal.map(b => `<tr><td>${E(b.name)}</td><td>${M(b.cash)}</td><td>${M(b.card)}</td><td>${M(b.terminal)}</td><td>${M(b.transfer)}</td></tr>`))}
     <h3>Kassa harakatlari</h3>${tbl(['Vaqt', '', 'Tur', "A'zo", 'Summa', 'Usul', 'Izoh', ''], led.map(x => `<tr><td>${L(x.ts)}</td><td>${x.kind === 'in' ? '🟢' : '🔴'}</td><td>${E(x.type_name)}</td><td>${E(nm[x.member_id])}</td><td>${M(x.amount)}</td><td>${E(x.method)}</td><td>${E(x.comment)}</td><td>${x.src === 'tx' ? `<button class="s r" onclick="G.cashCancel(${x.src_id})">↩️</button>` : x.src === 'exp' && ME.role === 'admin' ? `<button class="s r" onclick="G.delExp(${x.src_id})">🗑</button>` : ''}</td></tr>`))}`;
     $('#kd').onchange = e => { sessionStorage.kd = e.target.value; pages.kassa() };
+  },
+  async cash() {
+    const st = sessionStorage.cst || 'active', tab = sessionStorage.ctab || 'tx';
+    const all = await q(sb.rpc('gym_cashbox_balances'));
+    const list = all.filter(b => st === 'all' || (st === 'frozen' ? b.frozen : !b.frozen));
+    let sel = all.find(b => String(b.id) === sessionStorage.cb) || list[0] || all[0];
+    if (!sel) { $('#main').innerHTML = '<h2>Kassalar</h2><button onclick="G.boxNew()">+ Yangi kassa qo\'shish</button>'; return }
+    const from = sessionStorage.cf || addDays(today(), -30), to = sessionStorage.ct || today();
+    let qy = sb.from('gym_ledger').select('*').eq('cashbox_id', sel.id).gte('ts', from + 'T00:00:00+05:00').lt('ts', addDays(to, 1) + 'T00:00:00+05:00').order('ts', { ascending: false }).limit(500);
+    if (sessionStorage.ck) qy = qy.eq('kind', sessionStorage.ck);
+    if (sessionStorage.cm) qy = qy.eq('method', sessionStorage.cm);
+    if (sessionStorage.cty) qy = qy.eq('type_name', sessionStorage.cty);
+    const [bm, led, types, methods, online] = await Promise.all([q(sb.rpc('gym_cashbox_methods', { p_cashbox: sel.id })), q(qy), q(sb.from('gym_tx_types').select('name').order('id')), q(sb.from('gym_methods').select('name').order('id')),
+      tab === 'online' ? q(sb.from('gym_payments').select('id,amount,method,provider,status,created_at,paid_at,member:gym_members(name)').not('provider', 'is', null).gte('created_at', from + 'T00:00:00+05:00').lt('created_at', addDays(to, 1) + 'T00:00:00+05:00').order('created_at', { ascending: false }).limit(300)) : Promise.resolve([])]);
+    const ids = [...new Set(led.map(x => x.member_id).filter(Boolean))]; const nm = {};
+    if (ids.length) (await q(sb.from('gym_members').select('id,name').in('id', ids))).forEach(x => nm[x.id] = x.name);
+    let rows = led; const mq = (sessionStorage.cmem || '').trim().toLowerCase(); if (mq) rows = rows.filter(x => (nm[x.member_id] || '').toLowerCase().includes(mq));
+    const inn = rows.filter(x => x.kind === 'in' && !x.is_transfer).reduce((a, x) => a + x.amount, 0), out = rows.filter(x => x.kind === 'out' && !x.is_transfer).reduce((a, x) => a + x.amount, 0);
+    const opt = (arr, cur) => arr.map(x => `<option ${x === cur ? 'selected' : ''}>${E(x)}</option>`).join('');
+    const stBtn = (v, t) => `<button class="${st === v ? '' : 'g'} s" onclick="G.cashSt('${v}')">${t}</button>`;
+    $('#main').innerHTML = `<h2>Kassalar</h2><div style="display:grid;grid-template-columns:300px 1fr;gap:18px;align-items:start">
+    <div><button class="ok" style="width:100%" onclick="G.boxNew()">+ Yangi kassa qo'shish</button><div class="row" style="margin:10px 0">${stBtn('active', 'Aktiv')}${stBtn('frozen', 'Muzlatilgan')}${stBtn('all', 'Hammasi')}</div>
+    ${list.map(b => `<div class="card" style="margin-bottom:10px;${b.id === sel.id ? 'outline:2px solid var(--ok)' : ''}"><div class="c" onclick="G.boxSel(${b.id})"><span>${E(b.name)}${b.frozen ? ' ❄️' : ''}</span><b>${M(sumBox(b))}</b></div>
+      <div class="row" style="margin-top:8px"><button class="ok s" onclick="G.boxIn(${b.id})">Kirim</button><button class="s" style="background:var(--bad)" onclick="G.boxOut(${b.id})">Chiqim</button><button class="s" onclick="G.boxMove(${b.id})">Ko'chirish</button></div>
+      <div class="row" style="margin-top:6px"><button class="g s" onclick="G.boxEdit(${b.id})">✏️</button><button class="g s" onclick="G.boxFreeze(${b.id},${!b.frozen})">${b.frozen ? '☀️ Faollash' : '❄️ Muzlatish'}</button>${ME.role === 'admin' && !b.main ? `<button class="g s" onclick="G.boxDel(${b.id})">🗑</button>` : ''}</div></div>`).join('') || '<p class="mut">Kassa yo\'q</p>'}</div>
+    <div><div class="cards">${methods.map(x => `<div class="card"><span>${E(x.name)}</span><b>${M(bm[x.name])}</b></div>`).join('')}</div>
+    <div class="row"><input id="cf" type="date" value="${from}" style="max-width:150px"><input id="ct" type="date" value="${to}" style="max-width:150px">
+      <select id="ck"><option value="">Tranzaksiya: hammasi</option><option value="in" ${sessionStorage.ck === 'in' ? 'selected' : ''}>Kirim</option><option value="out" ${sessionStorage.ck === 'out' ? 'selected' : ''}>Chiqim</option></select>
+      <select id="cty"><option value="">Tur: hammasi</option>${opt([...new Set([...types.map(x => x.name), "Ko'chirish", 'Inkassa (bank)'])], sessionStorage.cty)}</select>
+      <select id="cm"><option value="">To'lov turi: hammasi</option>${opt(methods.map(x => x.name), sessionStorage.cm)}</select>
+      <input id="cmem" placeholder="A'zo" value="${E(sessionStorage.cmem || '')}" style="max-width:140px"><button onclick="G.cashFilt()">Qidirish</button><button class="g" onclick="G.cashReset()">Tozalash</button></div>
+    <div class="row" style="margin:12px 0"><button class="${tab === 'tx' ? '' : 'g'}" onclick="G.cashTab('tx')">Tranzaksiya</button><button class="${tab === 'online' ? '' : 'g'}" onclick="G.cashTab('online')">Ilova orqali to'lov</button></div>
+    ${tab === 'tx' ? `<p><b style="color:var(--ok)">Kirim: ${M(inn)}</b> &nbsp; <b class="debt">Chiqim: ${M(out)}</b> <span class="mut">(ko'chirishlarsiz)</span></p>
+      ${tbl(['№', 'Sana', 'Kim', 'Izoh', 'Tur', 'Usul', 'Summa', ''], rows.map((x, i) => `<tr><td>${i + 1}</td><td>${L(x.ts)}</td><td>${E(nm[x.member_id])}</td><td>${E(x.comment)}</td><td>${E(x.type_name)}</td><td>${E(x.method)}</td><td style="color:${x.kind === 'in' ? 'var(--ok)' : 'var(--bad)'}">${x.kind === 'in' ? '+' : '−'}${M(x.amount)}</td><td>${x.src === 'tx' ? `<button class="g s" onclick="G.cashCancel(${x.src_id})">↩️</button>` : ''}</td></tr>`))}`
+    : tbl(['№', 'Sana', "A'zo", 'Provayder', 'Summa', 'Holat'], online.map((x, i) => `<tr><td>${i + 1}</td><td>${L(x.paid_at || x.created_at)}</td><td>${E(x.member?.name)}</td><td>${E(x.provider)}</td><td>${M(x.amount)}</td><td>${x.status === 'paid' ? '✅ To\'langan' : x.status === 'pending' ? '⏳ Kutilmoqda' : '❌ Bekor'}</td></tr>`), "Onlayn to'lovlar yo'q")}
+    </div></div>`;
   },
   async report() {
     const to = sessionStorage.rt || today(), from = sessionStorage.rf || to.slice(0, 8) + '01';
