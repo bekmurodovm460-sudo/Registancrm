@@ -60,35 +60,60 @@
   }
 
   /* ================= 1. SHTRIX-KOD SKANERI ================= */
+  /* 1-usul: jonli kamera (ML Kit, Google Play xizmatlari modulisiz); 2-usul: Google skaner oynasi; 3-usul: qo'lda kiritish */
+  var scanCancel = null;
+  async function liveScan(B) {
+    var pm = await B.checkPermissions();
+    if (!pm || pm.camera !== 'granted') pm = await B.requestPermissions();
+    if (!pm || (pm.camera !== 'granted' && pm.camera !== 'limited')) throw new Error('Kameraga ruxsat berilmadi (Sozlamalar \u2192 Ilovalar \u2192 Do\'kon.uz \u2192 Ruxsatlar)');
+    return await new Promise(function (resolve, reject) {
+      var ui = document.createElement('div'); ui.id = 'dk-scanui';
+      ui.innerHTML = '<div class="dk-sc-top"><b>Shtrixkodni ramkaga to\u02bbg\u02bbrilang</b><button id="dk-sc-x">\u2715 Yopish</button></div><div class="dk-sc-frame"></div><div class="dk-sc-bot"><button id="dk-sc-m">\u2328 Qo\u02bblda kiritish</button></div>';
+      document.body.appendChild(ui);
+      document.documentElement.classList.add('dk-scan-on'); document.body.classList.add('dk-scan-on');
+      var done = false, lis = null;
+      async function end(val, err) {
+        if (done) return; done = true; scanCancel = null;
+        try { if (lis) await lis.remove(); } catch (e) {}
+        try { await B.stopScan(); } catch (e) {}
+        try { await B.removeAllListeners(); } catch (e) {}
+        document.documentElement.classList.remove('dk-scan-on'); document.body.classList.remove('dk-scan-on'); ui.remove();
+        if (err) reject(err); else resolve(val);
+      }
+      scanCancel = function () { end(''); };
+      ui.querySelector('#dk-sc-x').onclick = function () { end(''); };
+      ui.querySelector('#dk-sc-m').onclick = function () { var v = prompt('Shtrixkodni kiriting:', ''); end(v ? v.trim() : ''); };
+      B.addListener('barcodeScanned', function (r) {
+        var b = r && r.barcode; var v = b ? String(b.rawValue || b.displayValue || '') : '';
+        if (v) end(v);
+      }).then(function (l) { lis = l; if (done) l.remove(); return B.startScan(); }).catch(function (e) { end('', e); });
+    });
+  }
+  async function googleScan(B) {
+    var av = await B.isGoogleBarcodeScannerModuleAvailable();
+    if (!av.available) {
+      msg('Skaner moduli yuklanmoqda (bir marta, internet kerak)\u2026');
+      var failed = '';
+      try { B.addListener('googleBarcodeScannerModuleInstallProgress', function (e) { if (e && e.state === 3) failed = 'yuklab bo\'lmadi'; if (e && e.state === 4) failed = 'bekor qilindi'; }); } catch (e0) {}
+      await B.installGoogleBarcodeScannerModule();
+      for (var i = 0; i < 120 && !failed; i++) {
+        await new Promise(function (r) { setTimeout(r, 1000); });
+        if ((await B.isGoogleBarcodeScannerModuleAvailable()).available) break;
+      }
+      if (!(await B.isGoogleBarcodeScannerModuleAvailable()).available) throw new Error('Skaner moduli o\'rnatilmadi' + (failed ? ' (' + failed + ')' : ''));
+    }
+    var res = await B.scan();
+    var b = res && res.barcodes && res.barcodes[0];
+    return b ? String(b.rawValue || b.displayValue || '') : '';
+  }
   async function scanCode() {
     if (!NATIVE) { msg('Skaner faqat Android ilovada ishlaydi'); return ''; }
-    var B = P('BarcodeScanner');
-    try {
-      var sup = await B.isSupported();
-      if (sup && sup.supported === false) { msg('Bu telefonda skaner qo\'llab-quvvatlanmaydi'); return ''; }
-      var av = await B.isGoogleBarcodeScannerModuleAvailable();
-      if (!av.available) {
-        msg('Skaner moduli yuklanmoqda (bir marta, internet kerak)…');
-        var failed = '';
-        try { B.addListener('googleBarcodeScannerModuleInstallProgress', function (e) { if (e && e.state === 3) failed = 'yuklab bo\'lmadi'; if (e && e.state === 4) failed = 'bekor qilindi'; }); } catch (e0) {}
-        await B.installGoogleBarcodeScannerModule();
-        for (var i = 0; i < 120 && !failed; i++) {
-          await new Promise(function (r) { setTimeout(r, 1000); });
-          if ((await B.isGoogleBarcodeScannerModuleAvailable()).available) break;
-        }
-        if (!(await B.isGoogleBarcodeScannerModuleAvailable()).available) throw new Error('Skaner moduli o\'rnatilmadi' + (failed ? ' (' + failed + ')' : '') + '. Google Play xizmatlari va internetni tekshiring');
-      }
-      var res = await B.scan();
-      var b = res && res.barcodes && res.barcodes[0];
-      return b ? String(b.rawValue || b.displayValue || '') : '';
-    } catch (e) {
-      if (!/cancel/i.test(String(e && e.message))) {
-        msg('Skaner xatosi: ' + (e.message || e));
-        var man = prompt('Skaner ishlamadi. Shtrixkodni qo\'lda kiriting:', '');
-        return man ? man.trim() : '';
-      }
-      return '';
-    }
+    var B = P('BarcodeScanner'), e1 = '', e2 = '';
+    try { return await liveScan(B); } catch (e) { e1 = String((e && e.message) || e); if (/cancel/i.test(e1)) return ''; }
+    try { return await googleScan(B); } catch (e) { e2 = String((e && e.message) || e); if (/cancel/i.test(e2)) return ''; }
+    msg('Skaner ishlamadi: ' + e1 + (e2 ? ' | ' + e2 : ''));
+    var man = prompt('Skaner ishlamadi (' + e1 + ').\nShtrixkodni qo\'lda kiriting:', '');
+    return man ? man.trim() : '';
   }
   window.dkScanSell = async function () {
     var code = await scanCode(); if (!code) return;
@@ -380,6 +405,7 @@
     App.addListener('backButton', function () {
       var ov = Q('#ov');
       if (Q('#dk-lock')) return;
+      if (scanCancel) { scanCancel(); return; }
       if (ov && ov.style.display === 'flex' && !Q('#lu')) { ov.style.display = 'none'; return; }
       var first = tabs()[0];
       if (user !== undefined && first && tab !== first && !Q('#lu')) { go(first); return; }
