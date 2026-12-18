@@ -142,17 +142,15 @@ async function adm() {
   <h3>Murabbiylar</h3><div class="card">${tr.map(t => `<div class="row" data-t="${t.id}" style="cursor:pointer"><span>${t.active ? '🟢' : '⚪️'} <b>${E(t.name)}</b><br><span class="mut">${E(t.phone || '')}</span></span><b>${M(t.pt_price)}</b></div>`).join('') || '<span class="mut">Murabbiy yo\'q</span>'}
     <br><button class="g" id="nt">➕ Murabbiy qo'shish</button></div>
   <h3>Dars jadvali</h3><div class="card">${cls.map(c => `<div class="row" data-c="${c.id}" style="cursor:pointer"><span><b>${DAYS[c.weekday]} ${E(c.time)}</b><br><span class="mut">${E(c.title)}</span></span><span class="mut">✎</span></div>`).join('') || '<span class="mut">Jadval bo\'sh</span>'}<br><button class="g" id="nc">➕ Dars qo'shish</button></div>
-  <h3>Kassalar</h3>${kb.boxes.map(x => { const tot = Object.values(x.methods).reduce((a, v) => a + v, 0); return `<div class="card" style="margin-bottom:10px${x.frozen ? ';opacity:.6' : ''}"><div class="row"><b>${E(x.name)}${x.frozen ? ' ❄️' : ''}</b><b>${M(tot)}</b></div><div class="mut" style="margin:6px 0">${Object.entries(x.methods).filter(([, v]) => v).map(([k, v]) => E(k) + ' ' + M(v)).join(' · ') || 'Bo\'sh'}</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="ok" data-kk="in" data-b="${x.id}" style="flex:1">Kirim</button><button data-kk="out" data-b="${x.id}" style="flex:1;background:var(--bad)">Chiqim</button><button class="g" data-kk="mv" data-b="${x.id}" style="flex:1">Ko'chirish</button></div>
-    <div style="display:flex;gap:6px;margin-top:6px"><button class="g" data-kk="hist" data-b="${x.id}" style="flex:1">📒 Tarix</button><button class="g" data-kk="ed" data-b="${x.id}" style="flex:1">✎</button><button class="g" data-kk="fz" data-b="${x.id}" style="flex:1">${x.frozen ? '☀️' : '❄️'}</button></div></div>`; }).join('')}
-  <div class="card"><button class="g" id="nb">➕ Yangi kassa</button></div>
+  <h3>Kassa</h3><div class="card"><div class="row" style="border:0;padding:0"><span class="mut">Jami qoldiq</span><b>${M(kb.boxes.reduce((a, x) => a + Object.values(x.methods).reduce((c, v) => c + v, 0), 0))}</b></div><br><button id="ok2">🏦 Kassalar sahifasi</button></div>
   <h3>Sozlama</h3><div class="card"><button class="g" id="nk">📞 Aloqa matnini o'zgartirish</button></div>
   <h3>A'zolar</h3><input id="mq" placeholder="Ism yoki telefon bo'yicha qidirish"><div id="ml" class="card" style="margin-top:10px"></div><button class="g" id="nm">➕ Yangi a'zo</button>`);
-  const form = (title, fields, onSave, onDel) => {
-    const m = modal(`<h3 style="margin-top:0">${title}</h3>${fields.map(f => f.type === 'check' ? `<label class="mut"><input type="checkbox" id="f_${f.k}" ${f.v ? 'checked' : ''} style="width:auto"> ${f.l}</label><br><br>` : `<div class="mut">${f.l}</div><input id="f_${f.k}" value="${E(f.v ?? '')}" ${f.num ? 'inputmode="numeric"' : ''}><br><br>`).join('')}<button id="sv">Saqlash</button><br><br>${onDel ? '<button class="g" id="dl" style="color:var(--bad)">🗑 O\'chirish</button><br><br>' : ''}<button class="g" id="x">Yopish</button>`);
+  const form = (title, fields, onSave, onDel, extra = []) => {
+    const m = modal(`<h3 style="margin-top:0">${title}</h3>${fields.map(f => f.type === 'check' ? `<label class="mut"><input type="checkbox" id="f_${f.k}" ${f.v ? 'checked' : ''} style="width:auto"> ${f.l}</label><br><br>` : `<div class="mut">${f.l}</div><input id="f_${f.k}" value="${E(f.v ?? '')}" ${f.num ? 'inputmode="numeric"' : ''}><br><br>`).join('')}<button id="sv">Saqlash</button><br><br>${extra.map((e, i) => `<button class="g" data-ex="${i}">${e.t}</button><br><br>`).join('')}${onDel ? '<button class="g" id="dl" style="color:var(--bad)">🗑 O\'chirish</button><br><br>' : ''}<button class="g" id="x">Yopish</button>`);
     m.querySelector('#x').onclick = () => m.remove();
-    if (onDel) m.querySelector('#dl').onclick = () => confirm('Rostdan o\'chirilsinmi?') && act(async () => { await onDel(); m.remove(); toast('🗑 O\'chirildi'); adm(); });
-    m.querySelector('#sv').onclick = () => act(async () => { const o = {}; fields.forEach(f => { const e = m.querySelector('#f_' + f.k); o[f.k] = f.type === 'check' ? e.checked : e.value.trim(); }); await onSave(o); m.remove(); toast('✅ Saqlandi'); adm(); });
+    m.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => act(async () => { await extra[b.dataset.ex].f(); m.remove(); (window.__ref || adm)(); }));
+    if (onDel) m.querySelector('#dl').onclick = () => confirm('Rostdan o\'chirilsinmi?') && act(async () => { await onDel(); m.remove(); toast('🗑 O\'chirildi'); (window.__ref || adm)(); });
+    m.querySelector('#sv').onclick = () => act(async () => { const o = {}; fields.forEach(f => { const e = m.querySelector('#f_' + f.k); o[f.k] = f.type === 'check' ? e.checked : e.value.trim(); }); await onSave(o); m.remove(); toast('✅ Saqlandi'); (window.__ref || adm)(); });
   };
   const planForm = p => form(p ? 'Tarifni tahrirlash' : 'Yangi tarif', [{ k: 'name', l: 'Nomi', v: p?.name }, { k: 'price', l: "Narxi (so'm)", v: p?.price, num: 1 }, { k: 'days', l: 'Necha kun', v: p?.days ?? 30, num: 1 }, { k: 'visits', l: "Mashg'ulot soni (bo'sh = cheksiz)", v: p?.visits ?? '', num: 1 }, { k: 'active', l: 'Faol', type: 'check', v: p ? p.active : true }], o => api('adm_plan_save', { ...o, id: p?.id }), p && (() => api('adm_plan_del', { id: p.id })));
   const trForm = t => form(t ? 'Murabbiyni tahrirlash' : 'Yangi murabbiy', [{ k: 'name', l: 'Ism', v: t?.name }, { k: 'phone', l: 'Telefon', v: t?.phone ?? '' }, { k: 'pt_price', l: "PT narxi (so'm)", v: t?.pt_price ?? 0, num: 1 }, { k: 'active', l: 'Faol', type: 'check', v: t ? t.active : true }], o => api('adm_trainer_save', { ...o, id: t?.id }), t && (() => api('adm_trainer_del', { id: t.id })));
@@ -164,33 +162,25 @@ async function adm() {
   $('#nc').onclick = () => clsForm(null);
   const SEL = 'width:100%;padding:14px;border-radius:14px;background:#0f1218;color:#fff;border:1px solid var(--line)';
   const cashForm = (kind, bid) => {
-    const types = kb.types.filter(t => t.kind === kind); let mem = null;
-    const m = modal(`<h3 style="margin-top:0">${kind === 'in' ? '💰 Kirim' : '💸 Chiqim'}</h3><div class="mut">Kassa</div><select id="cb" style="${SEL}">${kb.boxes.filter(x => !x.frozen).map(x => `<option value="${x.id}" ${x.id == bid ? 'selected' : ''}>${E(x.name)}</option>`).join('')}</select><br><br>
+    const types = window.__kb.types.filter(t => t.kind === kind); let mem = null;
+    const m = modal(`<h3 style="margin-top:0">${kind === 'in' ? '💰 Kirim' : '💸 Chiqim'}</h3><div class="mut">Kassa</div><select id="cb" style="${SEL}">${window.__kb.boxes.filter(x => !x.frozen).map(x => `<option value="${x.id}" ${x.id == bid ? 'selected' : ''}>${E(x.name)}</option>`).join('')}</select><br><br>
       <div class="mut">Turi</div><select id="ct" style="${SEL}">${types.map(t => `<option value="${t.id}" data-s="${t.subtype}">${E(t.name)}</option>`).join('')}</select><br><br>
       <div id="cmw"><div class="mut">A'zo (qidiring)</div><input id="cmq" placeholder="Ism yoki telefon"><div id="cml" class="card" style="margin:8px 0"></div><b id="cmn"></b><br><br></div>
-      <div class="mut">Summa (so'm)</div><input id="ca" inputmode="numeric"><br><br><div class="mut">To'lov usuli</div><select id="cm" style="${SEL}">${kb.methods.map(x => `<option>${E(x)}</option>`).join('')}</select><br><br>
+      <div class="mut">Summa (so'm)</div><input id="ca" inputmode="numeric"><br><br><div class="mut">To'lov usuli</div><select id="cm" style="${SEL}">${window.__kb.methods.map(x => `<option>${E(x)}</option>`).join('')}</select><br><br>
       <div class="mut">Izoh</div><input id="cc"><br><br><button id="sv">Tasdiqlash</button><br><br><button class="g" id="x">Bekor</button>`);
     const sync = () => { m.querySelector('#cmw').style.display = m.querySelector('#ct option:checked')?.dataset.s === 'member' ? '' : 'none'; }; m.querySelector('#ct').onchange = sync; sync();
     let t1; m.querySelector('#cmq').oninput = () => { clearTimeout(t1); t1 = setTimeout(() => act(async () => { const r = await api('adm_members', { q: m.querySelector('#cmq').value }); const l = m.querySelector('#cml'); l.innerHTML = r.slice(0, 6).map(x => `<div class="row" data-id="${x.id}" data-n="${E(x.name)}" style="cursor:pointer"><span>${E(x.name)}</span><span class="mut">${E(x.phone || '')}</span></div>`).join('') || '<span class="mut">Topilmadi</span>'; l.querySelectorAll('[data-id]').forEach(e => e.onclick = () => { mem = e.dataset.id; m.querySelector('#cmn').textContent = '✔ ' + e.dataset.n; l.innerHTML = ''; }); }), 300); };
     m.querySelector('#x').onclick = () => m.remove();
-    m.querySelector('#sv').onclick = () => act(async () => { const o = { kind, cashbox_id: m.querySelector('#cb').value, type_id: m.querySelector('#ct').value, method: m.querySelector('#cm').value, amount: m.querySelector('#ca').value.trim(), comment: m.querySelector('#cc').value.trim(), member_id: m.querySelector('#cmw').style.display === 'none' ? null : mem }; const r = await api('adm_cash_pay', o); m.remove(); toast(r.applied_to_debt ? '✅ Qarzga ' + M(r.applied_to_debt) + ' yo\'naltirildi' : '✅ Kassaga yozildi'); adm(); });
+    m.querySelector('#sv').onclick = () => act(async () => { const o = { kind, cashbox_id: m.querySelector('#cb').value, type_id: m.querySelector('#ct').value, method: m.querySelector('#cm').value, amount: m.querySelector('#ca').value.trim(), comment: m.querySelector('#cc').value.trim(), member_id: m.querySelector('#cmw').style.display === 'none' ? null : mem }; const r = await api('adm_cash_pay', o); m.remove(); toast(r.applied_to_debt ? '✅ Qarzga ' + M(r.applied_to_debt) + ' yo\'naltirildi' : '✅ Kassaga yozildi'); (window.__ref || adm)(); });
   };
-  const moveForm = bid => { const act_ = kb.boxes.filter(x => !x.frozen);
+  const moveForm = (bid, meth) => { const act_ = window.__kb.boxes.filter(x => !x.frozen);
     const m = modal(`<h3 style="margin-top:0">🔁 Kassalar orasida ko'chirish</h3><div class="mut">Qaysi kassadan</div><select id="mf" style="${SEL}">${act_.map(x => `<option value="${x.id}" ${x.id == bid ? 'selected' : ''}>${E(x.name)}</option>`).join('')}</select><br><br><div class="mut">Qaysi kassaga</div><select id="mt" style="${SEL}">${act_.map(x => `<option value="${x.id}" ${x.id != bid ? 'selected' : ''}>${E(x.name)}</option>`).join('')}</select><br><br>
-      <div class="mut">To'lov usuli</div><select id="mm" style="${SEL}">${kb.methods.map(x => `<option>${E(x)}</option>`).join('')}</select><br><br><div class="mut">Summa</div><input id="ma" inputmode="numeric"><br><br><div class="mut">Izoh</div><input id="mc"><br><br><button id="sv">Ko'chirish</button><br><br><button class="g" id="x">Bekor</button>`);
+      <div class="mut">To'lov usuli</div><select id="mm" style="${SEL}">${window.__kb.methods.map(x => `<option ${x === meth ? 'selected' : ''}>${E(x)}</option>`).join('')}</select><br><br><div class="mut">Summa</div><input id="ma" inputmode="numeric"><br><br><div class="mut">Izoh</div><input id="mc"><br><br><button id="sv">Ko'chirish</button><br><br><button class="g" id="x">Bekor</button>`);
     m.querySelector('#x').onclick = () => m.remove();
-    m.querySelector('#sv').onclick = () => act(async () => { await api('adm_cash_transfer', { from: m.querySelector('#mf').value, to: m.querySelector('#mt').value, method: m.querySelector('#mm').value, amount: m.querySelector('#ma').value.trim(), comment: m.querySelector('#mc').value.trim() }); m.remove(); toast('✅ Ko\'chirildi'); adm(); });
+    m.querySelector('#sv').onclick = () => act(async () => { await api('adm_cash_transfer', { from: m.querySelector('#mf').value, to: m.querySelector('#mt').value, method: m.querySelector('#mm').value, amount: m.querySelector('#ma').value.trim(), comment: m.querySelector('#mc').value.trim() }); m.remove(); toast('✅ Ko\'chirildi'); (window.__ref || adm)(); });
   };
-  const histModal = bid => act(async () => { const r = await api('adm_cash_list', { cashbox_id: bid });
-    const m = modal(`<h3 style="margin-top:0">📒 Kassa tarixi</h3><div class="card">${r.map(x => `<div class="row"><span>${x.kind === 'in' ? '🟢' : '🔴'} <b>${E(x.type_name || '')}</b>${x.member ? ' · ' + E(x.member) : ''}<br><span class="mut">${E(String(x.ts).slice(5, 16).replace('T', ' '))} · ${E(x.method)}${x.comment ? ' · ' + E(x.comment) : ''}</span></span><span style="text-align:right"><b>${x.kind === 'in' ? '+' : '−'}${M(x.amount)}</b>${x.src === 'tx' ? `<br><a data-x="${x.src_id}" style="color:var(--bad);cursor:pointer">↩️ bekor</a>` : ''}</span></div>`).join('') || '<span class="mut">Yozuv yo\'q</span>'}</div><br><button class="g" id="x">Yopish</button>`);
-    m.querySelector('#x').onclick = () => m.remove();
-    m.querySelectorAll('[data-x]').forEach(a => a.onclick = () => confirm('Bu amal bekor qilinsinmi?') && act(async () => { await api('adm_cash_cancel', { id: a.dataset.x }); m.remove(); toast('↩️ Bekor qilindi'); adm(); }));
-  });
-  document.querySelectorAll('[data-kk]').forEach(btn => btn.onclick = () => { const k = btn.dataset.kk, id = btn.dataset.b, bx = kb.boxes.find(x => x.id == id);
-    if (k === 'in' || k === 'out') cashForm(k, id); else if (k === 'mv') moveForm(id); else if (k === 'hist') histModal(id);
-    else if (k === 'ed') form('Kassani tahrirlash', [{ k: 'name', l: 'Nomi', v: bx.name }], o => api('adm_box_save', { id, name: o.name }));
-    else act(async () => { await api('adm_box_save', { id, frozen: !bx.frozen }); adm(); }); });
-  $('#nb').onclick = () => form('Yangi kassa', [{ k: 'name', l: 'Nomi' }], o => api('adm_box_save', o));
+  window.__kb = kb; window.__ref = null; window.__kf = { cashForm, moveForm, form };
+  $('#ok2').onclick = () => kassaPage();
   $('#nk').onclick = async () => { const i = await api('info'); form('Aloqa matni', [{ k: 'text', l: 'Matn (a\'zolar ko\'radi)', v: i.contact }], o => api('adm_contact_save', o)); };
   $('#nm').onclick = () => form("Yangi a'zo", [{ k: 'name', l: 'Ism' }, { k: 'phone', l: 'Telefon' }], o => api('adm_member_add', o));
   const memberModal = id => act(async () => {
@@ -212,6 +202,46 @@ async function adm() {
   });
   const load = () => act(async () => { const r = await api('adm_members', { q: $('#mq').value }); $('#ml').innerHTML = r.map(x => `<div class="row" data-m="${x.id}" style="cursor:pointer"><span><b>${E(x.name)}</b><br><span class="mut">${E(x.phone || '')} · ${E(x.plan_name || 'abonement yo\'q')}${x.end_date ? ' → ' + E(x.end_date) : ''}</span></span>${badge(x.status || 'yangi')}</div>`).join('') || '<span class="mut">Topilmadi</span>'; $('#ml').querySelectorAll('[data-m]').forEach(r => r.onclick = () => memberModal(+r.dataset.m)); });
   let t0; $('#mq').oninput = () => { clearTimeout(t0); t0 = setTimeout(load, 300); }; load();
+}
+
+// ---------- Kassalar sahifasi (Edutizim uslubi) ----------
+let KS = { cb: null, st: 'active', tab: 'tx', from: '', to: '', kind: '', meth: '' };
+async function kassaPage() {
+  const kb = await api('adm_cash_boxes'); window.__kb = kb; window.__ref = kassaPage;
+  const list = kb.boxes.filter(x => KS.st === 'all' || (KS.st === 'frozen' ? x.frozen : !x.frozen));
+  const sel = kb.boxes.find(x => x.id == KS.cb) || list[0] || kb.boxes[0];
+  KS.cb = sel?.id;
+  const tot = x => Object.values(x.methods).reduce((a, v) => a + v, 0);
+  const d = await api('adm_cash_list', { cashbox_id: sel.id, from: KS.from, to: KS.to });
+  let rows = d.tx.filter(x => (!KS.kind || x.kind === KS.kind) && (!KS.meth || x.method === KS.meth));
+  const inn = rows.filter(x => x.kind === 'in' && !x.is_transfer).reduce((a, x) => a + x.amount, 0), out = rows.filter(x => x.kind === 'out' && !x.is_transfer).reduce((a, x) => a + x.amount, 0);
+  const F = 'padding:10px;border-radius:12px;background:#0f1218;color:#fff;border:1px solid var(--line);width:100%;min-width:0;box-sizing:border-box;font-size:14px';
+  const chip = (v, t) => `<button class="${KS.st === v ? '' : 'g'}" data-st="${v}" style="padding:10px 4px;flex:1;width:auto;min-width:0">${t}</button>`;
+  shell(`<div class="row" style="border:0"><h1 style="margin:0">Kassalar</h1><button class="g" id="kb" style="flex:none;width:auto;padding:8px 14px">← Admin</button></div>
+  <button id="kn" style="margin:12px 0;background:#2f6fed">+ Yangi kassa qo'shish</button>
+  <div style="display:flex;gap:8px;margin-bottom:12px">${chip('active', 'Aktiv')}${chip('frozen', 'Muzlatilgan')}${chip('all', 'Hammasi')}</div>
+  <div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:6px">${list.map(x => `<div class="card" data-b="${x.id}" style="min-width:230px;flex:none;cursor:pointer;${x.id == sel.id ? 'border-color:#2f6fed;box-shadow:0 0 0 2px #2f6fed55' : ''}${x.frozen ? ';opacity:.6' : ''}"><div class="mut">${E(x.name)}${x.frozen ? ' ❄️' : ''}</div><b style="font-size:24px">${M(tot(x))}</b></div>`).join('')}</div>
+  <div class="card" style="margin-top:10px"><div class="row" style="border:0;padding:0 0 10px"><b>${E(sel.name)}</b><b>${M(tot(sel))}</b></div>
+    <div style="display:flex;gap:6px"><button class="ok" id="ki" style="flex:1;width:auto;min-width:0;padding:12px 4px">Kirim</button><button id="ko" style="flex:1;background:var(--bad);width:auto;min-width:0;padding:12px 4px">Chiqim</button><button id="km" style="flex:1;background:#2f6fed;width:auto;min-width:0;padding:12px 4px">Ko'chirish</button><button class="g" id="kx" style="flex:none;width:48px;padding:12px 0">⋯</button></div></div>
+  <div style="display:flex;gap:10px;overflow-x:auto;padding:10px 0">${kb.methods.map(n => `<div class="card" style="min-width:150px;flex:none"><div class="mut">${E(n)}</div><b>${M(sel.methods[n])}</b><br><a class="mut" data-mv="${E(n)}" style="color:#6ea0ff;cursor:pointer;font-size:13px">Ko'chirish</a></div>`).join('')}</div>
+  <div class="card"><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px"><div><div class="mut">Dan</div><input id="ff" type="date" value="${KS.from}" style="${F}"></div><div><div class="mut">Gacha</div><input id="ft" type="date" value="${KS.to}" style="${F}"></div>
+    <div><div class="mut">Tranzaksiya</div><select id="fk" style="${F}"><option value="">Hammasi</option><option value="in" ${KS.kind === 'in' ? 'selected' : ''}>Kirim</option><option value="out" ${KS.kind === 'out' ? 'selected' : ''}>Chiqim</option></select></div>
+    <div><div class="mut">To'lov turi</div><select id="fm" style="${F}"><option value="">Hammasi</option>${kb.methods.map(n => `<option ${KS.meth === n ? 'selected' : ''}>${E(n)}</option>`).join('')}</select></div></div></div>
+  <div style="display:flex;gap:8px;margin:14px 0"><button class="${KS.tab === 'tx' ? '' : 'g'}" data-tab="tx" style="flex:1;width:auto;min-width:0">Tranzaksiya</button><button class="${KS.tab === 'online' ? '' : 'g'}" data-tab="online" style="flex:1;width:auto;min-width:0">Ilova orqali to'lov</button></div>
+  ${KS.tab === 'tx' ? `<div class="row"><span style="color:var(--ok)"><b>Kirim ${M(inn)}</b></span><span style="color:var(--bad)"><b>Chiqim ${M(out)}</b></span></div><div class="card">${rows.map((x, i) => `<div class="row"><span><span class="mut">${i + 1}.</span> <b>${E(x.type_name || '')}</b>${x.member ? ' · ' + E(x.member) : ''}<br><span class="mut">${E(String(x.ts).slice(0, 16).replace('T', ' '))} · ${E(x.method)}${x.comment ? ' · ' + E(x.comment) : ''}</span></span><span style="text-align:right;color:${x.kind === 'in' ? 'var(--ok)' : 'var(--bad)'}"><b>${x.kind === 'in' ? '+' : '−'}${M(x.amount)}</b>${x.src === 'tx' ? `<br><a data-x="${x.src_id}" style="color:var(--bad);cursor:pointer;font-size:13px">↩️ bekor</a>` : ''}</span></div>`).join('') || '<span class="mut">Tranzaksiya yo\'q</span>'}</div>`
+  : `<div class="card">${d.online.map((x, i) => `<div class="row"><span><span class="mut">${i + 1}.</span> <b>${E(x.member || '—')}</b><br><span class="mut">${E(String(x.paid_at || x.created_at).slice(0, 16).replace('T', ' '))} · ${E(x.provider)}</span></span><span style="text-align:right"><b>${M(x.amount)}</b><br><span class="mut">${x.status === 'paid' ? '✅ to\'langan' : x.status === 'pending' ? '⏳ kutilmoqda' : '❌ bekor'}</span></span></div>`).join('') || '<span class="mut">Onlayn to\'lovlar yo\'q</span>'}</div>`}`);
+  const again = () => kassaPage();
+  const K = window.__kf;
+  $('#kb').onclick = () => { tab = 'adm'; render(); };
+  $('#kn').onclick = () => K.form('Yangi kassa', [{ k: 'name', l: 'Nomi' }], o => api('adm_box_save', o));
+  document.querySelectorAll('[data-st]').forEach(e => e.onclick = () => { KS.st = e.dataset.st; again(); });
+  document.querySelectorAll('[data-b]').forEach(e => e.onclick = () => { KS.cb = +e.dataset.b; again(); });
+  document.querySelectorAll('[data-tab]').forEach(e => e.onclick = () => { KS.tab = e.dataset.tab; again(); });
+  document.querySelectorAll('[data-x]').forEach(a => a.onclick = () => confirm('Bu amal bekor qilinsinmi?') && act(async () => { await api('adm_cash_cancel', { id: a.dataset.x }); toast('↩️ Bekor qilindi'); again(); }));
+  for (const [id, k] of [['ff', 'from'], ['ft', 'to'], ['fk', 'kind'], ['fm', 'meth']]) $('#' + id).onchange = e => { KS[k] = e.target.value; again(); };
+  $('#ki').onclick = () => K.cashForm('in', sel.id); $('#ko').onclick = () => K.cashForm('out', sel.id); $('#km').onclick = () => K.moveForm(sel.id);
+  document.querySelectorAll('[data-mv]').forEach(a => a.onclick = () => K.moveForm(sel.id, a.dataset.mv));
+  $('#kx').onclick = () => K.form('Kassa: ' + sel.name, [{ k: 'name', l: 'Nomi', v: sel.name }], o => api('adm_box_save', { id: sel.id, name: o.name }), null, [{ t: sel.frozen ? '☀️ Faollashtirish' : '❄️ Muzlatish', f: () => api('adm_box_save', { id: sel.id, frozen: !sel.frozen }) }]);
 }
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
