@@ -65,7 +65,7 @@ async function home() {
 }
 
 async function plans() {
-  const [pl, me] = [await api('plans'), ME];
+  const pl = await api('plans');
   shell(`<h1>Tariflar</h1>${pl.map(p => `<div class="card"><div class="row" style="border:0;padding:0"><b>${E(p.name)}</b><b>${M(p.price)}</b></div>
     <div class="mut">${p.days} kun${p.visits ? `, ${p.visits} mashg'ulot` : ', cheksiz'}</div><br><button data-id="${p.id}">To'lash</button></div>`).join('') || '<p class="mut">Tariflar yo\'q</p>'}
     <p class="mut center">Naqd to'lash — administratorda.</p>`);
@@ -74,7 +74,7 @@ async function plans() {
     if (!r.payme && !r.click) return toast('Online to\'lov hozircha ulanmagan. Administratorga murojaat qiling.');
     const m = modal(`<h3>${E(r.plan)} — ${M(r.amount)}</h3><p class="mut">To'lovdan so'ng abonement avtomatik faollashadi.</p>
       ${r.payme ? `<a href="${E(r.payme)}" target="_blank" rel="noopener"><button>💳 Payme</button></a><br>` : ''}${r.click ? `<a href="${E(r.click)}" target="_blank" rel="noopener"><button>💳 Click</button></a>` : ''}<br><button class="g" id="x">Yopish</button>`);
-    m.querySelector('#x').onclick = () => { m.remove(); me && home && 0; };
+    m.querySelector('#x').onclick = () => m.remove();
   }));
 }
 

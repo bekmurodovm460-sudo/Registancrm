@@ -25,3 +25,9 @@ Supabase (baza, funksiyalar) + Netlify (sayt, `web/sport/`). Registan CRM bilan 
 - Payme/Click integratsiyasi rasmiy hujjat bo'yicha yozilgan, lekin **haqiqiy merchant kalitlari bilan sinab ko'rilmagan** — avval test rejimida (Payme sandbox / Click test) tekshiring. Payme orqali to'langan abonementni qaytarish kassadan qo'lda amalga oshiriladi.
 - QR rasmi `api.qrserver.com` orqali yaratiladi (faqat tasodifiy kod uzatiladi).
 - Migratsiya Postgres 16 da sinab ko'rildi (sotish, qisman to'lov, qarz taqsimoti, davomat, kassa, RLS rad etishi).
+
+## 📱 A'zolar ilovasi (Android)
+- **PWA:** `web/sport/app/` — Chrome'da `/sport/app/` ni oching → ⋮ → «Ilovani o'rnatish». Abonement, «Keldim», QR kod, tariflar (Payme/Click), PT yozilish, jadval, to'lovlar, fikr.
+- **Kirish:** telefon raqami → 6 xonali kod botga (@Gymredbull_bot) keladi → seans 60 kun. Avval botda ro'yxatdan o'tish kerak. API: edge function `gym-app` (jadvallar: `004_app.sql`).
+- **APK:** GitHub → Actions → **Android APK** → Run workflow → tugagach Artifacts → `redbull-gym-apk` (debug APK, telefonga to'g'ridan-to'g'ri o'rnatiladi). Kod: `sportzal/android` (Capacitor, `uz.redbullgym.app`).
+- Play Market uchun release imzosi (keystore) va Google Play hisobi kerak. Hozirgi APK faqat o'zingiz tarqatish uchun.
