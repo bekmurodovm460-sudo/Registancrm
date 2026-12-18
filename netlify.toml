@@ -38,3 +38,9 @@
   for = "/*.js"
   [headers.values]
     Cache-Control = "public, max-age=300"
+
+# Sport zal CRM (/sport/)
+[[headers]]
+  for = "/sport/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
