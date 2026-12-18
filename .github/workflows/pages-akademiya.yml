@@ -1,5 +1,6 @@
-# Kitobxonlik Akademiyasi web-ilovasi → GitHub Pages
-# Manzil: https://bekmurodovm460-sudo.github.io/Registancrm/
+# Kitobxonlik Akademiyasi + Do'kon.uz web-ilovalari → GitHub Pages
+# Akademiya: https://bekmurodovm460-sudo.github.io/Registancrm/
+# Do'kon.uz:  https://bekmurodovm460-sudo.github.io/Registancrm/dokon/
 # (Settings → Pages → Source: "GitHub Actions")
 name: Web sayt (GitHub Pages)
 
@@ -8,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'web/kitobxonlik/**'
+      - 'dokon-app/site/**'
       - '.github/workflows/pages-akademiya.yml'
   workflow_dispatch:
 
@@ -32,6 +34,8 @@ jobs:
         run: |
           mkdir -p _site
           cp -r web/kitobxonlik/. _site/
+          mkdir -p _site/dokon
+          cp -r dokon-app/site/. _site/dokon/
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
