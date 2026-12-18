@@ -5,3 +5,5 @@ verify_jwt = false
 verify_jwt = false
 [functions.gym-admin]
 verify_jwt = false
+[functions.gym-app]
+verify_jwt = false
