@@ -1,7 +1,7 @@
 // A'zolar uchun mobil ilova API'si (Android/PWA).
 // Kirish: telefon → botga 6 xonali kod → token. Barcha amallar a'zoning o'z ma'lumotlari bilan cheklangan.
 //  code · login · logout · me · checkin · plans · buy · classes · trainers · pt_my · pt_slots · pt_book · pt_cancel · payments · visits · feedback
-import { addDays, admin, cors, esc, fmtDT, json, money, notifyAdmin, payLink, send, sha256Hex, todayTk } from '../_shared/common.ts';
+import { addDays, admin, cors, esc, fmtDT, getSecret, json, money, notifyAdmin, payLink, send, sha256Hex, todayTk } from '../_shared/common.ts';
 
 const normPhone = (p: string) => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 9 ? '+' + (d.length === 9 ? '998' + d : d) : null; };
 const rand = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -14,6 +14,13 @@ async function memberOf(req: Request) {
   if (!s || new Date(s.expires_at) < new Date()) return null;
   return (await admin.from('gym_members_v').select('*').eq('id', s.member_id).maybeSingle()).data;
 }
+// Admin: tg_id si gym_secrets.bot_admins da yoki admin roldagi xodimning tg_user_id si bilan mos
+async function isAdminMember(m: any) {
+  if (!m?.tg_id) return false;
+  if ((await getSecret('bot_admins')).split(',').map(x => x.trim()).includes(String(m.tg_id))) return true;
+  return !!(await admin.from('gym_staff').select('id').eq('tg_user_id', m.tg_id).eq('role', 'admin').maybeSingle()).data;
+}
+const int = (v: unknown, max = 1e9) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 0 && n <= max ? n : null; };
 const debtOf = async (id: number) => (await admin.from('gym_debts_v').select('debt').eq('member_id', id).maybeSingle()).data?.debt || 0;
 
 Deno.serve(async req => {
@@ -74,7 +81,37 @@ Deno.serve(async req => {
         const { count } = await admin.from('gym_visits').select('id', { count: 'exact', head: true }).eq('member_id', m.id).gte('day', mo + '-01');
         const left = m.end_date ? Math.round((new Date(m.end_date).getTime() - new Date(todayTk()).getTime()) / 864e5) + 1 : null;
         const { tg_id: _t, ...safe } = m;
-        return json({ ...safe, debt: await debtOf(m.id), trainer: tr?.name || null, visits_month: count || 0, days_left: left, today: todayTk() });
+        return json({ ...safe, is_admin: await isAdminMember(m), debt: await debtOf(m.id), trainer: tr?.name || null, visits_month: count || 0, days_left: left, today: todayTk() });
+      }
+      case 'adm_stats': case 'adm_plans': case 'adm_plan_save': case 'adm_trainers': case 'adm_trainer_save': case 'adm_members': case 'adm_member_add': {
+        if (!(await isAdminMember(m))) return json({ error: 'Ruxsat yo\'q' }, 403);
+        if (action === 'adm_stats') return json((await admin.rpc('gym_bot_stats')).data);
+        if (action === 'adm_plans') return json((await admin.from('gym_plans').select('*').order('price')).data || []);
+        if (action === 'adm_plan_save') {
+          const name = String(b.name || '').trim().slice(0, 60), price = int(b.price), days = int(b.days, 3650), visits = b.visits ? int(b.visits, 10000) : null;
+          if (!name || price === null || !days) return json({ error: 'Nom, narx va kun to\'g\'ri kiritilsin' }, 400);
+          const row = { name, price, days, visits, active: b.active !== false };
+          const r = b.id ? await admin.from('gym_plans').update(row).eq('id', Number(b.id)) : await admin.from('gym_plans').insert(row);
+          return r.error ? json({ error: 'Saqlanmadi' }, 400) : json({ ok: true });
+        }
+        if (action === 'adm_trainers') return json((await admin.from('gym_trainers').select('id,name,phone,pt_price,active,photo_url').order('name')).data || []);
+        if (action === 'adm_trainer_save') {
+          const name = String(b.name || '').trim().slice(0, 80), pt_price = int(b.pt_price);
+          if (!name || pt_price === null) return json({ error: 'Ism va narx to\'g\'ri kiritilsin' }, 400);
+          const row = { name, pt_price, phone: b.phone ? normPhone(b.phone) : null, active: b.active !== false };
+          const r = b.id ? await admin.from('gym_trainers').update(row).eq('id', Number(b.id)) : await admin.from('gym_trainers').insert(row);
+          return r.error ? json({ error: 'Saqlanmadi' }, 400) : json({ ok: true });
+        }
+        if (action === 'adm_members') {
+          const q = String(b.q || '').replace(/[%,()]/g, '').trim().slice(0, 40);
+          let qq = admin.from('gym_members_v').select('id,name,phone,status,plan_name,end_date').order('name').limit(30);
+          if (q) qq = qq.or(`name.ilike.%${q}%,phone.ilike.%${q}%`);
+          return json((await qq).data || []);
+        }
+        const name = String(b.name || '').trim().slice(0, 100), phone = b.phone ? normPhone(b.phone) : null;
+        if (!name || (b.phone && !phone)) return json({ error: 'Ism yoki telefon noto\'g\'ri' }, 400);
+        const { error } = await admin.from('gym_members').insert({ name, phone });
+        return error ? json({ error: /duplicate|unique/i.test(error.message) ? 'Bu raqam mavjud' : 'Saqlanmadi' }, 400) : json({ ok: true });
       }
       case 'checkin': {
         const { data: r } = await admin.rpc('gym_checkin', { p_member: m.id, p_src: 'app' });

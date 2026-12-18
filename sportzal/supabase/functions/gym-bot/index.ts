@@ -1,7 +1,7 @@
 // Sport zal Telegram boti (webhook).
 // A'zo: ro'yxat · keldim · abonement/qarz · QR · tariflar+online to'lov · jadval · murabbiyga yozilish · to'lovlar · tashriflar · profil · fikr
 // Xodim (gym_staff.tg_user_id): statistika · kassa/chiqim · qarzdorlar · a'zo qidirish/kartasi · abonement sotish · qarz olish · yangi a'zo · bugungi PT
-import { addDays, admin, esc, fmtDT, getSecret, getSetting, sleep, money, notifyAdmin, payLink, send, tg, todayTk, webhookSecret, botToken } from './common.ts';
+import { addDays, admin, esc, fmtDT, getSecret, getSetting, sleep, money, notifyAdmin, payLink, send, tg, todayTk, webhookSecret, botToken } from '../_shared/common.ts';
 
 const DAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
 const METHODS = ['naqd', 'karta', 'click/payme', 'o\'tkazma'];
@@ -11,7 +11,7 @@ const ik = (rows: { text: string; callback_data?: string; url?: string }[][]) =>
 
 const MEMBER_ROWS = [['✅ Keldim', '📋 Abonementim'], ['🎟 QR kodim', '💳 Tariflar'], ['🏋️ Murabbiy', '📅 Jadval'], ['🧾 To\'lovlarim', '📈 Tashriflarim'], ['👤 Profil', '✍️ Fikr bildirish'], ['📱 Ilova', '📞 Aloqa']];
 const STAFF_ROWS = [['📊 Statistika', '💵 Kassa'], ['⚠️ Qarzdorlar', '🔎 A\'zo qidirish'], ['➕ Yangi a\'zo', '🏋️ Bugungi PT']];
-const ADMIN_ROWS = [['📣 Xabar yuborish', '⏰ Tugayotganlar'], ['🧾 Bugungi tashriflar', '🛠 Tariflarni boshqarish']];
+const ADMIN_ROWS = [['📣 Xabar yuborish', '⏰ Tugayotganlar'], ['🧾 Bugungi tashriflar', '🛠 Tariflarni boshqarish'], ['🏋️ Murabbiylarni boshqarish']];
 const TRAINER_ROWS = [['🏋️ Bugungi PT']];
 const menuFor = (staff: any, m: any) => ({ reply_markup: { keyboard: [...(staff ? (MONEY_ROLES.includes(staff.role) ? [...STAFF_ROWS, ...(staff.role === 'admin' ? ADMIN_ROWS : [])] : staff.role === 'trainer' ? TRAINER_ROWS : []) : []), ...(m ? MEMBER_ROWS : [])], resize_keyboard: true } });
 const APK_URL = 'https://github.com/bekmurodovm460-sudo/Registancrm/releases/download/gym-app/redbull-gym.apk';
@@ -132,6 +132,16 @@ async function onMessage(msg: any) {
       await setState(chat, null); const { error } = await admin.from('gym_plans').insert({ name: mt[1].slice(0, 60), price: parseInt(mt[2].replace(/\s/g, '')), days: +mt[3] });
       return send(chat, error ? '⚠️ Xatolik yuz berdi.' : `✅ Tarif qo'shildi: ${esc(mt[1])}`, menu);
     }
+    if (st?.mode === 'trprice' && staff?.role === 'admin') {
+      const v = parseInt(text.replace(/\s/g, '')); if (isNaN(v) || v < 0) return send(chat, 'Faqat raqam yozing (so\'mda):');
+      await setState(chat, null); await admin.from('gym_trainers').update({ pt_price: v }).eq('id', st.id);
+      return send(chat, `✅ PT narxi: ${money(v)}`, menu);
+    }
+    if (st?.mode === 'newtrainer' && staff?.role === 'admin') {
+      const mt = text.match(/^(.+?)(?:\s+(\d[\d\s]*))?$/); if (!mt) return send(chat, 'Format: <code>Ali Valiyev 150000</code>. Qayta yozing:');
+      await setState(chat, null); const { error } = await admin.from('gym_trainers').insert({ name: mt[1].slice(0, 80), pt_price: mt[2] ? parseInt(mt[2].replace(/\s/g, '')) : 0 });
+      return send(chat, error ? '⚠️ Xatolik yuz berdi.' : `✅ Murabbiy qo'shildi: ${esc(mt[1])}`, menu);
+    }
     if (st?.mode === 'expense' && staff && MONEY_ROLES.includes(staff.role)) {
       const mt = text.match(/^(\d[\d\s]*)\s*(.*)$/); const amount = mt ? parseInt(mt[1].replace(/\s/g, '')) : 0;
       if (!amount) return send(chat, 'Format: <code>50000 ijara</code>. Qayta yozing:');
@@ -173,6 +183,10 @@ async function onMessage(msg: any) {
       if (text === '🧾 Bugungi tashriflar') {
         const { data } = await admin.from('gym_visits').select('member:gym_members(name,phone)').eq('day', todayTk()).limit(60);
         return send(chat, `🧾 <b>Bugun kelganlar: ${data?.length || 0}</b>\n\n` + ((data || []).map((x: any) => `• ${esc(x.member?.name)} ${esc(x.member?.phone)}`).join('\n') || '—'), menu);
+      }
+      if (text === '🏋️ Murabbiylarni boshqarish') {
+        const { data: tr } = await admin.from('gym_trainers').select('*').order('name');
+        return send(chat, '🏋️ <b>Murabbiylar</b>', ik([...(tr || []).map((t: any) => [{ text: `${t.active ? '🟢' : '⚪️'} ${t.name} · ${money(t.pt_price)}`, callback_data: `tr:${t.id}` }]), [{ text: '➕ Murabbiy qo\'shish', callback_data: 'trn' }]]));
       }
       if (text === '🛠 Tariflarni boshqarish') {
         const { data: pl } = await admin.from('gym_plans').select('*').order('price');
@@ -288,8 +302,13 @@ async function onCallback(cb: any) {
   }
 
   // ----- admin amallari -----
-  if (['bcs', 'pl', 'plt', 'plp', 'pln'].includes(k)) {
+  if (['bcs', 'pl', 'plt', 'plp', 'pln', 'tr', 'trn', 'trp', 'trt'].includes(k)) {
     if (staff?.role !== 'admin') return send(chat, 'Ruxsat yo\'q.');
+    if (k === 'trn') { await setState(chat, { mode: 'newtrainer' }); return send(chat, 'Murabbiy ismi va PT narxini yozing: <code>Ali Valiyev 150000</code>'); }
+    if (k === 'tr') { const t = (await admin.from('gym_trainers').select('*').eq('id', +a).maybeSingle()).data; if (!t) return;
+      return send(chat, `<b>${esc(t.name)}</b>\nPT narxi: ${money(t.pt_price)}\nHolat: ${t.active ? '🟢 faol' : '⚪️ o\'chirilgan'}`, ik([[{ text: '💰 Narxni o\'zgartirish', callback_data: `trp:${t.id}` }, { text: t.active ? '⏸ O\'chirish' : '▶️ Yoqish', callback_data: `trt:${t.id}` }]])); }
+    if (k === 'trp') { await setState(chat, { mode: 'trprice', id: +a }); return send(chat, 'Yangi PT narxini yozing (so\'mda):'); }
+    if (k === 'trt') { const t = (await admin.from('gym_trainers').select('active').eq('id', +a).maybeSingle()).data; if (t) await admin.from('gym_trainers').update({ active: !t.active }).eq('id', +a); return send(chat, t?.active ? '⏸ Murabbiy o\'chirildi.' : '▶️ Murabbiy yoqildi.'); }
     if (k === 'pln') { await setState(chat, { mode: 'newplan' }); return send(chat, 'Yangi tarif: <code>Oylik 300000 30</code> (nomi, narx, kun):'); }
     if (k === 'pl') { const p = (await admin.from('gym_plans').select('*').eq('id', +a).maybeSingle()).data; if (!p) return;
       return send(chat, `<b>${esc(p.name)}</b>\nNarx: ${money(p.price)} · ${p.days} kun\nHolat: ${p.active ? '🟢 faol' : '⚪️ o\'chirilgan'}`, ik([[{ text: '💰 Narxni o\'zgartirish', callback_data: `plp:${p.id}` }, { text: p.active ? '⏸ O\'chirish' : '▶️ Yoqish', callback_data: `plt:${p.id}` }]])); }
