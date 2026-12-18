@@ -87,6 +87,8 @@ const B_LVUP = '📈 Daraja ko‘tarish';
 const B_DJ = '✍️ Jadvalni to‘ldirish';
 const B_IND = '👤 Individual';
 const B_INDT = '👤 Individual darslar';
+const B_ENG = '🇬🇧 English Department';
+const B_ENGT = '🇬🇧 English materiallar';
 const B_CANCEL = '❌ Bekor qilish';
 const B_SKIP = '⏭ O‘tkazib yuborish';
 
@@ -102,7 +104,7 @@ const MENU_FINANCE = persist([[B_DMY, B_P25], [B_FCALL, B_FPROM], [B_FDAY, B_FKP
 const MENU_MEDIA = persist([[B_DMY], [B_MEDIA, B_AI], [B_SCHED, B_PHONES]]);
 const MENU_TEACHER_BOOK = persist([[B_DMY], [B_GRAD, B_LVUP], [B_MY, B_MYTASK], [B_MYDEBT, B_BOOK], [B_PDF], [B_SCHED, B_PHONES], [B_DJ, B_AI]]);
 // Bosh sahifadagi bosib tanlanadigan (inline) bo'limlar — rolga qarab
-const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT, chal: B_CHAL, daraja: B_LVT, kartochka: B_CARDS, dmy: B_DMY, dt: B_DT, xodim: B_HIRE, ketdi: B_LEAVE, p25: B_P25, avto: B_AC, regbooks: B_RB, bitir: B_GRAD, lvup: B_LVUP, bitirlar: B_GRADS, djadval: B_DJ, indiv: B_IND, indt: B_INDT };
+const GO: Record<string, string> = { kirim: B_IN, chiqim: B_OUT, davomat: B_ATT, xavf: B_RISK, stat: B_STATS, xarajat: B_EXP, inkassa: B_INK, inkchek: B_INKD, jadval: B_SCHED, raqam: B_PHONES, kitob: B_BOOK, kitoblar: B_BOOKS, nashriyot: B_PUB, ombor: B_STOCK, montaj: B_MEDIA, ai: B_AI, hisobot: B_REPORTS, qarz: B_DEBT, qidir: B_FIND, ustoz: B_TEACH, vazifa: B_TASKS, lid: B_LEAD, buyurtma: B_ORDER, lidsorov: B_LREQ, call: B_CALL, imtihon: B_EXAM, vaucher: B_VOUCH, admin: B_ADMIN, natijam: B_MY, myvazifa: B_MYTASK, myqarz: B_MYDEBT, pdf: B_PDF, bell: B_BELL, narx: B_PRICE, yangi: B_NEW, mgr: B_MGR, fcall: B_FCALL, fprom: B_FPROM, fday: B_FDAY, fkpi: B_FKPI, ffil: B_FBR, arenda: B_RENT, chal: B_CHAL, daraja: B_LVT, kartochka: B_CARDS, dmy: B_DMY, dt: B_DT, xodim: B_HIRE, ketdi: B_LEAVE, p25: B_P25, avto: B_AC, regbooks: B_RB, bitir: B_GRAD, lvup: B_LVUP, bitirlar: B_GRADS, djadval: B_DJ, indiv: B_IND, indt: B_INDT, eng: B_ENG };
 const GO_ROWS: Record<string, string[][]> = {
   top: [['kirim', 'chiqim'], ['fcall', 'fday'], ['fprom', 'fkpi'], ['inkassa', 'inkchek'], ['xarajat'], ['bell', 'narx'], ['yangi', 'mgr'], ['davomat', 'xavf'], ['stat', 'jadval'], ['kitob', 'kitoblar'], ['nashriyot', 'ombor'], ['montaj', 'ai'], ['hisobot', 'raqam'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon'], ['admin']],
   senior: [['davomat', 'xavf'], ['yangi', 'mgr'], ['stat', 'xarajat'], ['inkassa', 'inkchek'], ['jadval'], ['ombor', 'montaj'], ['ai', 'hisobot'], ['raqam'], ['bell', 'narx'], ['qarz', 'qidir'], ['ustoz', 'vazifa'], ['lid', 'buyurtma'], ['lidsorov', 'vaucher'], ['call', 'imtihon']],
@@ -116,7 +118,7 @@ const GO_ROWS: Record<string, string[][]> = {
 // Katta bo'limlar: har biri ichidagi tugmalar (GO kalitlari); rolga ruxsat yo'qlari ko'rinmaydi
 const SECTIONS: Record<string, { label: string; title: string; items: string[] }> = {
   fin: { label: S_FIN, title: '💼 <b>Moliya</b> — kassa, qarzdorlar, to‘lov va’dalari, inkassa, xarajatlar, arenda, KPI', items: ['kirim', 'chiqim', 'p25', 'avto', 'fcall', 'fday', 'fprom', 'fkpi', 'qarz', 'qidir', 'kartochka', 'indiv', 'arenda', 'xarajat', 'inkassa', 'inkchek', 'narx'] },
-  edu: { label: S_EDU, title: '🎓 <b>O‘quv jarayoni</b> — davomat, xavf ostidagilar, o‘qituvchilar, bitiruvchilar va daraja ko‘tarish, vazifalar, jadval, imtihon boti', items: ['davomat', 'xavf', 'ustoz', 'bitirlar', 'vazifa', 'jadval', 'bell', 'imtihon'] },
+  edu: { label: S_EDU, title: '🎓 <b>O‘quv jarayoni</b> — davomat, xavf ostidagilar, o‘qituvchilar, bitiruvchilar va daraja ko‘tarish, vazifalar, jadval, imtihon boti', items: ['davomat', 'xavf', 'ustoz', 'bitirlar', 'vazifa', 'jadval', 'eng', 'bell', 'imtihon'] },
   sale: { label: S_SALE, title: '🎧 <b>Sotuv va lidlar</b> — yangi talabalar, menejerlar, lidlar, buyurtmalar, call center, vaucherlar', items: ['chal', 'yangi', 'mgr', 'lid', 'buyurtma', 'lidsorov', 'call', 'vaucher'] },
   book: { label: S_BOOK, title: '📚 <b>Kitob va media</b> — kitob buyurtmalari, REGBOOKS, nashriyotlar, ombor, video montaj', items: ['kitob', 'kitoblar', 'regbooks', 'daraja', 'nashriyot', 'ombor', 'montaj'] },
   adm: { label: S_ADM, title: '⚙️ <b>Boshqaruv va hisobot</b> — hisobotlar, statistika, rollar va sozlamalar, AI, raqamlar', items: ['dt', 'xodim', 'ketdi', 'dmy', 'hisobot', 'stat', 'admin', 'ai', 'raqam'] }
@@ -130,7 +132,7 @@ const homeKb = (r: string, withAcc = false) => SECTION_ROLES.includes(r)
   : { inline_keyboard: [...(GO_ROWS[r] || []).map(row => row.map(k => ({ text: GO[k], callback_data: `go:${k}` }))), ...(withAcc ? [[{ text: '🔑 Edutizim akkauntim', callback_data: 'acc' }]] : [])] };
 type Role = 'top' | 'senior' | 'director' | 'service' | 'teacher' | 'media' | 'finance' | 'call' | 'pending' | 'blocked' | 'none';
 // dry — sinov rejimi: send() xabar yubormaydi, faqat shu ro'yxatga yozadi (cron indTest)
-type Ctx = { role: Role; user: any; menu: any; from: any; book?: boolean; ind?: boolean; dry?: any[] };
+type Ctx = { role: Role; user: any; menu: any; from: any; book?: boolean; ind?: boolean; eng?: 'head' | 'teacher' | null; dry?: any[] };
 const als = new AsyncLocalStorage<Ctx>();
 const menu = () => als.getStore()?.menu ?? MENU;
 const role = (): Role => als.getStore()?.role ?? 'none';
@@ -2556,7 +2558,7 @@ async function scheduleSend(chatId: number, refresh: boolean, all = false) {
   form.append('caption', caption);
   const kb = [[{ text: '🔄 Yangilash (Edutizim’dan hozir)', callback_data: 'sch:r' }]];
   if (own) kb.push([{ text: '🏫 Butun markaz jadvali', callback_data: 'sch:a' }], [{ text: '✍️ Jadvalni to‘ldirish', callback_data: 'dj:s' }, { text: '📄 Mening jadvalim', callback_data: 'dj:me' }]);
-  else if (['top', 'senior', 'service'].includes(role())) kb.push([{ text: '👩‍🏫 Globus — ustozlar jadvali (PDF)', callback_data: 'dj:m' }]);
+  else if (['top', 'senior', 'service'].includes(role())) kb.push([{ text: '👩‍🏫 Globus — ustozlar jadvali (PDF)', callback_data: 'dj:m' }], [{ text: '🇬🇧 Unit testlar (7 kun)', callback_data: 'eng:rec' }]);
   form.append('reply_markup', JSON.stringify({ inline_keyboard: kb }));
   const res = await tg(await token(), 'sendDocument', form);
   if (!res?.ok) await send(chatId, `⚠️ Fayl yuborilmadi: ${esc(res?.description || '')}`, { reply_markup: menu() });
@@ -5180,12 +5182,12 @@ async function dtGate(chatId: number, kind: 'text' | 'cb', v: string): Promise<b
   const r = role();
   if (!DT_ROLES.includes(r) || me()?.director || !v) return false;
   if (kind === 'text') {
-    if ([B_DMY, B_CANCEL, '/cancel', '/id', '/start', '/menu', '/vazifa', B_GRAD, B_LVUP, B_GRADS, B_VOUCH, B_DJ, '/bitiruvchi', '/daraja', '/bitiruvchilar', '/vaucher', '/djadval'].includes(v)) return false;
+    if ([B_DMY, B_CANCEL, '/cancel', '/id', '/start', '/menu', '/vazifa', B_GRAD, B_LVUP, B_GRADS, B_VOUCH, B_DJ, B_ENG, B_ENGT, '/bitiruvchi', '/daraja', '/bitiruvchilar', '/vaucher', '/djadval', '/english'].includes(v)) return false;
     const isMenu = !!ACCESS[v] || !!SEC_BY_LABEL[v] || v.startsWith('/') || v === B_HOME || Object.values(GO).includes(v);
     if (!isMenu || DT_WORK_TEXT[r]?.includes(v)) return false;
   } else {
     const p = v.split(':')[0];
-    if (['dt', 'x', 'flg', 'brq', 'wp', 'gr', 'lu', 'bv', 'dj'].includes(p)) return false;
+    if (['dt', 'x', 'flg', 'brq', 'wp', 'gr', 'lu', 'bv', 'dj', 'eng'].includes(p)) return false;
     if (p === 'go') return dtGate(chatId, 'text', GO[v.slice(3)] || '');
     if (DT_WORK_CB[r]?.includes(p)) return false;
   }
@@ -8428,6 +8430,739 @@ async function djCallback(chatId: number, data: string, s: any, q: any) {
   if (p[1] === 'n') return djRemind(chatId, from);
 }
 
+// =========================================================
+// 🇬🇧 English Department (faqat Globus) — ingliz tili kitoblari bazasi (crm_eng_*) va ustozlar nazorati.
+// Rahbar (crm_settings.engHeads) materiallarni yuklaydi va ustozlarni kuzatadi; top / katta menejer ham ko'radi.
+// Ustoz testni guruh uchun olganda — dars jadvaliga (crm_lesson_progress, djWrite) avtomatik yoziladi, menejerlarga xabar ketadi.
+// Fayllar Telegram'da (file_id). Repoga kitob/test/video yozilmaydi. Rahbarga pul summalari ko'rsatilmaydi.
+// =========================================================
+type EngKind = 'unit_test' | 'achievement' | 'midterm' | 'interim' | 'video' | 'worksheet' | 'other';
+type EngBook = { code: string; title: string; units: number; sort: number; active: boolean };
+const ENG_TESTS: string[] = ['unit_test', 'achievement', 'midterm', 'interim'];
+const ENG_K: Record<EngKind, { icon: string; name: string; parts: string[] }> = {
+  unit_test: { icon: '📝', name: 'Unit test', parts: ['pdf'] },
+  achievement: { icon: '🏆', name: 'Achievement test', parts: ['pdf', 'audio'] },
+  midterm: { icon: '📊', name: 'Midterm', parts: ['pdf', 'audio'] },
+  interim: { icon: '🎓', name: 'Interim', parts: ['pdf', 'audio'] },
+  video: { icon: '🎬', name: 'Video dars', parts: ['video'] },
+  worksheet: { icon: '📄', name: 'Video worksheet', parts: ['pdf'] },
+  other: { icon: '📎', name: 'Boshqa material', parts: [] }
+};
+// Callback'da qisqa kod
+const ENG_KC: Record<string, EngKind> = { t: 'unit_test', a: 'achievement', m: 'midterm', i: 'interim', v: 'video', w: 'worksheet', o: 'other' };
+const engKc = (k: string) => Object.keys(ENG_KC).find(c => ENG_KC[c] === k) || 'o';
+const ENG_PART: Record<string, string> = { pdf: '📄 PDF', audio: '🎧 audio', video: '🎬 video', file: '📎 fayl', link: '🔗 havola' };
+const ENG_UP_TTL = 3 * 3600_000; // yuklash sessiyasi 3 soat amal qiladi
+const ENG_UNDO_TTL = 24 * 3600_000;
+
+/** Kitobdagi o'rinlar: har unit — video, worksheet, unit test; juft unit — achievement; 5 ga karrali (oxirgidan oldin) — midterm; oxirgi — interim */
+function engSlots(n: number): { unit: number; kind: EngKind }[] {
+  const out: { unit: number; kind: EngKind }[] = [];
+  for (let u = 1; u <= n; u++) {
+    out.push({ unit: u, kind: 'video' }, { unit: u, kind: 'worksheet' }, { unit: u, kind: 'unit_test' });
+    if (u % 2 === 0) out.push({ unit: u, kind: 'achievement' });
+    if (u % 5 === 0 && u < n) out.push({ unit: u, kind: 'midterm' });
+    if (u === n) out.push({ unit: u, kind: 'interim' });
+  }
+  return out;
+}
+function engLabel(kind: string, u: number) {
+  switch (kind) {
+    case 'unit_test': return `Unit ${u} test`;
+    case 'achievement': return u % 2 === 0 ? `Achievement test ${u / 2}` : `Achievement test (Unit ${u})`;
+    case 'midterm': return u % 5 === 0 ? `Midterm ${u / 5}` : `Midterm (Unit ${u})`;
+    case 'interim': return 'Interim test';
+    case 'video': return `Unit ${u} · video dars`;
+    case 'worksheet': return `Unit ${u} · video worksheet`;
+    default: return `Unit ${u} · material`;
+  }
+}
+const engStage = (u: number, n: number, kind: string) => kind === 'interim' || u >= n ? 'end' : u <= n / 3 ? 'start' : u <= (2 * n) / 3 ? 'mid' : 'end';
+/** Daraja matnidan kitob kodi: "Pre intermediate" → preint, "Kids · Level 1 kids" → level1; Upper/IELTS → null */
+function engBookOf(t: unknown): string | null {
+  const s = String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!s) return null;
+  if (/level1|lvl1/.test(s)) return 'level1';
+  if (/level2|lvl2/.test(s)) return 'level2';
+  if (/level3|lvl3/.test(s)) return 'level3';
+  if (/upper|advanced|ielts|cefr/.test(s)) return null;
+  if (/preint/.test(s)) return 'preint';
+  if (/intermediate/.test(s)) return 'inter';
+  if (/elementary/.test(s)) return 'elementary';
+  if (/beginner/.test(s)) return 'beginner';
+  return null;
+}
+// Guruh darajasi shu kitobmi: avval kod bo'yicha, bo'lmasa nom bo'yicha
+const engNorm = (t: unknown) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const engSameBook = (level: unknown, b: EngBook) => { const c = engBookOf(level); return c ? c === b.code : !!engNorm(b.title) && engNorm(level).includes(engNorm(b.title)); };
+const engFileOf = (x: any) => ({ file_id: String(x.file_id), file_unique_id: x.file_unique_id || null, file_name: x.file_name || null, mime: x.mime_type || null, file_size: x.file_size || null });
+/** Xabardan material qismi: PDF / audio / video / fayl / havola */
+function engPart(m: any): any {
+  if (m?.audio) return { part: 'audio', tg_type: 'audio', ...engFileOf(m.audio), title: m.audio.title || null };
+  if (m?.voice) return { part: 'audio', tg_type: 'voice', ...engFileOf(m.voice) };
+  if (m?.video) return { part: 'video', tg_type: 'video', ...engFileOf(m.video) };
+  const d = m?.document;
+  if (d) {
+    const mt = String(d.mime_type || ''), fn = String(d.file_name || '');
+    const part = isPdf(d) ? 'pdf' : /^audio\//.test(mt) || /\.(mp3|m4a|wav|ogg|oga|aac|wma)$/i.test(fn) ? 'audio' : /^video\//.test(mt) || /\.(mp4|mov|mkv|avi|webm)$/i.test(fn) ? 'video' : 'file';
+    return { part, tg_type: 'document', ...engFileOf(d) };
+  }
+  const url = String(m?.text || m?.caption || '').match(/https?:\/\/\S+/)?.[0];
+  if (url) return { part: 'link', tg_type: 'link', file_id: null, file_unique_id: null, url: url.slice(0, 500) };
+  return null;
+}
+/** Material yuborish (tg_type bo'yicha). Sinov (dry) rejimida hech narsa yubormaydi. */
+async function engSendFile(chatId: number | string, x: any, caption: string, extra: Record<string, unknown> = {}) {
+  const dry = als.getStore()?.dry;
+  if (dry) { dry.push({ to: String(chatId), text: caption, kb: '', file: x.tg_type || 'document' }); return true; }
+  if (x.tg_type === 'link' || !x.file_id) { const r = await send(chatId, `${caption}\n🔗 ${esc(x.url || '')}`, extra); return !!r?.ok; }
+  const M: Record<string, [string, string]> = { document: ['sendDocument', 'document'], audio: ['sendAudio', 'audio'], video: ['sendVideo', 'video'], voice: ['sendVoice', 'voice'] };
+  const [method, field] = M[x.tg_type] || M.document;
+  const r = await tg(await token(), method, { chat_id: chatId, [field]: x.file_id, caption: caption.slice(0, 1000), parse_mode: 'HTML', ...(x.tg_type === 'video' ? { supports_streaming: true } : {}), ...extra }).catch(() => null);
+  if (!r?.ok) console.error('eng send file', chatId, x.id, r?.description);
+  return !!r?.ok;
+}
+
+// ---------- Ma'lumot ----------
+async function engHeads(): Promise<string[]> { return ((await cached<any[]>('engHeads', [])) || []).map(x => String(x)); }
+async function engBooks(): Promise<EngBook[]> {
+  const { data } = await admin.from('crm_eng_books').select('*').eq('active', true).order('sort');
+  return (data || []) as EngBook[];
+}
+async function engBook(code: string): Promise<EngBook | null> {
+  if (!/^[a-z0-9_]{2,20}$/.test(String(code || ''))) return null;
+  const { data } = await admin.from('crm_eng_books').select('*').eq('code', code).maybeSingle();
+  return (data as EngBook) || null;
+}
+async function engMats(book?: string, unit?: number): Promise<any[]> {
+  let q = admin.from('crm_eng_materials').select('*').is('deleted_at', null).order('unit').order('sort').order('id');
+  if (book) q = q.eq('book', book);
+  if (unit) q = q.eq('unit', unit);
+  const { data } = await q.limit(5000);
+  return data || [];
+}
+// Globus ingliz tili guruhlari (Edutizim); empId berilsa — shu ustozniki. 10 daqiqa kesh.
+const engGrpCache = new Map<string, { at: number; v: Lesson[] }>();
+async function engGroupsOf(empId?: string | null): Promise<Lesson[]> {
+  const key = empId || '*';
+  const c = engGrpCache.get(key);
+  if (c && Date.now() - c.at < 600_000) return c.v;
+  let q = admin.from('crm_edu_groups').select('id,name,data').eq('data->_branch->>id', DJ_BRANCH_ID);
+  if (empId) q = q.eq('data->>teacherId', empId);
+  const { data } = await q;
+  const v = toLessons(data || []).filter(l => isEnglishCourse(`${l.course} ${l.name}`)).sort(djOrd);
+  engGrpCache.set(key, { at: Date.now(), v });
+  return v;
+}
+async function engProg(ids: string[]): Promise<Map<string, any>> {
+  const m = new Map<string, any>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data } = await admin.from('crm_lesson_progress').select('*').in('group_id', ids.slice(i, i + 200));
+    (data || []).forEach((p: any) => m.set(String(p.group_id), p));
+  }
+  return m;
+}
+/** Menyu qatori uchun: rahbar | ingliz tili ustozi (Globus) | yo'q */
+async function engFlag(r: Role, user: any, tgId: number): Promise<'head' | 'teacher' | null> {
+  if (!['top', 'senior', 'service', 'teacher', 'media', 'finance'].includes(r)) return null;
+  if ((await engHeads()).includes(String(tgId))) return 'head';
+  if (r === 'teacher' && user?.employee_id && (await engGroupsOf(String(user.employee_id)).catch(() => [])).length) return 'teacher';
+  return null;
+}
+const engCtx = () => als.getStore()?.eng || null;
+const engIsHead = () => engCtx() === 'head' || role() === 'top' || role() === 'senior';
+const engCanUpload = () => engCtx() === 'head' || role() === 'top';
+const engIsTeacher = () => engCtx() === 'teacher' || engIsHead();
+const engTs = (iso: string) => { const t = tsUz(iso); return `${t.slice(0, 5)} ${t.slice(11)}`; };
+const engDeny = (chatId: number) => send(chatId, '⛔ Bu bo‘lim ingliz tili ustozlari va English Department rahbari uchun.');
+// O'rinda qaysi qismlar bor
+function engSlotParts(mats: any[], unit: number, kind: string) {
+  const here = mats.filter(x => x.unit === unit && x.kind === kind);
+  const need = ENG_K[kind as EngKind]?.parts || [];
+  const has = (p: string) => here.some(x => x.part === p || (p === 'video' && x.part === 'link') || (p === 'pdf' && kind === 'worksheet' && x.part === 'file'));
+  return { here, need, missing: need.filter(p => !has(p)), done: here.length > 0 && need.every(has) };
+}
+const engPartsTxt = (mats: any[], unit: number, kind: string) => {
+  const { here, need } = engSlotParts(mats, unit, kind);
+  if (!here.length) return '➖ hali yuklanmagan';
+  if (kind === 'video' || kind === 'worksheet' || kind === 'other') return `✅ ${here.length} ta`;
+  return need.map(p => `${ENG_PART[p]} ${here.some(x => x.part === p) ? '✅' : '➖'}`).join(' · ');
+};
+// Unitdagi o'rinlar: qoidadagilar + qo'shimcha yuklanganlar
+function engUnitKinds(b: EngBook, mats: any[], u: number): EngKind[] {
+  const ks = engSlots(b.units).filter(x => x.unit === u).map(x => x.kind);
+  for (const x of mats) if (x.unit === u && !ks.includes(x.kind)) ks.push(x.kind);
+  return ks;
+}
+
+// ---------- 👩‍🏫 Ustoz: materiallar ----------
+async function engHome(chatId: number) {
+  if (!engIsTeacher()) return void engDeny(chatId);
+  return engIsHead() ? engHub(chatId) : engTeacherHome(chatId);
+}
+async function engTeacherHome(chatId: number) {
+  if (!engIsTeacher()) return void engDeny(chatId);
+  await typing(chatId);
+  const emp = String(me()?.employee_id || '');
+  const [books, mine] = await Promise.all([engBooks(), emp ? engGroupsOf(emp) : Promise.resolve([] as Lesson[])]);
+  const prog = await engProg(mine.map(l => l.id));
+  const lines = mine.map(l => {
+    const p = prog.get(l.id);
+    return `👥 <b>${esc(l.name)}</b> · ${djDay(l)} ${l.start}\n   ${p && isFilled(p) ? esc(djSummary(l, p)) : '<i>jadval to‘ldirilmagan</i>'}`;
+  });
+  const quick: any[][] = [];
+  for (const l of mine) {
+    const p = prog.get(l.id);
+    const b = books.find(x => x.code === engBookOf(p?.level || l.sub));
+    if (!b) continue;
+    const cur = engBookOf(p?.level) === b.code ? Number(p?.unit) || 0 : 0;
+    const u = Math.min(b.units, cur + 1);
+    quick.push([ib(`➡️ ${l.name}: ${b.title} · Unit ${u}`.slice(0, 60), `eng:u:${b.code}:${u}`)]);
+  }
+  const kb = [...quick.slice(0, 8), ...pairs(books.map(b => ib(`📘 ${b.title}`, `eng:bk:${b.code}`)))];
+  if (engIsHead()) kb.push([ib('⬅️ English Department', 'eng:hub')]);
+  await sendLong(chatId, `🇬🇧 <b>English materiallar</b> · ${DJ_BRANCH_NAME}\nKitob → unit → test (PDF + 🎧 audio), video dars va worksheet.\n📝 Testni guruh uchun olsangiz — <b>dars jadvaliga o‘zi yoziladi</b> (daraja va unit), menejerlar ko‘radi.${lines.length ? `\n\n${lines.join('\n')}` : ''}`, { reply_markup: { inline_keyboard: kb } });
+}
+async function engBookView(chatId: number, code: string) {
+  if (!engIsTeacher()) return void engDeny(chatId);
+  const b = await engBook(code);
+  if (!b) return void send(chatId, 'Kitob topilmadi.');
+  const emp = String(me()?.employee_id || '');
+  const [mats, mine] = await Promise.all([engMats(code), emp ? engGroupsOf(emp) : Promise.resolve([] as Lesson[])]);
+  const prog = await engProg(mine.map(l => l.id));
+  const onBook = mine.map(l => ({ l, p: prog.get(l.id) })).filter(x => engBookOf(x.p?.level) === code);
+  const passed = Math.max(0, ...onBook.map(x => Number(x.p?.unit) || 0));
+  const S = engSlots(b.units);
+  const cov = (k: string) => { const ss = S.filter(x => x.kind === k); return `${ss.filter(x => engSlotParts(mats, x.unit, k).here.length).length}/${ss.length}`; };
+  const rows: any[][] = [];
+  for (let u = 1; u <= b.units; u += 5) rows.push(Array.from({ length: Math.min(5, b.units - u + 1) }, (_, i) => u + i).map(n => ib(`${n <= passed ? '✅' : ''}${n}`, `eng:u:${code}:${n}`)));
+  rows.push([ib('⬅️ Kitoblar', 'eng:t')]);
+  const gl = onBook.map(x => `👥 ${esc(x.l.name)} — <b>Unit ${esc(x.p?.unit || '—')}</b>`).join('\n');
+  await send(chatId, `📘 <b>${esc(b.title)}</b> — ${b.units} unit\n🎬 Video: ${cov('video')} · 📄 Worksheet: ${cov('worksheet')}\n📝 Unit test: ${cov('unit_test')} · 🏆 Achievement: ${cov('achievement')} · 📊 Midterm: ${cov('midterm')} · 🎓 Interim: ${cov('interim')}${gl ? `\n\n${gl}` : ''}\n\nUnitni tanlang (✅ — guruhingiz o‘tgan):`, { reply_markup: { inline_keyboard: rows } });
+}
+async function engUnitView(chatId: number, code: string, u: number) {
+  if (!engIsTeacher()) return void engDeny(chatId);
+  const b = await engBook(code);
+  if (!b || !(u >= 1 && u <= b.units)) return void send(chatId, 'Unit topilmadi.');
+  const mats = await engMats(code, u);
+  const kinds = engUnitKinds(b, mats, u);
+  const lines = kinds.map(k => `${ENG_K[k].icon} ${esc(engLabel(k, u))} — ${engPartsTxt(mats, u, k)}`);
+  const btns = kinds.filter(k => engSlotParts(mats, u, k).here.length).map(k => {
+    const n = mats.filter(x => x.kind === k).length;
+    return ib(`${ENG_K[k].icon} ${engLabel(k, u).replace(`Unit ${u} · `, '')}${n > 1 ? ` (${n})` : ''}`.slice(0, 40), `eng:g:${code}:${u}:${engKc(k)}`);
+  });
+  const kb: any[][] = pairs(btns);
+  const nav: any[] = [];
+  if (u > 1) nav.push(ib(`⬅️ Unit ${u - 1}`, `eng:u:${code}:${u - 1}`));
+  if (u < b.units) nav.push(ib(`Unit ${u + 1} ➡️`, `eng:u:${code}:${u + 1}`));
+  if (nav.length) kb.push(nav);
+  kb.push([ib(`📘 ${b.title}`, `eng:bk:${code}`), ...(engCanUpload() ? [ib('📤 Yuklash', `eng:uu:${code}:${u}`)] : [])]);
+  const empty = !btns.length ? '\n\n<i>Bu unitga hali material yuklanmagan — English Department rahbari yuklaydi.</i>' : '';
+  await send(chatId, `📘 <b>${esc(b.title)} · Unit ${u}</b>\n\n${lines.join('\n')}${empty}${btns.some(x => /test|Midterm|Interim/.test(x.text)) ? '\n\n📝 Test olsangiz, guruhni tanlaysiz — dars jadvaliga yoziladi.' : ''}`, { reply_markup: { inline_keyboard: kb } });
+}
+async function engGet(chatId: number, code: string, u: number, kc: string, from: any) {
+  if (!engIsTeacher()) return void engDeny(chatId);
+  const kind = ENG_KC[kc];
+  const b = await engBook(code);
+  if (!b || !kind) return void send(chatId, 'Material topilmadi.');
+  if (!ENG_TESTS.includes(kind)) return engSend(chatId, code, u, kc, '-', from);
+  const emp = String(me()?.employee_id || '');
+  const mine = emp ? await engGroupsOf(emp) : [];
+  if (!mine.length) return engSend(chatId, code, u, kc, '-', from);
+  const prog = await engProg(mine.map(l => l.id));
+  const ord = mine.map(l => ({ l, on: engBookOf(prog.get(l.id)?.level || l.sub) === code })).sort((a, b2) => Number(b2.on) - Number(a.on));
+  const kb = ord.map(x => [ib(`${x.on ? '⭐ ' : ''}${x.l.name} · ${djDay(x.l)} ${x.l.start}`.slice(0, 60), `eng:s:${code}:${u}:${kc}:${x.l.id}`)]);
+  kb.push([ib('🚫 Guruhsiz (faqat ko‘rish)', `eng:s:${code}:${u}:${kc}:-`)]);
+  await send(chatId, `${ENG_K[kind].icon} <b>${esc(b.title)} · ${esc(engLabel(kind, u))}</b>\n\nQaysi guruh uchun? Tanlasangiz, dars jadvaliga avtomatik yoziladi: <b>${esc(b.title)} · Unit ${u}</b>, menejerlar xabar oladi.\n⭐ — shu kitobdagi guruhlaringiz.`, { reply_markup: { inline_keyboard: kb } });
+}
+async function engLogUse(row: any) {
+  const { data } = await admin.from('crm_eng_usage').insert(row).select('id').single();
+  return data?.id as number | undefined;
+}
+async function engSend(chatId: number, code: string, u: number, kc: string, gid: string, from: any) {
+  if (!engIsTeacher()) return void engDeny(chatId);
+  const kind = ENG_KC[kc];
+  const b = await engBook(code);
+  if (!b || !kind) return void send(chatId, 'Material topilmadi.');
+  const files = (await engMats(code, u)).filter(x => x.kind === kind);
+  if (!files.length) return void send(chatId, `➖ ${esc(b.title)} · ${esc(engLabel(kind, u))} hali yuklanmagan — English Department rahbari yuklaydi.`);
+  if (!als.getStore()?.dry) await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'upload_document' }).catch(() => {});
+  let sent = 0;
+  for (const x of files) {
+    const cap = `${ENG_K[kind].icon} <b>${esc(b.title)} · ${esc(engLabel(kind, u))}</b>${x.part === 'audio' ? ' · 🎧 audio' : ''}${x.title && x.part !== 'audio' ? `\n${esc(x.title)}` : ''}`;
+    if (await engSendFile(chatId, x, cap)) sent++;
+  }
+  if (!sent) return void send(chatId, '⚠️ Fayl yuborilmadi — rahbarga ayting, qayta yuklasin.');
+  const who = tn(me()?.full_name || from?.first_name || '');
+  if (gid && gid !== '-' && ENG_TESTS.includes(kind)) return engUse(chatId, b, u, kind, gid, from);
+  await engLogUse({ book: code, unit: u, kind, teacher_tg: from?.id || null, teacher_id: me()?.employee_id || null, teacher_name: who, branch_id: DJ_BRANCH_ID, wrote: false });
+}
+// Globus servis menejerlari + English Department rahbarlari
+async function engMgrIds(except?: number | string): Promise<string[]> {
+  const { data: U } = await admin.from('crm_edu_bot_users').select('tg_id,branch_id').eq('role', 'service');
+  const ids = new Set((U || []).filter((u: any) => !finBOf(u) || finBOf(u) === DJ_BRANCH_ID).map((u: any) => String(u.tg_id)));
+  (await engHeads()).forEach(i => ids.add(i));
+  if (except !== undefined) ids.delete(String(except));
+  return [...ids];
+}
+const ENG_PREV_KEYS = ['branch_id', 'teacher_id', 'teacher_tg', 'teacher_name', 'group_name', 'level', 'stage', 'unit', 'unit_kind', 'topic', 'note', 'updated_at'];
+/** Test guruh uchun olindi → dars jadvaliga yozish (orqaga ketmaydi), tarix, xabar */
+async function engUse(chatId: number, b: EngBook, u: number, kind: string, gid: string, from: any) {
+  const l = await djLesson(gid);
+  if (!l || l.branchId !== DJ_BRANCH_ID) return void send(chatId, 'Guruh topilmadi (yopilgan bo‘lishi mumkin).');
+  const emp = String(me()?.employee_id || '');
+  if (l.teacherId !== emp && !engIsHead()) return void send(chatId, '⛔ Bu guruh sizniki emas.');
+  const { data: p } = await admin.from('crm_lesson_progress').select('*').eq('group_id', gid).maybeSingle();
+  const onBook = !!p && engSameBook(p.level, b), curUnit = /^\d+$/.test(String(p?.unit || '')) ? Number(p.unit) : 0;
+  const ahead = onBook && curUnit > u;
+  const who = tn(me()?.full_name || from?.first_name || '');
+  const stage = engStage(u, b.units, kind);
+  let wrote = false;
+  if (!ahead) {
+    const same = onBook && curUnit === u;
+    const d = { gid, branchId: l.branchId, teacherId: l.teacherId, name: l.name, level: b.title, stage, unit: String(u), unitKind: 'unit', topic: same && p?.topic ? p.topic : `${engLabel(kind, u)} olindi` };
+    const w = await djWrite(d, from);
+    if (w.error) return void send(chatId, `⚠️ Jadvalga yozilmadi: ${esc(w.error)}`);
+    wrote = true;
+  }
+  const prev = wrote ? (p ? Object.fromEntries(ENG_PREV_KEYS.map(k => [k, p[k] ?? null])) : { none: true }) : null;
+  const usId = await engLogUse({ book: b.code, unit: u, kind, group_id: gid, group_name: l.name, teacher_tg: from?.id || null, teacher_id: l.teacherId || emp || null, teacher_name: who, branch_id: l.branchId, wrote, prev });
+  if (!wrote) return void send(chatId, `ℹ️ Dars jadvali o‘zgarmadi — <b>${esc(l.name)}</b> allaqachon <b>${esc(b.title)} · Unit ${curUnit}</b> da.`);
+  await send(chatId, `✅ Dars jadvaliga yozildi: <b>${esc(l.name)}</b> — <b>${esc(b.title)} · Unit ${u}</b> (${STAGE_UZ[stage]})\nMenejerlar ko‘radi.`, usId ? { reply_markup: { inline_keyboard: [[ib('↩️ Noto‘g‘ri guruh — bekor', `eng:x:${usId}`)]] } } : {});
+  // Takror xabar yo'q: shu guruh / kitob / unit / tur 7 kunda bir marta
+  const { count } = await admin.from('crm_eng_usage').select('id', { count: 'exact', head: true }).eq('group_id', gid).eq('book', b.code).eq('unit', u).eq('kind', kind).eq('wrote', true).is('undone_at', null).neq('id', usId || 0).gte('created_at', new Date(Date.now() - 7 * DAY).toISOString());
+  if (count) return;
+  const txt = `✅ <b>${esc(who)}</b> · ${esc(l.name)} (${djDay(l)} ${l.start})\n<b>${esc(b.title)} · Unit ${u} tugadi</b> — ${ENG_K[kind as EngKind].icon} ${esc(engLabel(kind, u))} olindi.\n🗓 Dars jadvaliga avtomatik yozildi.`;
+  for (const id of await engMgrIds(from?.id)) await send(id, txt, { reply_markup: { inline_keyboard: [[ib('🇬🇧 Unit testlar (7 kun)', 'eng:rec'), ib('📊 O‘quv jarayoni PDF', 'eng:pdf')]] } }).catch(() => {});
+}
+async function engUndo(chatId: number, id: number, from: any) {
+  const { data: x } = await admin.from('crm_eng_usage').select('*').eq('id', id).maybeSingle();
+  if (!x || x.undone_at) return void send(chatId, 'ℹ️ Bu yozuv allaqachon bekor qilingan.');
+  if (String(x.teacher_tg) !== String(from?.id) && !engIsHead()) return void send(chatId, '⛔ Faqat o‘zingiz olgan testni bekor qila olasiz.');
+  if (Date.now() - new Date(x.created_at).getTime() > ENG_UNDO_TTL) return void send(chatId, '⏰ 24 soatdan o‘tgan — jadvalni «✍️ Jadvalni to‘ldirish» orqali to‘g‘rilang.');
+  let note = '';
+  if (x.wrote && x.group_id) {
+    const { data: cur } = await admin.from('crm_lesson_progress').select('level,unit').eq('group_id', x.group_id).maybeSingle();
+    const b = await engBook(x.book);
+    // Keyin boshqa o'zgarish bo'lgan bo'lsa — tegmaymiz
+    if (!cur || String(cur.unit) !== String(x.unit) || (b && cur.level !== b.title)) note = '\n⚠️ Jadval keyin o‘zgartirilgan — u qo‘lda tekshirilsin.';
+    else {
+      const prev = x.prev || {};
+      if (prev.none) await admin.from('crm_lesson_progress').delete().eq('group_id', x.group_id);
+      else await admin.from('crm_lesson_progress').upsert({ group_id: x.group_id, ...Object.fromEntries(ENG_PREV_KEYS.map(k => [k, prev[k] ?? null])), updated_at: prev.updated_at || new Date().toISOString() }, { onConflict: 'group_id' });
+      await admin.from('crm_lesson_progress_log').insert({ group_id: x.group_id, level: prev.level ?? null, stage: prev.stage ?? null, unit: prev.unit ?? null, unit_kind: prev.unit_kind ?? null, topic: prev.topic ?? null, by_tg: from?.id || null, by_name: `${tn(me()?.full_name || from?.first_name || '')} (↩️ test yozuvi bekor)` });
+    }
+  }
+  await admin.from('crm_eng_usage').update({ undone_at: new Date().toISOString() }).eq('id', id);
+  await send(chatId, `↩️ Bekor qilindi: ${esc(x.group_name || '')} — ${esc(engLabel(x.kind, x.unit))}.${x.wrote && !note ? '\nDars jadvali oldingi holatga qaytdi.' : ''}${note}`);
+  if (x.wrote) for (const mid of await engMgrIds(from?.id)) await send(mid, `↩️ <b>${esc(tn(x.teacher_name))}</b> · ${esc(x.group_name || '')}: ${esc(engLabel(x.kind, x.unit))} yozuvi bekor qilindi (noto‘g‘ri guruh).`).catch(() => {});
+}
+// Menejerlar uchun: so'nggi testlar (dars jadvalidagi tugma)
+async function engRecent(chatId: number, days = 7) {
+  const [{ data }, books] = await Promise.all([
+    admin.from('crm_eng_usage').select('*').in('kind', ENG_TESTS).not('group_id', 'is', null).is('undone_at', null).gte('created_at', new Date(Date.now() - days * DAY).toISOString()).order('created_at', { ascending: false }).limit(60),
+    engBooks()
+  ]);
+  const L = data || [];
+  const bt = (c: string) => books.find(b => b.code === c)?.title || c;
+  const lines = L.map((x: any) => `• ${engTs(x.created_at)} · ${esc(tn(x.teacher_name))} · ${esc(x.group_name || '')} — <b>${esc(bt(x.book))} · Unit ${x.unit}</b> (${ENG_K[x.kind as EngKind]?.icon || ''} ${esc(engLabel(x.kind, x.unit))})${x.wrote ? '' : ' <i>— jadval o‘zgarmadi</i>'}`);
+  await sendLong(chatId, L.length ? `🇬🇧 <b>Unit testlar · ${days} kun</b> (${DJ_BRANCH_NAME})\nUstoz testni guruh uchun olganda dars jadvaliga o‘zi yoziladi.\n\n${lines.join('\n')}` : `🇬🇧 ${days} kunda ingliz tili ustozlari test olmagan.`, { reply_markup: { inline_keyboard: [[ib('📊 O‘quv jarayoni PDF (ingliz tili)', 'eng:pdf')]] } });
+}
+async function engPdf(chatId: number, tid?: string) {
+  await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'upload_document' }).catch(() => {});
+  const { lessons, prog, stamp } = await djLoad(tid ? { empId: tid } : {});
+  const L = lessons.filter(l => isEnglishCourse(`${l.course} ${l.name}`));
+  if (!L.length) return void send(chatId, 'Ingliz tili guruhi topilmadi.');
+  const name = tid ? L[0].teacher : 'English Department';
+  let pdf;
+  try { pdf = await teacherBoardPdf(L, prog, { stamp, branch: DJ_BRANCH_NAME, title: `${name} — o‘quv jarayoni`, ...(tid ? { teacherId: tid } : {}) }); }
+  catch (e) { return void send(chatId, `⚠️ PDF tayyorlanmadi: ${esc((e as Error).message)}`); }
+  const pct = pdf.groups ? Math.round(pdf.filled / pdf.groups * 100) : 0;
+  await djSendPdf(chatId, pdf.bytes, `English_${safeName(name)}_${ymdNow()}.pdf`, `🇬🇧 <b>${esc(name)} — o‘quv jarayoni</b>\n${pdf.teachers} ustoz · ${pdf.groups} guruh · to‘ldirilgan <b>${pct}%</b>`, []);
+}
+
+// ---------- 👑 Rahbar: hub, ustozlar, tarix, xavf ----------
+async function engHub(chatId: number) {
+  if (!engIsHead()) return engTeacherHome(chatId);
+  await typing(chatId);
+  const since7 = new Date(Date.now() - 7 * DAY).toISOString();
+  const [groups, books, mats, { count: t7 }] = await Promise.all([engGroupsOf(), engBooks(), engMats(),
+    admin.from('crm_eng_usage').select('id', { count: 'exact', head: true }).in('kind', ENG_TESTS).not('group_id', 'is', null).is('undone_at', null).gte('created_at', since7)]);
+  const prog = await engProg(groups.map(g => g.id));
+  const teachers = new Set(groups.map(g => g.teacherId));
+  const filled = groups.filter(g => isFilled(prog.get(g.id))).length;
+  const cov = engCoverage(books, mats);
+  const kb: any[][] = [
+    [ib('👩‍🏫 Ustozlar', 'eng:tl'), ib('📊 O‘quv jarayoni PDF', 'eng:pdf')],
+    [ib('🕘 So‘nggi harakatlar', 'eng:h'), ib('⚠️ Xavf ostidagilar', 'eng:r')],
+    [ib('📚 Kitoblar bazasi', 'eng:b'), ...(engCanUpload() ? [ib('📤 Material yuklash', 'eng:up')] : [])],
+    [ib('🇬🇧 Unit testlar (7 kun)', 'eng:rec'), ib('📘 Materiallar', 'eng:t')]
+  ];
+  if (role() === 'top') kb.push([ib('👑 Rahbarlar', 'eng:hd')]);
+  await send(chatId, `🇬🇧 <b>English Department</b> · ${DJ_BRANCH_NAME}\n\n👩‍🏫 Ustozlar: <b>${teachers.size}</b> · 👥 guruhlar: <b>${groups.length}</b>\n✍️ Dars jadvali to‘ldirilgan: <b>${groups.length ? Math.round(filled / groups.length * 100) : 0}%</b> (${filled}/${groups.length})\n📝 7 kunda olingan testlar: <b>${t7 || 0}</b>\n📚 Baza: <b>${cov.have}/${cov.need}</b> (${cov.need ? Math.round(cov.have / cov.need * 100) : 0}%)\n\n<i>Ustoz testni guruh uchun olganda dars jadvaliga o‘zi yoziladi.</i>`, { reply_markup: { inline_keyboard: kb } });
+}
+function engCoverage(books: EngBook[], mats: any[]) {
+  let need = 0, have = 0;
+  for (const b of books) {
+    const M = mats.filter(x => x.book === b.code);
+    for (const sl of engSlots(b.units)) {
+      const { need: n, missing } = engSlotParts(M, sl.unit, sl.kind);
+      need += n.length; have += n.length - missing.length;
+    }
+  }
+  return { need, have };
+}
+async function engTeachers(chatId: number) {
+  await typing(chatId);
+  const groups = await engGroupsOf();
+  const prog = await engProg(groups.map(g => g.id));
+  const { data: us } = await admin.from('crm_eng_usage').select('teacher_id,created_at').in('kind', ENG_TESTS).is('undone_at', null).order('created_at', { ascending: false }).limit(500);
+  const lastTest = new Map<string, string>();
+  (us || []).forEach((x: any) => { if (x.teacher_id && !lastTest.has(String(x.teacher_id))) lastTest.set(String(x.teacher_id), x.created_at); });
+  const byT = new Map<string, Lesson[]>();
+  groups.forEach(g => (byT.get(g.teacherId) || byT.set(g.teacherId, []).get(g.teacherId)!).push(g));
+  const T = [...byT.entries()].map(([id, ls]) => {
+    const ps = ls.map(l => prog.get(l.id)).filter(Boolean);
+    const upd = ps.map((p: any) => p.updated_at).filter(Boolean).sort().pop();
+    return { id, name: ls[0].teacher || '—', n: ls.length, filled: ls.filter(l => isFilled(prog.get(l.id))).length, upd, test: lastTest.get(id) };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  const lines = T.map((t, i) => `<b>${i + 1}. ${esc(t.name)}</b> · ${t.n} guruh · ✍️ ${t.filled}/${t.n}\n   🕘 jadval: ${t.upd ? engTs(t.upd) : '—'} · 📝 oxirgi test: ${t.test ? engTs(t.test) : '—'}`);
+  await sendLong(chatId, T.length ? `👩‍🏫 <b>Ingliz tili ustozlari</b> · ${DJ_BRANCH_NAME}\n\n${lines.join('\n')}` : 'Ingliz tili guruhi topilmadi.', { reply_markup: { inline_keyboard: [...pairs(T.slice(0, 30).map(t => ib(`👩‍🏫 ${t.name}`.slice(0, 40), `eng:tc:${t.id}`))), [ib('⬅️ English Department', 'eng:hub')]] } });
+}
+async function engTeacherCard(chatId: number, tid: string) {
+  await typing(chatId);
+  const ls = await engGroupsOf(tid);
+  if (!ls.length) return void send(chatId, 'Bu ustozning ingliz tili guruhi topilmadi.');
+  const [prog, { data: us }] = await Promise.all([engProg(ls.map(l => l.id)), admin.from('crm_eng_usage').select('*').eq('teacher_id', tid).order('created_at', { ascending: false }).limit(6)]);
+  const books = await engBooks();
+  const bt = (c: string) => books.find(b => b.code === c)?.title || c;
+  const lines = ls.map(l => {
+    const p = prog.get(l.id);
+    return `👥 <b>${esc(l.name)}</b> · ${djDay(l)} ${l.start}–${l.end} · ${esc(l.room)} · ${l.students} o‘q.\n   ${p && isFilled(p) ? `${esc(djSummary(l, p))}${p.updated_at ? ` <i>(${engTs(p.updated_at)})</i>` : ''}` : '<i>jadval to‘ldirilmagan</i>'}`;
+  });
+  const ul = (us || []).map((x: any) => `• ${engTs(x.created_at)} · ${x.group_name ? esc(x.group_name) + ' — ' : ''}${esc(bt(x.book))} · ${esc(engLabel(x.kind, x.unit))}${x.undone_at ? ' (↩️ bekor)' : ''}`);
+  await sendLong(chatId, `👩‍🏫 <b>${esc(ls[0].teacher)}</b> · ${ls.length} guruh (${DJ_BRANCH_NAME}, ingliz tili)\n\n${lines.join('\n')}${ul.length ? `\n\n📥 <b>Oxirgi olgan materiallari:</b>\n${ul.join('\n')}` : '\n\n📥 Hali material olmagan.'}`, {
+    reply_markup: { inline_keyboard: [[ib('🕘 Tarix', `eng:th:${tid}`), ib('📄 PDF', `eng:tp:${tid}`)], [ib('📈 O‘quvchilar (Edutizim)', `eng:ts:${tid}`)], [ib('⬅️ Ustozlar', 'eng:tl')]] }
+  });
+}
+// "Qachon qanday dars qo'ygan": dars jadvali tarixi + olingan materiallar (vaqt bo'yicha)
+async function engHistory(chatId: number, tid?: string) {
+  await typing(chatId);
+  const groups = await engGroupsOf(tid || null);
+  const gname = new Map(groups.map(g => [g.id, g.name]));
+  const ids = groups.map(g => g.id);
+  const since = new Date(Date.now() - 30 * DAY).toISOString();
+  let uq = admin.from('crm_eng_usage').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(60);
+  if (tid) uq = uq.eq('teacher_id', tid);
+  const [logs, { data: us }, books] = await Promise.all([
+    ids.length ? admin.from('crm_lesson_progress_log').select('*').in('group_id', ids.slice(0, 200)).gte('created_at', since).order('created_at', { ascending: false }).limit(60).then(r => r.data || []) : Promise.resolve([] as any[]),
+    uq, engBooks()
+  ]);
+  const bt = (c: string) => books.find(b => b.code === c)?.title || c;
+  const ev = [
+    ...logs.map((x: any) => ({ at: x.created_at, t: `✍️ ${esc(gname.get(String(x.group_id)) || x.group_id)} — ${esc([x.level, unitLabel(x.unit, x.unit_kind || 'unit'), x.stage ? STAGE_UZ[x.stage] || '' : '', x.topic ? `«${x.topic}»` : ''].filter(Boolean).join(' · ') || '—')}${!tid && x.by_name ? ` · <i>${esc(tn(x.by_name))}</i>` : ''}` })),
+    ...(us || []).map((x: any) => ({ at: x.created_at, t: `📥 ${x.group_name ? esc(x.group_name) + ' — ' : ''}${esc(bt(x.book))} · ${esc(engLabel(x.kind, x.unit))}${!tid ? ` · <i>${esc(tn(x.teacher_name))}</i>` : ''}${x.undone_at ? ' (↩️ bekor)' : ''}` }))
+  ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 60);
+  const title = tid ? `${groups[0]?.teacher || 'Ustoz'} — tarix` : 'So‘nggi harakatlar';
+  await sendLong(chatId, ev.length ? `🕘 <b>${esc(title)}</b> · 30 kun\n✍️ — dars jadvali (daraja · unit · bosqich · mavzu), 📥 — olingan material\n\n${ev.map(e => `${engTs(e.at)} ${e.t}`).join('\n')}` : `🕘 ${esc(title)}: 30 kunda harakat yo‘q.`, { reply_markup: { inline_keyboard: [[ib('⬅️ Orqaga', tid ? `eng:tc:${tid}` : 'eng:hub')]] } });
+}
+async function engTeacherStats(chatId: number, tid: string) {
+  await send(chatId, '⏳ Edutizim’dan o‘qilmoqda (10–30 soniya)…');
+  const r = await teacherReport('m', tid);
+  if (!r.ok) return void send(chatId, `⚠️ ${esc(r.error)}`);
+  const t = (r.teachers || []).find((x: any) => String(x.teacherId) === tid);
+  if (!t) return void send(chatId, 'Bu oy ma’lumot topilmadi.');
+  await send(chatId, `📈 <b>${esc(t.name)}</b> · ${esc(r.label)}\n<i>Edutizim, ustozning barcha guruhlari</i>\n\n🗓 Oy boshida: <b>${t.start}</b> → hozir: <b>${t.now}</b>\n➕ Kelgan: ${t.joined.length} · ➖ ketgan: ${t.left.length}${t.graduated?.length ? ` · 🎓 bitirgan: ${t.graduated.length}` : ''}\n🎯 Sinov darsidan o‘tish: ${convTxt(t)}`, { reply_markup: { inline_keyboard: [[ib('⬅️ Ustoz', `eng:tc:${tid}`)]] } });
+}
+async function engRisk(chatId: number) {
+  await typing(chatId);
+  const groups = await engGroupsOf();
+  const ids = new Set(groups.map(g => g.id));
+  const r = await riskData(DJ_BRANCH_ID);
+  if (!r.ok) return void send(chatId, `⚠️ Edutizim: ${esc(r.error)}`);
+  const rows = r.rows.filter((x: any) => ids.has(String(x.groupId)));
+  // Telefon raqamlari ko'rsatilmaydi — qo'ng'iroqni servis menejerlar qiladi
+  const lines = rows.map((x: any, i: number) => `${i + 1}. ${x.streak >= 3 ? '🔴' : '🟠'} <b>${esc(x.name)}</b> — ${x.streak} dars ketma-ket${x.unreasonable ? ` (sababsiz ${x.unreasonable})` : ''}\n   ${esc(x.group)} · ${esc(firstName(x.teacher))}`);
+  await sendLong(chatId, rows.length ? `⚠️ <b>Xavf ostida</b> — ingliz tili guruhlari (${DJ_BRANCH_NAME}): <b>${rows.length}</b>\nKetma-ket 2+ dars qoldirganlar. Qo‘ng‘iroqni servis menejerlar qiladi.\n\n${lines.join('\n')}` : '✅ Ingliz tili guruhlarida ketma-ket dars qoldirayotgan o‘quvchi yo‘q.', { reply_markup: { inline_keyboard: [[ib('⬅️ English Department', 'eng:hub')]] } });
+}
+
+// ---------- 📚 Baza va 📤 yuklash ----------
+async function engBase(chatId: number) {
+  const [books, mats] = await Promise.all([engBooks(), engMats()]);
+  const blk = books.map(b => {
+    const M = mats.filter(x => x.book === b.code), S = engSlots(b.units);
+    const c = (k: string, part?: string) => { const ss = S.filter(x => x.kind === k); return `${ss.filter(x => part ? M.some(m => m.unit === x.unit && m.kind === k && m.part === part) : engSlotParts(M, x.unit, k).here.length).length}/${ss.length}`; };
+    return `📘 <b>${esc(b.title)}</b> · ${b.units} unit · ${M.length} fayl\n   📝 Unit test ${c('unit_test')} · 🏆 Achievement ${c('achievement', 'pdf')} (🎧 ${c('achievement', 'audio')})\n   📊 Midterm ${c('midterm', 'pdf')} (🎧 ${c('midterm', 'audio')}) · 🎓 Interim ${c('interim', 'pdf')} (🎧 ${c('interim', 'audio')})\n   🎬 Video ${c('video')} · 📄 Worksheet ${c('worksheet')}`;
+  });
+  const kb: any[][] = engCanUpload() ? books.map(b => [ib(`📤 ${b.title}`, `eng:ub:${b.code}`), ib(`✏️ Unit soni (${b.units})`, `eng:bn:${b.code}`)]) : pairs(books.map(b => ib(`📘 ${b.title}`, `eng:bk:${b.code}`)));
+  kb.push([ib('⬅️ English Department', 'eng:hub')]);
+  await sendLong(chatId, `📚 <b>Kitoblar bazasi</b>\nTest tartibi: har unitda unit test (PDF) · har 2 unitda achievement · har 5 unitda midterm · oxirida interim (PDF + 🎧 audio). Har unitda video dars va video worksheet.\n\n${blk.join('\n\n')}`, { reply_markup: { inline_keyboard: kb } });
+}
+async function engUpBooks(chatId: number) {
+  const books = await engBooks();
+  await send(chatId, '📤 <b>Material yuklash</b> — qaysi kitob?', { reply_markup: { inline_keyboard: [...pairs(books.map(b => ib(`📘 ${b.title}`, `eng:ub:${b.code}`))), [ib('⬅️ English Department', 'eng:hub')]] } });
+}
+async function engUpUnits(chatId: number, code: string) {
+  const b = await engBook(code);
+  if (!b) return void send(chatId, 'Kitob topilmadi.');
+  const M = await engMats(code);
+  const st = (u: number) => { const ks = engSlots(b.units).filter(x => x.unit === u); const d = ks.filter(x => engSlotParts(M, u, x.kind).done).length; return d === ks.length ? '✅' : d || M.some(x => x.unit === u) ? '🟡' : '⚪'; };
+  const rows: any[][] = [];
+  for (let u = 1; u <= b.units; u += 4) rows.push(Array.from({ length: Math.min(4, b.units - u + 1) }, (_, i) => u + i).map(n => ib(`${st(n)} Unit ${n}`, `eng:uu:${code}:${n}`)));
+  rows.push([ib('➡️ Birinchi bo‘sh joydan boshlash', `eng:un:${code}`)], [ib('⬅️ Kitoblar', 'eng:up')]);
+  await send(chatId, `📤 <b>${esc(b.title)}</b> — unitni tanlang\n✅ to‘liq · 🟡 qisman · ⚪ bo‘sh`, { reply_markup: { inline_keyboard: rows } });
+}
+async function engUpUnit(chatId: number, code: string, u: number) {
+  const b = await engBook(code);
+  if (!b || !(u >= 1 && u <= b.units)) return void send(chatId, 'Unit topilmadi.');
+  await setSession(chatId, null);
+  const M = await engMats(code, u);
+  const kinds = engUnitKinds(b, M, u);
+  const kb: any[][] = kinds.map(k => [ib(`${ENG_K[k].icon} ${engLabel(k, u).replace(`Unit ${u} · `, '')} — ${engSlotParts(M, u, k).done ? '✅' : engSlotParts(M, u, k).here.length ? '🟡' : '➖'}`.slice(0, 60), `eng:us:${code}:${u}:${engKc(k)}`)]);
+  kb.push([ib('➕ Boshqa tur (midterm, interim…)', `eng:uo:${code}:${u}`)]);
+  const nav: any[] = [];
+  if (u > 1) nav.push(ib(`⬅️ Unit ${u - 1}`, `eng:uu:${code}:${u - 1}`));
+  if (u < b.units) nav.push(ib(`Unit ${u + 1} ➡️`, `eng:uu:${code}:${u + 1}`));
+  if (nav.length) kb.push(nav);
+  kb.push([ib(`📘 ${b.title} unitlari`, `eng:ub:${code}`)]);
+  await send(chatId, `📤 <b>${esc(b.title)} · Unit ${u}</b>\n\n${kinds.map(k => `${ENG_K[k].icon} ${esc(engLabel(k, u))} — ${engPartsTxt(M, u, k)}`).join('\n')}\n\nQaysi joyga yuklaysiz?`, { reply_markup: { inline_keyboard: kb } });
+}
+async function engUpSlot(chatId: number, code: string, u: number, kind: EngKind) {
+  const b = await engBook(code);
+  if (!b || !(u >= 1 && u <= b.units) || !ENG_K[kind]) return void send(chatId, 'Joy topilmadi.');
+  const M = (await engMats(code, u)).filter(x => x.kind === kind);
+  await setSession(chatId, 'eng_up', { book: code, unit: u, kind, at: Date.now() });
+  const need = ENG_K[kind].parts.map(p => ENG_PART[p]).join(' + ') || 'istalgan fayl';
+  const files = M.map((x: any) => `• #${x.id} ${ENG_PART[x.part] || x.part}${x.file_name ? ` · ${esc(x.file_name)}` : x.url ? ` · ${esc(x.url.slice(0, 50))}` : ''}${x.file_size ? ` · ${mb(Number(x.file_size))}` : ''}`);
+  const kb: any[][] = M.slice(0, 8).map((x: any) => [ib(`📥 #${x.id}`, `eng:uv:${x.id}`), ib(`🗑 #${x.id}`, `eng:ud:${x.id}`)]);
+  kb.push([ib('➡️ Keyingi bo‘sh joy', 'eng:un'), ib(`📋 Unit ${u}`, `eng:uu:${code}:${u}`)], [ib('✅ Tugatdim', 'eng:ue')]);
+  await send(chatId, `📤 <b>${esc(b.title)} · ${esc(engLabel(kind, u))}</b>\nKerak: ${need}\n${files.length ? `\nYuklangan:\n${files.join('\n')}\n` : ''}\n📎 Faylni shu yerga yuboring — bir nechta bo‘lishi mumkin (PDF, mp3, mp4). Kanaldan forward ham bo‘ladi. Video uchun YouTube havolasini ham yozsa bo‘ladi.`, { reply_markup: { inline_keyboard: kb } });
+}
+// Keyingi to'ldirilmagan joy (shu kitob, joriy joydan keyin; oxirida — boshidan)
+function engNextSlot(b: EngBook, M: any[], from?: { unit: number; kind: string }) {
+  const S = engSlots(b.units);
+  const i0 = from ? S.findIndex(x => x.unit === from.unit && x.kind === from.kind) : -1;
+  const order = [...S.slice(i0 + 1), ...S.slice(0, i0 + 1)];
+  return order.find(x => !engSlotParts(M, x.unit, x.kind).done) || null;
+}
+async function engUpNext(chatId: number, s: any, code?: string) {
+  const d = s?.step === 'eng_up' ? s.data : null;
+  const b = await engBook(code || d?.book);
+  if (!b) return engUpBooks(chatId);
+  const nx = engNextSlot(b, await engMats(b.code), code ? undefined : d ? { unit: d.unit, kind: d.kind } : undefined);
+  if (!nx) { await setSession(chatId, null); return void send(chatId, `🎉 <b>${esc(b.title)}</b> — barcha joylar to‘ldirilgan!`, { reply_markup: { inline_keyboard: [[ib('📚 Kitoblar bazasi', 'eng:b'), ib('📤 Boshqa kitob', 'eng:up')]] } }); }
+  return engUpSlot(chatId, b.code, nx.unit, nx.kind);
+}
+/** eng_up sessiyasida kelgan fayl/havolani saqlash */
+async function engUpSave(chatId: number, s: any, m: any): Promise<boolean> {
+  const d = s.data || {};
+  if (!engCanUpload()) return false;
+  if (!d.at || Date.now() - Number(d.at) > ENG_UP_TTL) { await setSession(chatId, null); await send(chatId, '⏰ Yuklash oynasi yopilgan — joyni qaytadan tanlang.', { reply_markup: { inline_keyboard: [[ib('📤 Material yuklash', 'eng:up')]] } }); return true; }
+  const x = engPart(m);
+  if (!x) { await send(chatId, '📎 Fayl yuboring (PDF, audio, video) yoki havola yozing. Rasm bo‘lsa — “Fayl” qilib yuboring.'); return true; }
+  const b = await engBook(d.book);
+  if (!b) return false;
+  const u = m.from || als.getStore()?.from;
+  const { data: row, error } = await admin.from('crm_eng_materials').insert({
+    book: b.code, unit: Number(d.unit), kind: d.kind, part: x.part, tg_type: x.tg_type, file_id: x.file_id, file_unique_id: x.file_unique_id || null,
+    file_name: x.file_name || null, mime: x.mime || null, file_size: x.file_size || null, url: x.url || null, title: x.title || (m.caption ? String(m.caption).slice(0, 120) : null),
+    uploaded_by: u?.id || null, uploaded_name: tn(me()?.full_name || u?.first_name || '')
+  }).select('id').single();
+  if (error) {
+    if (String(error.code) === '23505') { await send(chatId, 'ℹ️ Bu fayl shu joyda allaqachon bor.'); return true; }
+    await send(chatId, `⚠️ Saqlanmadi: ${esc(error.message)}`); return true;
+  }
+  const M = await engMats(b.code, Number(d.unit));
+  const sp = engSlotParts(M, Number(d.unit), d.kind);
+  const warn = ENG_K[d.kind as EngKind]?.parts.length && !ENG_K[d.kind as EngKind].parts.includes(x.part) && !(x.part === 'link' && d.kind === 'video') ? `\n⚠️ Bu joyga odatda ${ENG_K[d.kind as EngKind].parts.map(p => ENG_PART[p]).join(' + ')} yuklanadi.` : '';
+  await send(chatId, `✅ Saqlandi #${row?.id}: <b>${esc(b.title)} · ${esc(engLabel(d.kind, Number(d.unit)))}</b> — ${ENG_PART[x.part]}${warn}\n${sp.done ? '🟢 Bu joy to‘liq.' : sp.missing.length ? `Yana kerak: ${sp.missing.map(p => ENG_PART[p]).join(', ')}` : ''}`, {
+    reply_markup: { inline_keyboard: [[ib('➡️ Keyingi bo‘sh joy', 'eng:un'), ib(`📋 Unit ${d.unit}`, `eng:uu:${b.code}:${d.unit}`)], [ib('✅ Tugatdim', 'eng:ue')]] }
+  });
+  return true;
+}
+async function engStep(chatId: number, s: any, m: any, text: string): Promise<boolean> {
+  if (s.step === 'eng_up') return engUpSave(chatId, s, m);
+  if (s.step === 'eng_bn') {
+    if (!engCanUpload()) return false;
+    const n = Number(String(text || '').replace(/\D/g, ''));
+    if (!(n >= 1 && n <= 60)) { await send(chatId, 'Unit sonini raqam bilan yozing (1–60).'); return true; }
+    const b = await engBook(String(s.data?.book || ''));
+    if (!b) return false;
+    await admin.from('crm_eng_books').update({ units: n, updated_at: new Date().toISOString() }).eq('code', b.code);
+    await setSession(chatId, null);
+    const extra = (await engMats(b.code)).filter(x => x.unit > n).length;
+    await send(chatId, `✅ <b>${esc(b.title)}</b> — ${n} unit.${extra ? `\n⚠️ Unit ${n} dan keyingi ${extra} ta material endi ko‘rinmaydi (o‘chirilmadi).` : ''}`);
+    return engBase(chatId).then(() => true);
+  }
+  return false;
+}
+// 👑 Rahbarlar (top): Globus ingliz tili ustozlaridan tayinlash
+async function engHeadsView(chatId: number) {
+  const heads = await engHeads();
+  const groups = await engGroupsOf();
+  const emps = [...new Set(groups.map(g => g.teacherId).filter(Boolean))];
+  const [{ data: cand }, { data: cur }] = await Promise.all([
+    emps.length ? admin.from('crm_edu_bot_users').select('tg_id,full_name,employee_id').eq('role', 'teacher').in('employee_id', emps) : Promise.resolve({ data: [] as any[] }),
+    heads.length ? admin.from('crm_edu_bot_users').select('tg_id,full_name').in('tg_id', heads.map(Number)) : Promise.resolve({ data: [] as any[] })
+  ]);
+  const nm = (id: string) => tn((cur || []).find((u: any) => String(u.tg_id) === id)?.full_name || (cand || []).find((u: any) => String(u.tg_id) === id)?.full_name || id);
+  const kb: any[][] = [
+    ...heads.map(id => [ib(`❌ ${nm(id)}`.slice(0, 50), `eng:hr:${id}`)]),
+    ...(cand || []).filter((u: any) => !heads.includes(String(u.tg_id))).slice(0, 20).map((u: any) => [ib(`➕ ${tn(u.full_name)}`.slice(0, 50), `eng:ha:${u.tg_id}`)]),
+    [ib('⬅️ English Department', 'eng:hub')]
+  ];
+  await send(chatId, `👑 <b>English Department rahbarlari</b>\n${heads.length ? heads.map(id => `• ${esc(nm(id))}`).join('\n') : '<i>Hali tayinlanmagan.</i>'}\n\nRahbar: hamma ingliz tili ustozlarini kuzatadi (jadval, tarix, olingan testlar, xavf ostidagilar), materiallarni yuklaydi, unit test xabarlarini oladi. Pul summalari ko‘rinmaydi.\n\n➕ — tayinlash (Globus ingliz tili ustozlari, botda borlar), ❌ — olib tashlash.`, { reply_markup: { inline_keyboard: kb } });
+}
+async function engHeadSet(chatId: number, tgId: string, on: boolean) {
+  if (!/^-?\d{4,15}$/.test(tgId)) return;
+  const cur = await engHeads();
+  const next = on ? [...new Set([...cur, tgId])] : cur.filter(x => x !== tgId);
+  await admin.from('crm_settings').upsert({ key: 'engHeads', value: next.map(Number) });
+  cache.delete('engHeads');
+  const { data: u } = await admin.from('crm_edu_bot_users').select('*').eq('tg_id', Number(tgId)).maybeSingle();
+  if (u) {
+    const r = (u.role === 'director' ? 'senior' : u.role) as Role;
+    const { mnu } = await menuOf(r, u.role === 'director' ? { ...u, director: true } : u, Number(tgId));
+    await send(Number(tgId), on ? `🇬🇧 Siz <b>English Department</b> rahbari etib tayinlandingiz.\nPastdagi “${B_ENG}” tugmasi orqali ingliz tili ustozlarini kuzatasiz va kitoblar bazasini (test, audio, video) yuklaysiz.` : '🇬🇧 English Department rahbarligi olib tashlandi.', { reply_markup: mnu }).catch(() => {});
+  }
+  return engHeadsView(chatId);
+}
+async function engCallback(chatId: number, data: string, s: any, q: any) {
+  const p = data.split(':'), a = p[1], from = q.from;
+  const head = engIsHead(), up = engCanUpload(), mgr = DJ_MGR.includes(role());
+  switch (a) {
+    case 'hub': await setSession(chatId, null); return engHome(chatId);
+    case 't': await setSession(chatId, null); return engTeacherHome(chatId);
+    case 'bk': return engBookView(chatId, p[2]);
+    case 'u': return engUnitView(chatId, p[2], Number(p[3]));
+    case 'g': return engGet(chatId, p[2], Number(p[3]), p[4], from);
+    case 's': return engSend(chatId, p[2], Number(p[3]), p[4], p.slice(5).join(':'), from);
+    case 'x': return engUndo(chatId, Number(p[2]), from);
+    case 'rec': if (!head && !mgr) return void engDeny(chatId); return engRecent(chatId);
+    case 'pdf': if (!head && !mgr) return void engDeny(chatId); return engPdf(chatId);
+  }
+  if (['tl', 'tc', 'th', 'tp', 'ts', 'h', 'r', 'b'].includes(a)) {
+    if (!head) return void engDeny(chatId);
+    if (a === 'tl') return engTeachers(chatId);
+    if (a === 'tc') return engTeacherCard(chatId, p[2]);
+    if (a === 'th') return engHistory(chatId, p[2]);
+    if (a === 'tp') return engPdf(chatId, p[2]);
+    if (a === 'ts') return engTeacherStats(chatId, p[2]);
+    if (a === 'h') return engHistory(chatId);
+    if (a === 'r') return engRisk(chatId);
+    return engBase(chatId);
+  }
+  if (['up', 'ub', 'uu', 'uo', 'us', 'un', 'uv', 'ud', 'ur', 'ue', 'bn'].includes(a)) {
+    if (!up) return void send(chatId, '⛔ Material yuklash — English Department rahbari yoki top menejer.');
+    if (a === 'up') { await setSession(chatId, null); return engUpBooks(chatId); }
+    if (a === 'ub') return engUpUnits(chatId, p[2]);
+    if (a === 'uu') return engUpUnit(chatId, p[2], Number(p[3]));
+    if (a === 'uo') return void send(chatId, `➕ <b>Unit ${Number(p[3])}</b> — qaysi turdagi material?`, { reply_markup: { inline_keyboard: pairs((Object.keys(ENG_K) as EngKind[]).map(k => ib(`${ENG_K[k].icon} ${ENG_K[k].name}`, `eng:us:${p[2]}:${Number(p[3])}:${engKc(k)}`))) } });
+    if (a === 'us') { const k = ENG_KC[p[4]]; if (!k) return; return engUpSlot(chatId, p[2], Number(p[3]), k); }
+    if (a === 'un') return engUpNext(chatId, s, p[2]);
+    if (a === 'ue') { await setSession(chatId, null); return void send(chatId, '✅ Yuklash tugadi.', { reply_markup: { inline_keyboard: [[ib('📚 Kitoblar bazasi', 'eng:b'), ib('🇬🇧 English Department', 'eng:hub')]] } }); }
+    if (a === 'bn') { const b = await engBook(p[2]); if (!b) return; await setSession(chatId, 'eng_bn', { book: b.code }); return void send(chatId, `✏️ <b>${esc(b.title)}</b> — nechta unit? (hozir ${b.units})\nRaqam yozing:`, { reply_markup: CANCEL_KB }); }
+    const { data: x } = await admin.from('crm_eng_materials').select('*').eq('id', Number(p[2])).maybeSingle();
+    if (!x) return void send(chatId, 'Material topilmadi.');
+    if (a === 'uv') return void engSendFile(chatId, x, `#${x.id} · ${esc(engLabel(x.kind, x.unit))} · ${ENG_PART[x.part] || x.part}`);
+    if (a === 'ud') {
+      await admin.from('crm_eng_materials').update({ deleted_at: new Date().toISOString() }).eq('id', x.id);
+      return void send(chatId, `🗑 #${x.id} o‘chirildi (${esc(engLabel(x.kind, x.unit))}).`, { reply_markup: { inline_keyboard: [[ib('♻️ Qaytarish', `eng:ur:${x.id}`), ib(`📋 Unit ${x.unit}`, `eng:uu:${x.book}:${x.unit}`)]] } });
+    }
+    if (a === 'ur') {
+      const { error } = await admin.from('crm_eng_materials').update({ deleted_at: null }).eq('id', x.id);
+      return void send(chatId, error ? `⚠️ Qaytarilmadi: ${esc(error.message)}` : `♻️ #${x.id} qaytarildi.`);
+    }
+  }
+  if (['hd', 'ha', 'hr'].includes(a)) {
+    if (role() !== 'top') return void send(chatId, '⛔ Faqat top menejer.');
+    if (a === 'hd') return engHeadsView(chatId);
+    return engHeadSet(chatId, p[2], a === 'ha');
+  }
+}
+
+// 🧪 Sinov (cron engTest): dry rejim — xabar va fayl yuborilmaydi; vaqtinchalik test kitob/guruh oxirida o'chiriladi
+async function engSelfTest() {
+  const T = 'zz_test', TT = -770001234, EMP = 'TESTENG';
+  const cnt = (n: number) => { const S = engSlots(n); const c = (k: string) => S.filter(x => x.kind === k).length; return [c('unit_test'), c('achievement'), c('midterm'), c('interim')].join('/'); };
+  const pure = {
+    s14: cnt(14), s10: cnt(10), s8: cnt(8),
+    stage: [engStage(1, 14, 'unit_test'), engStage(6, 14, 'unit_test'), engStage(12, 14, 'unit_test'), engStage(3, 10, 'interim')],
+    part: [{ document: { file_id: 'a', mime_type: 'application/pdf', file_name: 'x.pdf' } }, { audio: { file_id: 'b' } }, { voice: { file_id: 'c' } }, { video: { file_id: 'd' } }, { document: { file_id: 'e', mime_type: 'audio/mpeg', file_name: 't.mp3' } }, { text: 'https://youtu.be/x1' }, { text: 'salom' }].map(m => engPart(m)?.part ?? null),
+    book: ['Pre intermediate', 'Level 1 kids', 'Kids · Beginner', 'Upper-Intermediate', 'Intermediate', 'Elementary', 'IELTS'].map(engBookOf),
+    labels: [engLabel('achievement', 6), engLabel('midterm', 10), engLabel('unit_test', 3), engLabel('interim', 8)]
+  };
+  const clean = async (gid?: string) => {
+    await admin.from('crm_eng_usage').delete().eq('book', T);
+    await admin.from('crm_eng_materials').delete().eq('book', T);
+    const { data: mg } = await admin.from('crm_manual_groups').select('id').eq('teacher_id', EMP);
+    const gids = [...new Set([...(mg || []).map((x: any) => `m${x.id}`), ...(gid ? [gid] : [])])];
+    if (gids.length) { await admin.from('crm_lesson_progress_log').delete().in('group_id', gids); await admin.from('crm_lesson_progress').delete().in('group_id', gids); }
+    await admin.from('crm_manual_groups').delete().eq('teacher_id', EMP);
+    await admin.from('crm_eng_books').delete().eq('code', T);
+    await admin.from('crm_edu_bot_sessions').delete().eq('chat_id', TT);
+  };
+  await clean();
+  const out: any = { ok: false, pure };
+  let gid = '';
+  try {
+    const { error: eb } = await admin.from('crm_eng_books').insert({ code: T, title: 'TEST book', units: 10, sort: 99, active: false });
+    if (eb) throw new Error('book: ' + eb.message);
+    const mk = (unit: number, kind: string, part: string, uid: string, extra: any = {}) => ({ book: T, unit, kind, part, tg_type: part === 'link' ? 'link' : part === 'audio' ? 'audio' : 'document', file_id: part === 'link' ? null : 'TEST', file_unique_id: part === 'link' ? null : uid, url: part === 'link' ? 'https://example.com/v' : null, uploaded_name: 'engTest', ...extra });
+    const { error: em } = await admin.from('crm_eng_materials').insert([mk(1, 'unit_test', 'pdf', 'T1'), mk(2, 'unit_test', 'pdf', 'T2'), mk(3, 'unit_test', 'pdf', 'T3'), mk(2, 'achievement', 'pdf', 'A2'), mk(2, 'achievement', 'audio', 'A2a'), mk(1, 'video', 'link', '')]);
+    if (em) throw new Error('mats: ' + em.message);
+    const { data: g, error: eg } = await admin.from('crm_manual_groups').insert({ branch_id: DJ_BRANCH_ID, teacher_id: EMP, teacher_tg: TT, teacher_name: 'TEST eng ustoz', name: 'TEST eng guruh (sinov)', course: 'English', days: [2, 4, 6], start_hour: '14:00', end_hour: '16:00', room: 'Test', students: 5 }).select('id').single();
+    if (eg || !g) throw new Error('group: ' + eg?.message);
+    gid = `m${g.id}`;
+    const ctxT: Ctx = { role: 'teacher', user: { tg_id: TT, full_name: 'TEST eng ustoz', employee_id: EMP }, menu: MENU_TEACHER, from: { id: TT }, eng: 'teacher' };
+    const fromT = { id: TT, first_name: 'Test' };
+    const run = async (fn: () => Promise<any>) => { const dry: any[] = []; await als.run({ ...ctxT, dry }, fn); return dry; };
+    const prog = async () => { const { data } = await admin.from('crm_lesson_progress').select('level,unit,stage,topic,unit_kind').eq('group_id', gid).maybeSingle(); return data; };
+    const lastUse = async () => { const { data } = await admin.from('crm_eng_usage').select('id,wrote,undone_at').eq('book', T).order('id', { ascending: false }).limit(1).maybeSingle(); return data; };
+    const sum0 = (d: any[]) => ({ files: d.filter(x => x.file).length, toTeacher: d.filter(x => !x.file && x.to === String(TT)).length, toMgr: d.filter(x => !x.file && x.to !== String(TT)).length, undoBtn: d.some(x => /eng:x:/.test(x.kb)) });
+    const d1 = await run(() => engSend(TT, T, 1, 't', gid, fromT));
+    out.s1 = { ...sum0(d1), prog: await prog(), use: await lastUse() };
+    const d2 = await run(() => engSend(TT, T, 3, 't', gid, fromT));
+    out.s3 = { ...sum0(d2), prog: await prog() };
+    const u3 = await lastUse();
+    const d3 = await run(() => engSend(TT, T, 2, 'a', gid, fromT));
+    out.back = { ...sum0(d3), prog: await prog(), wrote: (await lastUse())?.wrote, msg: (d3.find(x => !x.file && x.to === String(TT))?.text || '').slice(0, 60) };
+    const d4 = await run(() => engSend(TT, T, 3, 't', gid, fromT));
+    const u4 = await lastUse();
+    out.dup = { ...sum0(d4), wrote: u4?.wrote };
+    await run(() => engUndo(TT, Number(u4?.id), fromT));
+    out.undo4 = await prog();
+    await run(() => engUndo(TT, Number(u3?.id), fromT));
+    out.undo3 = await prog();
+    const dv = await run(() => engSend(TT, T, 1, 'v', '-', fromT));
+    out.video = { ...sum0(dv), use: await lastUse() };
+    // Yuklash (rahbar sifatida)
+    const ctxH: Ctx = { ...ctxT, eng: 'head' };
+    const up = async (m: any) => { const dry: any[] = []; await als.run({ ...ctxH, dry }, () => engUpSave(TT, { step: 'eng_up', data: { book: T, unit: 4, kind: 'unit_test', at: Date.now() } }, { from: fromT, ...m })); return dry.map(x => x.text.slice(0, 40)); };
+    const pdfMsg = { document: { file_id: 'TESTUP', file_unique_id: 'TU4', mime_type: 'application/pdf', file_name: 'u4.pdf' } };
+    out.upload = { first: await up(pdfMsg), again: await up(pdfMsg), n: (await engMats(T, 4)).length };
+    const bk = (await engBook(T))!;
+    out.next = engNextSlot(bk, await engMats(T), { unit: 1, kind: 'video' });
+    out.ok = out.pure.s14 === '14/7/2/1' && out.pure.s10 === '10/5/1/1' && out.pure.s8 === '8/4/1/1' &&
+      out.s1.prog?.unit === '1' && out.s1.prog?.level === 'TEST book' && out.s1.prog?.stage === 'start' && out.s1.files === 1 &&
+      out.s3.prog?.unit === '3' && out.back.prog?.unit === '3' && out.back.wrote === false && out.back.files === 2 &&
+      out.dup.toMgr === 0 && out.undo4?.unit === '3' && out.undo3?.unit === '1' && out.video.files === 1 && out.video.use?.wrote === false &&
+      out.upload.n === 1 && out.next?.unit === 1 && out.next?.kind === 'worksheet';
+  } catch (e) {
+    out.error = String((e as Error)?.message || e);
+  } finally {
+    await clean(gid || undefined);
+    const [{ count: lb }, { count: lm }, { count: lu }, { count: lg }] = await Promise.all([
+      admin.from('crm_eng_books').select('code', { count: 'exact', head: true }).eq('code', T),
+      admin.from('crm_eng_materials').select('id', { count: 'exact', head: true }).eq('book', T),
+      admin.from('crm_eng_usage').select('id', { count: 'exact', head: true }).eq('book', T),
+      admin.from('crm_manual_groups').select('id', { count: 'exact', head: true }).eq('teacher_id', EMP)
+    ]);
+    out.left = { books: lb, mats: lm, usage: lu, groups: lg };
+  }
+  return out;
+}
+
 // ================= 📝 Google Forma'larni botda to'ldirish =================
 // 🧑‍💼 Yangi xodim so'rovi — "Jamoaga yangi qabul qilingan xodim ma'lumotlari"
 // 🚪 Sinovdan o'tmagan / ketgan xodim — "Ishdan ketgan xodimni baholash"
@@ -8967,7 +9702,9 @@ async function indCharged(from: number, to: number, branch?: string | null) {
 async function indTeacherMenu(empId: string | null, withInd = true) {
   const book = (await bookGroups(empId).catch(() => [])).length > 0;
   const base: any = book ? MENU_TEACHER_BOOK : MENU_TEACHER;
-  return withInd ? { ...base, keyboard: [...base.keyboard, [{ text: B_INDT }]] } : base;
+  const eng = !!empId && (await engGroupsOf(empId).catch(() => [])).length > 0;
+  const extra = [...(withInd ? [[{ text: B_INDT }]] : []), ...(eng ? [[{ text: B_ENGT }]] : [])];
+  return extra.length ? { ...base, keyboard: [...base.keyboard, ...extra] } : base;
 }
 // Filial moliyachilari + top (nusxa)
 async function indFinIds(x: any) {
@@ -9695,12 +10432,12 @@ function cbAllowed(data: string, r: Role) {
   if (p === 'flg') return r !== 'blocked';
   if (p === 'wp') return !['blocked', 'pending', 'none', 'call'].includes(r);
   const top = ['kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ex', 'exc', 'st', 'ua', 'ur', 'urs', 'adm', 'trp', 'txl', 'tnew', 'tt', 'tp', 'td', 'tc'];
-  const svc = ['fa', 'vb', 'chl', 'ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys', 'gr', 'lu', 'dj', 'ind'];
-  const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x', 'gr', 'lu', 'dj', 'ind'];
+  const svc = ['fa', 'vb', 'chl', 'ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys', 'gr', 'lu', 'dj', 'ind', 'eng'];
+  const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x', 'gr', 'lu', 'dj', 'ind', 'eng'];
   if (p === 'brq') return r === 'blocked';
   if (['go', 'home', 'sec', 'acc', 'acl', 'acu', 'dt'].includes(p)) return ['top', 'senior', 'service', 'teacher', 'media', 'finance'].includes(r);
-  if (r === 'finance') return ['p25', 'aq', 'fa', 'fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'rent', 'fcd', 'x', 'bv', 'ind'].includes(p);
-  if (r === 'media') return ['ai', 'ph', 'sch'].includes(p);
+  if (r === 'finance') return ['p25', 'aq', 'fa', 'fin', 'fp', 'fc', 'fbs', 'dbt', 'ch', 'fn', 'fnw', 'rent', 'fcd', 'x', 'bv', 'ind', 'eng'].includes(p);
+  if (r === 'media') return ['ai', 'ph', 'sch', 'eng'].includes(p);
   if (r === 'top') return true;
   if (r === 'senior') return !['xk', 'al', 'olq', 'epr', 'bf', 'pub', 'bkd', 'pdfa', 'pa', 'ub', 'ue', 'bko', 'bkl', 'bkt', 'kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ua', 'ur', 'urs', 'adm', 'sms', 'sm1', 'sma', 'smt', 'smx', 'smi', 'smok', 'bd', 'bo', 'bda', 'bdy', 'pfx', 'pga', 'pgc', 'pok', 'tc', 'ind'].includes(p);
   if (r === 'service') return svc.includes(p);
@@ -9754,6 +10491,11 @@ async function startMsg(chatId: number, m: any) {
 
 async function onMessage(m: any) {
   const chatId = m.chat.id as number;
+  // 🇬🇧 English Department: material yuklash oynasida kelgan fayl (audio ham — AI ovoz aniqlashga ketmasin)
+  if (m.chat.type === 'private' && !m.text && (m.audio || m.voice || m.video || m.document) && engCanUpload()) {
+    const s0 = await getSession(chatId);
+    if (s0.step === 'eng_up' && await engUpSave(chatId, s0, m)) return;
+  }
   if (m.chat.type === 'private' && (m.voice || m.audio || m.video_note) && !m.text && (ACCESS[B_AI] || []).includes(role())) {
     await typing(chatId);
     const v = await voiceToText(m);
@@ -9904,6 +10646,7 @@ async function onMessage(m: any) {
   if (isStaff && cmd === '/djadval') { await setSession(chatId, null); return djBranchPdf(chatId); }
   if ((isTop || r === 'finance') && (text === B_IND || cmd === '/individual')) { await setSession(chatId, null); return indHub(chatId); }
   if (r === 'teacher' && (text === B_INDT || cmd === '/individual')) { await setSession(chatId, null); return indTeacherView(chatId, m.from); }
+  if (text === B_ENG || text === B_ENGT || cmd === '/english') { await setSession(chatId, null); return engHome(chatId); }
   if (isStaff && (text === B_GRADS || cmd === '/bitiruvchilar')) { await setSession(chatId, null); return grReport(chatId); }
   if (isFin && (text === B_VOUCH || cmd === '/vaucher')) { await setSession(chatId, null); return bonusVouchersView(chatId); }
 
@@ -9914,6 +10657,7 @@ async function onMessage(m: any) {
   if (/^(gr|lu)_/.test(String(s.step || '')) && await grStep(chatId, s, m, text)) return;
   if (String(s.step || '').startsWith('dj_') && await djStep(chatId, s, m, text)) return;
   if (String(s.step || '').startsWith('ind_') && await indStep(chatId, s, m, text)) return;
+  if (String(s.step || '').startsWith('eng_') && await engStep(chatId, s, m, text)) return;
   if ((s.step === 'gform' || s.step === 'hire') && isStaff) return gfAnswer(chatId, s.data, text, m);
   // ovozli xabar, ochiq qadam yo'q — AI yordamchiga savol sifatida
   if (m._voice && !s.step) { await setSession(chatId, 'ai', {}); return aiAsk(chatId, text, m.from, true); }
@@ -10289,6 +11033,7 @@ async function onCallback(q: any) {
   if (data.startsWith('lu:')) return luCallback(chatId, data, s, q);
   if (data.startsWith('dj:')) return djCallback(chatId, data, s, q);
   if (data.startsWith('ind:')) return indCallback(chatId, data, s, q);
+  if (data.startsWith('eng:')) return engCallback(chatId, data, s, q);
   if (data.startsWith('fp:')) return fpCallback(chatId, data, s, q.from);
   if (data.startsWith('fc:')) return finCallMark(chatId, data, s, q.from);
   if (data.startsWith('fbr:')) { if (role() !== 'top') return; const [, tg0, bid] = data.split(':'); await admin.from('crm_edu_bot_users').update({ branch_id: bid === 'all' ? null : bid }).eq('tg_id', Number(tg0)); return void send(chatId, '✅ Moliyachi filiali saqlandi.'); }
@@ -10977,6 +11722,18 @@ async function miniMenuSync() {
   return { sent, fail };
 }
 
+// Xodimning pastki menyusi: rol menyusi + 👤 Individual darslar (individual o'quvchisi bor ustoz) + 🇬🇧 English (rahbar / ingliz tili ustozi)
+async function menuOf(r: Role, user: any, tgId: number, inGroup = false) {
+  const [book, ind] = r === 'teacher'
+    ? await Promise.all([bookGroups(user?.employee_id).then(g => g.length > 0).catch(() => false), inGroup ? false : indHas(tgId)])
+    : [false, false];
+  const eng = inGroup ? null : await engFlag(r, user, tgId).catch(() => null);
+  const base: any = user?.director ? MENU_DIRECTOR : book ? MENU_TEACHER_BOOK : menuFor(r);
+  const extra: any[][] = [...(ind ? [[{ text: B_INDT }]] : []), ...(eng && !(SECTION_ROLES.includes(r) && !user?.director) ? [[{ text: eng === 'head' ? B_ENG : B_ENGT }]] : [])];
+  const mnu = extra.length && base?.keyboard ? { ...base, keyboard: [...base.keyboard, ...extra] } : base;
+  return { book, ind, eng, mnu };
+}
+
 async function handle(update: any) {
   const from = update.message?.from || update.callback_query?.from;
   const { role: r, user } = await resolveUser(from);
@@ -10990,13 +11747,8 @@ async function handle(update: any) {
   if (supName) {
     return als.run({ role: 'none', user: null, menu: MENU_SUPPLIER, from, book: false } as any, () => supplierUpdate(update, supName).catch(e => console.error('supplier', e)));
   }
-  const [book, ind] = r === 'teacher'
-    ? await Promise.all([bookGroups(user?.employee_id).then(g => g.length > 0).catch(() => false), inGroup ? false : indHas(from.id)])
-    : [false, false];
-  const base = user?.director ? MENU_DIRECTOR : book ? MENU_TEACHER_BOOK : menuFor(r);
-  // 👤 Individual o'quvchisi bor ustozga — pastki menyuda "👤 Individual darslar" qatori
-  const mnu = ind ? { ...base, keyboard: [...(base as any).keyboard, [{ text: B_INDT }]] } : base;
-  await als.run({ role: r, user, menu: mnu, from, book, ind }, async () => {
+  const { book, ind, eng, mnu } = await menuOf(r, user, Number(from.id), inGroup);
+  await als.run({ role: r, user, menu: mnu, from, book, ind, eng }, async () => {
     try {
       if (update.message) await onMessage(update.message);
       else if (update.callback_query) await onCallback(update.callback_query);
@@ -11044,6 +11796,7 @@ Deno.serve(async req => {
     // 📱 Mini App sinovi (initData'siz, faqat cron secret bilan): { tgId, mini, p }
     if (b.action === 'miniTest' && Number(b.tgId)) return miniRun({ id: Number(b.tgId) }, String(b.mini || ''), b.p);
     // 👤 Individual sinovi: o'z test o'quvchisi bilan davomat stsenariysi (xabarlar yuborilmaydi), oxirida test qatorlari o'chiriladi
+    if (b.action === 'engTest') return new Response(JSON.stringify(await engSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'indTest') return new Response(JSON.stringify(await indSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'miniMenuSync') return new Response(JSON.stringify({ ok: true, ...(await miniMenuSync()) }), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'bookDebts') return new Response(JSON.stringify({ ok: true, ...(await bookDebtRemind(!!b.force)) }), { headers: { 'Content-Type': 'application/json' } });
