@@ -262,10 +262,19 @@ const pages = {
     const scan = code => act(async () => { const r = await q(sb.rpc('gym_checkin', { p_qr: code.trim(), p_src: 'qr' })); toast(r.ok ? `✅ ${r.name} — marhamat!` : `⚠️ ${r.name ? r.name + ': ' : ''}${r.error}`); $('#qr').value = ''; if (r.ok) pages.visits() });
     $('#qb').onclick = () => scan($('#qr').value); $('#qr').onkeydown = e => e.key === 'Enter' && scan($('#qr').value);
     $('#cam').onclick = async () => {
-      if (!('BarcodeDetector' in window)) return toast('Brauzer kamera orqali QR o\'qimaydi (Chrome/Android kerak). Skaner yoki qo\'lda kiriting.');
-      const det = new BarcodeDetector({ formats: ['qr_code'] }), vid = $('#vid'); vid.style.display = 'block';
-      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); vid.srcObject = st; await vid.play();
-      const tick = async () => { if (!vid.isConnected) return st.getTracks().forEach(t => t.stop()); const c = await det.detect(vid).catch(() => []); if (c[0]) { st.getTracks().forEach(t => t.stop()); vid.style.display = 'none'; return scan(c[0].rawValue) } setTimeout(tick, 300) }; tick();
+      if (!navigator.mediaDevices?.getUserMedia) return toast('Kamera ishlamaydi (sayt https orqali ochilishi kerak). Skaner yoki qo\'lda kiriting.');
+      const vid = $('#vid'); let st;
+      try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }) } catch (e) { return toast('Kameraga ruxsat berilmadi: ' + e.message) }
+      vid.setAttribute('playsinline', ''); vid.style.display = 'block'; vid.srcObject = st; await vid.play();
+      let read;
+      if ('BarcodeDetector' in window) { const det = new BarcodeDetector({ formats: ['qr_code'] }); read = async () => (await det.detect(vid).catch(() => []))[0]?.rawValue }
+      else {
+        if (!window.jsQR) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'jsqr.js'; sc.onload = ok; sc.onerror = () => no(new Error('jsQR yuklanmadi')); document.head.appendChild(sc) });
+        const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+        read = async () => { if (!vid.videoWidth) return; cv.width = vid.videoWidth; cv.height = vid.videoHeight; cx.drawImage(vid, 0, 0); return window.jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height)?.data };
+      }
+      const stop = () => { st.getTracks().forEach(t => t.stop()); vid.style.display = 'none' };
+      const tick = async () => { if (!vid.isConnected) return stop(); const c = await read(); if (c) { stop(); return scan(c) } setTimeout(tick, 250) }; tick();
     };
   },
   async payments() {
