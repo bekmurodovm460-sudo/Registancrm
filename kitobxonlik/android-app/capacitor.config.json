@@ -1,0 +1,12 @@
+{
+  "appId": "uz.lpka.akademiya",
+  "appName": "Kitobxonlik Akademiyasi",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0f141c"
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

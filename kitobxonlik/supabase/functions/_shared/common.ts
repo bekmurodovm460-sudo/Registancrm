@@ -3,9 +3,11 @@ import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2.45.4';
 
 export const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 export const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-export const admin: SupabaseClient = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+export const admin: SupabaseClient = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+/** Sessiya o'rnatadigan auth amallari (verifyOtp) uchun alohida mijoz — umumiy `admin` mijozning service huquqi buzilmasin */
+export const authClient = () => createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 
-export const ACADEMY = 'Laylo Pardayeva Kitobxonlik Akademiyasi';
+export const ACADEMY = 'Kitobxonlik Akademiyasi';
 
 export const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -17,14 +19,33 @@ export function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 }
 
+// ⚡ Isolate ichidagi qisqa kesh: har so'rovda bazaga qayta-qayta bormaslik uchun.
+// CRM'dagi o'zgarishlar ko'pi bilan CACHE_MS ichida ko'rinadi; holat saqlaydigan kalitlar keshlanmaydi.
+const CACHE_MS = 30_000;
+const NOCACHE = new Set(['contestDocs', 'pendingAdmins', 'apkFile', 'webhookGuard']);
+const SECRETS = new Map<string, { v: string; at: number }>();
+const SETTINGS = new Map<string, { v: unknown; at: number }>();
+export function forgetSetting(key?: string) { if (key) SETTINGS.delete(key); else SETTINGS.clear(); }
+
 export async function getSecret(key: string): Promise<string> {
+  const c = SECRETS.get(key);
+  if (c && Date.now() - c.at < CACHE_MS) return c.v;
   const { data } = await admin.from('ka_secrets').select('value').eq('key', key).maybeSingle();
-  return (data?.value as string) || '';
+  const v = (data?.value as string) || '';
+  if (v) SECRETS.set(key, { v, at: Date.now() }); else SECRETS.delete(key);
+  return v;
 }
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
-  const { data } = await admin.from('ka_settings').select('value').eq('key', key).maybeSingle();
-  const v = data?.value as T | undefined;
+  let v: T | undefined;
+  const c = SETTINGS.get(key);
+  if (c && Date.now() - c.at < CACHE_MS) v = c.v as T | undefined;
+  else {
+    const { data } = await admin.from('ka_settings').select('value').eq('key', key).maybeSingle();
+    v = data?.value as T | undefined;
+    if (!NOCACHE.has(key)) SETTINGS.set(key, { v, at: Date.now() });
+  }
+  if (v && typeof v === 'object') v = structuredClone(v);
   if (v && typeof v === 'object' && fallback && typeof fallback === 'object' && !Array.isArray(fallback)) return { ...fallback, ...v };
   return v ?? fallback;
 }
@@ -125,6 +146,18 @@ export function sleep(ms: number) { return new Promise(r => setTimeout(r, ms)); 
 
 /** "Darsga kirish" tugmasi: JaaS ulangan va Mini App manzili bor bo'lsa — ilova ichida (web_app),
  *  aks holda oddiy Jitsi havolasi (zaxira). */
+/** Mehmon havolasi kodi: «<id>.<imzo>» — ro'yxatdan o'tmaganlar ham darsga kira oladi */
+export async function guestCode(id: number) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(await getSecret('meet_secret')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(`guest:${id}`)));
+  let b = ''; sig.forEach(x => { b += String.fromCharCode(x); });
+  return `${id}.${btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 16)}`;
+}
+export async function siteBase() {
+  const site = await getSetting<string>('miniAppUrl', '');
+  return (site || 'https://bekmurodovm460-sudo.github.io/Registancrm/miniapp.html').replace(/miniapp\.html.*$/, '');
+}
+
 export async function meetButton(text: string, meetingId: number, room: string, name?: string) {
   const [appId, miniApp] = await Promise.all([getSecret('jaas_app_id'), getSetting<string>('miniAppUrl', '')]);
   if (appId && miniApp) {

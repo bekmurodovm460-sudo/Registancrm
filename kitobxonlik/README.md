@@ -1,4 +1,4 @@
-# 📚 Laylo Pardayeva Kitobxonlik Akademiyasi
+# 📚 Kitobxonlik Akademiyasi
 
 **Telegram bot + Mini App + CRM**. Registan CRM bilan umumiy kodi yo‘q va alohida bot ishlatadi. Bepul Supabase loyiha chegarasi sabab jadvallar (`ka_*`), funksiyalar (`ka-*`) va storage (`ka-books`, `ka-covers`) Registan bilan **bitta Supabase loyihada** (`bbnakgvgoydahagiwltn`) joylashgan; Supabase Auth umumiy, lekin Akademiya xodimlari alohida `ka_staff` jadvalida — Registan hisobi bilan kirgan odam Akademiyada “kutilmoqda” bo‘ladi va admin rol bermaguncha hech narsa ko‘rmaydi.
 
@@ -104,3 +104,9 @@ supabase/
 - A’zolar Telegram’dagi “🎥 Darsga kirish” tugmasi bilan Mini App ichida kiradi (`meet.html?m=<id>`), 15 daqiqa oldin ochiladi.
 - PWA: `manifest.webmanifest`, `sw.js` — “⬇️ Ilovani o‘rnatish”.
 - Funksiyalar GitHub’dagi aniq commit’dan import qilinib joylangan (`import 'https://raw.githubusercontent.com/…/<sha>/…'`).
+
+### Bepul Jitsi rejimi (standart)
+8x8 kalitlari kiritilmagan bo‘lsa, “Boshlash / Darsga kirish” avval `meet.html` orqali kirishni davomatga yozadi (kim, qachon), so‘ng darsni **meet.jit.si**’da ochadi (telefonda Jitsi Meet ilovasi yoki brauzer). Darsda o‘tirilgan vaqt bu rejimda o‘lchanmaydi. meet.jit.si xonani ochishda ustozdan Google/GitHub orqali kirishni so‘rashi mumkin.
+
+### Parolsiz kirish
+Bot: `/kirish` (yoki Admin panel → 📱 Ilovaga kirish) → 8 belgili kod (5 daqiqa, bir martalik) → ilovada “📲 Telegram kodi bilan kirish”. Bot admini uchun ilova hisobi avtomatik ochiladi.

@@ -1,6 +1,7 @@
 // Bot va CRM (ka-admin) uchun umumiy mantiq: sertifikat berish, tanlov natijalari, fayl yuborish
 import { admin, esc, fmtDay, getSetting, send, sendPhotoBytes, sleep, tg, DEFAULT_RULES, Rules } from './common.ts';
 import { certPng } from './cert.ts';
+import { listParts } from './audioparts.ts';
 
 export const CONTEST_BONUS: Record<number, number> = { 1: 30, 2: 20, 3: 10 };
 
@@ -77,6 +78,8 @@ export async function gradeReview(reviewId: number, score: number, comment: stri
     }).select('id').single();
     if (ce) return { ok: false, error: ce.message };
     completionId = comp.id;
+    // 👨‍👩‍👧 «1+3»: ota-onaga tashakkurnoma (har 4 kitobda — tavsiya)
+    await import('./family.ts').then(f => f.parentsOnFinish(rv.member_id, rv.book_id)).catch(e => console.error('parents finish', e));
   }
   if (comment && chat) await send(chat, `💬 Ustoz izohi («${esc(title)}»): <i>${esc(comment)}</i>`);
   const sent = await sendCertificate(completionId!).catch(e => ({ ok: false, error: String(e) }));
@@ -123,29 +126,65 @@ export async function publishContest(testId: number) {
   return { ok: true, participants: ranked.length, sent };
 }
 
-/** Kitob faylini yuborish: avval Telegram file_id, bo'lmasa Storage'dan vaqtinchalik havola */
-export async function sendBookFile(chatId: number, book: any, kind: 'pdf' | 'audio' | 'guide') {
-  const idCol = kind === 'pdf' ? 'pdf_file_id' : kind === 'audio' ? 'audio_file_id' : 'guide_file_id';
-  const pathCol = kind === 'pdf' ? 'pdf_path' : kind === 'audio' ? 'audio_path' : 'guide_path';
-  const method = kind === 'audio' ? 'sendAudio' : 'sendDocument';
-  const field = kind === 'audio' ? 'audio' : 'document';
-  const caption = `${kind === 'audio' ? '🎧' : kind === 'guide' ? '📘' : '📄'} <b>${esc(book.title)}</b>${book.author ? ` — ${esc(book.author)}` : ''}${kind === 'guide' ? '\nQo‘llanma' : ''}`;
-  if (book[idCol]) {
-    const r = await tg(method, { chat_id: chatId, [field]: book[idCol], caption, parse_mode: 'HTML' });
-    if (r.ok) return true;
+/**
+ * Saqlangan faylni Telegram'ga yuborish: avval file_id, bo'lmasa Storage'dan vaqtinchalik havola.
+ * Telegram havola orqali faqat ~20 MB gacha yuboradi — kattaroq videoda `link` qaytadi (tugma bilan ko'rsatish uchun).
+ */
+export async function sendStored(chatId: number, o: { fileId?: string | null; path?: string | null; bucket: string; type: 'document' | 'audio' | 'video'; caption: string; extra?: Record<string, unknown> }) {
+  const method = o.type === 'audio' ? 'sendAudio' : o.type === 'video' ? 'sendVideo' : 'sendDocument';
+  const base = { chat_id: chatId, caption: o.caption, parse_mode: 'HTML', ...(o.type === 'video' ? { supports_streaming: true } : {}), ...(o.extra || {}) };
+  if (o.fileId) {
+    const r = await tg(method, { ...base, [o.type]: o.fileId });
+    if (r.ok) return { ok: true };
+    // Video hujjat sifatida yuklangan bo'lsa (mp4 fayl) — hujjat sifatida yuboramiz
+    if (o.type === 'video') { const d = await tg('sendDocument', { ...base, document: o.fileId }); if (d.ok) return { ok: true }; }
   }
-  if (book[pathCol]) {
-    const { data: signed } = await admin.storage.from('ka-books').createSignedUrl(book[pathCol], 600);
+  if (o.path) {
+    const { data: signed } = await admin.storage.from(o.bucket).createSignedUrl(o.path, o.type === 'video' ? 6 * 3600 : 600);
     if (signed?.signedUrl) {
-      const r = await tg(method, { chat_id: chatId, [field]: signed.signedUrl, caption, parse_mode: 'HTML' });
+      const r = await tg(method, { ...base, [o.type]: signed.signedUrl });
       if (r.ok) {
         const msg = r.result;
-        const fid = kind === 'audio' ? (msg.audio?.file_id || msg.document?.file_id) : msg.document?.file_id;
-        if (fid) await admin.from('ka_books').update({ [idCol]: fid }).eq('id', book.id);
-        return true;
+        const fid = msg[o.type]?.file_id || msg.document?.file_id || msg.video?.file_id || msg.audio?.file_id;
+        return { ok: true, newFileId: fid as string | undefined };
       }
       console.error('send file', r.description);
+      if (o.type === 'video') return { ok: false, link: signed.signedUrl };
     }
   }
-  return false;
+  return { ok: false };
+}
+
+export type BookFileKind = 'pdf' | 'audio' | 'guide' | 'qa' | 'testpdf' | 'trailer';
+export const BOOK_FILE_LABEL: Record<BookFileKind, string> = { pdf: '📄 PDF', audio: '🎧 Audio', guide: '📘 Qo‘llanma', qa: '❓ Savol-javob', testpdf: '📝 Test (PDF)', trailer: '🎬 Treyler' };
+/** Kitob faylini yuborish */
+export async function sendBookFile(chatId: number, book: any, kind: BookFileKind) {
+  if (kind === 'audio') {
+    // 🎧 Ko'p qismli audio kitob — har qism alohida, tartib bilan
+    const parts = await listParts(book.id);
+    if (parts.length > 1) {
+      let ok = 0;
+      for (const p of parts) {
+        const cap = `🎧 <b>${esc(book.title)}</b> — ${p.idx}/${parts.length}${p.title ? `\n${esc(p.title)}` : ''}`;
+        const r = await sendStored(chatId, { fileId: p.file_id, path: p.path, caption: cap, bucket: 'ka-books', type: 'audio' });
+        if (r.newFileId) await admin.from('ka_audio_parts').update({ file_id: r.newFileId }).eq('id', p.id);
+        if (r.ok) ok++;
+      }
+      return ok > 0;
+    }
+  }
+  const sub: Record<string, string> = { guide: 'Qo‘llanma', qa: 'Savol-javoblar', testpdf: 'Test savollari (bosma variant)', trailer: 'Kitob treyleri' };
+  const icon = kind === 'audio' ? '🎧' : kind === 'guide' ? '📘' : kind === 'qa' ? '❓' : kind === 'testpdf' ? '📝' : kind === 'trailer' ? '🎬' : '📄';
+  const caption = `${icon} <b>${esc(book.title)}</b>${book.author ? ` — ${esc(book.author)}` : ''}${sub[kind] ? `\n${sub[kind]}` : ''}`;
+  const r = await sendStored(chatId, {
+    fileId: book[`${kind}_file_id`], path: book[`${kind}_path`], caption,
+    bucket: kind === 'trailer' ? 'ka-videos' : 'ka-books',
+    type: kind === 'audio' ? 'audio' : kind === 'trailer' ? 'video' : 'document'
+  });
+  if (r.newFileId) await admin.from('ka_books').update({ [`${kind}_file_id`]: r.newFileId }).eq('id', book.id);
+  if (!r.ok && r.link) {
+    await send(chatId, caption, { reply_markup: { inline_keyboard: [[{ text: '▶️ Ko‘rish', url: r.link }]] } });
+    return true;
+  }
+  return r.ok;
 }

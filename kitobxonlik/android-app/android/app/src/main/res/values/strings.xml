@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Kitobxonlik Akademiyasi</string>
+    <string name="title_activity_main">Kitobxonlik Akademiyasi</string>
+    <string name="package_name">uz.lpka.akademiya</string>
+    <string name="custom_url_scheme">uz.lpka.akademiya</string>
+</resources>

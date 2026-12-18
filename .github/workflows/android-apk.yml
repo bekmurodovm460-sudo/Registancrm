@@ -1,23 +1,28 @@
-# Android APK: web/sport/app → Capacitor → debug APK (Actions → Artifacts dan yuklab olinadi).
-# Ishga tushirish: Actions → "Android APK" → Run workflow. Telefon: APK'ni o'rnatishda "noma'lum manbalar"ga ruxsat bering.
-name: Android APK
+# Kitobxonlik Akademiyasi — Android (Capacitor 7, API 35)
+#  • ANDROID_KEYSTORE_B64 secret bo'lsa: imzolangan release APK + AAB (Google Play uchun)
+#  • bo'lmasa: sinov (debug) APK
+# Natija: Actions artefakti va GitHub Release (yuklab olish havolasi).
+name: Android APK (Kitobxonlik Akademiyasi)
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
-    paths: ['web/sport/app/**', 'sportzal/android/**', '.github/workflows/android-apk.yml']
+    paths:
+      - 'web/kitobxonlik/**'
+      - 'kitobxonlik/android-app/**'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  apk:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  build:
+    runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: sportzal/android
+        working-directory: kitobxonlik/android-app
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,23 +31,51 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
-      - name: Bog'liqliklar
-        run: npm install --no-audit --no-fund
-      - name: Web fayllarni nusxalash
-        run: npm run sync-web
-      - name: Android loyihasini yaratish
-        run: npx cap add android
-      - name: Ikonka (ixtiyoriy)
-        continue-on-error: true
-        run: npx capacitor-assets generate --android --iconBackgroundColor '#ff6a2b' --iconBackgroundColorDark '#ff6a2b'
-      - name: Sinxronlash
-        run: npx cap sync android
-      - name: APK yig'ish
-        working-directory: sportzal/android/android
-        run: ./gradlew assembleDebug --no-daemon
+          java-version: 21
+      - name: Capacitor
+        run: |
+          npm ci --no-audit --no-fund
+          npm run sync
+      - name: Imzo kaliti (GitHub Secrets)
+        if: env.HAS_KEY == 'true'
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/akademiya.p12"
+          echo "KA_KEYSTORE_PATH=$RUNNER_TEMP/akademiya.p12" >> "$GITHUB_ENV"
+          echo "KA_KEYSTORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "KA_KEY_ALIAS=akademiya" >> "$GITHUB_ENV"
+      - name: Yig'ish (imzolangan release APK + AAB)
+        if: env.HAS_KEY == 'true'
+        working-directory: kitobxonlik/android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Kitobxonlik-Akademiyasi.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/Kitobxonlik-Akademiyasi-GooglePlay.aab"
+      - name: Yig'ish (sinov APK — kalit sozlanmagan)
+        if: env.HAS_KEY != 'true'
+        working-directory: kitobxonlik/android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Kitobxonlik-Akademiyasi.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: redbull-gym-apk
-          path: sportzal/android/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          name: Kitobxonlik-Akademiyasi-android
+          path: |
+            Kitobxonlik-Akademiyasi.apk
+            Kitobxonlik-Akademiyasi-GooglePlay.aab
+          if-no-files-found: ignore
+      - name: Release (yuklab olish havolasi)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v${{ github.run_number }}
+          name: Kitobxonlik Akademiyasi — Android ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          fail_on_unmatched_files: false
+          files: |
+            Kitobxonlik-Akademiyasi.apk
+            Kitobxonlik-Akademiyasi-GooglePlay.aab
+          body: |
+            Laylo Pardayeva Kitobxonlik Akademiyasi — Android ilova (video-darslar + CRM).
+            ${{ env.HAS_KEY == 'true' && 'Imzolangan release: APK — telefonga o‘rnatish, AAB — Google Play Console’ga yuklash.' || 'Sinov (debug) APK. Oldingi versiya o‘rnatilgan bo‘lsa, avval o‘chiring.' }}
+            O'rnatish: APK'ni yuklab oling → oching → "Noma'lum manbalardan o'rnatish"ga ruxsat bering.

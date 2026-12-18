@@ -1,0 +1,44 @@
+# Kitobxonlik Akademiyasi web-ilovasi → GitHub Pages
+# Manzil: https://bekmurodovm460-sudo.github.io/Registancrm/  (Kitobxonlik)
+#         https://bekmurodovm460-sudo.github.io/Registancrm/sport/  (Redbull Gym CRM), /sport/app/ (a'zolar ilovasi)
+# (Settings → Pages → Source: "GitHub Actions")
+name: Web sayt (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/kitobxonlik/**'
+      - 'web/sport/**'
+      - '.github/workflows/pages-akademiya.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sayt fayllari
+        run: |
+          mkdir -p _site
+          cp -r web/kitobxonlik/. _site/
+          mkdir -p _site/sport && cp -r web/sport/. _site/sport/
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

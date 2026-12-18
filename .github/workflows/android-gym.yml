@@ -1,0 +1,48 @@
+# Android APK: web/sport/app → Capacitor → debug APK (Actions → Artifacts dan yuklab olinadi).
+# Ishga tushirish: Actions → "Android APK (Redbull Gym)" → Run workflow. Telefon: APK'ni o'rnatishda "noma'lum manbalar"ga ruxsat bering.
+name: Android APK (Redbull Gym)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['web/sport/app/**', 'sportzal/android/**', '.github/workflows/android-gym.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: sportzal/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Bog'liqliklar
+        run: npm install --no-audit --no-fund
+      - name: Web fayllarni nusxalash
+        run: npm run sync-web
+      - name: Android loyihasini yaratish
+        run: npx cap add android
+      - name: Ikonka (ixtiyoriy)
+        continue-on-error: true
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#ff6a2b' --iconBackgroundColorDark '#ff6a2b'
+      - name: Sinxronlash
+        run: npx cap sync android
+      - name: APK yig'ish
+        working-directory: sportzal/android/android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: redbull-gym-apk
+          path: sportzal/android/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
