@@ -157,7 +157,7 @@ const pages = {
     const [tr, bk] = await Promise.all([q(sb.from('gym_trainers').select('*').order('name')), q(sb.from('gym_pt').select('*,member:gym_members(name),trainer:gym_trainers(name)').eq('status', 'booked').gte('starts_at', new Date(Date.now() - 36e5).toISOString()).order('starts_at'))]);
     const w = ME.role !== 'trainer';
     $('#main').innerHTML = `<h2>Murabbiylar</h2>${w ? `<div class="row"><button onclick="G.trainerForm()">+ Murabbiy</button><button class="g" onclick="G.ptForm()">+ PT yozish</button></div>` : ''}
-    ${tbl(['Ism', 'Telefon', 'PT narxi', 'Telegram', ''], tr.map(t => `<tr><td>${E(t.name)} ${t.active ? '' : '⚪'}</td><td>${E(t.phone)}</td><td>${M(t.pt_price)}</td><td>${t.tg_id ? '✈️ ' + t.tg_id : '—'}</td><td>${w ? `<button class="s g" onclick='G.trainerForm(${JSON.stringify(t).replace(/'/g, '&#39;')})'>✏️</button>` : ''}</td></tr>`))}
+    ${tbl(['Ism', 'Telefon', 'PT narxi', 'Telegram', ''], tr.map(t => `<tr><td>${t.photo_url ? `<img src="${E(t.photo_url)}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px">` : ''}${E(t.name)} ${t.active ? '' : '⚪'}</td><td>${E(t.phone)}</td><td>${M(t.pt_price)}</td><td>${t.tg_id ? '✈️ ' + t.tg_id : '—'}</td><td>${w ? `<button class="s g" onclick='G.trainerForm(${JSON.stringify(t).replace(/'/g, '&#39;')})'>✏️</button>` : ''}</td></tr>`))}
     <h3>Kutilayotgan shaxsiy treninglar</h3>${tbl(['Vaqt', "A'zo", 'Murabbiy', ''], bk.filter(b => ME.role !== 'trainer' || b.trainer_id === ME.trainer_id).map(b => `<tr><td>${L(b.starts_at)}</td><td>${E(b.member?.name)}</td><td>${E(b.trainer?.name)}</td><td><button class="s ok" onclick="G.ptSet(${b.id},'done')">✔ O'tkazildi</button> <button class="s r" onclick="G.ptSet(${b.id},'cancelled')">✖</button></td></tr>`))}`;
   },
   async plans() {
@@ -222,8 +222,20 @@ G.planForm = (p = {}) => {
   m.querySelector('#ok').onclick = () => act(async () => { const b = { name: val(m, 'name').trim(), days: num(val(m, 'days')), visits: num(val(m, 'visits')), price: num(val(m, 'price')), active: val(m, 'active') === '1' }; await q(p.id ? sb.from('gym_plans').update(b).eq('id', p.id) : sb.from('gym_plans').insert(b)); m.remove(); pages.plans() });
 };
 G.trainerForm = (t = {}) => {
-  const m = modal(`<h3>${t.id ? 'Murabbiy' : 'Yangi murabbiy'}</h3><label>Ism</label><input name="name" value="${E(t.name)}"><label>Telefon</label><input name="phone" value="${E(t.phone)}"><label>Telegram ID (botga /id yozdirib oling; bo'sh bo'lishi mumkin)</label><input name="tg" type="number" value="${t.tg_id ?? ''}"><label>PT narxi (so'm)</label><input name="price" type="number" value="${t.pt_price ?? 0}"><label>Holat</label><select name="active"><option value="1">faol</option><option value="0" ${t.id && !t.active ? 'selected' : ''}>nofaol</option></select><br><br><button id="ok">Saqlash</button>`);
-  m.querySelector('#ok').onclick = () => act(async () => { const b = { name: val(m, 'name').trim(), phone: val(m, 'phone') || null, tg_id: num(val(m, 'tg')), pt_price: num(val(m, 'price')) || 0, active: val(m, 'active') === '1' }; await q(t.id ? sb.from('gym_trainers').update(b).eq('id', t.id) : sb.from('gym_trainers').insert(b)); m.remove(); pages.pt() });
+  const m = modal(`<h3>${t.id ? 'Murabbiy' : 'Yangi murabbiy'}</h3><div class="row">${t.photo_url ? `<img src="${E(t.photo_url)}" style="width:64px;height:64px;border-radius:50%;object-fit:cover">` : ''}<div style="flex:1"><label>Rasm (JPG/PNG/WebP, 3 MB gacha)</label><input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></div></div><label>Ism</label><input name="name" value="${E(t.name)}"><label>Telefon</label><input name="phone" value="${E(t.phone)}"><label>Telegram ID (botga /id yozdirib oling; bo'sh bo'lishi mumkin)</label><input name="tg" type="number" value="${t.tg_id ?? ''}"><label>PT narxi (so'm)</label><input name="price" type="number" value="${t.pt_price ?? 0}"><label>Holat</label><select name="active"><option value="1">faol</option><option value="0" ${t.id && !t.active ? 'selected' : ''}>nofaol</option></select><br><br><button id="ok">Saqlash</button>`);
+  m.querySelector('#ok').onclick = () => act(async () => {
+    const b = { name: val(m, 'name').trim(), phone: val(m, 'phone') || null, tg_id: num(val(m, 'tg')), pt_price: num(val(m, 'price')) || 0, active: val(m, 'active') === '1' };
+    const f = m.querySelector('[name=photo]').files[0];
+    if (f) {
+      if (f.size > 3 * 1024 * 1024) throw new Error('Rasm 3 MB dan katta');
+      const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[f.type]; if (!ext) throw new Error('Faqat JPG, PNG yoki WebP');
+      const path = `trainers/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const up = await sb.storage.from('gym-photos').upload(path, f, { contentType: f.type, cacheControl: '31536000' });
+      if (up.error) throw new Error(up.error.message);
+      b.photo_url = sb.storage.from('gym-photos').getPublicUrl(path).data.publicUrl;
+    }
+    await q(t.id ? sb.from('gym_trainers').update(b).eq('id', t.id) : sb.from('gym_trainers').insert(b)); m.remove(); pages.pt();
+  });
 };
 G.ptForm = async () => {
   const tr = await q(sb.from('gym_trainers').select('id,name').eq('active', true));

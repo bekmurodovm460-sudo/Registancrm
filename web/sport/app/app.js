@@ -6,6 +6,14 @@ const M = n => String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') 
 const DAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
 const DT = t => t ? new Date(t).toLocaleString('uz', { timeZone: 'Asia/Tashkent', dateStyle: 'short', timeStyle: 'short' }) : '—';
 const addDays = (d, n) => new Date(new Date(d + 'T00:00:00Z').getTime() + n * 864e5).toISOString().slice(0, 10);
+const ini = n => (String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
+const ICON = {
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>', card: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/>',
+  dumb: '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>', qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>',
+  fire: '<path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+};
+const ic = n => `<svg viewBox="0 0 24 24">${ICON[n]}</svg>`;
 let token = localStorage.getItem('gym-token') || '', ME = null, tab = 'home';
 
 function toast(t) { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.display = 'none', 3000) }
@@ -19,15 +27,18 @@ async function api(action, body = {}) {
 }
 const act = async f => { try { await f() } catch (e) { toast('⚠️ ' + e.message) } };
 function modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = '<div>' + html + '</div>'; m.onclick = e => { if (e.target === m) m.remove() }; document.body.appendChild(m); return m }
+const av = (name, url, cls = '') => `<div class="av ${cls}">${url ? `<img src="${E(url)}" alt="" onerror="this.remove()">` : ''}${url ? '' : E(ini(name))}</div>`;
+const hideBroken = el => el.querySelectorAll('img[data-opt]').forEach(i => i.onerror = () => { const w = i.closest('[data-gal]'); i.remove(); if (w && !w.querySelector('img')) w.remove(); });
 
 // ---------- kirish ----------
 function renderLogin(step = 1, phone = '') {
-  root.innerHTML = `<div class="wrap center" style="padding-top:12vh"><div class="logo">🏋️</div><h1>${E(GYM_NAME)}</h1>
+  root.innerHTML = `<div class="login fade"><div class="mut" style="letter-spacing:3px;font-weight:700;margin-bottom:10px">${E(GYM_NAME).toUpperCase()}</div>
+  <h1>Kuchli bo'l.<br><em>Har kuni.</em></h1>
   ${step === 1 ? `<p class="mut">Telefon raqamingizni kiriting. Tasdiqlash kodi Telegram botimizga yuboriladi.</p>
     <input id="ph" type="tel" inputmode="tel" placeholder="+998 90 123 45 67" value="${E(phone)}" autocomplete="tel"><br><br><button id="go">Kod yuborish</button>
-    <p class="mut">Avval <a style="color:var(--ac)" href="https://t.me/${E(BOT)}" target="_blank" rel="noopener">@${E(BOT)}</a> botida ro'yxatdan o'ting.</p>`
+    <p class="mut center">Avval <a style="color:var(--ac)" href="https://t.me/${E(BOT)}" target="_blank" rel="noopener">@${E(BOT)}</a> botida ro'yxatdan o'ting</p>`
   : `<p class="mut">${E(phone)} raqami uchun kod Telegram botga yuborildi.</p>
-    <input id="cd" inputmode="numeric" maxlength="6" placeholder="6 xonali kod" autocomplete="one-time-code" style="text-align:center;font-size:24px;letter-spacing:6px"><br><br><button id="go">Kirish</button><br><br><button class="g" id="back">Raqamni o'zgartirish</button>`}</div>`;
+    <input id="cd" inputmode="numeric" maxlength="6" placeholder="••••••" autocomplete="one-time-code" style="text-align:center;font-size:26px;letter-spacing:8px"><br><br><button id="go">Kirish</button><br><br><button class="g" id="back">Raqamni o'zgartirish</button>`}</div>`;
   if (step === 1) $('#go').onclick = () => act(async () => { const p = $('#ph').value.trim(); if (p.replace(/\D/g, '').length < 9) throw new Error('Raqam noto\'g\'ri'); await api('code', { phone: p }); renderLogin(2, p); });
   else {
     $('#go').onclick = () => act(async () => { const r = await api('login', { phone, code: $('#cd').value.trim() }); token = r.token; localStorage.setItem('gym-token', token); start(); });
@@ -35,61 +46,63 @@ function renderLogin(step = 1, phone = '') {
   }
 }
 
-// ---------- asosiy ----------
-async function start() {
-  try { ME = await api('me'); } catch { return; }
-  render();
-}
-function shell(inner) {
-  root.innerHTML = `<div class="wrap">${inner}</div><nav>${[['home', '🏠', 'Bosh'], ['plans', '💳', 'Tariflar'], ['pt', '🏋️', 'Trening'], ['sched', '📅', 'Jadval'], ['me', '👤', 'Profil']].map(t => `<a data-t="${t[0]}" class="${tab === t[0] ? 'on' : ''}"><span>${t[1]}</span>${t[2]}</a>`).join('')}</nav>`;
-  document.querySelectorAll('nav a').forEach(a => a.onclick = () => { tab = a.dataset.t; render(); });
+async function start() { try { ME = await api('me'); } catch { return; } render(); }
+function shell(inner, hero = '') {
+  root.innerHTML = `${hero}<div class="wrap fade">${inner}</div><nav>${[['home', 'home', 'Bosh'], ['plans', 'card', 'Tariflar'], ['pt', 'dumb', 'Trening'], ['sched', 'cal', 'Jadval'], ['me', 'user', 'Profil']].map(t => `<a data-t="${t[0]}" class="${tab === t[0] ? 'on' : ''}">${ic(t[1])}${t[2]}</a>`).join('')}</nav>`;
+  document.querySelectorAll('nav a').forEach(a => a.onclick = () => { tab = a.dataset.t; scrollTo(0, 0); render(); });
+  hideBroken(root);
 }
 function render() { act(() => ({ home, plans, pt, sched, me }[tab])()); }
 const badge = s => `<span class="b ${E(s)}">${E(s)}</span>`;
+const greet = () => { const h = (new Date().getUTCHours() + 5) % 24; return h < 5 ? 'Xayrli tun' : h < 12 ? 'Xayrli tong' : h < 18 ? 'Xayrli kun' : 'Xayrli kech'; };
+
+function bigQr() { const m = modal(`<div class="center"><h3 style="margin-top:0">Kirish QR kodi</h3><div id="qr2" style="background:#fff;padding:16px;border-radius:16px;width:fit-content;margin:0 auto"></div><p class="mut">Zalga kirishda administratorga ko'rsating.<br>Kodni boshqalarga bermang.</p><button class="g" id="x">Yopish</button></div>`); drawQr(m.querySelector('#qr2'), 8); m.querySelector('#x').onclick = () => m.remove(); }
+function drawQr(el, cell = 5) { try { const q = qrcode(0, 'M'); q.addData(ME.qr_code); q.make(); el.innerHTML = q.createSvgTag({ cellSize: cell, margin: 0 }); } catch { el.textContent = ME.qr_code; } }
 
 async function home() {
-  ME = await api('me');
+  ME = await api('me'); let info = ''; try { info = (await api('info')).contact || ''; } catch {}
   const total = ME.plan_name ? Math.max(1, Math.round((new Date(ME.end_date) - new Date(ME.start_date)) / 864e5) + 1) : 1;
-  const pct = ME.status === 'faol' ? Math.min(100, Math.max(0, (ME.days_left / total) * 100)) : 0;
-  shell(`<h1>Salom, ${E((ME.name || '').split(' ')[0])}! 👋</h1>
-  <div class="card">${ME.plan_name ? `<div class="row" style="border:0;padding:0"><b>${E(ME.plan_name)}</b>${badge(ME.status)}</div>
-    <div class="big">${ME.status === 'faol' ? ME.days_left + ' kun' : 'Tugagan'}</div><div class="bar"><i style="width:${pct}%"></i></div>
-    <div class="mut">${E(ME.start_date)} → <b>${E(ME.end_date)}</b>${ME.visits_left != null ? ` · qoldi <b>${ME.visits_left}</b> mashg'ulot` : ''}</div>`
-    : `<b>Abonement yo'q</b><p class="mut">«Tariflar» bo'limidan tanlang.</p>`}
-    ${ME.debt ? `<p class="debt">⚠️ Qarz: ${M(ME.debt)}</p>` : ''}</div>
-  <button class="ok" id="ci">✅ Keldim</button>
-  <div class="card" style="margin-top:12px"><b>🎟 Kirish QR kodi</b><div id="qr"></div><div class="mut center">Zalga kirishda ko'rsating</div></div>
-  <div class="card"><div class="row" style="border:0;padding:0"><span>Bu oy tashriflar</span><b class="big">${ME.visits_month}</b></div></div>`);
-  try { const q = qrcode(0, 'M'); q.addData(ME.qr_code); q.make(); $('#qr').innerHTML = q.createSvgTag({ cellSize: 5, margin: 0 }); } catch { $('#qr').textContent = ME.qr_code; }
+  const pct = ME.status === 'faol' ? Math.min(100, Math.max(4, (ME.days_left / total) * 100)) : 0;
+  const hero = `<div class="hero"><div class="brand"><b>${E(GYM_NAME).replace(/(\S+)$/, '<em>$1</em>')}</b>${av(ME.name, null)}</div><h2><small>${greet()},</small>${E((ME.name || '').split(' ')[0])}</h2></div>`;
+  shell(`<div class="card sub">${ME.plan_name ? `<div class="row" style="border:0;padding:0"><span class="mut">Abonement</span>${badge(ME.status)}</div>
+    <div class="row" style="border:0;padding:6px 0 0"><b style="font-size:18px">${E(ME.plan_name)}</b></div>
+    <div class="big">${ME.status === 'faol' ? ME.days_left + ' <span style="font-size:16px;font-weight:600" class="mut">kun qoldi</span>' : '<span class="debt">Muddati tugagan</span>'}</div><div class="bar"><i style="width:${pct}%"></i></div>
+    <div class="mut">${E(ME.start_date)} → <b style="color:var(--tx)">${E(ME.end_date)}</b>${ME.visits_left != null ? ` · <b style="color:var(--tx)">${ME.visits_left}</b> mashg'ulot qoldi` : ''}</div>`
+    : `<b style="font-size:18px">Abonement yo'q</b><p class="mut" style="margin:6px 0 12px">Tarif tanlab, mashg'ulotni boshlang.</p><button id="gp">Tariflarni ko'rish</button>`}
+    ${ME.debt ? `<p class="debt" style="margin-bottom:0">⚠️ Qarz: ${M(ME.debt)}</p>` : ''}</div>
+  <button class="ok" id="ci">✅ Zalga keldim</button>
+  <div class="grid" style="margin-top:12px"><div class="tile" id="tq">${ic('qr')}<b>QR kod</b><span>Kirish uchun</span></div><div class="tile">${ic('fire')}<b>${ME.visits_month}</b><span>Bu oy tashrif</span></div></div>
+  <div data-gal><h3>Zalimiz</h3><div class="gal">${['g1', 'g2', 'g3', 'g4'].map(n => `<img data-opt src="img/${n}.jpg" alt="" loading="lazy">`).join('')}</div></div>
+  ${info ? `<h3>Aloqa</h3><div class="card" style="white-space:pre-line">${E(info)}</div>` : ''}`, hero);
   $('#ci').onclick = () => act(async () => { const r = await api('checkin'); toast(r.ok ? '✅ Mashg\'ulot qayd etildi. Zo\'r ish! 💪' : '⚠️ ' + r.error); if (r.ok) home(); });
+  $('#tq').onclick = bigQr; $('#gp')?.addEventListener('click', () => { tab = 'plans'; render(); });
 }
 
 async function plans() {
-  const pl = await api('plans');
-  shell(`<h1>Tariflar</h1>${pl.map(p => `<div class="card"><div class="row" style="border:0;padding:0"><b>${E(p.name)}</b><b>${M(p.price)}</b></div>
-    <div class="mut">${p.days} kun${p.visits ? `, ${p.visits} mashg'ulot` : ', cheksiz'}</div><br><button data-id="${p.id}">To'lash</button></div>`).join('') || '<p class="mut">Tariflar yo\'q</p>'}
+  const pl = await api('plans'), mid = pl.length > 2 ? pl[Math.floor(pl.length / 2) - 0] : null;
+  shell(`<h1>Tariflar</h1>${pl.map((p, i) => `<div class="card plan ${i === 1 ? 'pop' : ''}">${i === 1 ? '<div class="tag">TOP</div>' : ''}<b style="font-size:17px">${E(p.name)}</b>
+    <div class="price">${M(p.price)}</div><div class="mut" style="margin-bottom:12px">${ic('clock').replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px;stroke:currentColor"')} ${p.days} kun${p.visits ? ` · ${p.visits} mashg'ulot` : ' · cheksiz tashrif'}</div><button data-id="${p.id}">To'lash</button></div>`).join('') || '<p class="mut">Tariflar yo\'q</p>'}
     <p class="mut center">Naqd to'lash — administratorda.</p>`);
   document.querySelectorAll('button[data-id]').forEach(b => b.onclick = () => act(async () => {
     const r = await api('buy', { plan_id: +b.dataset.id });
     if (!r.payme && !r.click) return toast('Online to\'lov hozircha ulanmagan. Administratorga murojaat qiling.');
-    const m = modal(`<h3>${E(r.plan)} — ${M(r.amount)}</h3><p class="mut">To'lovdan so'ng abonement avtomatik faollashadi.</p>
-      ${r.payme ? `<a href="${E(r.payme)}" target="_blank" rel="noopener"><button>💳 Payme</button></a><br>` : ''}${r.click ? `<a href="${E(r.click)}" target="_blank" rel="noopener"><button>💳 Click</button></a>` : ''}<br><button class="g" id="x">Yopish</button>`);
+    const m = modal(`<h3 style="margin-top:0">${E(r.plan)}</h3><div class="price">${M(r.amount)}</div><p class="mut">To'lovdan so'ng abonement avtomatik faollashadi.</p>
+      ${r.payme ? `<a href="${E(r.payme)}" target="_blank" rel="noopener"><button>Payme orqali to'lash</button></a><br>` : ''}${r.click ? `<a href="${E(r.click)}" target="_blank" rel="noopener"><button>Click orqali to'lash</button></a>` : ''}<br><button class="g" id="x">Yopish</button>`);
     m.querySelector('#x').onclick = () => m.remove();
   }));
 }
 
-let ptSel = {};
 async function pt() {
   const [my, tr] = await Promise.all([api('pt_my'), api('trainers')]);
   shell(`<h1>Shaxsiy trening</h1>
   ${my.length ? `<div class="card"><b>Sizning yozilishlaringiz</b>${my.map(x => `<div class="row"><span>${DT(x.starts_at)}<br><span class="mut">${E(x.trainer?.name)}</span></span><button class="s g" data-c="${x.id}">Bekor</button></div>`).join('')}</div>` : ''}
-  <h3>Murabbiy tanlang</h3>${tr.map(t => `<div class="card"><div class="row" style="border:0;padding:0"><b>${E(t.name)}</b><span class="mut">${t.pt_price ? M(t.pt_price) : ''}</span></div><br><button data-t="${t.id}" data-n="${E(t.name)}">Vaqt tanlash</button></div>`).join('') || '<p class="mut">Murabbiylar hali kiritilmagan.</p>'}`);
+  <h3>Murabbiylar</h3>${tr.map(t => `<div class="card"><div class="tr">${av(t.name, t.photo_url, 'l')}<div style="flex:1"><b style="font-size:17px">${E(t.name)}</b><div class="mut">${t.pt_price ? M(t.pt_price) + ' / mashg\'ulot' : 'Shaxsiy trener'}</div></div></div><br><button data-t="${t.id}" data-n="${E(t.name)}">Vaqt tanlash</button></div>`).join('') || '<p class="mut">Murabbiylar hali kiritilmagan.</p>'}`);
   document.querySelectorAll('button[data-c]').forEach(b => b.onclick = () => confirm('Yozilish bekor qilinsinmi?') && act(async () => { await api('pt_cancel', { id: +b.dataset.c }); toast('Bekor qilindi'); pt(); }));
   document.querySelectorAll('button[data-t]').forEach(b => b.onclick = () => slotPicker(+b.dataset.t, b.dataset.n));
 }
 function slotPicker(tid, name) {
-  const today = ME.today, days = Array.from({ length: 7 }, (_, i) => addDays(today, i));
-  const m = modal(`<h3>${E(name)}</h3><div class="mut">Kun:</div><div class="chips" id="dd">${days.map(d => `<button data-d="${d}">${d.slice(5)} ${DAYS[new Date(d + 'T00:00:00Z').getUTCDay()].slice(0, 3)}</button>`).join('')}</div><div class="mut">Soat:</div><div class="chips" id="hh"><span class="mut">Avval kunni tanlang</span></div><br><button id="ok" disabled>Yozilish</button> <br><br><button class="g" id="x">Yopish</button>`);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(ME.today, i));
+  const m = modal(`<h3 style="margin-top:0">${E(name)}</h3><div class="mut">Kunni tanlang</div><div class="chips" id="dd">${days.map(d => `<button data-d="${d}">${DAYS[new Date(d + 'T00:00:00Z').getUTCDay()].slice(0, 3)} ${d.slice(8)}</button>`).join('')}</div><div class="mut">Soatni tanlang</div><div class="chips" id="hh"><span class="mut">Avval kunni tanlang</span></div><br><button id="ok" disabled>Yozilish</button><br><br><button class="g" id="x">Yopish</button>`);
   let day = '', hour = '';
   m.querySelectorAll('#dd button').forEach(b => b.onclick = () => act(async () => {
     day = b.dataset.d; hour = ''; m.querySelector('#ok').disabled = true;
@@ -104,12 +117,13 @@ function slotPicker(tid, name) {
 
 async function sched() {
   const cl = await api('classes'), by = {}; cl.forEach(c => (by[c.weekday] ||= []).push(c));
-  shell(`<h1>Dars jadvali</h1>${[1, 2, 3, 4, 5, 6, 0].filter(d => by[d]).map(d => `<div class="card"><b>${DAYS[d]}</b>${by[d].map(c => `<div class="row"><span><b>${E(c.time)}</b> ${E(c.title)}</span><span class="mut">${E(c.trainer?.name)}</span></div>`).join('')}</div>`).join('') || '<p class="mut">Jadval hali kiritilmagan.</p>'}`);
+  const todayWd = new Date(ME.today + 'T00:00:00Z').getUTCDay();
+  shell(`<h1>Dars jadvali</h1>${[1, 2, 3, 4, 5, 6, 0].filter(d => by[d]).map(d => `<div class="card" ${d === todayWd ? 'style="border-color:var(--ac)"' : ''}><div class="row" style="border:0;padding:0 0 4px"><b>${DAYS[d]}</b>${d === todayWd ? '<span class="b faol">bugun</span>' : ''}</div>${by[d].map(c => `<div class="row"><span><b style="color:var(--ac)">${E(c.time)}</b> &nbsp;${E(c.title)}</span><span class="mut">${E(c.trainer?.name)}</span></div>`).join('')}</div>`).join('') || '<p class="mut">Jadval hali kiritilmagan.</p>'}`);
 }
 
 async function me() {
   const [pays, vis] = await Promise.all([api('payments'), api('visits')]);
-  shell(`<h1>Profil</h1><div class="card"><b>${E(ME.name)}</b><br><span class="mut">${E(ME.phone)}${ME.trainer ? ' · murabbiy: ' + E(ME.trainer) : ''}</span>${ME.debt ? `<p class="debt">Qarz: ${M(ME.debt)}</p>` : ''}</div>
+  shell(`<h1>Profil</h1><div class="card"><div class="tr">${av(ME.name, null, 'l')}<div><b style="font-size:18px">${E(ME.name)}</b><div class="mut">${E(ME.phone)}${ME.trainer ? '<br>Murabbiy: ' + E(ME.trainer) : ''}</div></div></div>${ME.debt ? `<p class="debt" style="margin-bottom:0">Qarz: ${M(ME.debt)}</p>` : ''}</div>
   <h3>To'lovlar</h3><div class="card">${pays.map(p => `<div class="row"><span>${DT(p.paid_at)}<br><span class="mut">${E(p.note)} · ${E(p.method)}</span></span><b>${M(p.amount)}</b></div>`).join('') || '<span class="mut">To\'lovlar yo\'q</span>'}</div>
   <h3>Tashriflar</h3><div class="card">${vis.slice(0, 12).map(v => `<div class="row"><span>${E(v.day)}</span><span class="mut">${v.src === 'bot' ? 'bot' : v.src === 'app' ? 'ilova' : 'zal'}</span></div>`).join('') || '<span class="mut">Tashriflar yo\'q</span>'}</div>
   <h3>Fikr bildirish</h3><textarea id="fb" rows="3" placeholder="Taklif yoki shikoyatingiz"></textarea><br><br><button id="sf" class="g">Yuborish</button><br><br><button id="lo" class="g">Chiqish</button>`);

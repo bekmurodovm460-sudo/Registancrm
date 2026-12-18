@@ -88,11 +88,12 @@ Deno.serve(async req => {
         const payme = await payLink('payme', p!.id, pl.price), click = await payLink('click', p!.id, pl.price);
         return json({ plan: pl.name, amount: pl.price, payme, click });
       }
+      case 'info': return json({ contact: (await admin.from('gym_settings').select('value').eq('key', 'contact').maybeSingle()).data?.value || '' });
       case 'classes': {
         const { data } = await admin.from('gym_classes').select('id,title,weekday,time,capacity,trainer:gym_trainers(name)').order('weekday').order('time');
         return json(data || []);
       }
-      case 'trainers': return json((await admin.from('gym_trainers').select('id,name,pt_price').eq('active', true).order('name')).data || []);
+      case 'trainers': return json((await admin.from('gym_trainers').select('id,name,pt_price,photo_url').eq('active', true).order('name')).data || []);
       case 'pt_my': {
         const { data } = await admin.from('gym_pt').select('id,starts_at,trainer:gym_trainers(name)').eq('member_id', m.id).eq('status', 'booked').gt('starts_at', new Date().toISOString()).order('starts_at');
         return json(data || []);
