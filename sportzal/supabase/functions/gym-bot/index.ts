@@ -13,7 +13,7 @@ const MEMBER_ROWS = [['✅ Keldim', '📋 Abonementim'], ['🎟 QR kodim', '💳
 const STAFF_ROWS = [['📊 Statistika', '💵 Kassa'], ['⚠️ Qarzdorlar', '🔎 A\'zo qidirish'], ['➕ Yangi a\'zo', '🏋️ Bugungi PT']];
 const KASSA_ROWS = [['💰 Kirim', '💸 Chiqim'], ['📒 Kassa tarixi', '📈 Kassa hisoboti'], ['💵 Naqd inkassa', '🧾 Xarajatlar'], ['🤝 To\'lov va\'dalari']];
 const EXP_CATS = ['ijara', 'maosh', 'kommunal', 'reklama', 'jihoz', 'boshqa'];
-const ADMIN_ROWS = [['📣 Xabar yuborish', '⏰ Tugayotganlar'], ['🧾 Bugungi tashriflar', '🛠 Tariflarni boshqarish'], ['🏋️ Murabbiylarni boshqarish', '🏦 Kassalar'], ['🔁 Ko\'chirish', '🏷 Chiqim turlari']];
+const ADMIN_ROWS = [['📣 Xabar yuborish', '⏰ Tugayotganlar'], ['🧾 Bugungi tashriflar', '🛠 Tariflarni boshqarish'], ['🏋️ Murabbiylarni boshqarish', '🏦 Kassalar'], ['🔁 Ko\'chirish', '🏷 Chiqim turlari'], ['👑 Adminlar']];
 const TRAINER_ROWS = [['🏋️ Bugungi PT']];
 const menuFor = (staff: any, m: any) => ({ reply_markup: { keyboard: [...(staff ? (MONEY_ROLES.includes(staff.role) ? [...STAFF_ROWS, ...KASSA_ROWS, ...(staff.role === 'admin' ? ADMIN_ROWS : [])] : staff.role === 'trainer' ? TRAINER_ROWS : []) : []), ...(m ? MEMBER_ROWS : [])], resize_keyboard: true } });
 const APK_URL = 'https://github.com/bekmurodovm460-sudo/Registancrm/releases/download/gym-app/redbull-gym.apk';
@@ -31,6 +31,18 @@ const staffByChat = async (chat: number) => (await staffRow(chat)) || (await isB
 // CRM hisobi bo'lmagan adminlar: gym_secrets.bot_admins = "id1,id2"
 const isBotAdmin = async (chat: number) => (await getSecret('bot_admins')).split(',').map(x => x.trim()).includes(String(chat));
 const staffRow = async (chat: number) => (await admin.from('gym_staff').select('id,role,trainer_id').eq('tg_user_id', chat).in('role', ['admin', 'operator', 'kassir', 'trainer']).maybeSingle()).data;
+
+// ---------- Adminlarni boshqarish (faqat asoschi/egalar) ----------
+const idList = async (key: string) => (await getSecret(key)).split(',').map(x => x.trim()).filter(Boolean);
+const ownerIds = async () => { const o = await idList('bot_owner'); return o.length ? o : (await idList('bot_admins')).slice(0, 1); };
+const isOwner = async (chat: number) => (await ownerIds()).includes(String(chat));
+const saveAdmins = (ids: string[]) => admin.from('gym_secrets').upsert({ key: 'bot_admins', value: [...new Set(ids)].join(',') });
+async function adminsView(chat: number) {
+  const ids = await idList('bot_admins'), owners = await ownerIds();
+  const info = await Promise.all(ids.map(async (id) => { const mm = (await admin.from('gym_members').select('name,phone').eq('tg_id', +id).maybeSingle()).data; const st = (await admin.from('gym_staff').select('role').eq('tg_user_id', +id).maybeSingle()).data; return { id, name: mm?.name || (st ? 'Xodim' : 'Noma\'lum'), phone: mm?.phone || '' }; }));
+  return send(chat, '👑 <b>Adminlar</b>\n\n' + (info.map(x => `${owners.includes(x.id) ? '👑' : '🛡'} <b>${esc(x.name)}</b> ${esc(x.phone)} · <code>${x.id}</code>${owners.includes(x.id) ? ' (asoschi)' : ''}`).join('\n') || '—') + '\n\nYangi admin: ro\'yxatdan o\'tgan a\'zoning telefon raqami yoki Telegram ID\'sini yozasiz.',
+    ik([...info.filter(x => !owners.includes(x.id)).map(x => [{ text: `🗑 ${x.name}`, callback_data: `adx:${x.id}` }]), [{ text: '➕ Admin qo\'shish', callback_data: 'adn' }]]));
+}
 
 // ---------- Admin: kassalar, ko'chirish, chiqim turlari ----------
 async function boxesView(chat: number) {
@@ -228,6 +240,19 @@ async function onMessage(msg: any) {
       if (error) return send(chat, /duplicate|unique/i.test(error.message) ? 'Bu raqam allaqachon mavjud.' : 'Xatolik yuz berdi.', menu);
       await send(chat, '✅ A\'zo qo\'shildi.', menu); return memberCard(chat, data.id, staff);
     }
+    if (st?.mode === 'adadd' && staff?.role === 'admin' && await isOwner(chat)) {
+      const raw = text.replace(/[\s()+-]/g, ''); if (!/^\d{5,15}$/.test(raw)) return send(chat, 'Telefon raqami (masalan <code>+998901234567</code>) yoki Telegram ID yozing:');
+      const isPhone = raw.startsWith('998') || raw.length === 9;
+      const mm = isPhone ? (await admin.from('gym_members').select('name,tg_id').eq('phone', normPhone(raw)).maybeSingle()).data : (await admin.from('gym_members').select('name,tg_id').eq('tg_id', +raw).maybeSingle()).data;
+      const tid = isPhone ? mm?.tg_id : +raw;
+      if (isPhone && !mm) return send(chat, '⚠️ Bu raqam a\'zolar orasida topilmadi. Avval u botga kirib, raqamini yuborsin (ro\'yxatdan o\'tsin), so\'ng qayta urining. Yoki uning Telegram ID\'sini yozing.');
+      if (isPhone && !mm?.tg_id) return send(chat, '⚠️ Bu a\'zo hali botga ulanmagan. U botga kirib «Raqamni yuborish» tugmasini bosishi kerak.');
+      await setState(chat, null);
+      const cur = await idList('bot_admins'); if (cur.includes(String(tid))) return send(chat, 'Bu odam allaqachon admin.', menu);
+      await saveAdmins([...cur, String(tid)]);
+      await send(tid as number, '👑 Siz Redbull Gym botida <b>admin</b> qilindingiz. /start bosing — admin menyusi paydo bo\'ladi.');
+      return send(chat, `✅ Admin qo'shildi: ${esc(mm?.name || String(tid))} (<code>${tid}</code>)`, menu);
+    }
     if (st?.mode === 'cbnew' && staff?.role === 'admin') {
       const nm = text.trim().slice(0, 60); if (!nm) return send(chat, 'Kassa nomini yozing:');
       await setState(chat, null); const { error } = await admin.from('gym_cashboxes').insert({ name: nm });
@@ -346,6 +371,7 @@ async function onMessage(msg: any) {
       }
     }
     if (staff.role === 'admin') {
+      if (text === '👑 Adminlar') return (await isOwner(chat)) ? adminsView(chat) : send(chat, '⚠️ Adminlarni faqat asoschi boshqara oladi.', menu);
       if (text === '🏦 Kassalar') return boxesView(chat);
       if (text === '🔁 Ko\'chirish') return transferStart(chat);
       if (text === '🏷 Chiqim turlari') return typesView(chat);
@@ -527,8 +553,16 @@ async function onCallback(cb: any) {
   }
 
   // ----- admin amallari -----
-  if (['bcs', 'pl', 'plt', 'plp', 'pln', 'tr', 'trn', 'trp', 'trt', 'cbx', 'cbn', 'cbr', 'cbf', 'xs', 'xf', 'xt', 'xm', 'xok', 'xno', 'tty', 'ttd', 'ttn'].includes(k)) {
+  if (['bcs', 'pl', 'plt', 'plp', 'pln', 'tr', 'trn', 'trp', 'trt', 'cbx', 'cbn', 'cbr', 'cbf', 'xs', 'xf', 'xt', 'xm', 'xok', 'xno', 'tty', 'ttd', 'ttn', 'adn', 'adx', 'ady'].includes(k)) {
     if (staff?.role !== 'admin') return send(chat, 'Ruxsat yo\'q.');
+    if (k === 'adn' || k === 'adx' || k === 'ady') {
+      if (!(await isOwner(chat))) return send(chat, '⚠️ Adminlarni faqat asoschi boshqara oladi.');
+      if (k === 'adn') { await setState(chat, { mode: 'adadd' }); return send(chat, '➕ Yangi adminning <b>telefon raqami</b> (u botda ro\'yxatdan o\'tgan bo\'lishi kerak) yoki <b>Telegram ID</b>\'sini yozing:'); }
+      if (k === 'adx') return send(chat, `🗑 <code>${esc(a)}</code> adminlikdan olinsinmi?`, ik([[{ text: '🗑 Ha, olish', callback_data: `ady:${a}` }, { text: '↩️ Yo\'q', callback_data: 'xno' }]]));
+      const owners = await ownerIds(); if (owners.includes(a)) return send(chat, '⚠️ Asoschini olib bo\'lmaydi.');
+      await saveAdmins((await idList('bot_admins')).filter(x => x !== a));
+      await send(+a, 'Sizning adminlik huquqingiz olib tashlandi.'); return send(chat, '🗑 Admin olib tashlandi.');
+    }
     if (k === 'xs') return transferStart(chat);
     if (k === 'cbn') { await setState(chat, { mode: 'cbnew' }); return send(chat, 'Yangi kassa nomini yozing (masalan: <code>Zahira kassa</code>):'); }
     if (k === 'cbx') { const b = (await admin.from('gym_cashboxes').select('*').eq('id', +a).maybeSingle()).data; if (!b) return;
