@@ -135,7 +135,11 @@ window.G = { ...G_EXTRA, kirim: () => cashModal('in'), cashModal, cashCancel: id
 
 const ci = id => act(async () => { const r = await q(sb.rpc('gym_checkin', { p_member: id })); toast(r.ok ? `✅ ${r.name} — qayd etildi` : `⚠️ ${r.name ? r.name + ': ' : ''}${r.error}`); refresh() });
 var G_EXTRA;
-const tbl = (head, rows, empty = "Ma'lumot yo'q") => `<table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.join('') || `<tr><td colspan="${head.length}" class="mut">${empty}</td></tr>`}</table>`;
+const tbl = (head, rows, empty = "Ma'lumot yo'q") => { const num = head[0] !== '№'; if (num) head = ['№', ...head]; return `<table class="et"><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map((r, i) => num ? r.replace(/^(\s*<tr[^>]*>)/, `$1<td class="n">${i + 1}</td>`) : r).join('') || `<tr><td colspan="${head.length}" class="mut">${empty}</td></tr>`}</table>` };
+const who = (name, phone, tg) => `<b>${E(name)}</b>${tg ? ' ✈️' : ''}${phone ? `<div class="sub">${E(phone)}</div>` : ''}`;
+const dmy = d => d ? String(d).slice(0, 10).split('-').reverse().join('.') : '—';
+const dts = t => { if (!t) return '—'; const d = new Date(t), tz = { timeZone: 'Asia/Tashkent' }; return `${d.toLocaleDateString('en-GB', { ...tz, day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '.')}<div class="sub">${d.toLocaleTimeString('en-GB', { ...tz, hour: '2-digit', minute: '2-digit' })}</div>` };
+const cap = x => x ? x.charAt(0).toUpperCase() + x.slice(1) : '';
 const badge = s => `<span class="b ${s}">${s}</span>`;
 
 // ---------- Kassalar sahifasi (Edutizim uslubi) ----------
@@ -244,21 +248,21 @@ const pages = {
   async debts() {
     const d = await q(sb.from('gym_debts_v').select('*').order('debt', { ascending: false })); const tot = d.reduce((a, x) => a + x.debt, 0);
     $('#main').innerHTML = `<h2>Qarzdorlar</h2><div class="row"><b>Jami: <span class="debt">${M(tot)}</span> (${d.length} kishi)</b><button class="g" onclick="G.remind()">📢 Botdagilarga eslatish</button></div>
-    ${tbl(["A'zo", 'Telefon', 'Qarz', 'Qarz sanasi', ''], d.map(x => `<tr><td class="c" onclick="G.member(${x.member_id})" style="cursor:pointer">${E(x.name)} ${x.tg_id ? '✈️' : ''}</td><td>${E(x.phone)}</td><td class="debt">${M(x.debt)}</td><td>${L(x.since)}</td><td><button class="s ok" onclick="G.debtModal(${x.member_id})">To'lov</button></td></tr>`), "Qarzdor yo'q 🎉")}`;
+    ${tbl(["A'zo", 'Qarz', 'Qarz sanasi', 'Necha kun', ''], d.map(x => `<tr><td class="c" onclick="G.member(${x.member_id})" style="cursor:pointer">${who(x.name, x.phone, x.tg_id)}</td><td class="debt">${M(x.debt)}</td><td>${dts(x.since)}</td><td>${Math.max(0, Math.floor((Date.now() - new Date(x.since)) / 864e5))} kun</td><td><button class="s ok" onclick="G.debtModal(${x.member_id})">To'lov</button></td></tr>`), "Qarzdor yo'q 🎉")}`;
   },
   async members() {
     const st = sessionStorage.mst || '', qq = sessionStorage.mq || '';
     let r = sb.from('gym_members_v').select('*').order('id', { ascending: false }).limit(300); if (st) r = r.eq('status', st);
     const s = qq.replace(/[%,()]/g, ''); if (s) r = r.or(`name.ilike.%${s}%,phone.ilike.%${s}%`);
-    const list = await q(r);
-    $('#main').innerHTML = `<h2>A'zolar</h2><div class="row"><input id="sq" placeholder="Ism yoki telefon" value="${E(qq)}" style="max-width:260px"><select id="ss" style="max-width:150px"><option value="">Hammasi</option>${['faol', 'tugagan', 'yangi'].map(x => `<option ${x === st ? 'selected' : ''}>${x}</option>`).join('')}</select>${ME.role !== 'trainer' ? `<button onclick="G.addMember()">+ Yangi a'zo</button>` : ''}</div>
-    ${tbl(['Ism', 'Telefon', 'Tarif', 'Tugash', 'Holat', 'Oxirgi tashrif', ''], list.map(m => `<tr class="c" onclick="G.member(${m.id})"><td>${E(m.name)} ${m.tg_id ? '✈️' : ''}</td><td>${E(m.phone)}</td><td>${E(m.plan_name) || '—'}</td><td>${m.end_date || '—'}</td><td>${badge(m.status)}</td><td>${L(m.last_visit)}</td><td>${ME.role !== 'trainer' ? `<button class="s" onclick="event.stopPropagation();G.ci(${m.id})">✅</button>` : ''}</td></tr>`))}`;
+    const list = await q(r); const dm = {}; (await q(sb.from('gym_debts_v').select('member_id,debt'))).forEach(x => dm[x.member_id] = x.debt);
+    $('#main').innerHTML = `<h2>A'zolar <span class="cnt">${list.length}</span></h2><div class="row"><input id="sq" placeholder="Ism yoki telefon" value="${E(qq)}" style="max-width:260px"><select id="ss" style="max-width:150px"><option value="">Hammasi</option>${['faol', 'tugagan', 'yangi'].map(x => `<option ${x === st ? 'selected' : ''}>${x}</option>`).join('')}</select>${ME.role !== 'trainer' ? `<button onclick="G.addMember()">+ Yangi a'zo</button>` : ''}</div>
+    ${tbl(["A'zo", 'Tarif', 'Boshlanish', 'Tugash', 'Qarz', 'Holat', 'Oxirgi tashrif', ''], list.map(m => `<tr class="c" onclick="G.member(${m.id})"><td>${who(m.name, m.phone, m.tg_id)}</td><td>${E(m.plan_name) || '—'}</td><td>${dmy(m.start_date)}</td><td>${dmy(m.end_date)}</td><td class="${dm[m.id] ? 'debt' : 'mut'}">${dm[m.id] ? M(dm[m.id]) : '—'}</td><td>${badge(m.status)}</td><td>${dts(m.last_visit)}</td><td>${ME.role !== 'trainer' ? `<button class="s" onclick="event.stopPropagation();G.ci(${m.id})">✅</button>` : ''}</td></tr>`))}`;
     let t; $('#sq').oninput = e => { clearTimeout(t); t = setTimeout(() => { sessionStorage.mq = e.target.value; pages.members().then(() => { const i = $('#sq'); i.focus(); i.setSelectionRange(99, 99) }) }, 300) }; $('#ss').onchange = e => { sessionStorage.mst = e.target.value; pages.members() };
   },
   async visits() {
-    const v = await q(sb.from('gym_visits').select('*,member:gym_members(name)').order('id', { ascending: false }).limit(200));
+    const v = await q(sb.from('gym_visits').select('*,member:gym_members(name,phone)').order('id', { ascending: false }).limit(200));
     $('#main').innerHTML = `<h2>Davomat</h2><div class="card" style="max-width:520px;margin-bottom:16px"><b style="font-size:16px">🎟 QR kod bilan kirish</b><div class="row" style="margin-top:10px"><input id="qr" placeholder="QR kod (skaner kiritadi)" style="flex:1" autofocus><button id="qb">Tekshirish</button><button class="g" id="cam">📷 Kamera</button></div><video id="vid" style="display:none;width:100%;border-radius:10px"></video></div>
-    ${tbl(["A'zo", 'Vaqt', 'Manba'], v.map(x => `<tr><td>${E(x.member?.name)}</td><td>${L(x.at)}</td><td>${x.src === 'bot' ? '✈️ bot' : 'CRM'}</td></tr>`))}`;
+    ${tbl(["A'zo", 'Sana', 'Vaqt', 'Manba'], v.map(x => { const dt = new Date(x.at), tz = { timeZone: 'Asia/Tashkent' }; return `<tr><td>${who(x.member?.name, x.member?.phone)}</td><td>${dt.toLocaleDateString('en-GB', { ...tz, day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '.')}</td><td>${dt.toLocaleTimeString('en-GB', { ...tz, hour: '2-digit', minute: '2-digit' })}</td><td>${x.src === 'bot' ? '✈️ Bot' : x.src === 'qr' ? '🎟 QR' : 'CRM'}</td></tr>` }))}`;
     const scan = code => act(async () => { const r = await q(sb.rpc('gym_checkin', { p_qr: code.trim(), p_src: 'qr' })); toast(r.ok ? `✅ ${r.name} — marhamat!` : `⚠️ ${r.name ? r.name + ': ' : ''}${r.error}`); $('#qr').value = ''; if (r.ok) pages.visits() });
     $('#qb').onclick = () => scan($('#qr').value); $('#qr').onkeydown = e => e.key === 'Enter' && scan($('#qr').value);
     $('#cam').onclick = async () => {
@@ -278,8 +282,8 @@ const pages = {
     };
   },
   async payments() {
-    const p = await q(sb.from('gym_payments').select('*,member:gym_members(name)').neq('status', 'cancelled').order('id', { ascending: false }).limit(300));
-    $('#main').innerHTML = `<h2>To'lovlar</h2>${tbl(['Sana', "A'zo", 'Summa', 'Usul', 'Holat', 'Izoh'], p.map(x => `<tr><td>${L(x.paid_at || x.created_at)}</td><td>${E(x.member?.name)}</td><td>${M(x.amount)}</td><td>${E(x.method)}</td><td>${x.status === 'paid' ? '🟢' : '⏳ kutilmoqda'}</td><td>${E(x.note)}</td></tr>`))}`;
+    const p = await q(sb.from('gym_payments').select('*,member:gym_members(name,phone)').neq('status', 'cancelled').order('id', { ascending: false }).limit(300));
+    $('#main').innerHTML = `<h2>To'lovlar <span class="cnt">${p.length}</span></h2>${tbl(['Sana', "A'zo", 'Izoh', "To'lov usuli", 'Summa', 'Holat'], p.map(x => `<tr><td>${dts(x.paid_at || x.created_at)}</td><td>${who(x.member?.name, x.member?.phone)}</td><td>${E(x.note) || '—'}</td><td>${E(cap(x.method))}</td><td><b>${M(x.amount)}</b></td><td>${x.status === 'paid' ? '<span class="b faol">to\'langan</span>' : '<span class="b yangi">kutilmoqda</span>'}</td></tr>`))}`;
   },
   async pt() {
     const [tr, bk] = await Promise.all([q(sb.from('gym_trainers').select('*').order('name')), q(sb.from('gym_pt').select('*,member:gym_members(name),trainer:gym_trainers(name)').eq('status', 'booked').gte('starts_at', new Date(Date.now() - 36e5).toISOString()).order('starts_at'))]);
