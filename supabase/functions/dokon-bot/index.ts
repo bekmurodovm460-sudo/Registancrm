@@ -19,11 +19,14 @@ type A = any;
 const esc = (s: unknown) => String(s ?? '').replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]!));
 const B = {
   today: '📊 Bugun', week: '📅 7 kun', sell: '🛒 Sotish', find: '📦 Qidirish', kirim: '➕ Kirim', exp: '💸 Xarajat',
-  debt: '📒 Qarzdorlar', low: '⚠️ Tugayotgan', off: '🔌 Uzish', cancel: '❌ Bekor qilish'
+  debt: '📒 Qarzdorlar', low: '⚠️ Tugayotgan', app: '📲 Ilova va sayt', off: '🔌 Uzish', cancel: '❌ Bekor qilish'
 };
-const MENU = { keyboard: [[B.today, B.week], [B.sell, B.find], [B.kirim, B.exp], [B.debt, B.low], [B.off]], resize_keyboard: true };
+const MENU = { keyboard: [[B.today, B.week], [B.sell, B.find], [B.kirim, B.exp], [B.debt, B.low], [B.app, B.off]], resize_keyboard: true };
 const CANCEL = { keyboard: [[B.cancel]], resize_keyboard: true };
 
+const SITE = 'https://bekmurodovm460-sudo.github.io/Registancrm/dokon/';
+const APK = 'https://github.com/bekmurodovm460-sudo/Registancrm/releases/latest';
+const APP_TEXT = `📲 <b>Do‘kon.uz ilovasi va sayti</b>\n\n🌐 Sayt (brauzerda): ${SITE}\n📱 Android ilova (APK): ${APK}\n\n<b>Botni do‘konga ulash:</b>\n1. Ilova yoki saytni oching\n2. <b>Hisobot → 🤖 Telegram bot</b> bo‘limiga kiring\n3. «Ulash» ni bosing — 6 belgili kod chiqadi\n4. Shu botga yozing: <code>/start KOD</code>\n\nTayyor! Endi savdo, ombor va qarzlar shu yerda ham ko‘rinadi.`;
 const send = (chat: number, text: string, markup?: A) =>
   tg(TOKEN, 'sendMessage', { chat_id: chat, text, parse_mode: 'HTML', disable_web_page_preview: true, ...(markup ? { reply_markup: markup } : {}) });
 const inline = (rows: [string, string][][]) => ({ inline_keyboard: rows.map(r => r.map(([text, cb]) => ({ text, callback_data: cb }))) });
@@ -82,7 +85,7 @@ async function onText(chat: number, text: string, from: A, row: A) {
   if (text === B.cancel) { await setStep(chat, ''); return send(chat, 'Bekor qilindi.', MENU); }
   const { shop, S } = await shopState(row.shop_id);
   const step = row.step as string, data = row.data || {};
-  const menuMap: Record<string, string> = { [B.today]: 'today', [B.week]: 'week', [B.sell]: 'sell', [B.find]: 'find', [B.kirim]: 'kirim', [B.exp]: 'exp', [B.debt]: 'debt', [B.low]: 'low', [B.off]: 'off' };
+  const menuMap: Record<string, string> = { [B.today]: 'today', [B.week]: 'week', [B.sell]: 'sell', [B.find]: 'find', [B.kirim]: 'kirim', [B.exp]: 'exp', [B.debt]: 'debt', [B.low]: 'low', [B.app]: 'ilova', [B.off]: 'off' };
   const cmd = menuMap[text] || (text.startsWith('/') ? text.slice(1).split(/[@\s]/)[0] : '');
 
   switch (cmd) {
@@ -105,6 +108,7 @@ async function onText(chat: number, text: string, from: A, row: A) {
       const l = K.lowStock(S, 5);
       return send(chat, l.length ? '⚠️ <b>Tugayotgan tovarlar</b>\n\n' + l.map((p: A) => `• ${esc(p.n)} — <b>${K.qn(p.q)}${unit(p)}</b>`).join('\n') : '✅ Hammasi yetarli.', MENU);
     }
+    case 'ilova': case 'app': case 'yordam': await setStep(chat, ''); return send(chat, APP_TEXT, MENU);
     case 'off': await admin.from('dokon_chats').delete().eq('chat_id', chat); return send(chat, '🔌 Uzildi. Qayta ulash: /start KOD', { remove_keyboard: true });
     case 'start': case 'menu': case 'help': await setStep(chat, ''); return send(chat, `🏪 <b>${esc(shop.name || 'Do‘kon.uz')}</b>\nQuyidagi tugmalardan foydalaning.`, MENU);
   }
@@ -194,7 +198,7 @@ async function onStart(chat: number, text: string, from: A) {
   const row = await chatRow(chat);
   if (!code) {
     if (row) return onText(chat, '/menu', from, row);
-    return send(chat, '👋 <b>Do‘kon.uz boti</b>\n\nUlanish uchun ilovada <b>Hisobot → 🤖 Telegram bot</b> bo‘limidan 6 belgili kodni oling va yozing:\n<code>/start KOD</code>');
+    return send(chat, '👋 <b>Do‘kon.uz boti</b>\n\nUlanish uchun ilovada <b>Hisobot → 🤖 Telegram bot</b> bo‘limidan 6 belgili kodni oling va yozing:\n<code>/start KOD</code>\n\nIlova va saytni olish: /ilova');
   }
   const { data: shop } = await admin.from('dokon_shops').select('id,name,chats').eq('code', code).maybeSingle();
   if (!shop) return send(chat, '❌ Kod topilmadi. Ilovadagi kodni tekshiring.');
@@ -245,10 +249,11 @@ Deno.serve(async req => {
     else if (upd.message?.text) {
       const m = upd.message, chat = m.chat.id as number, text = String(m.text).trim();
       if (m.chat.type !== 'private') return new Response('ok');
-      if (text.startsWith('/start')) await onStart(chat, text, m.from || {});
+      if (/^\/(ilova|app|yordam)(@\w+)?$/i.test(text)) await send(chat, APP_TEXT);
+      else if (text.startsWith('/start')) await onStart(chat, text, m.from || {});
       else {
         const row = await chatRow(chat);
-        if (!row) await send(chat, 'Avval do‘konni ulang: <code>/start KOD</code>');
+        if (!row) await send(chat, 'Avval do‘konni ulang: <code>/start KOD</code>\nIlova va sayt: /ilova');
         else await onText(chat, text, m.from || {}, row);
       }
     }
