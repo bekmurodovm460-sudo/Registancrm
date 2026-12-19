@@ -822,6 +822,63 @@ async function debtByTeacher(base: string, headers: Record<string, string>) {
 }
 
 // 💲 Narx nazorati: guruhdoshlari to'laydigan narxdan (guruh me'yori) farq qiladigan aktiv o'quvchilar
+// 🤖 Agent: yozuvchi amallar (Edutizim veb-ilovasi so'rovlari bilan bir xil)
+const AGENT_WRITE = ['groupStudentAdd', 'groupStudentRemove', 'groupStudentFreeze', 'groupStudentUnfreeze', 'attendanceCancel'];
+function agentWritePayload(b: any): { path: string; payload: Record<string, unknown> } | { error: string } {
+  const sid = String(b.studentId || ''), gid = String(b.groupId || '');
+  const ymd = (v: any) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').slice(0, 10)) ? String(v).slice(0, 10) : '';
+  if (b.action === 'attendanceCancel') {
+    const ids = (Array.isArray(b.attendanceIds) ? b.attendanceIds : []).map(String).filter(Boolean);
+    if (!b.lessonId || !ids.length) return { error: 'lessonId va attendanceIds kerak' };
+    return { path: '/attendance-cancel', payload: { lessonId: String(b.lessonId), attendanceIds: ids } };
+  }
+  if (!sid || !gid) return { error: 'studentId va groupId kerak' };
+  if (b.action === 'groupStudentAdd') {
+    const d = ymd(b.activatesAt) || new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+    return { path: '/group-student-add', payload: { studentId: sid, groupId: gid, activatesAt: new Date(`${d}T00:00:00+05:00`).toISOString(), ...(b.abonimentId ? { abonimentId: String(b.abonimentId) } : {}) } };
+  }
+  if (b.action === 'groupStudentRemove') {
+    if (!b.reasonId && !String(b.reason || '').trim()) return { error: 'Chiqish sababi kerak' };
+    return { path: '/group-student-remove', payload: { studentId: sid, groupId: gid, reason: String(b.reason || '').slice(0, 300), reasonId: b.reasonId ? String(b.reasonId) : null } };
+  }
+  if (b.action === 'groupStudentFreeze') {
+    const till = ymd(b.frozenTill);
+    if (!till && !b.fullFrozen) return { error: 'Muzlatish muddati (sana) kerak' };
+    return { path: '/group-student-freeze', payload: { studentId: sid, groupId: gid, ...(b.fullFrozen ? { fullFrozen: true } : { frozenTill: till }), frozenReasonId: b.reasonId ? String(b.reasonId) : null, ...(b.reason ? { frozenReason: String(b.reason).slice(0, 300) } : {}) } };
+  }
+  if (b.action === 'groupStudentUnfreeze') {
+    const d = new Date(Date.now() + 5 * 3600_000 - 86400_000).toISOString().slice(0, 10);
+    return { path: '/group-student-unfreeze', payload: { studentId: sid, groupId: gid, frozenTill: d } };
+  }
+  return { error: 'Noma’lum amal' };
+}
+// 🤖 Agent narx qoidasi uchun: har aktiv o'quvchi — barcha aktiv guruhlari, dars narxi, kurs (telefonsiz)
+async function studentPrices(base: string, headers: Record<string, string>, branchId: string) {
+  const [ts, courses, groups] = await Promise.all([
+    pageAll(base, headers, '/teacher-students-pagin', {}, 200, 40),
+    pageAll(base, headers, '/courses-pagin', {}, 100, 5).catch(() => []),
+    pageAll(base, headers, '/group-pagin', {}, 100, 10).catch(() => [])
+  ]);
+  const courseName = new Map<string, string>();
+  courses.forEach((c: any) => courseName.set(String(c._id), String(c.name || '')));
+  const gMeta = new Map<string, { course: string; sub: string }>();
+  groups.forEach((g: any) => gMeta.set(String(g._id), { course: courseName.get(String(g.courseId || g.course?._id || '')) || String(g.course?.name || ''), sub: String(g.subCourse?.name || '') }));
+  const by = new Map<string, any>();
+  for (const row of ts) {
+    const sid = String(row.student?._id || '');
+    if (!sid) continue;
+    const s = by.get(sid) || by.set(sid, { studentId: sid, name: fullName(row.student), groups: [] as any[] }).get(sid);
+    for (const g of row.groups || []) {
+      if (g.state !== 'active') continue;
+      const gid = String(g.group?._id || '');
+      if (!gid || s.groups.some((x: any) => x.groupId === gid)) continue;
+      const m = gMeta.get(gid);
+      s.groups.push({ groupId: gid, group: String(g.group?.name || ''), price: Number(g.price) || 0, course: m?.course || '', sub: m?.sub || '', teacher: fullName(row.teacher) });
+    }
+  }
+  void branchId;
+  return [...by.values()].filter(s => s.groups.length);
+}
 async function priceAudit(base: string, headers: Record<string, string>, branchId: string) {
   const [ts, courses, groups] = await Promise.all([
     pageAll(base, headers, '/teacher-students-pagin', {}, 200, 40),
@@ -1037,7 +1094,7 @@ Deno.serve(async req => {
   const started = Date.now();
   try {
     // Yozuvchi amallar xodimning shaxsiy Edutizim akkaunti orqali (bo'lsa) — Edutizim'da uning nomi bilan tushadi
-    const WRITE = new Set(['comment', 'kassaPay', 'promise', 'kassaCancel', 'sendSms', 'changePrice', 'bellDelete', 'pushLead', 'pushTrial']);
+    const WRITE = new Set(['comment', 'kassaPay', 'promise', 'kassaCancel', 'sendSms', 'changePrice', 'bellDelete', 'pushLead', 'pushTrial', ...AGENT_WRITE]);
     let personalAcc: any = null, personalErr = '';
     // Sinov darsi: admin/operator "kim tomondan kiritilsin" deb xodim akkauntini tanlaydi
     if (body.action === 'pushTrial' && body.asPhone && ['admin', 'operator'].includes(role)) body.requirePersonal = true;
@@ -1092,11 +1149,11 @@ Deno.serve(async req => {
     const branches: { id: string; name: string }[] = auth.branches.map((b: any) => ({ id: String(b._id), name: b.name }));
     if (body.action === 'test') return json({ ok: true, branches });
     // 'cron' roli = ichki chaqiruv (pg_cron yoki Telegram bot admin bo'limi, x-cron-secret bilan)
-    if (['meta', 'pushLead', 'pushTrial', 'kassaMeta', 'kassaPay', 'promise', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'debtByTeacher', 'smsMeta', 'sendSms', 'debtSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice', 'paymentDates', 'studentTxMany', 'mustPayMany', 'mustSync', 'employeeGet', 'studentGetMany', 'regPhones'].includes(body.action)) {
+    if (['meta', 'pushLead', 'pushTrial', 'kassaMeta', 'kassaPay', 'promise', 'kassaCancel', 'kassaTx', 'read', 'employees', 'absences', 'absenceRisk', 'commentsFor', 'comment', 'teacherReport', 'debtByTeacher', 'smsMeta', 'sendSms', 'debtSms', 'bells', 'bellDelete', 'priceAudit', 'changePrice', 'paymentDates', 'studentTxMany', 'mustPayMany', 'mustSync', 'employeeGet', 'studentGetMany', 'regPhones', 'studentPrices', 'studentGroups', 'attendanceGet', 'leaveReasons', ...AGENT_WRITE].includes(body.action)) {
       let br = body.branchId ? branches.find(b => b.id === body.branchId) : branches[0];
       // Asosiy akkaunt ko'rmaydigan filial (masalan Imperial) — shu filial biriktirilgan shaxsiy akkaunt orqali (faqat o'qish va SMS)
-      if (!br && ['pushTrial', 'kassaPay', 'promise'].includes(body.action) && personal) throw new Error('Tanlangan xodim akkauntida bu filial yo‘q');
-      if (!br && body.branchId && ['kassaMeta', 'kassaTx', 'teacherReport', 'debtByTeacher', 'smsMeta', 'sendSms', 'debtSms', 'studentTxMany', 'mustPayMany', 'mustSync', 'absences', 'absenceRisk', 'read', 'commentsFor', 'comment', 'pushTrial'].includes(body.action)) {
+      if (!br && ['pushTrial', 'kassaPay', 'promise', ...AGENT_WRITE].includes(body.action) && personal) throw new Error('Tanlangan xodim akkauntida bu filial yo‘q');
+      if (!br && body.branchId && ['kassaMeta', 'kassaTx', 'teacherReport', 'debtByTeacher', 'smsMeta', 'sendSms', 'debtSms', 'studentTxMany', 'mustPayMany', 'mustSync', 'absences', 'absenceRisk', 'read', 'commentsFor', 'comment', 'pushTrial', 'studentPrices', 'studentGroups', 'attendanceGet', 'leaveReasons'].includes(body.action)) {
         const { data: accs } = await admin.from('crm_edu_accounts').select('phone,password,branches').eq('ok', true).not('branches', 'is', null);
         const acc = (accs || []).find((a: any) => ((a.branches || []) as any[]).some((b: any) => String(b?.id) === String(body.branchId)));
         if (acc) {
@@ -1220,6 +1277,42 @@ Deno.serve(async req => {
         }
         await admin.from('crm_sync_log').insert({ source: 'edutizim-fix', ok: !!r.ok, message: `${body.action} ${body.id || body.studentId || ''} ${body.price || ''} · ${body.by || ''}`.slice(0, 300) });
         return json(r);
+      }
+      // 🤖 Agent (faqat ichki chaqiruv): o'quvchilar narxlari, o'quvchi guruhlari, davomat, chiqish sabablari — o'qish
+      if (['studentPrices', 'studentGroups', 'attendanceGet', 'leaveReasons'].includes(body.action) && role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+      if (body.action === 'studentPrices') return json({ ok: true, branch: br, rows: await studentPrices(base, headers, br.id) });
+      if (body.action === 'studentGroups') {
+        const sid = String(body.studentId || '');
+        if (!sid) return json({ ok: false, error: 'studentId kerak' });
+        const r = await fetch(`${base}/group-student/${encodeURIComponent(sid)}`, { headers });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) return json({ ok: false, error: `${r.status} ${j?.message || ''}`.trim() });
+        return json({ ok: true, groups: Array.isArray(j?.data) ? j.data : Array.isArray(j?.data?.data) ? j.data.data : [] });
+      }
+      if (body.action === 'attendanceGet') {
+        if (!body.groupId) return json({ ok: false, error: 'groupId kerak' });
+        const now = new Date(Date.now() + 5 * 3600_000);
+        const out = await postJson(base, headers, '/attendance-get', { groupId: String(body.groupId), month: Number(body.month) || now.getUTCMonth() + 1, year: Number(body.year) || now.getUTCFullYear() });
+        return json({ ok: true, data: out?.data ?? null });
+      }
+      if (body.action === 'leaveReasons') {
+        const r = await fetch(`${base}/reasons/student-remove`, { headers });
+        const j = await r.json().catch(() => ({}));
+        const list = Array.isArray(j?.data) ? j.data : Array.isArray(j?.data?.data) ? j.data.data : [];
+        return json({ ok: r.ok, reasons: list.map((x: any) => ({ id: String(x._id || x.id || ''), name: String(x.name || '') })).filter((x: any) => x.id) });
+      }
+      // 🤖 Agent yozuvlari: faqat shaxsiy akkaunt orqali (egasi ✅ bosgandan keyin bot chaqiradi)
+      if (AGENT_WRITE.includes(body.action)) {
+        if (role !== 'cron') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
+        if (!personal) return json({ ok: false, needAccount: true, error: 'Shaxsiy Edutizim akkaunti kerak' });
+        const req = agentWritePayload(body);
+        if ('error' in req) return json({ ok: false, error: req.error });
+        if (body.dry) return json({ ok: true, dry: true, path: req.path, payload: req.payload });
+        let ok = false, err = '', resp: any = null;
+        try { resp = await postJson(base, headers, req.path, req.payload); ok = !resp?.code || resp.code === 0; if (!ok) err = String(resp?.message || resp?.code); }
+        catch (e) { err = String((e as Error).message || e).slice(0, 300); }
+        await admin.from('crm_sync_log').insert({ source: 'edutizim-agent', ok, message: `${body.action} ${body.studentId || ''} ${body.groupId || ''} · ${body.by || ''}`.slice(0, 300), stats: { path: req.path, payload: req.payload, by: body.by || null, response: ok ? null : (resp || err) } });
+        return json(ok ? { ok: true } : { ok: false, error: err || 'Edutizim xatosi' });
       }
       if (body.action === 'paymentDates') {
         if (role !== 'cron' && role !== 'admin') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
