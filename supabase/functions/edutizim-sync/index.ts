@@ -869,15 +869,15 @@ async function studentPrices(base: string, headers: Record<string, string>, bran
     if (!sid) continue;
     const s = by.get(sid) || by.set(sid, { studentId: sid, name: fullName(row.student), groups: [] as any[] }).get(sid);
     for (const g of row.groups || []) {
-      if (g.state !== 'active') continue;
+      if (g.state !== 'active' && g.state !== 'frozen') continue;
       const gid = String(g.group?._id || '');
       if (!gid || s.groups.some((x: any) => x.groupId === gid)) continue;
       const m = gMeta.get(gid);
-      s.groups.push({ groupId: gid, group: String(g.group?.name || ''), price: Number(g.price) || 0, course: m?.course || '', sub: m?.sub || '', teacher: fullName(row.teacher) });
+      s.groups.push({ groupId: gid, group: String(g.group?.name || ''), price: Number(g.price) || 0, state: g.state, course: m?.course || '', sub: m?.sub || '', teacher: fullName(row.teacher) });
     }
   }
   void branchId;
-  return [...by.values()].filter(s => s.groups.length);
+  return [...by.values()].filter(s => s.groups.some((g: any) => g.state === 'active'));
 }
 async function priceAudit(base: string, headers: Record<string, string>, branchId: string) {
   const [ts, courses, groups] = await Promise.all([
