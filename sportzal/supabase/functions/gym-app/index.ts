@@ -47,6 +47,24 @@ Deno.serve(async req => {
       await send(m.tg_id, `🔐 Ilovaga kirish kodi: <b>${code}</b>\nKod 5 daqiqa amal qiladi. Uni hech kimga bermang.`);
       return json(generic);
     }
+    if (action === 'pin_login') {
+      const phone = normPhone(b.phone), pin = String(b.pin || '').trim(), bad = () => json({ error: 'Telefon yoki PIN noto\'g\'ri' }, 401);
+      if (!phone || !/^\d{6,12}$/.test(pin)) return bad();
+      const key = 'pin:' + phone, { data: c } = await admin.from('gym_app_codes').select('*').eq('phone', key).maybeSingle();
+      if (c && c.tries >= 5 && new Date(c.expires_at) > new Date()) return json({ error: 'Ko\'p xato urinish. 15 daqiqadan so\'ng qayta urining.' }, 429);
+      const [op, oh] = [await getSecret('owner_phone'), await getSecret('owner_pin_hash')];
+      if (!op || !oh || op !== phone || oh !== await sha256Hex(`pin:${phone}:${pin}`)) {
+        const t = (c && new Date(c.expires_at) > new Date() ? c.tries : 0) + 1;
+        await admin.from('gym_app_codes').upsert({ phone: key, code_hash: '-', expires_at: new Date(Date.now() + 15 * 60e3).toISOString(), tries: t, sent_count: 0, window_start: new Date().toISOString() });
+        return bad();
+      }
+      await admin.from('gym_app_codes').delete().eq('phone', key);
+      const { data: m } = await admin.from('gym_members').select('id,tg_id').eq('phone', phone).maybeSingle();
+      if (!m || !(await getSecret('bot_admins')).split(',').map(x => x.trim()).includes(String(m.tg_id))) return json({ error: 'Asoschi a\'zo sifatida ulanmagan' }, 401);
+      const token = rand(32);
+      await admin.from('gym_app_sessions').insert({ token_hash: await sha256Hex('app:' + token), member_id: m.id, expires_at: new Date(Date.now() + SESSION_DAYS * 864e5).toISOString() });
+      return json({ token });
+    }
     if (action === 'login') {
       const phone = normPhone(b.phone), code = String(b.code || '').trim();
       if (!phone || !/^\d{6}$/.test(code)) return json({ error: 'Kod noto\'g\'ri' }, 400);

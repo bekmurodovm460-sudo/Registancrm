@@ -36,11 +36,15 @@ function renderLogin(step = 1, phone = '') {
   <h1>Kuchli bo'l.<br><em>Har kuni.</em></h1>
   ${step === 1 ? `<p class="mut">Telefon raqamingizni kiriting. Tasdiqlash kodi Telegram botimizga yuboriladi.</p>
     <input id="ph" type="tel" inputmode="tel" placeholder="+998 90 123 45 67" value="${E(phone)}" autocomplete="tel"><br><br><button id="go">Kod yuborish</button>
-    <p class="mut center">Avval <a style="color:var(--ac)" href="https://t.me/${E(BOT)}" target="_blank" rel="noopener">@${E(BOT)}</a> botida ro'yxatdan o'ting</p>`
+    <p class="mut center">Avval <a style="color:var(--ac)" href="https://t.me/${E(BOT)}" target="_blank" rel="noopener">@${E(BOT)}</a> botida ro'yxatdan o'ting</p><p class="center"><a id="pinl" style="color:var(--mut);font-size:14px;cursor:pointer">🔑 Asoschi PIN bilan kirish</a></p>`
+  : step === 3 ? `<p class="mut">Asoschi uchun: telefon va PIN-kod (botda «👑 Adminlar → 🔑 Ilova PIN-kodi» orqali o'rnatiladi).</p>
+    <input id="ph" type="tel" inputmode="tel" placeholder="+998 90 123 45 67" value="${E(phone)}" autocomplete="tel"><br><br><input id="pn" type="password" inputmode="numeric" placeholder="PIN-kod" autocomplete="current-password"><br><br><button id="go">Kirish</button><br><br><button class="g" id="back">Orqaga</button>`
   : `<p class="mut">${E(phone)} raqami uchun kod Telegram botga yuborildi.</p>
     <input id="cd" inputmode="numeric" maxlength="6" placeholder="••••••" autocomplete="one-time-code" style="text-align:center;font-size:26px;letter-spacing:8px"><br><br><button id="go">Kirish</button><br><br><button class="g" id="back">Raqamni o'zgartirish</button>`}</div>`;
+  if (step === 3) { $('#go').onclick = () => act(async () => { const r = await api('pin_login', { phone: $('#ph').value.trim(), pin: $('#pn').value.trim() }); token = r.token; localStorage.setItem('gym-token', token); start(); }); $('#back').onclick = () => renderLogin(1, $('#ph').value); }
+  else if (step === 1) { $('#pinl').onclick = () => renderLogin(3, $('#ph').value); }
   if (step === 1) $('#go').onclick = () => act(async () => { const p = $('#ph').value.trim(); if (p.replace(/\D/g, '').length < 9) throw new Error('Raqam noto\'g\'ri'); await api('code', { phone: p }); renderLogin(2, p); });
-  else {
+  else if (step === 2) {
     $('#go').onclick = () => act(async () => { const r = await api('login', { phone, code: $('#cd').value.trim() }); token = r.token; localStorage.setItem('gym-token', token); start(); });
     $('#back').onclick = () => renderLogin(1, phone);
   }

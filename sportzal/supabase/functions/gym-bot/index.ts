@@ -1,7 +1,7 @@
 // Sport zal Telegram boti (webhook).
 // A'zo: ro'yxat · keldim · abonement/qarz · QR · tariflar+online to'lov · jadval · murabbiyga yozilish · to'lovlar · tashriflar · profil · fikr
 // Xodim (gym_staff.tg_user_id): statistika · kassa/chiqim · qarzdorlar · a'zo qidirish/kartasi · abonement sotish · qarz olish · yangi a'zo · bugungi PT
-import { addDays, admin, esc, fmtDT, getSecret, getSetting, sleep, money, notifyAdmin, payLink, send, tg, todayTk, webhookSecret, botToken } from '../_shared/common.ts';
+import { addDays, admin, esc, fmtDT, getSecret, getSetting, sha256Hex, sleep, money, notifyAdmin, payLink, send, tg, todayTk, webhookSecret, botToken } from '../_shared/common.ts';
 
 const DAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
 const METHODS = ['naqd', 'karta', 'click/payme', 'o\'tkazma'];
@@ -41,7 +41,7 @@ async function adminsView(chat: number) {
   const ids = await idList('bot_admins'), owners = await ownerIds();
   const info = await Promise.all(ids.map(async (id) => { const mm = (await admin.from('gym_members').select('name,phone').eq('tg_id', +id).maybeSingle()).data; const st = (await admin.from('gym_staff').select('role').eq('tg_user_id', +id).maybeSingle()).data; return { id, name: mm?.name || (st ? 'Xodim' : 'Noma\'lum'), phone: mm?.phone || '' }; }));
   return send(chat, '👑 <b>Adminlar</b>\n\n' + (info.map(x => `${owners.includes(x.id) ? '👑' : '🛡'} <b>${esc(x.name)}</b> ${esc(x.phone)} · <code>${x.id}</code>${owners.includes(x.id) ? ' (asoschi)' : ''}`).join('\n') || '—') + '\n\nYangi admin: ro\'yxatdan o\'tgan a\'zoning telefon raqami yoki Telegram ID\'sini yozasiz.',
-    ik([...info.filter(x => !owners.includes(x.id)).map(x => [{ text: `🗑 ${x.name}`, callback_data: `adx:${x.id}` }]), [{ text: '➕ Admin qo\'shish', callback_data: 'adn' }]]));
+    ik([...info.filter(x => !owners.includes(x.id)).map(x => [{ text: `🗑 ${x.name}`, callback_data: `adx:${x.id}` }]), [{ text: '➕ Admin qo\'shish', callback_data: 'adn' }], [{ text: '🔑 Ilova PIN-kodi (asoschi)', callback_data: 'adpin' }]]));
 }
 
 async function trainersView(chat: number, arc: boolean) {
@@ -250,6 +250,23 @@ async function onMessage(msg: any) {
       await setState(chat, null);
       if (error) return send(chat, /duplicate|unique/i.test(error.message) ? 'Bu raqam allaqachon mavjud.' : 'Xatolik yuz berdi.', menu);
       await send(chat, '✅ A\'zo qo\'shildi.', menu); return memberCard(chat, data.id, staff);
+    }
+    if (st?.mode === 'adpin' && staff?.role === 'admin' && await isOwner(chat)) {
+      await tg('deleteMessage', { chat_id: chat, message_id: msg.message_id });
+      const mt = text.match(/^(\+?[\d\s()-]{9,17})\s+(\d{6,12})$/); const ph = mt ? normPhone(mt[1]) : null;
+      if (!mt || !ph) return send(chat, 'Format: <code>+998976592700 123456</code> (telefon va 6–12 xonali PIN). Qayta yozing yoki /cancel:');
+      const ex = (await admin.from('gym_members').select('id,tg_id').eq('phone', ph).maybeSingle()).data;
+      if (ex?.tg_id && ex.tg_id !== chat) return send(chat, '⚠️ Bu raqam boshqa Telegram hisobiga ulangan. Boshqa raqam yozing yoki /cancel:');
+      const mine = (await admin.from('gym_members').select('id,phone').eq('tg_id', chat).maybeSingle()).data;
+      if (mine && mine.phone !== ph) await admin.from('gym_members').update({ phone: ph }).eq('id', mine.id);
+      else if (!mine) {
+        if (ex) await admin.from('gym_members').update({ tg_id: chat }).eq('id', ex.id);
+        else await admin.from('gym_members').insert({ name: [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || 'Asoschi', phone: ph, tg_id: chat });
+      }
+      await admin.from('gym_secrets').upsert([{ key: 'owner_phone', value: ph }, { key: 'owner_pin_hash', value: await sha256Hex(`pin:${ph}:${mt[2]}`) }]);
+      await admin.from('gym_app_codes').delete().eq('phone', 'pin:' + ph);
+      await setState(chat, null);
+      return send(chat, `✅ PIN o'rnatildi. Ilovada <b>${ph}</b> va PIN bilan kodsiz kirishingiz mumkin («Asoschi PIN bilan kirish»). PIN xabaringiz o'chirildi.`, menu);
     }
     if (st?.mode === 'adadd' && staff?.role === 'admin' && await isOwner(chat)) {
       const raw = text.replace(/[\s()+-]/g, ''); if (!/^\d{5,15}$/.test(raw)) return send(chat, 'Telefon raqami (masalan <code>+998901234567</code>) yoki Telegram ID yozing:');
@@ -563,10 +580,11 @@ async function onCallback(cb: any) {
   }
 
   // ----- admin amallari -----
-  if (['bcs', 'pl', 'plt', 'plp', 'pln', 'tr', 'trn', 'trp', 'trt', 'cbx', 'cbn', 'cbr', 'cbf', 'xs', 'xf', 'xt', 'xm', 'xok', 'xno', 'tty', 'ttd', 'ttn', 'adn', 'adx', 'ady', 'arl', 'tra', 'pla'].includes(k)) {
+  if (['bcs', 'pl', 'plt', 'plp', 'pln', 'tr', 'trn', 'trp', 'trt', 'cbx', 'cbn', 'cbr', 'cbf', 'xs', 'xf', 'xt', 'xm', 'xok', 'xno', 'tty', 'ttd', 'ttn', 'adn', 'adx', 'ady', 'adpin', 'arl', 'tra', 'pla'].includes(k)) {
     if (staff?.role !== 'admin') return send(chat, 'Ruxsat yo\'q.');
-    if (k === 'adn' || k === 'adx' || k === 'ady') {
+    if (k === 'adn' || k === 'adx' || k === 'ady' || k === 'adpin') {
       if (!(await isOwner(chat))) return send(chat, '⚠️ Adminlarni faqat asoschi boshqara oladi.');
+      if (k === 'adpin') { await setState(chat, { mode: 'adpin' }); return send(chat, '🔑 <b>Ilova PIN-kodi</b>\n\nIlovaga kodsiz kirish uchun <b>telefon raqamingiz va PIN</b>ni bitta xabarda yozing:\n<code>+998976592700 123456</code>\n\nPIN 6–12 raqam. Xabaringiz xavfsizlik uchun avtomatik o\'chiriladi. Bekor qilish: /cancel'); }
       if (k === 'adn') { await setState(chat, { mode: 'adadd' }); return send(chat, '➕ Yangi adminning <b>telefon raqami</b> (u botda ro\'yxatdan o\'tgan bo\'lishi kerak) yoki <b>Telegram ID</b>\'sini yozing:'); }
       if (k === 'adx') return send(chat, `🗑 <code>${esc(a)}</code> adminlikdan olinsinmi?`, ik([[{ text: '🗑 Ha, olish', callback_data: `ady:${a}` }, { text: '↩️ Yo\'q', callback_data: 'xno' }]]));
       const owners = await ownerIds(); if (owners.includes(a)) return send(chat, '⚠️ Asoschini olib bo\'lmaydi.');
