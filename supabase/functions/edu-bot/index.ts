@@ -13197,18 +13197,33 @@ async function agGroupHook(m: any): Promise<boolean> {
     const { data: t } = await admin.from('crm_agent_tasks').select('*').eq('chat_id', m.chat.id).eq('ask_msg_id', rid).maybeSingle();
     if (t) { if (t.status === 'clarify' && (AG_STAFF.includes(role()) || agIsOwner(c, m.from?.id))) await agAnswer(t, text, m.from); return true; }
   }
-  if (agIsOwner(c, m.from?.id) || !AG_STAFF.includes(role()) || !agMentioned(c, m)) return false;
-  await agCreate(c, { source: 'group', chatId: m.chat.id, messageId: m.message_id, from: m.from, text: text || '(rasm)', photo: m.photo?.length ? m.photo[m.photo.length - 1].file_id : null });
+  if (agIsOwner(c, m.from?.id) || !AG_STAFF.includes(role())) return false;
+  const mentioned = agMentioned(c, m), auto = !mentioned && agPayMsg(text, !!m.photo?.length);
+  if (!mentioned && !auto) return false;
+  await agCreate(c, { source: 'group', chatId: m.chat.id, messageId: m.message_id, from: m.from, text: text || '(rasm)', photo: m.photo?.length ? m.photo[m.photo.length - 1].file_id : null, auto });
   return true;
 }
-async function agCreate(c: AgCfg, o: { source: 'group' | 'private'; chatId: number; messageId?: number; from: any; text: string; photo?: string | null }) {
-  const { count } = await admin.from('crm_agent_tasks').select('id', { count: 'exact', head: true }).in('source', ['group', 'private']).gte('created_at', new Date(dayStart(Date.now())).toISOString());
-  if ((count || 0) >= c.maxPerDay) return void send(o.chatId, `⏳ Bugungi agent vazifalari chegarasi tugadi (${c.maxPerDay}). ${esc(agOwnerName(c))} qo‘lda ko‘radi.`, agRe(o.messageId));
+// 💰 Menejer to'lov haqida yozdimi («Maqsud» deb murojaatsiz ham): ijobiy fe'l + summa (yoki chek rasmi), inkorsiz
+function agPayMsg(text: string, photo = false): boolean {
+  const t = String(text || '').toLowerCase().replace(/[‘’`ʻʼ]/g, "'");
+  if (!t || t.length > 600) return false;
+  if (/to'?lama(di|gan|ydi|sa)|to'?lov\s+(yo'q|qilmadi|qilmagan)|bermadi|bermagan|eslat|to'?lashi\s+kerak|тўламади|туламади/.test(t)) return false;
+  const pos = /to'?la(di|b|shdi|gan|ndi|dik|dim)\b|to'?lov\s+(qildi|qilindi|keldi|tushdi|bo'ldi|qildik|oldim|oldik)|pul\s+(berdi|tashladi|keldi|o'tkazdi|tushdi)|oplata|тўлади|тулади|оплатил|(naqd|karta|click|payme|uzum|terminal)\b/.test(t);
+  const amount = /\d[\d\s.,]{2,}\d|\d+\s*(k|ming|mln|million)\b/.test(t);
+  return pos && (amount || photo);
+}
+async function agCreate(c: AgCfg, o: { source: 'group' | 'private'; chatId: number; messageId?: number; from: any; text: string; photo?: string | null; auto?: boolean }) {
+  // Avtomatik to'lov xabarlari alohida hisoblanadi (kuniga 120 tagacha), qo'lda vazifalar chegarasini yemaydi
+  let cq = admin.from('crm_agent_tasks').select('id', { count: 'exact', head: true }).in('source', ['group', 'private']).gte('created_at', new Date(dayStart(Date.now())).toISOString());
+  cq = o.auto ? cq.contains('history', [{ k: 'auto' }]) : cq.not('history', 'cs', '[{"k":"auto"}]');
+  const { count } = await cq;
+  const cap = o.auto ? 120 : c.maxPerDay;
+  if ((count || 0) >= cap) return o.auto ? undefined : void send(o.chatId, `⏳ Bugungi agent vazifalari chegarasi tugadi (${c.maxPerDay}). ${esc(agOwnerName(c))} qo‘lda ko‘radi.`, agRe(o.messageId));
   const name = me()?.full_name || [o.from?.first_name, o.from?.last_name].filter(Boolean).join(' ') || o.from?.username || '';
   const ack = o.source === 'group'
-    ? await send(o.chatId, `🤖 Qabul qilindi — ${esc(agOwnerName(c))} tasdiqlagach bajariladi.`, agRe(o.messageId))
+    ? await send(o.chatId, o.auto ? `💰 To‘lov qayd etildi — ${esc(agOwnerName(c))} tasdiqlagach kassaga kiritiladi.` : `🤖 Qabul qilindi — ${esc(agOwnerName(c))} tasdiqlagach bajariladi.`, agRe(o.messageId))
     : await send(o.chatId, '🤖 Vazifa qabul qilindi — reja tuzilmoqda (≈1 daqiqa)…');
-  const { data: t, error } = await admin.from('crm_agent_tasks').insert({ source: o.source, chat_id: o.chatId, message_id: o.messageId || null, ack_msg_id: ack?.result?.message_id || null, from_tg: o.from?.id || null, from_name: name, text: String(o.text).slice(0, 4000), status: 'planning', history: o.photo ? [{ k: 'photo', id: o.photo }] : [] }).select('id').single();
+  const { data: t, error } = await admin.from('crm_agent_tasks').insert({ source: o.source, chat_id: o.chatId, message_id: o.messageId || null, ack_msg_id: ack?.result?.message_id || null, from_tg: o.from?.id || null, from_name: name, text: String(o.text).slice(0, 4000), status: 'planning', history: [...(o.photo ? [{ k: 'photo', id: o.photo }] : []), ...(o.auto ? [{ k: 'auto' }] : [])] }).select('id').single();
   if (error || !t) { console.error('agent insert', error); return; }
   await agentPlan(t.id);
 }
@@ -13305,6 +13320,7 @@ Ish tartibi:
 11. Davomat: guruhni guruh_qidirish yoki oquvchi_guruhlari bilan toping → davomat (dars oyi va yili) → sana bo‘yicha dars_id → davomat_qoyish (keldi / sababli / sababsiz; bir darsdagi bir xil belgilarni bitta qadamda) yoki davomatni_bekor (davomat_id lar). Sana aytilmasa — bugungi yoki eng oxirgi o‘tgan dars; aniq bo‘lmasa savol bering.
 12. Guruhdan chiqarish: avval oquvchi_guruhlari va chiqish_sabablari; sabab aytilmagan bo‘lsa eng mosini tanlang (topilmasa savol). Muzlatish so‘ralsa — muzlatish.
 13. Oxirida egaga 1–3 jumlada o‘zbekcha nima qilinishini yozing.
+14. To‘lov xabari (menejer «Ali 500 000 naqd to‘ladi» yoki chek rasmi yuborsa): o‘quvchini toping → kassa_tolovlari (3 kun) bilan shu to‘lov Edutizim’da allaqachon yo‘qligini tekshiring → kassa_malumoti → tolov_kiritish. Allaqachon kiritilgan bo‘lsa — vazifa_emas («allaqachon kiritilgan»). Bir xabarda bir nechta o‘quvchi bo‘lsa — har biriga alohida tolov_kiritish. Usul (naqd/karta/click/terminal) matnda yoki chekda yo‘q bo‘lsa — savol_berish. Summa «500k», «500 ming», «1,2 mln» ko‘rinishida bo‘lishi mumkin.
 
 Narx qoidasi (Edutizim’da narx = bitta dars narxi; oyiga 12–14 dars bo‘ladi):
 - Katta o‘quvchi (7-sinfdan): 1 chet tili — 40 000; 1 abituriyent fan — 35 000; 2 til — har biri 35 000; til + abituriyent fan — til 35 000, fan 30 000; 2 abituriyent fan — har biri 30 000.
@@ -13378,6 +13394,10 @@ function agTools(ctx: AgCtx) {
     const amount = Math.round(Number(i.summa));
     if (!(amount >= 1000 && amount <= AG_MAX_PAY)) return agErr('Summa 1 000 – 20 000 000 so‘m oralig‘ida bo‘lishi kerak');
     if (ctx.steps.some(s => s.type === 'pay' && s.p.studentId === sid)) return agErr('Bu o‘quvchiga to‘lov rejada bor');
+    // Takror kirim himoyasi: oxirgi 3 kunda shu o'quvchiga aynan shu summa kiritilganmi (moliyachi allaqachon kiritgan bo'lishi mumkin)
+    if (![...ctx.tx.values()].some((x: any) => x.sid === sid)) await agStudentTx(ctx, sid, 3).catch(() => null);
+    const dup = [...ctx.tx.values()].find((x: any) => x.sid === sid && Math.round(Number(x.amount)) === amount && Date.now() - Date.parse(x.date) < 3 * DAY);
+    if (dup) return agErr(`Bu to‘lov Edutizim’da allaqachon bor: ${dmy(Date.parse(dup.date))} ${hm(dup.date)}${dup.person ? `, ${dup.person}` : ''} — qayta kiritilmaydi (vazifa_emas)`);
     return agStage(ctx, { type: 'pay', p: { studentId: sid, amount, cashboxId: cb.id, typeId: ty.id, methodId: mt.id, comment: String(i.izoh || '').slice(0, 200), name: st.name, branchId: st.branchId }, line: `💰 Kirim <b>${sum(amount)}</b> · ${esc(methodName(mt))} · ${esc(cb.name)} — <b>${esc(st.name)}</b>${i.izoh ? ` <i>(${esc(String(i.izoh).slice(0, 80))})</i>` : ''}`, gline: `💰 ${esc(st.name)} — to‘lov kiritildi` });
   });
   add('tolov_bekor', 'Rejaga: kassa kirimini bekor qilish. Avval kassa_tolovlari bilan topilgan bo‘lishi shart.', { tranzaksiya_id: S('tranzaksiya id'), sabab: S('sabab') }, i => {
@@ -13503,7 +13523,7 @@ function agTaskText(t: any, c: AgCfg) {
   const qa = hist.filter(h => h.k === 'qa').map(h => `Savol: ${h.q}\nJavob (${h.by || ''}): ${h.a}`).join('\n');
   const fix = hist.filter(h => h.k === 'fix').map(h => `Egasining tuzatishi: ${h.text}${h.plan ? `\n(o‘sha paytdagi reja:\n${h.plan})` : ''}`).join('\n');
   const src = t.source === 'daily' ? 'kunlik narx nazorati' : t.source === 'private' ? 'egasining o‘zi' : 'Menejerlar guruhi';
-  return `[Bugun: ${dmyY(ymdNow())}, ${WD_UZ[now.getUTCDay()]}, soat ${String(now.getUTCHours()).padStart(2, '0')}:${String(now.getUTCMinutes()).padStart(2, '0')} · Manba: ${src} · Yozgan: ${t.from_name || '—'} · Agent egasi: ${agOwnerName(c)}]\n\nVazifa matni:\n«${t.text}»${qa ? `\n\nAniqlashtirish:\n${qa}` : ''}${fix ? `\n\n${fix}` : ''}`;
+  return `[Bugun: ${dmyY(ymdNow())}, ${WD_UZ[now.getUTCDay()]}, soat ${String(now.getUTCHours()).padStart(2, '0')}:${String(now.getUTCMinutes()).padStart(2, '0')} · Manba: ${src} · Yozgan: ${t.from_name || '—'} · Agent egasi: ${agOwnerName(c)}]\n\n${hist.some(h => h.k === 'auto') ? 'ESLATMA: bu xabar avtomatik «to‘lov xabari» deb aniqlangan (egaga murojaat qilinmagan). Haqiqatan o‘quvchidan olingan to‘lov bo‘lsa — to‘lov qoidasi (14) bo‘yicha; aks holda vazifa_emas.\n\n' : ''}Vazifa matni:\n«${t.text}»${qa ? `\n\nAniqlashtirish:\n${qa}` : ''}${fix ? `\n\n${fix}` : ''}`;
 }
 // Claude ishlamay Gemini ishlatilganda egaga kuniga bir marta sabab
 async function agGemNotice(c: AgCfg, why: string) {
@@ -14048,6 +14068,9 @@ async function agSelfTest(b: any = {}) {
   chk('narx takror', !!(await run('narx_ozgartirish', { oquvchi_id: 's1', guruh_id: 'g1', yangi_narx: 35000, sabab: '' })).xato);
   chk('to‘lov katta', !!(await run('tolov_kiritish', { oquvchi_id: 's1', summa: 25_000_000, kassa_id: 'c1', tur_id: 't1', usul_id: 'm1', izoh: '' })).xato);
   chk('to‘lov kassa xato', !!(await run('tolov_kiritish', { oquvchi_id: 's1', summa: 500000, kassa_id: 'cX', tur_id: 't1', usul_id: 'm1', izoh: '' })).xato);
+  chk('to‘lov takror rad', !!(await run('tolov_kiritish', { oquvchi_id: 's1', summa: 500000, kassa_id: 'c1', tur_id: 't1', usul_id: 'm1', izoh: '' })).xato);
+  chk('to‘lov xabari', agPayMsg('Ali Valiyev 500 000 naqd to‘ladi') && agPayMsg('Sardor 450k click orqali to’lov qildi') && agPayMsg('Ali Valiyev to‘ladi', true) && agPayMsg('Иван 300 000 тўлади'));
+  chk('to‘lov xabari emas', !agPayMsg('Ali 500 000 to‘lamadi') && !agPayMsg('Ali 500 000 to‘lashi kerak, eslatib qo‘ying') && !agPayMsg('Bugun dars 14:00 da') && !agPayMsg('Ali to‘ladi'));
   chk('to‘lov ok', (await run('tolov_kiritish', { oquvchi_id: 's1', summa: 520000, kassa_id: 'c1', tur_id: 't1', usul_id: 'm1', izoh: 'Dekabr' })).ok === true);
   chk('bekor ok', (await run('tolov_bekor', { tranzaksiya_id: 'x1', sabab: 'xato kiritilgan' })).ok === true);
   chk('bekor noma’lum', !!(await run('tolov_bekor', { tranzaksiya_id: 'x9', sabab: '' })).xato);
