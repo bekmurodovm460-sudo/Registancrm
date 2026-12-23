@@ -5587,6 +5587,7 @@ async function finTick(force: string | boolean = false) {
     res.daily = ids.length;
   }
   if (await due('audDailyDay', h >= 20.25)) res.aud = await audNightly().catch(e => ({ error: String(e) }));
+  if (await due('ncGuardDay', h >= 20.5)) res.ncGuard = await attGuard().catch(e => ({ error: String(e) }));
   if (await due('agentPriceDay', h >= 9 && !isSundayNow())) res.agent = await agentDaily().catch(e => ({ error: String(e) }));
   res.cards = await cardsRefreshStep().catch(e => ({ error: String(e) }));
   if (await due('finChalDay', h >= 19)) res.chal = await chalDaily().catch(e => ({ error: String(e) }));
@@ -12490,7 +12491,7 @@ async function audSelfTest() {
 // reja tuzadi (Claude), egasiga ✅/✏️/❌ kartasi yuboradi va ✅ dan keyin aniq kod bilan (LLM emas)
 // egasining SHAXSIY Edutizim akkauntidan bajaradi. Guruhga summa va telefon chiqmaydi.
 // =========================================================
-type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean };
+type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean; ncGuard?: boolean };
 // =====================================================================
 // 🛡 JARVIS — markaz tarmoq qo'riqchisi (faqat bot egasi uchun)
 //  • Internet: har 2 daqiqada router masofaviy manziliga TCP (2 ta ketma-ket xato = uzilish)
@@ -13111,7 +13112,7 @@ async function jvSelfTest() {
 type AgStep = { type: string; p: Record<string, any>; line: string; gline: string };
 type AgPol = { kind: 'kid' | 'adult' | null; age: number | null; exp: Record<string, number>; why: string; ask?: string; exc?: string };
 type AgCtx = { cfg: AgCfg; steps: AgStep[]; question?: string; notTask?: string; st: Map<string, any>; grp: Map<string, any[]>; pol: Map<string, AgPol>; kassa: Map<string, any>; tx: Map<string, any>; bells: any[] | null; att: Map<string, any>; reasons: any[] | null; extra?: AgStep[]; audit?: { students: number; asks: string[]; errs: string[] } };
-const AG_DEF: AgCfg = { aliases: ['maqsud', 'мақсуд', 'максуд'], daily: true, maxPerDay: 40, phase2: false };
+const AG_DEF: AgCfg = { aliases: ['maqsud', 'мақсуд', 'максуд'], daily: true, maxPerDay: 40, phase2: false, ncGuard: true };
 const AG_STAFF: Role[] = ['top', 'senior', 'service', 'teacher', 'media', 'finance', 'auditor'];
 const AG_MIN = 30000, AG_MAX_PAY = 20_000_000, AG_MAX_STEPS = 20;
 const AG_ST: Record<string, string> = { planning: '⏳ reja tuzilmoqda', clarify: '❓ javob kutilmoqda', proposed: '🕓 tasdiq kutilmoqda', running: '⚙️ bajarilmoqda', done: '✅ bajarildi', partial: '⚠️ qisman bajarildi', rejected: '❌ rad etildi', failed: '⚠️ bajarilmadi', expired: '⌛ eskirgan' };
@@ -13837,6 +13838,7 @@ async function agentPanel(chatId: number, from: any) {
     `🔑 Bajaradigan akkaunt: ${c.ownerDigits ? `👤 shaxsiy — ${esc(c.eduName || 'ulangan')}` : '🏢 asosiy bot akkaunti (shaxsiyni ulasangiz — shaxsiydan)'}\n` +
     `👥 ${see}\n💲 Kunlik narx nazorati (09:00): ${c.daily ? '✅ yoqilgan' : '⏸ o‘chirilgan'}\n` +
     `🧩 Guruhga qo‘shish/chiqarish, muzlatish, davomat: ${c.phase2 ? '✅ yoqilgan' : '🔒 sinovdan keyin yoqiladi'}\n` +
+    `🛡 3-dars himoyasi (20:30): ${c.ncGuard !== false ? '✅ ketma-ket 3-darsni qoldirganning bugungi davomati avtomatik bekor qilinadi' : '⏸ o‘chirilgan'}\n` +
     `📊 Bugun: ${today || 0}/${c.maxPerDay} vazifa · ochiq: ${(open || []).length}`;
   const rows: any[] = [];
   if (!c.ownerTg && ['top', 'finance'].includes(role())) rows.push([ib('🙋 Meni agent egasi qilish', 'ag:own')]);
@@ -13844,11 +13846,93 @@ async function agentPanel(chatId: number, from: any) {
     const { data: acc } = c.ownerDigits ? { data: null } : await admin.from('crm_edu_accounts').select('full_name').eq('tg_id', chatId).eq('ok', true).maybeSingle();
     if (acc) rows.push([ib(`✅ «${String(acc.full_name || 'shu').slice(0, 24)}» akkauntini ishlatish`, 'ag:use')]);
     rows.push([ib(c.ownerDigits ? '🔄 Edutizim akkauntini qayta ulash' : '🔗 Edutizim akkauntimni ulash', 'ag:lnk')]);
-    rows.push([ib('✍️ Vazifa berish', 'ag:nw'), ib(`📋 Ochiq (${(open || []).length})`, 'ag:ls')], [ib('💲 Narxni hozir tekshirish', 'ag:pc'), ib(c.daily ? '⏸ Kunlikni o‘chirish' : '▶️ Kunlikni yoqish', 'ag:dl')], [ib('🏷 Istisnolar', 'ag:exl'), ib('📜 Jurnal', 'ag:j:t:a:0')]);
+    rows.push([ib('✍️ Vazifa berish', 'ag:nw'), ib(`📋 Ochiq (${(open || []).length})`, 'ag:ls')], [ib('💲 Narxni hozir tekshirish', 'ag:pc'), ib(c.daily ? '⏸ Kunlikni o‘chirish' : '▶️ Kunlikni yoqish', 'ag:dl')], [ib('🏷 Istisnolar', 'ag:exl'), ib('📜 Jurnal', 'ag:j:t:a:0')], [ib(c.ncGuard !== false ? '⏸ 3-dars himoyasini o‘chirish' : '🛡 3-dars himoyasini yoqish', 'ag:ng')]);
   } else if (['top', 'auditor'].includes(role()) || await isAdmin(from?.id)) rows.push([ib('📜 Agent jurnali', 'ag:j:t:a:0')]);
   if (c.ownerTg && !own && await isAdmin(from?.id)) rows.push([ib('♻️ Egani almashtirish', 'ag:rst')]);
   await send(chatId, txt, { reply_markup: { inline_keyboard: rows } });
 }
+// ---------------- 🛡 3-dars himoyasi (20:30, avtomatik) ----------------
+// Edutizim ketma-ket 3 dars qoldirganni notcoming qiladi: bugungi (3-, 4-, …) belgini bekor qilib, menejerlarga qo'ng'iroq ro'yxatini beradi
+const agIsToday = (d: any, today: string) => !!d && (String(d).slice(0, 10) === today || (!isNaN(Date.parse(String(d))) && new Date(Date.parse(String(d)) + TZ).toISOString().slice(0, 10) === today));
+function agNcPick(rows: any[], today: string) {
+  const seen = new Set<string>();
+  return (rows || []).filter((x: any) => Number(x.streak) >= 3 && ['reasonable', 'unreasonable'].includes(String(x.state)) && agIsToday(x.lessonDate, today) && (!x.sgState || x.sgState === 'active'))
+    .filter((x: any) => { const k = `${x.studentId}|${x.groupId}`; if (seen.has(k)) return false; seen.add(k); return true; });
+}
+async function attGuard(dry = false) {
+  const c = await agCfg();
+  if (c.ncGuard === false) return { skipped: 'o‘chirilgan' };
+  const today = ymdNow(), mo = Number(today.slice(5, 7)), yr = Number(today.slice(0, 4));
+  const brs = await finBranches();
+  const cand: any[] = [], errs: string[] = [];
+  for (const b of (brs.length ? brs : [{ id: '', name: '' }])) {
+    const r = await edu('absenceRisk', { days: 21, ...(b.id ? { branchId: b.id } : {}) });
+    if (!r?.ok) { errs.push(`${brShort(b.name) || 'asosiy'}: ${r?.error || 'xato'}`); continue; }
+    agNcPick(r.rows || [], today).forEach((x: any) => cand.push({ ...x, _bid: b.id || null, _br: brShort(b.name).replace(/^Qarshi\s+/i, '') }));
+  }
+  // Guruh davomatidan aniq dars va belgi: avval tarixdagi id bo'yicha, bo'lmasa bugungi dars sanasi bo'yicha
+  const byG = new Map<string, any[]>();
+  cand.forEach(x => { const k = `${x._bid || ''}|${x.groupId}`; (byG.get(k) || byG.set(k, []).get(k)!).push(x); });
+  const lessons = new Map<string, { groupId: string; lessonId: string; branchId: string | null; date: string; items: { x: any; markId: string }[] }>();
+  const miss: any[] = [];
+  for (const list of byG.values()) {
+    const g = list[0];
+    const a = await edu('attendanceGet', { groupId: g.groupId, month: mo, year: yr, ...(g._bid ? { branchId: g._bid } : {}) }).catch(() => null);
+    const data = a?.data || {};
+    const todayL = (data.lessons || []).filter((l: any) => agIsToday(l.date, today));
+    for (const x of list) {
+      const row = (data.attendances || []).find((s: any) => String(s.studentId) === String(x.studentId));
+      const marks = (row?.attendances || []).filter((m: any) => ['reasonable', 'unreasonable'].includes(String(m.state)));
+      const m = marks.find((m: any) => String(m._id) === String(x.id)) || marks.find((m: any) => todayL.some((l: any) => String(l._id) === String(m.lessonId)));
+      if (!m) { miss.push(x); continue; }
+      const L = lessons.get(String(m.lessonId)) || lessons.set(String(m.lessonId), { groupId: String(g.groupId), lessonId: String(m.lessonId), branchId: g._bid, date: today, items: [] }).get(String(m.lessonId))!;
+      L.items.push({ x, markId: String(m._id) });
+    }
+  }
+  let all = [...lessons.values()];
+  const total = all.reduce((n, l) => n + l.items.length, 0);
+  if (dry) return { ok: true, dry: true, today, candidates: cand.length, marks: total, lessons: all.length, notFound: miss.length, errs };
+  if (!total) return { ok: true, today, candidates: cand.length, marks: 0, notFound: miss.length, errs };
+  // Xavfsizlik: bir ishga tushishda ko'pi bilan 80 belgi
+  let room = 80;
+  all = all.map(l => { const k = Math.max(0, Math.min(room, l.items.length)); room -= k; return { ...l, items: l.items.slice(0, k) }; }).filter(l => l.items.length);
+  const steps: AgStep[] = [], res: any[] = [];
+  for (const l of all) {
+    const r = await edu('attendanceCancel', { groupId: l.groupId, lessonId: l.lessonId, attendanceIds: l.items.map(i => i.markId), by: 'Avto · 3-dars himoyasi', ...(l.branchId ? { branchId: l.branchId } : {}) }).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }));
+    for (const it of l.items) {
+      const x = it.x;
+      steps.push({ type: 'attcancel', p: { groupId: l.groupId, lessonId: l.lessonId, attendanceIds: [it.markId], date: today, names: x.name, branchId: l.branchId }, line: `🗑 Davomat bekor: ${dmyY(today)} · <b>${esc(x.name)}</b> · ${esc(x.group)}${x._br ? ` · 🏫 ${esc(x._br)}` : ''} <i>(${x.streak} dars ketma-ket ${x.state === 'unreasonable' ? 'sababsiz' : 'sababli'})</i>`, gline: `🛡 ${esc(x.name)} — ${dmyY(today).slice(0, 5)} davomati bekor qilindi` });
+      res.push(r?.ok ? { type: 'attcancel', ok: true } : { type: 'attcancel', ok: false, err: String(r?.error || 'Edutizim rad etdi').slice(0, 200) });
+    }
+  }
+  const okN = res.filter(r => r.ok).length, status = okN === res.length ? 'done' : okN ? 'partial' : 'failed';
+  await admin.from('crm_agent_tasks').insert({ source: 'auto', from_name: 'Avto', text: '🛡 3-dars himoyasi: ketma-ket 3-darsni qoldirganlarning bugungi davomati bekor qilindi', status, plan: steps, result: res, decided_at: agNow(), done_at: agNow() });
+  const okItems = all.flatMap(l => l.items).filter((_, i) => res[i]?.ok).map(i => i.x);
+  if (c.ownerTg) await sendLong(c.ownerTg, `🛡 <b>3-dars himoyasi · ${dmyY(today)}</b>\nBugungi davomati bekor qilindi: <b>${okN}/${res.length}</b>${miss.length ? ` · belgisi topilmadi: ${miss.length}` : ''}${errs.length ? `\n⚠️ ${esc(errs.join('; '))}` : ''}\n\n${steps.map((s, i) => `${res[i].ok ? '✅' : '⚠️'} ${s.line}${res[i].ok ? '' : `\n   ↳ ${esc(res[i].err || '')}`}`).join('\n')}`, { reply_markup: { inline_keyboard: [[ib('📜 Agent jurnali', 'ag:j:t:x:0')]] } }).catch(() => {});
+  const grp = await getSetting<number | null>('managersChatId', null);
+  if (grp && okItems.length) {
+    const lines = okItems.slice(0, 40).map((x: any) => `• ${x.name} — ${x.group}${x._br ? ` · ${x._br}` : ''}${x.manager ? ` · mas’ul ${firstName(x.manager)}` : ''}`);
+    await send(grp, esc(agSafe(`🛡 3-dars himoyasi · ${dmyY(today).slice(0, 5)}: ${okItems.length} ta o‘quvchining bugungi davomati bekor qilindi — notcoming bo‘lmasligi uchun.\nErtaga darsga kelishi uchun hoziroq qo‘ng‘iroq qiling:\n${lines.join('\n')}${okItems.length > 40 ? `\n… yana ${okItems.length - 40} ta` : ''}`))).catch(() => {});
+  }
+  return { ok: true, today, candidates: cand.length, cancelled: okN, failed: res.length - okN, notFound: miss.length, errs };
+}
+async function ncGuardSelfTest() {
+  const fails: string[] = [], chk = (n: string, v: boolean) => { if (!v) fails.push(n); };
+  const t = '2026-12-23';
+  const R = (o: any) => ({ studentId: 's1', groupId: 'g1', name: 'Ali', group: 'IELTS-3', streak: 3, state: 'unreasonable', lessonDate: '2026-12-23T00:00:00.000Z', sgState: 'active', ...o });
+  chk('3 dars bugun', agNcPick([R({})], t).length === 1);
+  chk('sababli ham', agNcPick([R({ state: 'reasonable' })], t).length === 1);
+  chk('2 dars emas', !agNcPick([R({ streak: 2 })], t).length);
+  chk('kecha emas', !agNcPick([R({ lessonDate: '2026-12-22T00:00:00.000Z' })], t).length);
+  chk('mahalliy yarim tun', agNcPick([R({ lessonDate: '2026-12-22T19:00:00.000Z' })], t).length === 1);
+  chk('aktiv emas', !agNcPick([R({ sgState: 'frozen' })], t).length);
+  chk('keldi emas', !agNcPick([R({ state: 'attended' })], t).length);
+  chk('takror bitta', agNcPick([R({}), R({})], t).length === 1);
+  chk('4 dars ham', agNcPick([R({ streak: 4 })], t).length === 1);
+  const dry = await attGuard(true).catch(e => ({ error: String((e as Error)?.message || e) }));
+  return { ok: !fails.length && !(dry as any).error, fails, dry };
+}
+
 // ---------------- 📜 Agent jurnali (faqat o'qish: ega, top, auditor) ----------------
 const AG_JK: Record<string, { l: string; t: string[] | null }> = { a: { l: 'hammasi', t: null }, x: { l: 'bekor qilish/chiqarish', t: ['cancel', 'attcancel', 'gremove', 'freeze', 'bell'] }, d: { l: 'davomat', t: ['attset', 'attcancel'] }, p: { l: 'to‘lovlar', t: ['pay', 'cancel', 'promise'] } };
 const AG_JP: Record<string, { l: string; d: number }> = { t: { l: 'bugun', d: 0 }, w: { l: '7 kun', d: 7 }, m: { l: '30 kun', d: 30 } };
@@ -13861,12 +13945,12 @@ function agJournalItems(t: any, kind: string) {
 function agJournalText(tasks: any[], kind: string, ownerName: string) {
   return tasks.map(t => {
     const items = agJournalItems(t, kind), shown = items.slice(0, 8);
-    const src = t.source === 'daily' ? '💲 kunlik' : t.source === 'private' ? '🔒 shaxsiy' : '👥 guruh';
+    const src = t.source === 'daily' ? '💲 kunlik' : t.source === 'auto' ? '🛡 avto' : t.source === 'private' ? '🔒 shaxsiy' : '👥 guruh';
     return `<b>#${t.id}</b> · ${agWhen(t.done_at || t.decided_at)} · ${src}${t.from_name ? ` · 👤 ${esc(String(t.from_name).slice(0, 40))}` : ''}\n` +
       (t.source !== 'daily' && t.text ? `<i>«${esc(String(t.text).split('\n')[0].slice(0, 80))}»</i>\n` : '') +
       shown.map(x => `${x.r.ok ? '✅' : '⚠️'} ${x.s.line}${x.r.ok ? (x.r.note ? `\n   <i>${esc(String(x.r.note))}</i>` : '') : `\n   ↳ ${esc(String(x.r.err || ''))}`}`).join('\n') +
       (items.length > shown.length ? `\n… +${items.length - shown.length} ta` : '') +
-      `\n✔️ ${esc(ownerName)} tasdiqladi · ${agWhen(t.decided_at)}`;
+      (t.source === 'auto' ? `\n🤖 avtomatik (tasdiqsiz)` : `\n✔️ ${esc(ownerName)} tasdiqladi · ${agWhen(t.decided_at)}`);
   }).join('\n\n');
 }
 // Bajarilgan kirimlar usul bo'yicha: naqd / Click / terminal …
@@ -13946,6 +14030,7 @@ async function agCallback(chatId: number, data: string, q: any) {
       return agentPanel(chatId, q.from);
     }
     case 'dl': await agCfgSet({ daily: !c.daily }); return agentPanel(chatId, q.from);
+    case 'ng': await agCfgSet({ ncGuard: c.ncGuard === false }); return agentPanel(chatId, q.from);
     case 'pc': await send(chatId, '⏳ Narxlar tekshirilmoqda (1–2 daqiqa)…'); { const r: any = await agentDaily(true).catch(e => ({ error: String(e) })); if (r?.error) await send(chatId, `⚠️ ${esc(r.error)}`); } return;
     case 'nw': await setSession(chatId, 'ag_new', {}); return void send(chatId, '✍️ Agentga vazifani yozing (masalan: “Ali Valiyevga 13.01 ga va’da sanasi qo‘y”):', { reply_markup: CANCEL_KB });
     case 'ls': {
@@ -14250,6 +14335,7 @@ Deno.serve(async req => {
     // 👤 Individual sinovi: o'z test o'quvchisi bilan davomat stsenariysi (xabarlar yuborilmaydi), oxirida test qatorlari o'chiriladi
     if (b.action === 'jarvisTick') return new Response(JSON.stringify(await jarvisTick().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'jarvisTest') return new Response(JSON.stringify(await jvSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
+    if (b.action === 'ncGuardTest') return new Response(JSON.stringify(await ncGuardSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'agentTest') return new Response(JSON.stringify(await agSelfTest(b).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'audTest') return new Response(JSON.stringify(await audSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'engTest') return new Response(JSON.stringify(await engSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
