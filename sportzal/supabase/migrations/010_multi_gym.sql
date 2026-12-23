@@ -1,3 +1,4 @@
+-- Avval 011_archive.sql ni qo'llang.
 -- 010: Ko'p zalli tizim (1-bosqich: baza).
 -- Hozirgi barcha ma'lumot 1-zal «Redbull Gym» ga bog'lanadi. gym_id ustunlari DEFAULT bilan qo'shiladi,
 -- shuning uchun eski kod (bot/ilova/CRM) o'zgartirilmasa ham 1-zal bilan ishlashda davom etadi.
@@ -72,7 +73,7 @@ create or replace view gym_members_v with (security_invoker = true) as
          WHEN s.end_date >= gym_today() AND (s.visits_left IS NULL OR s.visits_left > 0) THEN 'faol'::text
          ELSE 'tugagan'::text END AS status,
     (SELECT max(v.at) FROM gym_visits v WHERE v.member_id = m.id) AS last_visit,
-    m.gym_id
+    m.archived, m.gym_id
    FROM gym_members m
    LEFT JOIN LATERAL (SELECT x.id, x.member_id, x.plan_id, x.plan_name, x.start_date, x.end_date, x.visits_left, x.price, x.notified, x.created_at
            FROM gym_subs x WHERE x.member_id = m.id ORDER BY (x.end_date >= gym_today()) DESC, x.end_date DESC LIMIT 1) s ON true;
@@ -125,9 +126,9 @@ language sql stable security definer set search_path = public as $$
   with d as (select coalesce(p_day, gym_today()) as day, gym_scope(p_gym) as gid)
   select json_build_object(
     'day', (select day from d),
-    'members', (select count(*) from gym_members, d where gym_id = d.gid),
-    'active', (select count(*) from gym_members_v, d where status = 'faol' and gym_id = d.gid),
-    'expired', (select count(*) from gym_members_v, d where status = 'tugagan' and gym_id = d.gid),
+    'members', (select count(*) from gym_members, d where gym_id = d.gid and not archived),
+    'active', (select count(*) from gym_members_v, d where status = 'faol' and not archived and gym_id = d.gid),
+    'expired', (select count(*) from gym_members_v, d where status = 'tugagan' and not archived and gym_id = d.gid),
     'visits', (select count(*) from gym_visits v join gym_members m on m.id = v.member_id cross join d where v.day = d.day and m.gym_id = d.gid),
     'income', (select coalesce(sum(amount),0) from gym_ledger, d where kind='in' and not is_transfer and gym_ledger.gym_id = d.gid and (ts at time zone 'Asia/Tashkent')::date = d.day),
     'cash_in', (select coalesce(sum(amount),0) from gym_ledger, d where kind='in' and method='naqd' and not is_transfer and gym_ledger.gym_id = d.gid and (ts at time zone 'Asia/Tashkent')::date = d.day),
@@ -136,15 +137,15 @@ language sql stable security definer set search_path = public as $$
     'month_income', (select coalesce(sum(amount),0) from gym_ledger, d where kind='in' and not is_transfer and gym_ledger.gym_id = d.gid and date_trunc('month', ts at time zone 'Asia/Tashkent') = date_trunc('month', d.day)),
     'debt_total', (select coalesce(sum(debt),0) from gym_debts_v, d where gym_id = d.gid),
     'debtors', (select count(*) from gym_debts_v, d where gym_id = d.gid),
-    'expiring', (select count(*) from gym_members_v, d where status='faol' and end_date <= gym_today() + 3 and gym_id = d.gid)
+    'expiring', (select count(*) from gym_members_v, d where status='faol' and not archived and end_date <= gym_today() + 3 and gym_id = d.gid)
   )
 $$;
 
 create or replace function gym_dashboard() returns json language sql stable security definer set search_path = public as $$
   select case when gym_role() is null or gym_role() = 'pending' then null else json_build_object(
-    'members', (select count(*) from gym_members where gym_id = gym_my_gym()),
-    'active', (select count(*) from gym_members_v where status = 'faol' and gym_id = gym_my_gym()),
-    'expired', (select count(*) from gym_members_v where status = 'tugagan' and gym_id = gym_my_gym()),
+    'members', (select count(*) from gym_members where not archived and gym_id = gym_my_gym()),
+    'active', (select count(*) from gym_members_v where status = 'faol' and not archived and gym_id = gym_my_gym()),
+    'expired', (select count(*) from gym_members_v where status = 'tugagan' and not archived and gym_id = gym_my_gym()),
     'visits_today', (select count(*) from gym_visits v join gym_members m on m.id = v.member_id where v.day = gym_today() and m.gym_id = gym_my_gym()),
     'new_month', (select count(*) from gym_members where gym_id = gym_my_gym() and date_trunc('month', created_at at time zone 'Asia/Tashkent') = date_trunc('month', now() at time zone 'Asia/Tashkent')),
     'debt_total', (select coalesce(sum(debt),0) from gym_debts_v where gym_id = gym_my_gym()), 'debtors', (select count(*) from gym_debts_v where gym_id = gym_my_gym()),

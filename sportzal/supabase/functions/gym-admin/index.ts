@@ -71,7 +71,7 @@ Deno.serve(async req => {
     }
     if (action === 'broadcast') {
       const text = String(body.text || '').trim(); if (!text) return json({ error: 'Matn bo\'sh' }, 400);
-      let q = admin.from('gym_members_v').select('tg_id,status').not('tg_id', 'is', null);
+      let q = admin.from('gym_members_v').select('tg_id,status').eq('archived', false).not('tg_id', 'is', null);
       if (body.audience === 'faol' || body.audience === 'tugagan') q = q.eq('status', body.audience);
       const { data } = await q; let sent = 0;
       for (const r of data || []) { if ((await send(r.tg_id, esc(text))).ok) sent++; await sleep(50); }
