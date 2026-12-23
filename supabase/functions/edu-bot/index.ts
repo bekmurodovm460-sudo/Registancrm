@@ -5587,7 +5587,7 @@ async function finTick(force: string | boolean = false) {
     res.daily = ids.length;
   }
   if (await due('audDailyDay', h >= 20.25)) res.aud = await audNightly().catch(e => ({ error: String(e) }));
-  if (await due('ncGuardDay', h >= 20.5)) res.ncGuard = await attGuard().catch(e => ({ error: String(e) }));
+  if (await due('ncGuardDay', h >= 18.75)) res.ncGuard = await attGuard().catch(e => ({ error: String(e) }));
   if (await due('agentPriceDay', h >= 9 && !isSundayNow())) res.agent = await agentDaily().catch(e => ({ error: String(e) }));
   res.cards = await cardsRefreshStep().catch(e => ({ error: String(e) }));
   if (await due('finChalDay', h >= 19)) res.chal = await chalDaily().catch(e => ({ error: String(e) }));
@@ -13838,7 +13838,7 @@ async function agentPanel(chatId: number, from: any) {
     `🔑 Bajaradigan akkaunt: ${c.ownerDigits ? `👤 shaxsiy — ${esc(c.eduName || 'ulangan')}` : '🏢 asosiy bot akkaunti (shaxsiyni ulasangiz — shaxsiydan)'}\n` +
     `👥 ${see}\n💲 Kunlik narx nazorati (09:00): ${c.daily ? '✅ yoqilgan' : '⏸ o‘chirilgan'}\n` +
     `🧩 Guruhga qo‘shish/chiqarish, muzlatish, davomat: ${c.phase2 ? '✅ yoqilgan' : '🔒 sinovdan keyin yoqiladi'}\n` +
-    `🛡 3-dars himoyasi (20:30, faqat Globus): ${c.ncGuard !== false ? '✅ ketma-ket 3-darsni qoldirganning bugungi davomati avtomatik bekor qilinadi' : '⏸ o‘chirilgan'}\n` +
+    `🛡 3-dars himoyasi (19:00 gacha, faqat Globus): ${c.ncGuard !== false ? '✅ ketma-ket 3-darsni qoldirganning bugungi davomati avtomatik bekor qilinadi' : '⏸ o‘chirilgan'}\n` +
     `📊 Bugun: ${today || 0}/${c.maxPerDay} vazifa · ochiq: ${(open || []).length}`;
   const rows: any[] = [];
   if (!c.ownerTg && ['top', 'finance'].includes(role())) rows.push([ib('🙋 Meni agent egasi qilish', 'ag:own')]);
@@ -13851,7 +13851,7 @@ async function agentPanel(chatId: number, from: any) {
   if (c.ownerTg && !own && await isAdmin(from?.id)) rows.push([ib('♻️ Egani almashtirish', 'ag:rst')]);
   await send(chatId, txt, { reply_markup: { inline_keyboard: rows } });
 }
-// ---------------- 🛡 3-dars himoyasi (20:30, avtomatik) ----------------
+// ---------------- 🛡 3-dars himoyasi (18:45 — 19:00 gacha, avtomatik) ----------------
 // Edutizim ketma-ket 3 dars qoldirganni notcoming qiladi: bugungi (3-, 4-, …) belgini bekor qilib, menejerlarga qo'ng'iroq ro'yxatini beradi
 const AG_NC_BRANCH = /globus/i;
 const agIsToday = (d: any, today: string) => !!d && (String(d).slice(0, 10) === today || (!isNaN(Date.parse(String(d))) && new Date(Date.parse(String(d)) + TZ).toISOString().slice(0, 10) === today));
