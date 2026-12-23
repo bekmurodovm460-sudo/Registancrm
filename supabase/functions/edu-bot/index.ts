@@ -12505,7 +12505,7 @@ type JvCfg = {
   url?: string | null; on: boolean; ownerTg?: number | null; model?: string | null; fw?: string | null; ssid?: string | null; wifiAt?: string | null;
   state?: 'up' | 'down' | null; since?: string | null; failAt?: string | null; fails: number; lastAt?: string | null; lastMs?: number | null; lastErr?: string | null; downs: JvDown[];
   user?: string | null; mode?: TpMode | null; authErr?: string | null; scan?: boolean; lastScan?: string | null; scanErr?: string | null; seeded?: boolean;
-  known: Record<string, string>; alerted: Record<string, string>; wanIp?: string | null; devCount?: number | null;
+  known: Record<string, string>; alerted: Record<string, string>; wanIp?: string | null; devCount?: number | null; gponSn?: string | null;
 };
 const JV_DEF: JvCfg = { on: false, fails: 0, downs: [], known: {}, alerted: {} };
 const JV_PW = 'jarvis_router_password', JV_WIFI = 'jarvis_wifi_password', JV_PEND = 'jarvis_wifi_pending';
@@ -12533,7 +12533,7 @@ function jvTarget(u: string): { host: string; port: number; url: string } | { er
   let x: URL;
   try { x = new URL(s); } catch { return { err: 'Manzil noto‘g‘ri' }; }
   const h = x.hostname.toLowerCase();
-  if (!h || h === 'localhost' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(h) || h === 'tplinkwifi.net' || h === 'tplinklogin.net') return { err: 'Bu markaz ichidagi manzil — bulutdan ko‘rinmaydi. Routerning tashqi (WAN) IP manzili kerak.' };
+  if (!h || h === 'localhost' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(h) || ['tplinkwifi.net', 'tplinklogin.net', 'tplinkmodem.net'].includes(h)) return { err: 'Bu markaz ichidagi manzil (faqat markaz Wi‑Fi’sidan ochiladi) — bulutdagi bot unga yeta olmaydi. Routerning tashqi (oq) IP manzili kerak: provayderdan so‘rang (📨 Provayderga xat).' };
   if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h)) return { err: 'Bu provayderning ichki (CGNAT) manzili — tashqaridan ko‘rinmaydi. Provayderdan “oq/statik IP” so‘rang.' };
   const port = Number(x.port) || (x.protocol === 'https:' ? 443 : 80);
   return { host: h, port, url: `${x.protocol}//${h}${x.port ? ':' + x.port : ''}` };
@@ -12759,21 +12759,32 @@ async function jarvisPanel(chatId: number, from: any) {
     [ib('🌐 Router manzili', 'jv:url'), ib('🔑 Admin login', 'jv:pw')],
     [ib('📷 Wi‑Fi QR yuborish', 'jv:qr'), ...(c.ssid ? [ib('📶 Wi‑Fi ma’lumoti', 'jv:wf')] : [])],
     [ib('🔁 Routerni qayta yuklash', 'jv:rb'), ib('🔎 Router ma’lumoti', 'jv:inf')],
-    [ib('📖 Ulash yo‘riqnomasi', 'jv:help')]
+    [ib('📖 Ulash yo‘riqnomasi', 'jv:help'), ib('📨 Provayderga xat', 'jv:isp')]
   ];
   await send(chatId, txt, { reply_markup: { inline_keyboard: rows } });
 }
-const JV_HELP = `📖 <b>Jarvis’ni TP-Link XC220-G3v ga ulash</b>\n\n` +
-  `Markaz Wi‑Fi’siga ulangan telefonda (mobil internet o‘chiq):\n` +
-  `1️⃣ Brauzerda <code>http://192.168.1.1</code> oching. Ochilmasa — Wi‑Fi sozlamalaridagi <b>Shlyuz / Gateway / Router</b> IP’ni yozing.\n` +
-  `2️⃣ Yorliqdagi <b>Username / Password</b> bilan kiring (Wi‑Fi paroli emas). 5 ta xato urinishda router vaqtincha bloklaydi.\n` +
-  `3️⃣ Admin parol yorliqdagicha bo‘lsa — kuchli parolga almashtiring (System Tools → Administration / Account).\n` +
-  `4️⃣ <b>Remote Management</b> (Advanced → System Tools → Administration yoki Security): HTTP’ni yoqing, port <b>8080</b>, ruxsat — barcha IP. Saqlang.\n` +
-  `5️⃣ Status sahifasida <b>WAN / Internet IP</b>’ni ko‘ring. <b>100.64–100.127</b>, <b>10.x</b>, <b>172.16–31.x</b> yoki <b>192.168.x</b> bo‘lsa — provayder ochiq IP bermagan: provayderdan <b>“oq IP”</b> so‘rang.\n` +
-  `6️⃣ Botda <b>🌐 Router manzili</b> → <code>http://TASHQI_IP:8080</code>\n` +
-  `7️⃣ <b>🔑 Admin login</b> → login va parol (xabarlaringiz darhol o‘chiriladi).\n` +
-  `8️⃣ <b>📷 Wi‑Fi QR</b> yuboring (parol almashtirish uchun kerak), so‘ng <b>📱 Kim ulangan</b> va <b>🚨 Begona qurilma</b>ni yoqing.\n\n` +
-  `⚠️ <b>Xavfsizlik:</b> TP-Link bu model bo‘yicha zaifliklar haqida ogohlantirgan (CVE-2025-30237…30241). Proshivkani yangilang (System Tools → Firmware Upgrade yoki provayder orqali); masofaviy boshqaruvda faqat kuchli parol.`;
+const JV_HELP = `📖 <b>Jarvis’ni TP-Link Aginet XC220-G3v ga ulash</b>\n\n` +
+  `<b>A. Routerga kirish</b> (markaz Wi‑Fi’siga ulangan telefonda, mobil internet o‘chiq):\n` +
+  `1️⃣ Brauzerda <code>http://tplinkmodem.net</code> (yoki <code>http://192.168.1.1</code>) oching.\n` +
+  `2️⃣ Sahifa <b>TP-Link ID (email)</b> so‘rasa — router kimningdir TP-Link akkauntiga bog‘langan: uni o‘rnatgan usta yoki provayderdan email va parolni so‘rang. Yoki provayderdan <b>lokal admin login</b> so‘rang.\n` +
+  `⚠️ <b>Routerni RESET qilmang!</b> Bu GPON router: reset’dan keyin provayder qayta sozlamaguncha internet ishlamaydi.\n` +
+  `3️⃣ Ichkarida: <b>Advanced → System Tools → Administration → Remote Management</b> — HTTP’ni yoqing, port <b>8080</b>, ruxsat — barcha IP. Saqlang.\n\n` +
+  `<b>B. Oq IP</b> — bulutdagi bot routerga faqat tashqi (oq) IP orqali yetadi:\n` +
+  `4️⃣ Status → Internet/WAN IP: <b>100.64–100.127</b>, <b>10.x</b>, <b>172.16–31.x</b>, <b>192.168.x</b> bo‘lsa — oq IP yo‘q. <b>📨 Provayderga xat</b> tugmasidagi matnni provayderga yuboring.\n\n` +
+  `<b>C. Botda:</b>\n` +
+  `5️⃣ <b>🌐 Router manzili</b> → <code>http://OQ_IP:8080</code>\n` +
+  `6️⃣ <b>🔑 Admin login</b> → login (yoki TP-Link ID email) va parol — xabarlar darhol o‘chiriladi.\n` +
+  `7️⃣ <b>📱 Kim ulangan</b>, so‘ng <b>🚨 Begona qurilma</b> kuzatuvini yoqing.\n\n` +
+  `🔒 Xavfsizlik: TP-Link bu model bo‘yicha zaifliklar haqida ogohlantirgan (CVE-2025-30237…30241) — proshivkani provayder orqali yangilang; masofaviy boshqaruvda faqat kuchli parol.`;
+// 📨 Provayderga tayyor xat (parolsiz) — nusxa olib yuboriladi
+function jvIspLetter(c: JvCfg): string {
+  return `Assalomu alaykum! Bizning ${c.model || 'TP-Link Aginet XC220-G3v'} GPON routerimiz${c.gponSn ? ` (GPON SN: ${c.gponSn})` : ''} bo‘yicha so‘rov:\n` +
+    `1) Statik (oq) IP manzil ulab bering — routerni masofadan kuzatishimiz kerak.\n` +
+    `2) Routerda Remote Management (HTTP, port 8080) yoqilishiga ruxsat bering (agar sizning tomoningizdan yopilgan bo‘lsa).\n` +
+    `3) Routerning lokal administrator login va parolini bering (hozir kirish sahifasi TP-Link ID so‘rayapti) yoki routerni TP-Link ID’dan ajratib bering.\n` +
+    `4) Router proshivkasini so‘nggi versiyaga yangilab bering.\n` +
+    `Rahmat!`;
+}
 
 async function jvDevicesView(chatId: number) {
   const c = await jvCfg();
@@ -12965,14 +12976,15 @@ async function jvCallback(chatId: number, data: string, q: any) {
     } catch (e) { return void send(chatId, `⚠️ ${esc(jvErr(e))}`); }
   }
   if (a === 'url') { await setSession(chatId, 'jv_url', {}); return void send(chatId, '🌐 Routerning tashqi manzilini yozing (port bilan):\n<code>http://TASHQI_IP:8080</code>', { reply_markup: CANCEL_KB }); }
-  if (a === 'pw') { await setSession(chatId, 'jv_user', {}); return void send(chatId, '🔑 Router <b>login</b>ini (Username) yozing — yorliqda, odatda <code>admin</code>.', { reply_markup: kb([['admin', 'user'], [B_CANCEL]]) }); }
+  if (a === 'pw') { await setSession(chatId, 'jv_user', {}); return void send(chatId, '🔑 Router <b>login</b>ini yozing:\n• lokal login — odatda <code>admin</code> yoki <code>user</code>;\n• sahifa <b>TP-Link ID</b> so‘rasa — o‘sha <b>email</b>ni yozing (tajriba rejimi).', { reply_markup: kb([['admin', 'user'], [B_CANCEL]]) }); }
   if (a === 'qr') { await setSession(chatId, 'jv_qr', {}); return void send(chatId, '📷 Wi‑Fi QR kod rasmini yuboring (yoki matn: <code>WIFI:S:nom;T:WPA;P:parol;;</code>). Xabar darhol o‘chiriladi.', { reply_markup: CANCEL_KB }); }
   if (a === 'wf') {
     const [c, wf] = await Promise.all([jvCfg(), getSecret(JV_WIFI)]);
     if (wf && c.ssid) { try { return void await jvSendPhoto(chatId, await jvWifiQrPng(c.ssid, wf), `📶 <b>${esc(c.ssid)}</b>\n🔒 Parol: <tg-spoiler>${esc(wf)}</tg-spoiler>\n<i>Saqlangan: ${jvWhen(c.wifiAt)}</i>`); } catch (e) { console.error('jv wf png', e); } }
     return void send(chatId, `📶 <b>${esc(c.ssid || '')}</b>\n🔒 Parol: <tg-spoiler>${esc(wf || '—')}</tg-spoiler>\n<i>Saqlangan: ${jvWhen(c.wifiAt)}</i>`);
   }
-  if (a === 'help') return void send(chatId, JV_HELP);
+  if (a === 'help') return void send(chatId, JV_HELP, { reply_markup: { inline_keyboard: [[ib('📨 Provayderga xat', 'jv:isp'), ib('🛡 Panel', 'jv:home')]] } });
+  if (a === 'isp') return void send(chatId, `📨 <b>Provayderga yuboriladigan matn</b> (bosib nusxa oling):\n\n<code>${esc(jvIspLetter(await jvCfg()))}</code>`);
 }
 async function jvStep(chatId: number, s: any, m: any, text: string): Promise<boolean> {
   if (!await isAdmin(m.from?.id)) return false;
@@ -12995,9 +13007,11 @@ async function jvStep(chatId: number, s: any, m: any, text: string): Promise<boo
     }
     case 'jv_user': {
       const u = text.trim();
-      if (!/^[\w.@-]{2,40}$/.test(u)) { await send(chatId, 'Loginni to‘g‘ri yozing (masalan admin).'); return true; }
+      if (!/^[\w.@+-]{2,80}$/.test(u)) { await send(chatId, 'Loginni to‘g‘ri yozing (masalan admin yoki TP-Link ID email).'); return true; }
       await setSession(chatId, 'jv_pw', { user: u });
-      await send(chatId, '🔑 Endi router <b>admin parolini</b> yozing (Wi‑Fi paroli emas). Xabar darhol o‘chiriladi.', { reply_markup: CANCEL_KB });
+      await send(chatId, u.includes('@')
+        ? '📧 TP-Link ID bilan kirish — <b>tajriba</b>: router bunday kirishni rad etishi mumkin, unda bir marta urinib to‘xtayman (bloklanmasin). Endi shu TP-Link ID <b>parolini</b> yozing. Xabar darhol o‘chiriladi.'
+        : '🔑 Endi router <b>admin parolini</b> yozing (Wi‑Fi paroli emas). Xabar darhol o‘chiriladi.', { reply_markup: CANCEL_KB });
       return true;
     }
     case 'jv_pw': {
@@ -13041,7 +13055,9 @@ async function jvSelfTest() {
   const T = (u: string) => jvTarget(u);
   chk('url ip:port', (T('http://84.54.1.2:8080') as any).port === 8080);
   chk('url https', (T('https://1.2.3.4') as any).port === 443);
-  chk('ichki rad', 'err' in T('192.168.1.1') && 'err' in T('http://10.0.0.1:80') && 'err' in T('tplinkwifi.net'));
+  chk('ichki rad', 'err' in T('192.168.1.1') && 'err' in T('http://10.0.0.1:80') && 'err' in T('tplinkwifi.net') && 'err' in T('http://tplinkmodem.net'));
+  chk('isp xat', !/parol\s*:/i.test(jvIspLetter({ ...JV_DEF, gponSn: 'X1' })) && jvIspLetter({ ...JV_DEF, gponSn: 'X1' }).includes('GPON SN: X1'));
+  chk('email login', /^[\w.@+-]{2,80}$/.test('name+1@gmail.com'));
   chk('cgnat rad', 'err' in T('100.72.1.5:8080'));
   const w = jvWifiParse('WIFI:T:WPA;S:Registan\\;LC;P:pa\\:ss;H:false;;');
   chk('qr parse', w?.ssid === 'Registan;LC' && w?.pass === 'pa:ss' && w?.type === 'WPA');
