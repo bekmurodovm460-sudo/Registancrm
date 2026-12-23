@@ -12483,7 +12483,7 @@ async function audSelfTest() {
 type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean };
 type AgStep = { type: string; p: Record<string, any>; line: string; gline: string };
 type AgPol = { kind: 'kid' | 'adult' | null; age: number | null; exp: Record<string, number>; why: string; ask?: string; exc?: string };
-type AgCtx = { cfg: AgCfg; steps: AgStep[]; question?: string; notTask?: string; st: Map<string, any>; grp: Map<string, any[]>; pol: Map<string, AgPol>; kassa: Map<string, any>; tx: Map<string, any>; bells: any[] | null; att: Map<string, any>; reasons: any[] | null };
+type AgCtx = { cfg: AgCfg; steps: AgStep[]; question?: string; notTask?: string; st: Map<string, any>; grp: Map<string, any[]>; pol: Map<string, AgPol>; kassa: Map<string, any>; tx: Map<string, any>; bells: any[] | null; att: Map<string, any>; reasons: any[] | null; extra?: AgStep[]; audit?: { students: number; asks: string[]; errs: string[] } };
 const AG_DEF: AgCfg = { aliases: ['maqsud', 'мақсуд', 'максуд'], daily: true, maxPerDay: 40, phase2: false };
 const AG_STAFF: Role[] = ['top', 'senior', 'service', 'teacher', 'media', 'finance', 'auditor'];
 const AG_MIN = 30000, AG_MAX_PAY = 20_000_000, AG_MAX_STEPS = 20;
@@ -12656,6 +12656,7 @@ async function agGroupRow(gid: string) {
 }
 
 // ---------------- Rejaga qadam qo'shish (bajarmaydi) ----------------
+const agStepKey = (s: AgStep) => `${s.type}:${s.p.id || ''}:${s.p.studentId || ''}:${s.p.groupId || ''}`;
 function agStage(ctx: AgCtx, s: AgStep) {
   if (ctx.steps.length >= AG_MAX_STEPS) return agErr(`Bitta vazifada ${AG_MAX_STEPS} tadan ko‘p amal bo‘lmaydi`);
   ctx.steps.push(s);
@@ -12671,7 +12672,10 @@ Ish tartibi:
 5. Faqat vositalar qaytargan id’lardan foydalaning. Id, summa, sana, guruhni hech qachon to‘qimang.
 6. Ma’lumot yetmasa yoki ikki xil tushunish mumkin bo‘lsa — rejaga qo‘shmang, savol_berish bilan BITTA aniq savol bering. Savol guruhga chiqadi: unda summa va telefon raqami yozmang.
 7. Xabar egaga vazifa bo‘lmasa (salomlashish, ma’lumot, shaxsiy gap) — vazifa_emas.
-8. Oxirida egaga 1–3 jumlada o‘zbekcha nima qilinishini yozing.
+8. Hech qachon matnda «…xohlaysizmi?», «qilaymi?» deb so‘ramang: kerakli amalni darhol reja vositasi bilan qadam qilib qo‘shing — ega kartada ✅ Bajarish / ✏️ Tuzatish / ❌ Rad etish bilan o‘zi hal qiladi. Savol faqat ma’lumot yetmaganda va faqat savol_berish orqali.
+9. «Narxlarni tekshiring/to‘g‘rilang» kabi umumiy so‘rovda narx_tekshiruvi ni chaqiring (u qadamlarni o‘zi qo‘shadi; guruhdan chiqqanlar qo‘ng‘iroqchasini tozalash so‘ralsa chiqqanlarni_tozalash=true).
+10. Qo‘ng‘iroqcha: yangi narx qoidaga mos yoki o‘quvchi guruhdan chiqqan bo‘lsa — qongiroqcha (tozalash) qadami; eski narx qoidaga mos bo‘lsa — eski_narxga_qaytarish; ikkalasi ham mos bo‘lmasa — narx_ozgartirish + tozalash.
+11. Oxirida egaga 1–3 jumlada o‘zbekcha nima qilinishini yozing.
 
 Narx qoidasi (Edutizim’da narx = bitta dars narxi; oyiga 12–14 dars bo‘ladi):
 - Katta o‘quvchi (7-sinfdan): 1 chet tili — 40 000; 1 abituriyent fan — 35 000; 2 til — har biri 35 000; til + abituriyent fan — til 35 000, fan 30 000; 2 abituriyent fan — har biri 30 000.
@@ -12723,6 +12727,17 @@ function agTools(ctx: AgCtx) {
     if (revert && Number(b.oldPrice) < AG_MIN) return agErr('Eski narx 30 000 dan past — qaytarilmaydi');
     if (ctx.steps.some(s => s.type === 'bell' && s.p.id === b.id)) return agErr('Bu qo‘ng‘iroqcha rejada bor');
     return agStage(ctx, { type: 'bell', p: { id: b.id, revert, studentId: String(b.studentId), groupId: String(b.groupId), oldPrice: b.oldPrice, newPrice: b.newPrice, name: b.name, group: b.group }, line: revert ? `↩️ <b>${esc(b.name)}</b> · ${esc(b.group)}: ${sum(b.newPrice)} → <b>${sum(b.oldPrice)}</b> (eski narx) + 🔔 tozalash` : `🔔 <b>${esc(b.name)}</b> · ${esc(b.group)}: qo‘ng‘iroqcha tozalanadi${b.type === 'price' ? ` (${sum(b.oldPrice)} → ${sum(b.newPrice)} to‘g‘ri)` : ' (guruhdan chiqqan)'}`, gline: revert ? `↩️ ${esc(b.name)} — narx avvalgi holatiga qaytarildi` : `🔔 ${esc(b.name)} — qo‘ng‘iroqcha tozalandi` });
+  });
+  add('narx_tekshiruvi', 'Rejaga: BARCHA (yoki bitta filial) o‘quvchilarning dars narxini narx qoidasi bo‘yicha tekshiradi va noto‘g‘ri narxlar hamda narx qo‘ng‘iroqchalari uchun tuzatish qadamlarini O‘ZI qo‘shadi (20 tadan ortig‘i egaga alohida kartalarda boradi). «Narxlarni tekshiring/to‘g‘rilang» kabi umumiy so‘rovda shuni chaqiring. 1–2 daqiqa ishlaydi.', { filial_id: S('filial id; bo‘sh qator — barcha filiallar'), chiqqanlarni_tozalash: { type: 'boolean', description: 'guruhdan chiqqan o‘quvchilar qo‘ng‘iroqchalarini ham tozalash rejasiga qo‘shish' } }, async i => {
+    if (ctx.audit) return agErr('Narx tekshiruvi bu vazifada allaqachon bajarilgan');
+    const r = await agDailyCompute(String(i.filial_id || '').trim() || null, { left: !!i.chiqqanlarni_tozalash });
+    ctx.audit = { students: r.students, asks: r.asks, errs: r.errs };
+    const have = new Set(ctx.steps.map(agStepKey));
+    const fresh = r.steps.filter(x => !have.has(agStepKey(x)));
+    const room = Math.max(0, AG_MAX_STEPS - ctx.steps.length);
+    ctx.steps.push(...fresh.slice(0, room));
+    ctx.extra = fresh.slice(room);
+    return { tekshirildi: r.students, rejaga_qoshildi: Math.min(room, fresh.length), alohida_kartalarda: ctx.extra.length, sorash_kerak: r.asks.slice(0, 10), xatolar: r.errs };
   });
   add('tolov_kiritish', 'Rejaga: o‘quvchidan kassaga kirim (to‘lov). Avval kassa_malumoti o‘quvchi filiali bilan chaqirilgan bo‘lishi shart.', { oquvchi_id: S('o‘quvchi id'), summa: I('so‘m'), kassa_id: S('kassa id'), tur_id: S('to‘lov turi id'), usul_id: S('to‘lov usuli id'), izoh: S('izoh, masalan “Dekabr to‘lovi”') }, async i => {
     const sid = String(i.oquvchi_id), st = await agStudent(ctx, sid);
@@ -12894,6 +12909,9 @@ async function agentPlan(id: number, ctxOut?: { ctx?: AgCtx; gem?: boolean }) {
   if (useGem && !err) await agGemNotice(c, claudeWhy);
   const upd = (patch: Record<string, unknown>) => admin.from('crm_agent_tasks').update({ ...patch, usage, updated_at: agNow() }).eq('id', id);
   const qaN = (t.history || []).filter((h: any) => h.k === 'qa').length;
+  // Model qadam qo'shmay matnda so'rasa — bu savol (aniqlashtirish oqimi)
+  if (!err && !ctx.steps.length && !ctx.question && !ctx.notTask && /\?\s*$/.test(summary)) ctx.question = summary.slice(-500);
+  if (!err && ctx.audit?.asks.length) summary = `${summary}\n❔ So‘rash kerak (${ctx.audit.asks.length}): ${ctx.audit.asks.slice(0, 10).join('; ')}${ctx.audit.asks.length > 10 ? ' …' : ''}`.trim().slice(0, 2500);
   if (!err && ctx.notTask) {
     await upd({ status: 'rejected', summary: `Vazifa emas: ${ctx.notTask}` });
     if (t.source === 'group' && t.ack_msg_id && !agDry()) await tg(await token(), 'deleteMessage', { chat_id: t.chat_id, message_id: t.ack_msg_id }).catch(() => {});
@@ -12913,11 +12931,16 @@ async function agentPlan(id: number, ctxOut?: { ctx?: AgCtx; gem?: boolean }) {
     return;
   }
   if (!err && ctx.question) summary = `${summary}\n❓ Javobsiz savol: ${ctx.question}`.trim();
-  const status = err ? 'failed' : ctx.steps.length ? 'proposed' : 'failed';
-  await upd({ status, plan: ctx.steps, summary: err ? `⚠️ ${err}` : summary || 'Bajariladigan amal topilmadi', question: null, ask_msg_id: null });
+  // Bosqichsiz, savolsiz natija — tekshirildi, o'zgartirish kerak emas (muvaffaqiyatsiz emas)
+  const info = !err && !ctx.steps.length && !ctx.question;
+  const status = err ? 'failed' : ctx.steps.length ? 'proposed' : info ? 'done' : 'failed';
+  await upd({ status, plan: ctx.steps, summary: err ? `⚠️ ${err}` : summary || (info ? 'Tekshirildi — o‘zgartirish kerak emas' : 'Bajariladigan amal topilmadi'), question: null, ask_msg_id: null, ...(info ? { done_at: agNow() } : {}) });
   if (err && t.source === 'group') await send(t.chat_id, `⚠️ Agent rejani tuza olmadi — ${esc(agOwnerName(c))}ga yuborildi.`, agRe(t.message_id));
+  if (info && t.source === 'group') await send(t.chat_id, `✅ Tekshirildi: o‘zgartirish kerak emas.${summary ? `\n${esc(agSafe(summary).slice(0, 400))}` : ''}`, agRe(t.message_id));
   const { data: t2 } = await admin.from('crm_agent_tasks').select('*').eq('id', id).maybeSingle();
   if (t2) await agCard(t2);
+  // Narx tekshiruvidan 20 tadan ortgan qadamlar — alohida kartalarda
+  if (status === 'proposed' && ctx.extra?.length) await agQueue(c, ctx.extra, `💲 Narx tekshiruvi — vazifa #${id} davomi`);
 }
 async function agAnswer(t: any, text: string, from: any) {
   const by = me()?.full_name || from?.first_name || '';
@@ -12932,16 +12955,17 @@ async function agCard(t: any) {
   const txt = `📥 <b>Vazifa #${t.id}</b> · ${src}${t.from_name ? ` · 👤 ${esc(t.from_name)}` : ''}\n` +
     (t.source !== 'daily' ? `«${esc(String(t.text || '').slice(0, 700))}»\n` : '') +
     (t.summary ? `\n🤖${t.usage?.model === 'gemini' ? ' <i>Gemini (zaxira)</i>' : ''} ${esc(t.summary)}\n` : '') +
-    (plan.length ? `\n<b>Reja (${plan.length}):</b>\n${plan.map((s, i) => `${i + 1}. ${s.line}`).join('\n')}\n\n<i>✅ bosilgach Edutizim’ga sizning akkauntingizdan yoziladi.</i>` : '') +
-    (plan.length && !c.ownerDigits ? `\n🔑 <b>Edutizim akkauntingiz ulanmagan</b> — ✅ dan oldin /agent → «🔗 Edutizim akkauntimni ulash».` : '');
-  const rows: any[] = [...(plan.length && t.status === 'proposed' ? [[ib(`✅ Bajarish (${plan.length})`, `ag:ok:${t.id}`)]] : []), [ib('✏️ Tuzatish', `ag:ed:${t.id}`), ib('❌ Rad etish', `ag:no:${t.id}`)]];
-  if (t.status === 'failed') rows.push([ib('🔁 Qayta rejalash', `ag:rp:${t.id}`)]);
+    (plan.length ? `\n<b>Reja (${plan.length}):</b>\n${plan.map((s, i) => `${i + 1}. ${s.line}`).join('\n')}\n\n<i>✅ bosilgach Edutizim’ga ${c.ownerDigits ? 'shaxsiy akkauntingizdan' : 'asosiy bot akkauntidan'} yoziladi.</i>` : '') +
+    (!plan.length && t.status === 'done' ? `\nℹ️ <b>Tekshirildi — bajariladigan amal yo‘q.</b>` : '');
+  const rows: any[] = [...(plan.length && t.status === 'proposed' ? [[ib(`✅ Bajarish (${plan.length})`, `ag:ok:${t.id}`)]] : []), [ib('✏️ Tuzatish', `ag:ed:${t.id}`), ...(t.status === 'done' ? [] : [ib('❌ Rad etish', `ag:no:${t.id}`)])]];
+  if (t.status === 'failed' || (t.status === 'done' && !plan.length)) rows.push([ib('🔁 Qayta rejalash', `ag:rp:${t.id}`)]);
   await sendLong(c.ownerTg, txt, { reply_markup: { inline_keyboard: rows } });
 }
 
 // ---------------- Bajarish (✅ dan keyin, aniq kod) ----------------
 async function agRun(c: AgCfg, s: AgStep): Promise<{ ok: boolean; err?: string; note?: string }> {
-  const P = { asPhone: c.ownerDigits, requirePersonal: true, by: agBy(c) }, p = s.p;
+  // Shaxsiy akkaunt ulangan bo'lsa — shundan; aks holda botning asosiy Edutizim akkauntidan
+  const P: Record<string, unknown> = c.ownerDigits ? { asPhone: c.ownerDigits, requirePersonal: true, by: agBy(c) } : { by: agBy(c) }, p = s.p;
   const dry = als.getStore()?.dry;
   const call = async (action: string, body: Record<string, unknown>): Promise<any> => {
     if (dry) { dry.push({ to: 'edu', text: action, kb: JSON.stringify(body) }); return action === 'studentGroups' ? { ok: true, groups: [{ group: { _id: p.groupId }, price: p.price, state: 'active' }] } : action === 'smsMeta' ? { ok: true, integrations: [{ id: 'dry' }] } : { ok: true, id: 'dry', sent: 1, eduOk: true }; }
@@ -12950,6 +12974,7 @@ async function agRun(c: AgCfg, s: AgStep): Promise<{ ok: boolean; err?: string; 
   const brOf = async (sid?: string) => p.branchId || (sid && !dry ? (await studentBranches([sid])).get(sid) : undefined) || undefined;
   const R = (r: any, note = '') => r?.ok ? { ok: true, note } : { ok: false, err: String(r?.error || 'Edutizim rad etdi').slice(0, 200) };
   if (['gadd', 'gremove', 'freeze', 'unfreeze', 'attcancel'].includes(s.type) && !c.phase2) return { ok: false, err: '2-bosqich amallari o‘chirilgan' };
+  if (['gadd', 'gremove', 'freeze', 'unfreeze', 'attcancel'].includes(s.type) && !c.ownerDigits) return { ok: false, err: 'bu amal uchun shaxsiy Edutizim akkaunti kerak (/agent → 🔗 ulash)' };
   switch (s.type) {
     case 'price': {
       const branchId = await brOf(p.studentId);
@@ -12978,7 +13003,7 @@ async function agRun(c: AgCfg, s: AgStep): Promise<{ ok: boolean; err?: string; 
       }
       return { ok: true };
     }
-    case 'comment': return R(await call('comment', { ...P, studentId: p.studentId, prefix: '', text: p.text }));
+    case 'comment': return R(await call('comment', { ...P, studentId: p.studentId, prefix: c.ownerDigits ? '' : `[${agBy(c)}] `, text: p.text }));
     case 'sms': {
       const meta = await call('smsMeta', p.branchId ? { branchId: p.branchId } : {});
       const integ = meta?.integrations?.[0]?.id;
@@ -12997,7 +13022,6 @@ async function agRun(c: AgCfg, s: AgStep): Promise<{ ok: boolean; err?: string; 
 async function agentExec(chatId: number, id: number, from: any) {
   const c = await agCfg();
   if (!agIsOwner(c, from?.id)) return void send(chatId, '⛔ Faqat agent egasi tasdiqlaydi.');
-  if (!c.ownerDigits) return void send(chatId, '🔑 Avval Edutizim akkauntingizni ulang — keyin shu kartadagi ✅ ni qayta bosing.', { reply_markup: { inline_keyboard: [[ib('🔗 Edutizim akkauntimni ulash', 'ag:lnk')]] } });
   const { data: t0 } = await admin.from('crm_agent_tasks').select('id,status,updated_at').eq('id', id).maybeSingle();
   if (!t0) return void send(chatId, 'Vazifa topilmadi.');
   if (t0.status !== 'proposed') return void send(chatId, `ℹ️ Vazifa #${id}: ${AG_ST[t0.status] || t0.status}`);
@@ -13037,12 +13061,12 @@ async function agReject(chatId: number, id: number, reason: string) {
 }
 
 // ---------------- 💲 Kunlik narx nazorati (LLM'siz) ----------------
-async function agDailyCompute() {
+async function agDailyCompute(branchId: string | null = null, opts: { left?: boolean } = {}) {
   const exc = (await getSetting<any[]>('agentPriceExceptions', [])) || [];
   const ign = (await getSetting<any[]>('agentPriceIgnore', [])) || [];
   const pols = new Map<string, { st: any; pol: AgPol; br: string }>();
   const errs: string[] = [];
-  for (const b of await finBranches()) {
+  for (const b of (await finBranches()).filter(x => !branchId || x.id === branchId)) {
     const r = await edu('studentPrices', { branchId: b.id });
     if (!r.ok) { errs.push(`${brShort(b.name)}: ${r.error}`); continue; }
     const rows: any[] = r.rows || [];
@@ -13073,6 +13097,10 @@ async function agDailyCompute() {
       steps.push({ type: 'price', p: { studentId: sid, groupId: g.groupId, price: want, from: g.price, name: e.st.name, group: g.group, branchId: e.br }, line: `💲 <b>${esc(e.st.name)}</b> · ${esc(g.group)}: ${sum(g.price)} → <b>${sum(want)}</b> <i>(${esc(e.pol.why)})</i>`, gline: '' });
     }
   }
+  // Guruhdan chiqqanlar qo'ng'iroqchasi — so'ralsa tozalash
+  if (opts.left) for (const b of bells.filter(x => x.type === 'left')) {
+    steps.push({ type: 'bell', p: { id: b.id, revert: false, studentId: String(b.studentId), groupId: String(b.groupId), name: b.name, group: b.group }, line: `🔔 <b>${esc(b.name)}</b> · ${esc(b.group)}: qo‘ng‘iroqcha tozalanadi (guruhdan chiqqan)`, gline: `🔔 ${esc(b.name)} — qo‘ng‘iroqcha tozalandi` });
+  }
   return { steps, asks, errs, students: pols.size, left: bells.filter(x => x.type === 'left').length };
 }
 async function agentDaily(force = false) {
@@ -13084,14 +13112,19 @@ async function agentDaily(force = false) {
   const asks = r.asks.length ? `\n\n❔ Sizdan so‘rash kerak (${r.asks.length}):\n${r.asks.slice(0, 15).map(x => `• ${x}`).join('\n')}${r.asks.length > 15 ? `\n… yana ${r.asks.length - 15}` : ''}` : '';
   const errs = r.errs.length ? `\n⚠️ ${r.errs.join('; ')}` : '';
   if (!r.steps.length) { if (force || asks || errs) await send(c.ownerTg!, `${esc(head)}\n✅ Qoidaga mos kelmaydigan narx yo‘q.${esc(asks + errs)}`); return { ok: true, steps: 0, asks: r.asks.length }; }
+  const tasks = await agQueue(c, r.steps, head, asks + errs);
+  return { ok: true, steps: r.steps.length, asks: r.asks.length, tasks };
+}
+// Tuzatish qadamlarini 20 talik kartalarga bo'lib egaga yuborish (kunlik va agent narx tekshiruvi davomi)
+async function agQueue(c: AgCfg, steps: AgStep[], head: string, tail = ''): Promise<number> {
   const parts: AgStep[][] = [];
-  for (let i = 0; i < r.steps.length; i += AG_MAX_STEPS) parts.push(r.steps.slice(i, i + AG_MAX_STEPS));
+  for (let i = 0; i < steps.length; i += AG_MAX_STEPS) parts.push(steps.slice(i, i + AG_MAX_STEPS));
   for (let i = 0; i < parts.length; i++) {
-    const summary = `${head}\nQoidaga mos kelmaydi: ${r.steps.length} ta${parts.length > 1 ? ` (${i + 1}/${parts.length}-qism)` : ''}${i === 0 ? asks + errs : ''}`;
-    const { data: t } = await admin.from('crm_agent_tasks').insert({ source: 'daily', chat_id: c.ownerTg, from_name: null, text: `${head}\n${parts[i].map(s => stripHtml(s.line)).join('\n')}`, status: 'proposed', plan: parts[i], summary }).select('*').single();
+    const summary = `${head}\nTuzatish: ${steps.length} ta${parts.length > 1 ? ` (${i + 1}/${parts.length}-qism)` : ''}${i === 0 ? tail : ''}`;
+    const { data: t } = await admin.from('crm_agent_tasks').insert({ source: 'daily', chat_id: c.ownerTg, from_name: agDry() ? 'zz_test' : null, text: `${head}\n${parts[i].map(s => stripHtml(s.line)).join('\n')}`, status: 'proposed', plan: parts[i], summary }).select('*').single();
     if (t) await agCard(t);
   }
-  return { ok: true, steps: r.steps.length, asks: r.asks.length, tasks: parts.length };
+  return parts.length;
 }
 
 // ---------------- /agent: sozlash va boshqaruv ----------------
@@ -13112,9 +13145,9 @@ async function agentPanel(chatId: number, from: any) {
     admin.from('crm_agent_tasks').select('id,status').in('status', ['proposed', 'clarify', 'planning', 'failed']).gte('created_at', new Date(Date.now() - 3 * DAY).toISOString()),
     agGroupSee()
   ]);
-  const txt = `🤖 <b>Maqsud agenti</b>\nMenejerlar guruhida «${esc(c.aliases[0] || 'Maqsud')}, …» deb yozilgan vazifani tushunadi, Edutizim’dan tekshirib reja tuzadi. Siz ✅ bosgandan keyingina Edutizim’ga <b>sizning akkauntingizdan</b> yozadi. Guruhga summa va telefon chiqmaydi.\n\n` +
+  const txt = `🤖 <b>Maqsud agenti</b>\nMenejerlar guruhida «${esc(c.aliases[0] || 'Maqsud')}, …» deb yozilgan vazifani tushunadi, Edutizim’dan tekshirib reja tuzadi. Siz ✅ bosgandan keyingina Edutizim’ga yozadi. Guruhga summa va telefon chiqmaydi.\n\n` +
     `👤 Ega: ${c.ownerTg ? `<b>${esc(agOwnerName(c))}</b>${own ? ' (siz)' : ''}` : '<b>ulanmagan</b>'}\n` +
-    `🔑 Edutizim akkaunti: ${c.ownerDigits ? `✅ ${esc(c.eduName || 'ulangan')}` : '❌ ulanmagan'}\n` +
+    `🔑 Bajaradigan akkaunt: ${c.ownerDigits ? `👤 shaxsiy — ${esc(c.eduName || 'ulangan')}` : '🏢 asosiy bot akkaunti (shaxsiyni ulasangiz — shaxsiydan)'}\n` +
     `👥 ${see}\n💲 Kunlik narx nazorati (09:00): ${c.daily ? '✅ yoqilgan' : '⏸ o‘chirilgan'}\n` +
     `🧩 Guruhga qo‘shish/chiqarish, muzlatish, davomat: ${c.phase2 ? '✅ yoqilgan' : '🔒 sinovdan keyin yoqiladi'}\n` +
     `📊 Bugun: ${today || 0}/${c.maxPerDay} vazifa · ochiq: ${(open || []).length}`;
@@ -13178,7 +13211,9 @@ async function agCallback(chatId: number, data: string, q: any) {
     case 'no': await setSession(chatId, 'ag_no', { id }); return void send(chatId, `❌ #${id}: sababini yozing (guruhga ham boradi) yoki tugmani bosing:`, { reply_markup: { inline_keyboard: [[ib('🚫 Sababsiz rad etish', `ag:nn:${id}`)]] } });
     case 'nn': return agReject(chatId, id, '');
     case 'rp': {
-      const { data } = await admin.from('crm_agent_tasks').update({ status: 'planning', updated_at: agNow() }).eq('id', id).in('status', ['failed', 'expired']).select('id').maybeSingle();
+      const { data: t0 } = await admin.from('crm_agent_tasks').select('status,plan').eq('id', id).maybeSingle();
+      const okSt = t0 && (['failed', 'expired', 'rejected'].includes(t0.status) || (t0.status === 'done' && !(t0.plan || []).length));
+      const { data } = okSt ? await admin.from('crm_agent_tasks').update({ status: 'planning', updated_at: agNow() }).eq('id', id).eq('status', t0!.status).select('id').maybeSingle() : { data: null };
       if (!data) return void send(chatId, 'Bu vazifani qayta rejalab bo‘lmaydi.');
       await send(chatId, `⏳ #${id} qayta rejalanmoqda…`);
       return agentPlan(id);
@@ -13217,7 +13252,7 @@ async function agStep(chatId: number, s: Session, m: any, text: string): Promise
       const id = Number(s.data.id);
       const { data: t } = await admin.from('crm_agent_tasks').select('*').eq('id', id).maybeSingle();
       await setSession(chatId, null);
-      if (!t || !['proposed', 'failed', 'clarify', 'expired'].includes(t.status)) { await send(chatId, 'Bu vazifani tuzatib bo‘lmaydi.', { reply_markup: menu() }); return true; }
+      if (!t || !(['proposed', 'failed', 'clarify', 'expired', 'rejected'].includes(t.status) || (t.status === 'done' && !(t.plan || []).length))) { await send(chatId, 'Bu vazifani tuzatib bo‘lmaydi.', { reply_markup: menu() }); return true; }
       await admin.from('crm_agent_tasks').update({ status: 'planning', history: [...(t.history || []), { k: 'fix', text: text.slice(0, 1000), plan: (t.plan || []).map((x: AgStep, i: number) => `${i + 1}. ${stripHtml(x.line)}`).join('\n') }], updated_at: agNow() }).eq('id', id);
       await send(chatId, `⏳ #${id} qayta rejalanmoqda…`, { reply_markup: menu() });
       await agentPlan(id);
@@ -13323,11 +13358,14 @@ async function agSelfTest(b: any = {}) {
   const { data: t } = await admin.from('crm_agent_tasks').insert({ source: 'group', chat_id: -1, message_id: 1, from_name: 'zz_test', text: 'zz_test', status: 'proposed', plan: ctx.steps }).select('id').single();
   try {
     await als.run({ role: 'top', user: null, menu: MENU, from: { id: 111 }, book: false, dry: dryTo } as any, async () => {
-      // Edutizim ulanmagan: ✅ hech narsa bajarmaydi, «ulang» deydi
+      // Shaxsiy akkaunt ulanmagan: asosiy bot akkauntidan bajariladi (asPhone/requirePersonal yo'q)
       await admin.from('crm_settings').upsert({ key: 'agentCfg', value: { ...saved, ownerTg: 111, ownerDigits: null, phase2: true } });
-      await agentExec(111, t!.id, { id: 111 });
-      const { data: tU } = await admin.from('crm_agent_tasks').select('status').eq('id', t!.id).single();
-      chk('ulanmagan ✅ to‘xtaydi', tU?.status === 'proposed' && !dryTo.some(x => x.to === 'edu') && dryTo.some(x => /ulang/i.test(String(x.text))));
+      const { data: tM } = await admin.from('crm_agent_tasks').insert({ source: 'group', chat_id: -1, message_id: 1, from_name: 'zz_test', text: 'zz_test', status: 'proposed', plan: ctx.steps }).select('id').single();
+      await agentExec(111, tM!.id, { id: 111 });
+      const mainCalls = dryTo.filter(x => x.to === 'edu');
+      const { data: tM2 } = await admin.from('crm_agent_tasks').select('status').eq('id', tM!.id).single();
+      chk('asosiy akkaunt', mainCalls.length > 0 && mainCalls.every(x => !/"asPhone"|"requirePersonal"/.test(String(x.kb))) && tM2?.status === 'done');
+      out.mainCalls = mainCalls.map(x => x.text);
       dryTo.length = 0;
       await admin.from('crm_settings').upsert({ key: 'agentCfg', value: { ...saved, ownerTg: 111, ownerDigits: '000000000', phase2: true } });
       await agentExec(111, t!.id, { id: 111 });
@@ -13352,12 +13390,13 @@ async function agSelfTest(b: any = {}) {
   if (b.llm || b.gem) {
     const dry2: any[] = [];
     const { data: s1 } = await admin.from('crm_edu_students').select('full_name').eq('data->>groupsCount', '1').limit(1).maybeSingle();
-    const { data: t3 } = await admin.from('crm_agent_tasks').insert({ source: 'group', chat_id: -1, message_id: 1, from_name: 'zz_test', text: `Maqsud aka, ${s1?.full_name || 'Ali Valiyev'}ning dars narxini tekshirib, qoidaga moslab qo‘ying`, status: 'planning' }).select('id').single();
+    const { data: t3 } = await admin.from('crm_agent_tasks').insert({ source: 'group', chat_id: -1, message_id: 1, from_name: 'zz_test', text: b.text ? String(b.text).slice(0, 500) : `Maqsud aka, ${s1?.full_name || 'Ali Valiyev'}ning dars narxini tekshirib, qoidaga moslab qo‘ying`, status: 'planning' }).select('id').single();
     try {
       const holder: { ctx?: AgCtx; gem?: boolean } = { gem: !!b.gem };
       await als.run({ role: 'top', user: null, menu: MENU, from: { id: 111 }, book: false, dry: dry2 } as any, () => agentPlan(t3!.id, holder));
       const { data: t4 } = await admin.from('crm_agent_tasks').select('status,summary,plan,question,usage').eq('id', t3!.id).single();
-      out[b.gem ? 'gem' : 'llm'] = { status: t4?.status, summary: t4?.summary, question: t4?.question, plan: (t4?.plan || []).map((s: any) => stripHtml(s.line)), usage: t4?.usage, sent: dry2.length };
+      const { count: q4 } = await admin.from('crm_agent_tasks').select('id', { count: 'exact', head: true }).eq('from_name', 'zz_test').eq('source', 'daily');
+      out[b.gem ? 'gem' : 'llm'] = { queued: q4 || 0, status: t4?.status, summary: t4?.summary, question: t4?.question, plan: (t4?.plan || []).map((s: any) => stripHtml(s.line)), usage: t4?.usage, sent: dry2.length };
     } finally { await admin.from('crm_agent_tasks').delete().eq('from_name', 'zz_test'); }
   }
   return { ok: !fails.length, fails, ...out };
