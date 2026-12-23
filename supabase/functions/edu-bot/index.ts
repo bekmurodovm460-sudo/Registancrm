@@ -2238,15 +2238,26 @@ async function ttsVoice(chatId: number | string, text: string, extra: Record<str
       console.error('tts', model, r.status, JSON.stringify(j).slice(0, 200));
     }
     if (!audio?.pcm.length) return { ok: false, error: 'TTS javob bermadi' };
+    // 24 kHz → 16 kHz: MP3 kodlash CPU vaqti ~30% kam (Supabase CPU chegarasi), nutq sifati yetarli
+    if (audio.rate === 24000) {
+      const src = audio.pcm, n = Math.floor(src.length * 2 / 3), out = new Int16Array(n);
+      for (let i = 0; i < n; i++) { const p = i * 1.5, k = p | 0, f = p - k; out[i] = f ? (src[k] + src[Math.min(k + 1, src.length - 1)]) >> 1 : src[k]; }
+      audio = { pcm: out, rate: 16000 };
+    }
     const enc = new Mp3Encoder(1, audio.rate, 48), chunks: Uint8Array[] = [];
     for (let i = 0; i < audio.pcm.length; i += 1152) { const b = enc.encodeBuffer(audio.pcm.subarray(i, i + 1152)); if (b.length) chunks.push(new Uint8Array(b)); }
     const fl = enc.flush(); if (fl.length) chunks.push(new Uint8Array(fl));
-    const fd = new FormData();
-    fd.append('chat_id', String(chatId));
-    fd.append('duration', String(Math.round(audio.pcm.length / audio.rate)));
-    for (const [k, v] of Object.entries(extra)) fd.append(k, v);
-    fd.append('voice', new Blob(chunks, { type: 'audio/mpeg' }), 'ovoz.mp3');
-    const res = await fetch(`https://api.telegram.org/bot${await token()}/sendVoice`, { method: 'POST', body: fd });
+    const dur = String(Math.round(audio.pcm.length / audio.rate)), tk = await token();
+    const post = (ex: Record<string, string>) => {
+      const fd = new FormData();
+      fd.append('chat_id', String(chatId));
+      fd.append('duration', dur);
+      for (const [k, v] of Object.entries(ex)) fd.append(k, v);
+      fd.append('voice', new Blob(chunks, { type: 'audio/mpeg' }), 'ovoz.mp3');
+      return fetch(`https://api.telegram.org/bot${tk}/sendVoice`, { method: 'POST', body: fd });
+    };
+    let res = await post(extra);
+    if (!res.ok && res.status === 400 && extra.caption) { await res.text().catch(() => ''); res = await post({ ...extra, caption: extra.caption.replace(/<a href="tg:\/\/user\?id=\d+">([^<]*)<\/a>/g, '<b>$1</b>') }); }
     if (!res.ok) { const e = (await res.text()).slice(0, 200); console.error('sendVoice', res.status, e); return { ok: false, error: `Telegram ${res.status}: ${e}` }; }
     return { ok: true };
   } catch (e) { console.error('voice', String(e)); return { ok: false, error: String((e as Error)?.message || e).slice(0, 200) }; }
@@ -14173,7 +14184,7 @@ async function agIntroSelfTest() {
 }
 
 // ---------------- 🔊 Menejerlar guruhiga ovozli eslatmalar (qisqa xulosa; kuniga 12 tagacha) ----------------
-async function mgrVoice(chat: number | string | null | undefined, text: string | null) {
+async function mgrVoice(chat: number | string | null | undefined, text: string | null, extra: Record<string, string> = {}) {
   if (!chat || !text) return { ok: false, error: 'bo‘sh' };
   const c = await agCfg();
   if (c.voice === false) return { ok: false, error: 'o‘chirilgan' };
@@ -14181,7 +14192,7 @@ async function mgrVoice(chat: number | string | null | undefined, text: string |
   const n = st.day === day ? Number(st.n) || 0 : 0;
   if (n >= 12) return { ok: false, error: 'kunlik chegara' };
   await admin.from('crm_settings').upsert({ key: 'mgrVoiceDay', value: { day, n: n + 1 } });
-  return ttsVoice(chat, text);
+  return ttsVoice(chat, text, extra);
 }
 const vName = (s: string) => firstName(String(s || '').replace(/\([^)]*\)/g, '').trim()) || 'mas’ul';
 const vList = (xs: string[]) => xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} va ${xs[xs.length - 1]}`;
@@ -14482,6 +14493,7 @@ async function agAnalyzeData() {
       kassa
     },
     menejerlar: managers, ketish_xavfi: churn, ustozlar: teachers,
+    _tags: (S?.mgrs || []).filter(m => m.key !== MGR_NONE && (m.n || m.rn)).map(m => mgrTag(m)),
     xatolar: [att?.ok ? '' : `davomat: ${att?.error || 'xato'}`, risk?.ok ? '' : `xavf: ${risk?.error || 'xato'}`, snap.ok ? '' : `menejerlar: ${(snap as any).error}`, tr?.teachers ? '' : 'ustozlar hisoboti olinmadi'].filter(Boolean)
   };
 }
@@ -14490,8 +14502,8 @@ Qoidalar: faqat berilgan ma’lumotga tayan, raqam o‘ylab topma; ma’lumot bo
 Natija — JSON, 4 maydon:
 owner — egaga to‘liq tahlil. Telegram HTML (faqat <b> va <i>). 4 bo‘lim, sarlavhalari: «🧠 Markaz holati», «👥 Menejerlar», «📉 Ketish xavfi», «👨‍🏫 Ustozlar». Har bo‘limda 2–5 ta «•» bilan boshlanadigan punkt. Ketish xavfida eng xavfli 5–7 o‘quvchini ism, guruh, mas’ul menejer bilan yoz. Oxirida «✅ Ertaga nima qilish kerak» — 3–5 ta aniq tavsiya. Kassa va qarz summalarini shu yerda ko‘rsatish mumkin. 3000 belgidan oshmasin.
 group — menejerlar guruhiga qisqa xulosa, Telegram HTML, 8–12 qator. PUL SUMMASI, KASSA, QARZ MIQDORI, TELEFON RAQAMI YOZILMAYDI. Yaxshi ishlagan menejerni ism bilan maqta, orqada qolganga muloyim eslat, ertangi aniq vazifalarni ayt (kimga qo‘ng‘iroq qilish). 900 belgidan oshmasin.
-voice_owner — egaga ovozli tushuntirish uchun matn, 130–190 so‘z (60–90 soniya): eng muhim 3–4 xulosa va ertangi 2–3 tavsiya. Emoji, belgi, ro‘yxat yo‘q — oddiy jonli gaplar, «Maqsud aka» deb murojaat qil.
-voice_group — menejerlarga ovozli xulosa, 80–120 so‘z, summasiz, iliq va motivatsion, «Hurmatli menejerlar» deb boshla.`;
+voice_owner — egaga ovozli tushuntirish uchun matn, 90–120 so‘z (taxminan 1 daqiqa): eng muhim 3 xulosa va ertangi 2–3 tavsiya. Emoji, belgi, ro‘yxat yo‘q — oddiy jonli gaplar, «Maqsud aka» deb murojaat qil.
+voice_group — menejerlarga ovozli xulosa, 60–90 so‘z, summasiz, iliq va motivatsion, «Hurmatli menejerlar» deb boshla, menejerlarni ismi bilan aytib, har biriga ertangi vazifasini ayt.`;
 const AN_SCHEMA = { type: 'object', properties: { owner: { type: 'string' }, group: { type: 'string' }, voice_owner: { type: 'string' }, voice_group: { type: 'string' } }, required: ['owner', 'group', 'voice_owner', 'voice_group'], additionalProperties: false };
 type AnOut = { owner: string; group: string; voice_owner: string; voice_group: string; ai: string };
 function anParse(t: string): Omit<AnOut, 'ai'> | null {
@@ -14500,7 +14512,7 @@ function anParse(t: string): Omit<AnOut, 'ai'> | null {
   try { const j = JSON.parse(m[0]); return j && typeof j.owner === 'string' && j.owner.trim() ? { owner: j.owner, group: String(j.group || ''), voice_owner: String(j.voice_owner || ''), voice_group: String(j.voice_group || '') } : null; } catch { return null; }
 }
 async function agAnalyzeAI(data: any): Promise<AnOut | null> {
-  const user = `Bugungi ma’lumotlar (JSON):\n${JSON.stringify(data)}`;
+  const user = `Bugungi ma’lumotlar (JSON):\n${JSON.stringify(data, (k, v) => k === '_tags' ? undefined : v)}`;
   const client = await aiClientGet();
   if (client && Date.now() >= claudeDownUntil) try {
     const r: any = await client.beta.messages.create({
@@ -14513,7 +14525,10 @@ async function agAnalyzeAI(data: any): Promise<AnOut | null> {
       const j = anParse((r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join(''));
       if (j) return { ...j, ai: 'claude' };
     }
-  } catch (e) { console.error('analyze claude', String(e).slice(0, 300)); }
+  } catch (e) {
+    console.error('analyze claude', String(e).slice(0, 300));
+    if (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message) || e instanceof Anthropic.AuthenticationError) claudeDownUntil = Date.now() + 30 * 60_000;
+  }
   if (await getSecret('gemini_api_key')) try {
     const j = anParse(await geminiAgent(`${AN_SYS}\nFaqat JSON obyekt qaytar: {"owner":"…","group":"…","voice_owner":"…","voice_group":"…"}`, [], [{ type: 'text', text: user }], [], 1));
     if (j) return { ...j, ai: 'gemini' };
@@ -14538,20 +14553,44 @@ async function agAnalyzeRun(o: { group?: boolean; chat?: number | null; dry?: bo
   if (o.dry) return { ok: true, dry: true, ai: r.ai, ms: Date.now() - t0, owner: r.owner, group: groupText, voice_owner: r.voice_owner, voice_group: voiceGroup, errs: data.xatolar, sizes: { managers: data.menejerlar.length, churn: data.ketish_xavfi.length, teachers: data.ustozlar.length } };
   const to = o.chat || c.ownerTg;
   const out: any = { ok: true, ai: r.ai };
+  const tags = (data as any)._tags as string[] || [];
+  const vo: any = { day: data.sana };
   if (to) {
     out.owner = (await sendLong(to, `${head}\n\n${agHtml(r.owner)}${data.xatolar.length ? `\n\n<i>⚠️ To‘liq emas: ${esc(data.xatolar.join('; '))}</i>` : ''}`, { reply_markup: { inline_keyboard: [[ib('🔁 Qaytdi/qaytmadi', 'agg:back'), ib('📈 Haftalik', 'ag:wk')], [ib('🤖 Agent', 'ag:p')]] } }).then(() => true).catch(() => false));
-    if (r.voice_owner) out.ownerVoice = (await ttsVoice(to, r.voice_owner)).ok;
+    if (r.voice_owner) vo.owner = { chat: to, parts: voiceParts(r.voice_owner), caption: '🎙 <b>Kun tahlili — ovozli tushuntirish</b>' };
   }
   if (o.group) {
     const grp = await getSetting<number | null>('managersChatId', null);
     if (grp && groupText.trim()) {
-      const s = await send(grp, `🧠 <b>Kun tahlili · ${dmyY(data.sana).slice(0, 5)}</b>\n\n${agHtml(groupText)}`, { reply_markup: { inline_keyboard: [[ib('🔁 Qaytdi/qaytmadi', 'agg:back'), ib('📋 Vazifalar', 'agg:open')]] } }).catch(() => null);
+      const s = await send(grp, `🧠 <b>Kun tahlili · ${dmyY(data.sana).slice(0, 5)}</b>${tags.length ? `\n👥 ${tags.join(' · ')}` : ''}\n\n${agHtml(groupText)}`, { reply_markup: { inline_keyboard: [[ib('🔁 Qaytdi/qaytmadi', 'agg:back'), ib('📋 Vazifalar', 'agg:open')]] } }).catch(() => null);
       out.group = !!s?.ok;
-      if (s?.ok && voiceGroup) out.groupVoice = (await mgrVoice(grp, voiceGroup)).ok;
+      if (s?.ok && voiceGroup) vo.group = { chat: grp, parts: voiceParts(voiceGroup), caption: `🎙 <b>Kun tahlili</b>${tags.length ? ` — ${tags.join(', ')}` : ''}`, reply: s.result?.message_id || null };
     }
     await admin.from('crm_settings').upsert({ key: 'agAnalyzeLast', value: { at: agNow(), day: data.sana, group: groupText, ai: r.ai } });
   }
+  // Ovozlar — har bir qism alohida chaqiruvda (MP3 kodlash CPU chegarasi), ketma-ket
+  await admin.from('crm_settings').upsert({ key: 'agAnVoice', value: vo });
+  for (const who of ['owner', 'group']) if (vo[who]?.parts?.length) out[`${who}Voice`] = await agAnalyzeKick({ voice: who, i: 0 }).then(k => k.kicked);
   return out;
+}
+// Ovoz matnini ~30 soniyalik qismlarga bo'lish (gap chegarasida)
+function voiceParts(t: string, max = 480): string[] {
+  const sents = String(t || '').replace(/\s+/g, ' ').trim().match(/[^.!?]+[.!?]*/g) || [];
+  const out: string[] = []; let cur = '';
+  for (const x of sents.map(x => x.trim()).filter(Boolean)) {
+    if (cur && (cur + ' ' + x).length > max) { out.push(cur); cur = x; } else cur = cur ? `${cur} ${x}` : x;
+  }
+  if (cur) out.push(cur);
+  return out.flatMap(p => p.length <= max * 1.4 ? [p] : p.match(new RegExp(`.{1,${max}}(\\s|$)`, 'g')) || [p]).slice(0, 4);
+}
+async function agAnVoiceStep(who: string, i: number) {
+  const vo = await getSetting<any>('agAnVoice', null), v = vo?.[who];
+  if (!v?.parts?.[i] || vo.day !== ymdNow()) return { ok: false, error: 'qism yo‘q' };
+  const n = v.parts.length, cap = `${v.caption}${n > 1 ? ` · ${i + 1}/${n}` : ''}`;
+  const extra: Record<string, string> = { caption: cap, parse_mode: 'HTML', ...(who === 'group' && v.reply ? { reply_to_message_id: String(v.reply) } : {}) };
+  const r = who === 'group' ? await mgrVoice(v.chat, v.parts[i], extra) : await ttsVoice(v.chat, v.parts[i], extra);
+  if (i + 1 < n) await agAnalyzeKick({ voice: who, i: i + 1 });
+  return r;
 }
 // Og'ir ish — alohida chaqiruvda fonda (finTick va tugma kutmaydi)
 async function agAnalyzeKick(body: Record<string, unknown>) {
@@ -14563,6 +14602,8 @@ function agAnalyzeSelfTest() {
   chk('html toza', agHtml('<b>A</b> & <script>x</script> <i>i</i>') === '<b>A</b> &amp; &lt;script&gt;x&lt;/script&gt; <i>i</i>');
   const g = agSafeLong('Ramz: 2 500 000 so‘m yig‘di\nTel +998 90 123 45 67\n85% davomat · 12 ta o‘quvchi');
   chk('guruhda summa yo‘q', !/2 500 000|so‘m/.test(g) && !/123 45 67/.test(g) && g.includes('85%') && g.includes('12 ta'));
+  const vp = voiceParts('Birinchi gap. '.repeat(60));
+  chk('ovoz qismlari', vp.length >= 2 && vp.length <= 4 && vp.every(p => p.length <= 480 * 1.4));
   chk('json parse', anParse('```json\n{"owner":"x","group":"y","voice_owner":"z","voice_group":"w"}\n```')?.group === 'y' && anParse('nima') === null);
   const fb = agAnalyzeFallback({ markaz: { bugun_davomat_foiz: 90, kassa: { bugun_kirim: 1000000 } }, menejerlar: [{ ism: 'Ramz', izoh_yozilgan: 3, bugun_kelmagan: 4, xavfdagi: 1 }], ketish_xavfi: [{ ism: 'Ali', guruh: 'G1', ketma_ket_qoldirgan: 3, qarzi_bor: true, menejer: 'Ramz' }], ustozlar: [] });
   chk('zaxira matn', fb.owner.includes('90%') && fb.owner.includes('Ali') && !fb.group.includes('kirim'));
@@ -14983,7 +15024,7 @@ Deno.serve(async req => {
     if (b.action === 'absSmsTick') return new Response(JSON.stringify(await absSmsTick().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'agTick5') { const sms = await absSmsTick().catch(e => ({ ok: false, error: String((e as Error)?.message || e) })); const watch = await attWatchTick().catch(e => ({ ok: false, error: String((e as Error)?.message || e) })); return new Response(JSON.stringify({ sms, watch }), { headers: { 'Content-Type': 'application/json' } }); }
     if (b.action === 'agAnalyze') {
-      const job = agAnalyzeRun({ group: !!b.group, chat: Number(b.chat) || null, dry: !!b.dry }).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }));
+      const job = b.voice ? agAnVoiceStep(String(b.voice), Number(b.i) || 0).catch(e => ({ ok: false, error: String(e) })) : agAnalyzeRun({ group: !!b.group, chat: Number(b.chat) || null, dry: !!b.dry }).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }));
       if (b.dry || b.sync || typeof EdgeRuntime === 'undefined' || !EdgeRuntime?.waitUntil) return new Response(JSON.stringify(await job), { headers: { 'Content-Type': 'application/json' } });
       EdgeRuntime.waitUntil(job.then(r => console.log('agAnalyze', JSON.stringify(r).slice(0, 300))));
       return new Response(JSON.stringify({ ok: true, started: true }), { headers: { 'Content-Type': 'application/json' } });
