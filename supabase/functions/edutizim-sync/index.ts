@@ -823,7 +823,7 @@ async function debtByTeacher(base: string, headers: Record<string, string>) {
 
 // 💲 Narx nazorati: guruhdoshlari to'laydigan narxdan (guruh me'yori) farq qiladigan aktiv o'quvchilar
 // 🤖 Agent: yozuvchi amallar (Edutizim veb-ilovasi so'rovlari bilan bir xil)
-const AGENT_WRITE = ['groupStudentAdd', 'groupStudentRemove', 'groupStudentFreeze', 'groupStudentUnfreeze', 'attendanceCancel'];
+const AGENT_WRITE = ['groupStudentAdd', 'groupStudentRemove', 'groupStudentFreeze', 'groupStudentUnfreeze', 'attendanceCancel', 'attendanceSet'];
 function agentWritePayload(b: any): { path: string; payload: Record<string, unknown> } | { error: string } {
   const sid = String(b.studentId || ''), gid = String(b.groupId || '');
   const ymd = (v: any) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').slice(0, 10)) ? String(v).slice(0, 10) : '';
@@ -831,6 +831,14 @@ function agentWritePayload(b: any): { path: string; payload: Record<string, unkn
     const ids = (Array.isArray(b.attendanceIds) ? b.attendanceIds : []).map(String).filter(Boolean);
     if (!b.lessonId || !ids.length) return { error: 'lessonId va attendanceIds kerak' };
     return { path: '/attendance-cancel', payload: { lessonId: String(b.lessonId), attendanceIds: ids } };
+  }
+  if (b.action === 'attendanceSet') {
+    const st = (Array.isArray(b.students) ? b.students : []).map((x: any) => ({ studentId: String(x?.studentId || ''), state: String(x?.state || '') }));
+    if (!gid || !b.lessonId) return { error: 'groupId va lessonId kerak' };
+    if (!st.length || st.length > 40) return { error: '1–40 o‘quvchi' };
+    if (st.some((x: any) => !x.studentId || !['attended', 'reasonable', 'unreasonable'].includes(x.state))) return { error: 'studentId yoki holat noto‘g‘ri' };
+    // Edutizim veb-ilovasidagi bitta o'quvchi belgisini qo'yish so'rovi bilan bir xil
+    return { path: '/attendance-set', payload: { groupId: gid, lessonId: String(b.lessonId), students: st.map((x: any) => ({ studentId: x.studentId, moderatorState: x.state, isTrial: false, reason: '' })) } };
   }
   if (!sid || !gid) return { error: 'studentId va groupId kerak' };
   if (b.action === 'groupStudentAdd') {
@@ -1301,10 +1309,9 @@ Deno.serve(async req => {
         const list = Array.isArray(j?.data) ? j.data : Array.isArray(j?.data?.data) ? j.data.data : [];
         return json({ ok: r.ok, reasons: list.map((x: any) => ({ id: String(x._id || x.id || ''), name: String(x.name || '') })).filter((x: any) => x.id) });
       }
-      // 🤖 Agent yozuvlari: faqat shaxsiy akkaunt orqali (egasi ✅ bosgandan keyin bot chaqiradi)
+      // 🤖 Agent yozuvlari: faqat bot (cron) — egasi ✅ bosgandan keyin; shaxsiy akkaunt bo'lsa shundan, aks holda asosiy akkauntdan
       if (AGENT_WRITE.includes(body.action)) {
         if (role !== 'cron') return json({ ok: false, error: 'Ruxsat yo‘q' }, 403);
-        if (!personal) return json({ ok: false, needAccount: true, error: 'Shaxsiy Edutizim akkaunti kerak' });
         const req = agentWritePayload(body);
         if ('error' in req) return json({ ok: false, error: req.error });
         if (body.dry) return json({ ok: true, dry: true, path: req.path, payload: req.payload });

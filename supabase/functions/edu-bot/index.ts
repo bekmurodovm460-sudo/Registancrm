@@ -13302,7 +13302,9 @@ Ish tartibi:
 8. Hech qachon matnda «…xohlaysizmi?», «qilaymi?» deb so‘ramang: kerakli amalni darhol reja vositasi bilan qadam qilib qo‘shing — ega kartada ✅ Bajarish / ✏️ Tuzatish / ❌ Rad etish bilan o‘zi hal qiladi. Savol faqat ma’lumot yetmaganda va faqat savol_berish orqali.
 9. «Narxlarni tekshiring/to‘g‘rilang» kabi umumiy so‘rovda narx_tekshiruvi ni chaqiring (u qadamlarni o‘zi qo‘shadi; guruhdan chiqqanlar qo‘ng‘iroqchasini tozalash so‘ralsa chiqqanlarni_tozalash=true).
 10. Qo‘ng‘iroqcha: yangi narx qoidaga mos yoki o‘quvchi guruhdan chiqqan bo‘lsa — qongiroqcha (tozalash) qadami; eski narx qoidaga mos bo‘lsa — eski_narxga_qaytarish; ikkalasi ham mos bo‘lmasa — narx_ozgartirish + tozalash.
-11. Oxirida egaga 1–3 jumlada o‘zbekcha nima qilinishini yozing.
+11. Davomat: guruhni guruh_qidirish yoki oquvchi_guruhlari bilan toping → davomat (dars oyi va yili) → sana bo‘yicha dars_id → davomat_qoyish (keldi / sababli / sababsiz; bir darsdagi bir xil belgilarni bitta qadamda) yoki davomatni_bekor (davomat_id lar). Sana aytilmasa — bugungi yoki eng oxirgi o‘tgan dars; aniq bo‘lmasa savol bering.
+12. Guruhdan chiqarish: avval oquvchi_guruhlari va chiqish_sabablari; sabab aytilmagan bo‘lsa eng mosini tanlang (topilmasa savol). Muzlatish so‘ralsa — muzlatish.
+13. Oxirida egaga 1–3 jumlada o‘zbekcha nima qilinishini yozing.
 
 Narx qoidasi (Edutizim’da narx = bitta dars narxi; oyiga 12–14 dars bo‘ladi):
 - Katta o‘quvchi (7-sinfdan): 1 chet tili — 40 000; 1 abituriyent fan — 35 000; 2 til — har biri 35 000; til + abituriyent fan — til 35 000, fan 30 000; 2 abituriyent fan — har biri 30 000.
@@ -13420,7 +13422,7 @@ function agTools(ctx: AgCtx) {
       if (!r.ok) return { xato: r.error };
       ctx.att.set(g.id, { ...r.data, branchId: g.branchId });
       const rows = (r.data?.attendances || []).filter((a: any) => !i.oquvchi_id || String(a.studentId) === String(i.oquvchi_id));
-      return { guruh: g.name, darslar: (r.data?.lessons || []).map((l: any) => ({ dars_id: l._id, sana: l.date, holat: l.state })), oquvchilar: rows.map((a: any) => ({ oquvchi_id: a.studentId, ism: [a.student?.firstName, a.student?.lastName].filter(Boolean).join(' '), belgilar: (a.attendances || []).map((x: any) => ({ davomat_id: x._id, dars_id: x.lessonId, sana: x.day, holat: x.state })) })) };
+      return { guruh: g.name, bugun: today, darslar: (r.data?.lessons || []).map((l: any) => ({ dars_id: l._id, sana: String(l.date || '').slice(0, 10), holat: l.state })), oquvchilar: rows.map((a: any) => ({ oquvchi_id: a.studentId, ism: [a.student?.firstName, a.student?.lastName].filter(Boolean).join(' '), guruhdagi_holati: a.state || 'active', belgilar: (a.attendances || []).filter((x: any) => x.state).map((x: any) => ({ davomat_id: x._id, dars_id: x.lessonId, sana: String(x.day || '').slice(0, 10), holat: x.state })) })) };
     });
     const gCheck = async (sid: string, gid: string, states: string[]) => {
       const gl = ctx.grp.get(sid);
@@ -13454,6 +13456,28 @@ function agTools(ctx: AgCtx) {
       const sid = String(i.oquvchi_id), r = await gCheck(sid, String(i.guruh_id), ['frozen']);
       if ('e' in r) return agErr(r.e!);
       return agStage(ctx, { type: 'unfreeze', p: { studentId: sid, groupId: r.g.groupId, name: r.st.name, group: r.g.group, branchId: r.st.branchId }, line: `🔥 <b>${esc(r.st.name)}</b> · ${esc(r.g.group)}: muzlatishdan chiqariladi`, gline: `🔥 ${esc(r.st.name)} — muzlatishdan chiqarildi` });
+    });
+    const AG_ATT: Record<string, string> = { keldi: 'attended', sababli: 'reasonable', sababsiz: 'unreasonable' };
+    add('davomat_qoyish', 'Rejaga: bitta darsda o‘quvchi(lar)ga davomat qo‘yish yoki o‘zgartirish (keldi / sababli / sababsiz). Avval davomat chaqirilgan bo‘lishi shart; dars_id va oquvchi_id faqat shu javobdan.', { guruh_id: S('guruh id'), dars_id: S('davomat javobidagi dars_id'), oquvchi_idlar: { type: 'array', items: { type: 'string' } }, holat: { type: 'string', enum: ['keldi', 'sababli', 'sababsiz'] }, sabab: S('qisqa sabab yoki bo‘sh') }, i => {
+      const gid = String(i.guruh_id), a = ctx.att.get(gid);
+      if (!a) return agErr('Avval davomat ni chaqiring');
+      const l = (a.lessons || []).find((x: any) => String(x._id) === String(i.dars_id));
+      if (!l) return agErr('Dars topilmadi');
+      const day = String(l.date || '').slice(0, 10);
+      if (!day || day > today) return agErr('Kelajakdagi darsga davomat qo‘yilmaydi');
+      const state = AG_ATT[String(i.holat)];
+      if (!state) return agErr('holat: keldi / sababli / sababsiz');
+      const ids = [...new Set<string>((i.oquvchi_idlar || []).map(String))];
+      if (!ids.length || ids.length > 40) return agErr('1 tadan 40 tagacha o‘quvchi');
+      const rows = ids.map(id => (a.attendances || []).find((x: any) => String(x.studentId) === id));
+      if (rows.some(x => !x)) return agErr('Bu o‘quvchi(lar) shu guruh davomatida yo‘q');
+      if (rows.some((x: any) => ['frozen', 'left', 'graduated'].includes(String(x.state || '')))) return agErr('Muzlatilgan yoki guruhdan chiqqan o‘quvchiga davomat qo‘yilmaydi');
+      const same = rows.filter((x: any) => (x.attendances || []).some((m: any) => String(m.lessonId) === String(l._id) && m.state === state));
+      if (same.length === rows.length) return agErr('Bu belgi allaqachon qo‘yilgan');
+      if (ctx.steps.some(s => s.type === 'attset' && s.p.lessonId === String(l._id))) return agErr('Bu dars davomati rejada bor — bitta qadamda bering');
+      const names = rows.map((x: any) => [x.student?.firstName, x.student?.lastName].filter(Boolean).join(' ')).join(', ');
+      const lbl = String(i.holat);
+      return agStage(ctx, { type: 'attset', p: { groupId: gid, lessonId: String(l._id), date: day, students: ids.map(id => ({ studentId: id, state })), names, state, branchId: a.branchId }, line: `✅ Davomat: ${dmyY(day)} · <b>${esc(names)}</b> — <b>${esc(lbl)}</b>${i.sabab ? ` <i>(${esc(String(i.sabab).slice(0, 80))})</i>` : ''}`, gline: `✅ ${esc(names)} — ${dmyY(day).slice(0, 5)} davomati: ${esc(lbl)}` });
     });
     add('davomatni_bekor', 'Rejaga: bitta darsdagi davomat belgilarini bekor qilish. Avval davomat chaqirilgan bo‘lishi shart.', { guruh_id: S('guruh id'), dars_id: S('dars id'), davomat_idlar: { type: 'array', items: { type: 'string' } }, sabab: S('sabab') }, i => {
       const a = ctx.att.get(String(i.guruh_id));
@@ -13600,8 +13624,7 @@ async function agRun(c: AgCfg, s: AgStep): Promise<{ ok: boolean; err?: string; 
   };
   const brOf = async (sid?: string) => p.branchId || (sid && !dry ? (await studentBranches([sid])).get(sid) : undefined) || undefined;
   const R = (r: any, note = '') => r?.ok ? { ok: true, note } : { ok: false, err: String(r?.error || 'Edutizim rad etdi').slice(0, 200) };
-  if (['gadd', 'gremove', 'freeze', 'unfreeze', 'attcancel'].includes(s.type) && !c.phase2) return { ok: false, err: '2-bosqich amallari o‘chirilgan' };
-  if (['gadd', 'gremove', 'freeze', 'unfreeze', 'attcancel'].includes(s.type) && !c.ownerDigits) return { ok: false, err: 'bu amal uchun shaxsiy Edutizim akkaunti kerak (/agent → 🔗 ulash)' };
+  if (['gadd', 'gremove', 'freeze', 'unfreeze', 'attcancel', 'attset'].includes(s.type) && !c.phase2) return { ok: false, err: '2-bosqich amallari o‘chirilgan' };
   switch (s.type) {
     case 'price': {
       const branchId = await brOf(p.studentId);
@@ -13643,6 +13666,17 @@ async function agRun(c: AgCfg, s: AgStep): Promise<{ ok: boolean; err?: string; 
     case 'freeze': return R(await call('groupStudentFreeze', { ...P, studentId: p.studentId, groupId: p.groupId, frozenTill: p.till, branchId: p.branchId || undefined }));
     case 'unfreeze': return R(await call('groupStudentUnfreeze', { ...P, studentId: p.studentId, groupId: p.groupId, branchId: p.branchId || undefined }));
     case 'attcancel': return R(await call('attendanceCancel', { ...P, groupId: p.groupId, lessonId: p.lessonId, attendanceIds: p.attendanceIds, branchId: p.branchId || undefined }));
+    case 'attset': {
+      const r = await call('attendanceSet', { ...P, groupId: p.groupId, lessonId: p.lessonId, students: p.students, branchId: p.branchId || undefined });
+      if (!r.ok) return R(r);
+      if (dry) return { ok: true };
+      // Tekshiruv: belgilar haqiqatan qo'yildimi
+      const d = new Date(`${p.date}T12:00:00Z`);
+      const v = await edu('attendanceGet', { groupId: p.groupId, month: d.getUTCMonth() + 1, year: d.getUTCFullYear(), ...(p.branchId ? { branchId: p.branchId } : {}) }).catch(() => null);
+      const rows: any[] = v?.data?.attendances || [];
+      const okN = (p.students || []).filter((x: any) => rows.some(a => String(a.studentId) === x.studentId && (a.attendances || []).some((m: any) => String(m.lessonId) === p.lessonId && m.state === x.state))).length;
+      return { ok: true, note: v?.ok && okN < (p.students || []).length ? `tekshiruvda ${(p.students || []).length - okN} ta belgi ko‘rinmadi` : '' };
+    }
   }
   return { ok: false, err: 'Noma’lum amal' };
 }
@@ -13977,6 +14011,14 @@ async function agSelfTest(b: any = {}) {
   chk('sms 6 ta rad', !!(await run('sms_yuborish', { oquvchi_idlar: ['1', '2', '3', '4', '5', '6'], matn: 'Salom test', kimga: 'parent' })).xato);
   chk('qo‘ng‘iroqcha qaytarish ok', (await run('qongiroqcha', { qongiroqcha_id: 'b1', amal: 'eski_narxga_qaytarish' })).ok === true);
   chk('chiqarish ok', (await run('guruhdan_chiqarish', { oquvchi_id: 's1', guruh_id: 'g1', sabab_id: 'r1', izoh: '' })).ok === true);
+  chk('davomat oldin o‘qilmagan', !!(await run('davomat_qoyish', { guruh_id: 'g1', dars_id: 'L1', oquvchi_idlar: ['s1'], holat: 'keldi', sabab: '' })).xato);
+  ctx.att.set('g1', { branchId: 'br1', lessons: [{ _id: 'L1', date: ymd(new Date(Date.now() - DAY)) + 'T09:00:00.000Z' }, { _id: 'L2', date: ymd(new Date(Date.now() + 2 * DAY)) + 'T09:00:00.000Z' }], attendances: [{ studentId: 's1', state: 'active', student: { firstName: 'Ali', lastName: 'Valiyev' }, attendances: [{ _id: 'A1', lessonId: 'L1', state: 'unreasonable' }] }, { studentId: 's2', state: 'frozen', student: { firstName: 'Vali' }, attendances: [] }] });
+  chk('davomat kelajak rad', !!(await run('davomat_qoyish', { guruh_id: 'g1', dars_id: 'L2', oquvchi_idlar: ['s1'], holat: 'keldi', sabab: '' })).xato);
+  chk('davomat begona rad', !!(await run('davomat_qoyish', { guruh_id: 'g1', dars_id: 'L1', oquvchi_idlar: ['s9'], holat: 'keldi', sabab: '' })).xato);
+  chk('davomat muzlatilgan rad', !!(await run('davomat_qoyish', { guruh_id: 'g1', dars_id: 'L1', oquvchi_idlar: ['s2'], holat: 'keldi', sabab: '' })).xato);
+  chk('davomat bir xil rad', !!(await run('davomat_qoyish', { guruh_id: 'g1', dars_id: 'L1', oquvchi_idlar: ['s1'], holat: 'sababsiz', sabab: '' })).xato);
+  chk('davomat ok', (await run('davomat_qoyish', { guruh_id: 'g1', dars_id: 'L1', oquvchi_idlar: ['s1'], holat: 'sababli', sabab: 'kasal' })).ok === true);
+  chk('davomat bekor ok', (await run('davomatni_bekor', { guruh_id: 'g1', dars_id: 'L1', davomat_idlar: ['A1'], sabab: 'xato' })).ok === true);
   chk('qadam olib tashlash', (await run('qadamni_olib_tashlash', { raqam: ctx.steps.length })).ok === true);
   out.steps = ctx.steps.map(s => stripHtml(s.line));
   // Bajarish: atomik + dry (Edutizim'ga yozilmaydi) + guruh javobida summa/telefon yo'q
@@ -13992,6 +14034,7 @@ async function agSelfTest(b: any = {}) {
       const mainCalls = dryTo.filter(x => x.to === 'edu');
       const { data: tM2 } = await admin.from('crm_agent_tasks').select('status').eq('id', tM!.id).single();
       chk('asosiy akkaunt', mainCalls.length > 0 && mainCalls.every(x => !/"asPhone"|"requirePersonal"/.test(String(x.kb))) && tM2?.status === 'done');
+      chk('asosiy: davomat/chiqarish', ['attendanceSet', 'groupStudentRemove'].every(a => mainCalls.some(x => x.text === a)));
       out.mainCalls = mainCalls.map(x => x.text);
       dryTo.length = 0;
       await admin.from('crm_settings').upsert({ key: 'agentCfg', value: { ...saved, ownerTg: 111, ownerDigits: '000000000', phase2: true } });
