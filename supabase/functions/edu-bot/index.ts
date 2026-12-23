@@ -14399,7 +14399,7 @@ async function agWatchSelfTest() {
   chk('davomat ovozi', attWatchVoice([{ name: 'x', teacher: 'Aziza Xidirova', start: '14:00' }]).includes('Aziza ustozning soat 14:00'));
   chk('ovozli vazifa', agMentioned(await agCfg(), { text: 'maqsud, Alini guruhdan chiqar', chat: { id: 1 } }) && agPayMsg('Ali Valiyev 500 ming naqd to‘ladi') && !agPayMsg('bugun havo yaxshi'));
   chk('qaytdi matni', followText([{ manager: 'Ramz Sheraliyev', outcome: 'came' }, { manager: 'Ramz Sheraliyev', outcome: 'absent' }]).includes('1/2 qaytdi (50%)'));
-  fails.push(...agAnalyzeSelfTest());
+  fails.push(...agAnalyzeSelfTest(), ...anomalySelfTest());
   const [watch, follow, week] = await Promise.all([attWatchTick(true).catch(e => ({ error: String(e) })), followTick(true).catch(e => ({ error: String(e) })), agWeeklyText().then(t => t.length).catch(() => -1)]);
   return { ok: !fails.length && !(watch as any).error && !(follow as any).error && week > 0, fails, watch, follow, weekLen: week };
 }
@@ -14607,6 +14607,90 @@ function agAnalyzeSelfTest() {
   chk('json parse', anParse('```json\n{"owner":"x","group":"y","voice_owner":"z","voice_group":"w"}\n```')?.group === 'y' && anParse('nima') === null);
   const fb = agAnalyzeFallback({ markaz: { bugun_davomat_foiz: 90, kassa: { bugun_kirim: 1000000 } }, menejerlar: [{ ism: 'Ramz', izoh_yozilgan: 3, bugun_kelmagan: 4, xavfdagi: 1 }], ketish_xavfi: [{ ism: 'Ali', guruh: 'G1', ketma_ket_qoldirgan: 3, qarzi_bor: true, menejer: 'Ramz' }], ustozlar: [] });
   chk('zaxira matn', fb.owner.includes('90%') && fb.owner.includes('Ali') && !fb.group.includes('kirim'));
+  return fails;
+}
+
+// ---------------- 🚨 Anomaliya qo'riqchisi: kassa va narxlardagi shubhali holatlar (faqat o'qish; barcha filiallar; faqat egaga) ----------------
+type AnomItem = { lvl: 1 | 2 | 3; kind: string; ts: number; amount: number; line: string };
+const ANOM_KIND: Record<string, string> = { cancel: '↩️ Bekor qilingan kirimlar', bigout: '💸 Katta chiqimlar', nocat: '❓ Izohsiz / kategoriyasiz chiqimlar', refund: '💵 O‘quvchiga qaytarilgan pul', dup: '👯 Takroriy kirimlar', night: '🌙 Ish vaqtidan tashqari', inkfix: '🔁 Inkassa tuzatishlari', lowday: '📉 Kirimi keskin past kunlar', price: '🏷 Narxi guruhdagidan past o‘quvchilar' };
+const median = (xs: number[]) => { if (!xs.length) return 0; const a = xs.slice().sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+function anomalyCalc(tx: any[], prices: any[] | null, todayYmd: string) {
+  const items: AnomItem[] = [];
+  const ts = (t: any) => new Date(t.date).getTime();
+  const when = (t: any) => `${dmy(ts(t))} ${hm(new Date(ts(t)).toISOString())}`;
+  const who = (t: any) => t.person ? ` · ${esc(t.person)}` : '';
+  const live = tx.filter(t => !t.cancelled);
+  const ins = live.filter(t => t.type === 'payIn' && !isInk(t.method));
+  const outs = live.filter(t => t.type === 'payOut' && !isMoveOut(t) && !isInk(t.method));
+  // 1) Bekor qilingan kirimlar
+  tx.filter(t => t.cancelled && t.type === 'payIn').forEach(t => items.push({ lvl: t.amount >= 1_000_000 ? 3 : 2, kind: 'cancel', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
+  // 2) Katta chiqimlar (oylik medianadan 4 barobar va ≥ 1 mln)
+  const thr = Math.max(1_000_000, median(outs.map(t => t.amount)) * 4);
+  outs.filter(t => t.amount >= thr).forEach(t => items.push({ lvl: t.amount >= thr * 3 ? 3 : 2, kind: 'bigout', ts: ts(t), amount: t.amount, line: `${when(t)} · ${esc(t.category)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ' · <i>izohsiz</i>'}` }));
+  // 3) Izohsiz va kategoriyasiz chiqim (≥ 200 ming)
+  outs.filter(t => (!t.category || t.category === '—') && !String(t.comment || '').trim() && t.amount >= 200_000 && t.amount < thr).forEach(t => items.push({ lvl: 2, kind: 'nocat', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}` }));
+  // 4) O'quvchiga qaytarilgan pul
+  outs.filter(t => t.subtype === 'student' || (t.studentId && !t.category?.match(/oylik|maosh|ish haqi/i))).forEach(t => items.push({ lvl: t.amount >= 1_000_000 ? 3 : 2, kind: 'refund', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.category)}${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
+  // 5) Takroriy kirim: bir o'quvchi, bir xil summa, 30 daqiqa ichida
+  const bySt = new Map<string, any[]>();
+  ins.filter(t => t.studentId).forEach(t => (bySt.get(`${t.studentId}|${t.amount}`) || bySt.set(`${t.studentId}|${t.amount}`, []).get(`${t.studentId}|${t.amount}`)!).push(t));
+  for (const L of bySt.values()) { L.sort((a, b) => ts(a) - ts(b)); for (let i = 1; i < L.length; i++) if (ts(L[i]) - ts(L[i - 1]) <= 30 * 60_000) items.push({ lvl: 2, kind: 'dup', ts: ts(L[i]), amount: L[i].amount, line: `${when(L[i - 1])} va ${hm(new Date(ts(L[i])).toISOString())}${who(L[i])} · <b>${sum(L[i].amount)}</b> × 2 · ${esc(L[i].method || '—')}` }); }
+  // 6) Ish vaqtidan tashqari (07:00 dan oldin yoki 22:00 dan keyin; aniq 00:00 — faqat sana, hisobga olinmaydi)
+  live.forEach(t => { const d = new Date(ts(t) + TZ), h = d.getUTCHours(), m = d.getUTCMinutes(); if ((h < 7 || h >= 22) && !(h === 0 && m === 0 && d.getUTCSeconds() === 0)) items.push({ lvl: 1, kind: 'night', ts: ts(t), amount: t.amount, line: `${when(t)} · ${t.type === 'payIn' ? 'kirim' : 'chiqim'}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}` }); });
+  // 7) Inkassa tuzatishlari (adashib kiritilgan / qaytarilgan)
+  live.filter(t => isInkRev(t)).forEach(t => items.push({ lvl: 1, kind: 'inkfix', ts: ts(t), amount: t.amount, line: `${when(t)} · ${esc(t.category)}${who(t)} · <b>${sum(t.amount)}</b>` }));
+  // 8) Kirimi keskin past kunlar (yakshanbasiz; bugun hisobga olinmaydi)
+  const byDay = new Map<string, number>();
+  ins.forEach(t => { const d = new Date(ts(t) + TZ); if (d.getUTCDay() === 0) return; const k = d.toISOString().slice(0, 10); byDay.set(k, (byDay.get(k) || 0) + t.amount); });
+  const md = median([...byDay.values()]);
+  [...byDay.entries()].filter(([d, v]) => d < todayYmd && md > 0 && v < md * 0.35).forEach(([d, v]) => items.push({ lvl: 1, kind: 'lowday', ts: Date.parse(`${d}T12:00:00Z`), amount: v, line: `${dmyY(d).slice(0, 5)} · kirim <b>${sum(v)}</b> (odatdagi kun ≈ ${sum(Math.round(md))})` }));
+  // 9) Narxi guruh me'yoridan past, chegirma izohisiz
+  (prices || []).filter((x: any) => Number(x.price) < Number(x.expected) && !x.discount).sort((a: any, b: any) => (b.expected - b.price) - (a.expected - a.price)).forEach((x: any) => items.push({ lvl: 1, kind: 'price', ts: 0, amount: x.expected - x.price, line: `${esc(x.name)} · ${esc(x.group)} · ${sum(x.price)} (guruhda ${sum(x.expected)})` }));
+  const stats = { ins: ins.reduce((a, t) => a + t.amount, 0), insN: ins.length, outs: outs.reduce((a, t) => a + t.amount, 0), outsN: outs.length, cancelled: tx.filter(t => t.cancelled).length, bigThr: thr };
+  return { items, stats };
+}
+async function anomalyReport(brKey: string, fromYmd?: string, toYmd?: string) {
+  const brs = await finBranches();
+  const b = brs.find(x => x.id === brKey) || brs.find(x => new RegExp(brKey, 'i').test(x.name));
+  if (!b) throw new Error(`Filial topilmadi: ${brKey}`);
+  const today = ymdNow(), from = fromYmd || `${today.slice(0, 8)}01`, to = toYmd || today;
+  const f = Date.parse(`${from}T00:00:00Z`) - TZ, t = Math.min(Date.now(), Date.parse(`${to}T23:59:59Z`) - TZ);
+  const [{ tx }, pr] = await Promise.all([audTx(b.id, f, t), edu('priceAudit', { branchId: b.id }).catch(() => null)]);
+  const { items, stats } = anomalyCalc(tx, pr?.ok ? pr.rows || [] : null, today);
+  const head = `🚨 <b>Anomaliyalar · ${esc(brShort(b.name))} · ${dmyY(from).slice(0, 5)}–${dmyY(to).slice(0, 5)}</b>\n` +
+    `💰 Kirim: ${sum(stats.ins)} (${stats.insN} ta) · Chiqim: ${sum(stats.outs)} (${stats.outsN} ta) · Bekor: ${stats.cancelled} ta\n` +
+    `🔴 jiddiy ${items.filter(x => x.lvl === 3).length} · 🟠 diqqat ${items.filter(x => x.lvl === 2).length} · 🟡 kuzatish ${items.filter(x => x.lvl === 1).length}`;
+  const secs: string[] = [];
+  for (const k of Object.keys(ANOM_KIND)) {
+    const L = items.filter(x => x.kind === k).sort((a, b) => b.lvl - a.lvl || b.amount - a.amount);
+    if (!L.length) continue;
+    const tot = k === 'price' || k === 'lowday' ? '' : ` · jami ${sum(L.reduce((a, x) => a + x.amount, 0))}`;
+    secs.push(`<b>${ANOM_KIND[k]}</b> — ${L.length} ta${tot}\n${L.slice(0, 10).map(x => `${x.lvl === 3 ? '🔴' : x.lvl === 2 ? '🟠' : '🟡'} ${x.line}`).join('\n')}${L.length > 10 ? `\n… yana ${L.length - 10} ta` : ''}`);
+  }
+  if (pr && !pr.ok) secs.push(`<i>⚠️ Narx tekshiruvi olinmadi: ${esc(String(pr.error || '').slice(0, 80))}</i>`);
+  return { branch: b.name, from, to, stats, n: items.length, byKind: Object.fromEntries(Object.keys(ANOM_KIND).map(k => [k, items.filter(x => x.kind === k).length])), text: `${head}\n\n${secs.length ? secs.join('\n\n') : '✅ Shubhali holat topilmadi.'}` };
+}
+function anomalySelfTest() {
+  const fails: string[] = [], chk = (n: string, v: boolean) => { if (!v) fails.push(n); };
+  const T = (o: any) => ({ id: Math.random(), amount: 100_000, type: 'payIn', category: 'Oylik to‘lov', subtype: '', method: 'Click', date: '2026-12-10T07:00:00Z', studentId: 's1', comment: '', person: 'Ali Valiyev', cancelled: false, ...o });
+  const tx = [
+    T({ cancelled: true, amount: 1_200_000 }),
+    T({ studentId: 's2', amount: 300_000, date: '2026-12-10T08:00:00Z' }), T({ studentId: 's2', amount: 300_000, date: '2026-12-10T08:10:00Z' }),
+    T({ type: 'payOut', category: 'Xo‘jalik', amount: 100_000, studentId: null, person: 'Kassir' }), T({ type: 'payOut', category: 'Xo‘jalik', amount: 120_000, studentId: null, person: 'Kassir' }),
+    T({ type: 'payOut', category: 'Ta’mir', amount: 5_000_000, studentId: null, person: 'Kassir', method: 'Click' }),
+    T({ type: 'payOut', category: '—', amount: 400_000, studentId: null, person: 'Kassir', method: 'Click' }),
+    T({ type: 'payOut', category: 'Qaytarish', subtype: 'student', amount: 250_000 }),
+    T({ date: '2026-12-11T18:30:00Z', studentId: 's3' })
+  ];
+  const r = anomalyCalc(tx, [{ name: 'Vali', group: 'G1', price: 300_000, expected: 450_000, discount: false }, { name: 'Sobir', group: 'G1', price: 300_000, expected: 450_000, discount: true }], '2026-12-23');
+  const n = (k: string) => r.items.filter(x => x.kind === k).length;
+  chk('bekor', n('cancel') === 1 && r.items.find(x => x.kind === 'cancel')?.lvl === 3);
+  chk('takroriy', n('dup') === 1);
+  chk('katta chiqim', n('bigout') === 1);
+  chk('kategoriyasiz', n('nocat') === 1);
+  chk('qaytarish', n('refund') === 1);
+  chk('tungi', n('night') === 1);
+  chk('narx', n('price') === 1);
   return fails;
 }
 
@@ -15028,6 +15112,11 @@ Deno.serve(async req => {
       if (b.dry || b.sync || typeof EdgeRuntime === 'undefined' || !EdgeRuntime?.waitUntil) return new Response(JSON.stringify(await job), { headers: { 'Content-Type': 'application/json' } });
       EdgeRuntime.waitUntil(job.then(r => console.log('agAnalyze', JSON.stringify(r).slice(0, 300))));
       return new Response(JSON.stringify({ ok: true, started: true }), { headers: { 'Content-Type': 'application/json' } });
+    }
+    if (b.action === 'anomalyReport') {
+      const r = await anomalyReport(String(b.branch || 'globus'), b.from || undefined, b.to || undefined).catch(e => ({ error: String((e as Error)?.message || e) } as any));
+      if (!r.error && b.send) { const c = await agCfg(); const to = Number(b.chat) || c.ownerTg; if (to) r.sent = await sendLong(to, r.text).then(() => true).catch(() => false); }
+      return new Response(JSON.stringify({ ok: !r.error, ...r }), { headers: { 'Content-Type': 'application/json' } });
     }
     if (b.action === 'agWatchTest') return new Response(JSON.stringify(await agWatchSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'voiceSay' && String(b.text || '').trim()) {
