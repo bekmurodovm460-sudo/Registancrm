@@ -14839,14 +14839,13 @@ async function anomalyMonthSend(chat: number, brId?: string | null) {
 
 // ---------------- 🔮 Oy prognozi (egaga) ----------------
 const nonSun = (y: number, m: number, d1: number, d2: number) => { let c = 0; for (let d = d1; d <= d2; d++) { const dt = new Date(Date.UTC(y, m, d)); if (dt.getUTCMonth() !== m) break; if (dt.getUTCDay() !== 0) c++; } return c; };
-// Ikki usul: o'tgan oy egri chizig'i (shu kungacha ulush) va ish kunlari sur'ati
+// Asosiy: shu kungacha yig'ilgan + o'tgan oyning qolgan kunlaridagi tushum; oraliq — ish kunlari sur'ati bilan
 function forecastCalc(o: { cur: number; prevToDay: number | null; prevTotal: number | null; day: number; y: number; m: number; dim: number }) {
   const el = Math.max(1, nonSun(o.y, o.m, 1, o.day)), rem = nonSun(o.y, o.m, o.day + 1, o.dim);
   const pace = o.cur + o.cur / el * rem;
-  const r = o.prevTotal && o.prevTotal > 0 && o.prevToDay !== null ? o.prevToDay / o.prevTotal : null;
-  const curve = r && r >= 0.15 ? o.cur / r : null;
-  const fc = Math.round(curve ?? pace);
-  return { fc, pace: Math.round(pace), curve: curve === null ? null : Math.round(curve), ratio: r, lo: Math.round(Math.min(pace, curve ?? pace)), hi: Math.round(Math.max(pace, curve ?? pace)), el, rem, vsPrev: o.prevTotal ? Math.round((fc / o.prevTotal - 1) * 100) : null };
+  const add = o.prevTotal && o.prevTotal > 0 && o.prevToDay !== null ? o.cur + Math.max(0, o.prevTotal - o.prevToDay) : null;
+  const fc = Math.round(add ?? pace);
+  return { fc, pace: Math.round(pace), add: add === null ? null : Math.round(add), lo: Math.round(Math.min(pace, add ?? pace)), hi: Math.round(Math.max(pace, add ?? pace)), el, rem, vsPrev: o.prevTotal ? Math.round((fc / o.prevTotal - 1) * 100) : null };
 }
 async function forecastData() {
   const brs = await finBranches();
@@ -14865,14 +14864,12 @@ async function forecastData() {
         else { prevAll += t.amount; if (new Date(ts + TZ).getUTCDate() <= day) prevTo += t.amount; }
       }
       const snap = await finSnapshot(b.id);
-      const plans = await payPlans(snap.act.map(s => s.id));
-      const exp25 = snap.act.reduce((a, s) => a + chargeUntil(plans.get(s.id) || [], FIN_DEADLINE), 0);
-      rows.push({ id: b.id, name: brShort(b.name), cur, prevTo, prevAll, exp25, active: snap.active, debtors: snap.debtors, debtSum: snap.debtSum, f: forecastCalc({ cur, prevToDay: prevTo, prevTotal: prevAll, day, y, m, dim }) });
+      rows.push({ id: b.id, name: brShort(b.name), cur, prevTo, prevAll, active: snap.active, debtors: snap.debtors, debtSum: snap.debtSum, f: forecastCalc({ cur, prevToDay: prevTo, prevTotal: prevAll, day, y, m, dim }) });
     } catch (e) { rows.push({ id: b.id, name: brShort(b.name), error: String((e as Error)?.message || e).slice(0, 100) }); }
   }
   const ok = rows.filter(r => !r.error);
   const S = (k: string) => ok.reduce((a, r) => a + (Number(r[k]) || 0), 0);
-  const total = ok.length ? { cur: S('cur'), prevTo: S('prevTo'), prevAll: S('prevAll'), exp25: S('exp25'), active: S('active'), debtors: S('debtors'), debtSum: S('debtSum'), f: forecastCalc({ cur: S('cur'), prevToDay: S('prevTo'), prevTotal: S('prevAll'), day, y, m, dim }) } : null;
+  const total = ok.length ? { cur: S('cur'), prevTo: S('prevTo'), prevAll: S('prevAll'), active: S('active'), debtors: S('debtors'), debtSum: S('debtSum'), f: forecastCalc({ cur: S('cur'), prevToDay: S('prevTo'), prevTotal: S('prevAll'), day, y, m, dim }) } : null;
   const ym = `${y}-${String(m + 1).padStart(2, '0')}`;
   const [{ data: d1 }, { data: d7 }] = await Promise.all([
     admin.from('crm_fin_daily').select('day,active,debtors,debt_sum').gte('day', `${ym}-01`).order('day').limit(1),
@@ -14888,16 +14885,16 @@ async function forecastText(useAi = true) {
   const line = (r: any, name: string) => r.error ? `🏫 <b>${esc(name)}</b>: ⚠️ ${esc(r.error)}` :
     `🏫 <b>${esc(name)}</b>: yig‘ildi <b>${mln(r.cur)}</b> → prognoz <b>≈ ${mln(r.f.fc)}</b>${r.f.lo !== r.f.hi ? ` <i>(${mln(r.f.lo)}–${mln(r.f.hi)})</i>` : ''}\n` +
     `   o‘tgan oy: ${r.prevAll ? `${mln(r.prevAll)} (shu kunga ${mln(r.prevTo)}) · ${r.f.vsPrev >= 0 ? '📈 +' : '📉 '}${r.f.vsPrev}%` : 'ma’lumot yo‘q'}\n` +
-    `   🎯 ${FIN_DEADLINE}-sanagacha kutilgan: ${mln(r.exp25)} · 👥 aktiv ${r.active} · 🔴 qarzdor ${r.debtors} (${mln(r.debtSum)})`;
+    `   👥 aktiv ${r.active} · 🔴 qarzdor ${r.debtors} (${mln(r.debtSum)})`;
   const T = d.total;
   const trend = T && d.monthStart ? `👥 Aktiv o‘quvchi: <b>${T.active}</b> (oy boshida ${d.monthStart.active}, ${T.active - d.monthStart.active >= 0 ? '+' : ''}${T.active - d.monthStart.active})` +
     (d.weekAgo ? ` · qarzdorlar ${T.debtors} (7 kun oldin ${d.weekAgo.debtors})` : '') : '';
   let txt = `🔮 <b>Oy prognozi · ${OY_UZ[d.m]}</b> (${d.day}-kun · ${T?.f.el ?? '—'} ish kuni o‘tdi, ${T?.f.rem ?? '—'} qoldi)\n\n` +
     (T ? `${line(T, 'Jami markaz')}\n\n` : '') + d.rows.map(r => line(r, r.name)).join('\n\n') + (trend ? `\n\n${trend}` : '') +
-    `\n\n<i>Prognoz: o‘tgan oyning shu kungacha bo‘lgan ulushi va ish kunlari sur’ati bo‘yicha.</i>`;
+    `\n\n<i>Prognoz: shu kungacha yig‘ilgan + o‘tgan oyning qolgan kunlarida tushgan summa; oraliq — ish kunlari sur’ati bo‘yicha.</i>`;
   let ai: string | null = null;
   if (useAi && T) {
-    const j = { oy: OY_UZ[d.m], kun: d.day, oy_kunlari: d.dim, jami: { yigildi: T.cur, prognoz: T.f.fc, oraliq: [T.f.lo, T.f.hi], otgan_oy_jami: T.prevAll, otgan_oy_shu_kunga: T.prevTo, ozgarish_foiz: T.f.vsPrev, kutilgan_25_sanagacha: T.exp25, aktiv: T.active, qarzdorlar: T.debtors, qarz: T.debtSum }, filiallar: d.rows.filter(r => !r.error).map(r => ({ nom: r.name, yigildi: r.cur, prognoz: r.f.fc, otgan_oy: r.prevAll, ozgarish_foiz: r.f.vsPrev, aktiv: r.active, qarzdorlar: r.debtors, qarz: r.debtSum })), oy_boshida_aktiv: d.monthStart?.active ?? null, hafta_oldin: d.weekAgo };
+    const j = { oy: OY_UZ[d.m], kun: d.day, oy_kunlari: d.dim, jami: { yigildi: T.cur, prognoz: T.f.fc, oraliq: [T.f.lo, T.f.hi], otgan_oy_jami: T.prevAll, otgan_oy_shu_kunga: T.prevTo, ozgarish_foiz: T.f.vsPrev, aktiv: T.active, qarzdorlar: T.debtors, qarz: T.debtSum }, filiallar: d.rows.filter(r => !r.error).map(r => ({ nom: r.name, yigildi: r.cur, prognoz: r.f.fc, otgan_oy: r.prevAll, ozgarish_foiz: r.f.vsPrev, aktiv: r.active, qarzdorlar: r.debtors, qarz: r.debtSum })), oy_boshida_aktiv: d.monthStart?.active ?? null, hafta_oldin: d.weekAgo };
     const r = await aiText(FC_SYS, JSON.stringify(j)).catch(() => null);
     if (r?.text) { ai = r.ai; txt += `\n\n🤖 <b>Xulosa</b>\n${agHtml(r.text).slice(0, 1500)}`; }
   }
@@ -14934,7 +14931,7 @@ async function kpiCompute() {
   ((tasks || []) as any[]).forEach(t => { const n = ((t.plan || []) as any[]).filter((p, i) => p.type === 'pay' && (t.result?.[i]?.ok ?? true)).length; if (n && t.from_tg) pays.set(Number(t.from_tg), (pays.get(Number(t.from_tg)) || 0) + n); });
   const maxPay = Math.max(0, ...pays.values());
   const same = (a: string, m: MgrStat) => !!a && normN(a) === normN(m.name);
-  const rows = s.mgrs.filter(m => m.key !== MGR_NONE).map(m => {
+  const rows = s.mgrs.filter(m => m.key !== MGR_NONE && (m.tg || m.n + m.rn >= 3)).map(m => {
     const f = ((fu || []) as any[]).filter(x => same(x.manager, m)), tr = ((trQ.data || []) as any[]).filter(x => same(x.manager, m) && x.outcome);
     const pay = m.tg ? pays.get(m.tg) || 0 : 0;
     const met: KpiM = { izoh: [m.done, m.n], xavf: [m.rdone, m.rn], qaytdi: [f.filter(x => x.outcome === 'came').length, f.length], tolov: [pay, maxPay], sinov: [tr.filter(x => x.outcome === 'converted').length, tr.length] };
@@ -14989,9 +14986,9 @@ function saSelfTest() {
   chk('kpi to‘liq', kpiScore({ izoh: [10, 10], xavf: [5, 5], qaytdi: [2, 2], tolov: [3, 3], sinov: [1, 1] }) === 100);
   chk('kpi yarim', kpiScore({ izoh: [5, 10], xavf: [0, 0], qaytdi: [0, 0], tolov: [0, 0], sinov: [0, 0] }) === 50);
   chk('kpi aralash', kpiScore({ izoh: [10, 10], xavf: [0, 4], qaytdi: [0, 0], tolov: [0, 0], sinov: [0, 0] }) === 60);
-  // Prognoz: o'tgan oyning shu kunigacha 50% → 2x
+  // Prognoz: 100 yig'ildi + o'tgan oyning qolgan 50 si = 150
   const f = forecastCalc({ cur: 100, prevToDay: 50, prevTotal: 100, day: 15, y: 2026, m: 11, dim: 31 });
-  chk('prognoz egri', f.fc === 200 && f.curve === 200 && f.vsPrev === 100);
+  chk('prognoz qo‘shimcha', f.fc === 150 && f.add === 150 && f.vsPrev === 50);
   const g = forecastCalc({ cur: 100, prevToDay: null, prevTotal: null, day: 31, y: 2026, m: 11, dim: 31 });
   chk('prognoz oxirgi kun', g.fc === 100 && g.rem === 0);
   chk('yakshanbasiz', nonSun(2026, 11, 1, 31) === 27);
@@ -15036,7 +15033,7 @@ const DP_TXT: Record<string, string> = {
   3: 'Hurmatli ota-ona! {ism}ning {qarz} to‘lovi hali qilinmagan. Iltimos, bugun-ertaga to‘lang yoki markaz bilan bog‘laning. Registan LC',
   7: 'Hurmatli ota-ona! {ism}ning {qarz} qarzi 7 kundan beri yopilmagan. Iltimos, to‘lovni zudlik bilan amalga oshiring. Registan LC'
 };
-const DP_CAP = 150;
+const DP_CAP = 150, DP_MIN = 30_000; // kuniga SMS chegarasi · undan kichik qarzga SMS yuborilmaydi
 // Qaysi bosqich SMS'i yuboriladi (0 — hech biri). SMS'lar orasida kamida 40 soat.
 function dpDecide(r: { cycle_at: string; sms1_at?: string | null; sms3_at?: string | null; sms7_at?: string | null; broken_at?: string | null }, o: { now: number; promiseOpen: boolean; promiseBroken: boolean }): { stage: 0 | 1 | 3 | 7; broken?: boolean } {
   if (o.promiseOpen) return { stage: 0 };
@@ -15057,7 +15054,7 @@ async function debtPilotTick(dry = false) {
   const now = Date.now(), nowIso = new Date(now).toISOString(), today = ymdNow();
   const st = (await finStudents(br.id)).filter(s => s.active && !s.frozen);
   const stMap = new Map(st.map(s => [s.id, s]));
-  const debt = st.filter(s => s.balance < 0), debtIds = new Set(debt.map(s => s.id));
+  const debt = st.filter(s => s.balance <= -DP_MIN), debtIds = new Set(st.filter(s => s.balance < 0).map(s => s.id));
   const { data: openQ } = await admin.from('crm_debt_pilot').select('*').is('outcome', null).eq('branch_id', br.id);
   const open = (openQ || []) as any[], O = new Map(open.map(r => [r.student_id, r]));
   // 1) Yopish: qarz yopilgan yoki o'quvchi ketgan
@@ -15071,7 +15068,7 @@ async function debtPilotTick(dry = false) {
   const newRows = fresh.map(s => { const z = zero.get(s.id), zt = z ? Date.parse(z) : NaN, inf = info.get(s.id); return { student_id: s.id, branch_id: br.id, name: s.name, manager: inf?.mod || null, group_name: inf?.group || null, cycle_at: Number.isFinite(zt) && now - zt < 7 * DAY ? new Date(zt).toISOString() : nowIso, debt_start: s.balance, balance: s.balance }; });
   if (!dry && newRows.length) for (let i = 0; i < newRows.length; i += 200) await admin.from('crm_debt_pilot').insert(newRows.slice(i, i + 200));
   const { data: allQ } = dry ? { data: [...open, ...newRows.map((r, i) => ({ ...r, id: -1 - i }))] } : await admin.from('crm_debt_pilot').select('*').is('outcome', null).eq('branch_id', br.id);
-  const rows = ((allQ || []) as any[]).filter(r => debtIds.has(r.student_id));
+  const rows = ((allQ || []) as any[]).filter(r => debtIds.has(r.student_id) && (stMap.get(r.student_id)?.balance ?? 0) <= -DP_MIN);
   // 3) Va'dalar: ochiq (muddati kelmagan) — pauza; buzilgan — 7-kun + menejerga
   const prom = new Map<string, any[]>();
   for (let i = 0; i < rows.length; i += 300) { const { data } = await admin.from('crm_edu_promises').select('id,student_id,due_date,status').in('student_id', rows.slice(i, i + 300).map(r => r.student_id)).gte('due_date', new Date(now + TZ - 21 * DAY).toISOString().slice(0, 10)); ((data || []) as any[]).forEach(p => (prom.get(p.student_id) || prom.set(p.student_id, []).get(p.student_id)!).push(p)); }
