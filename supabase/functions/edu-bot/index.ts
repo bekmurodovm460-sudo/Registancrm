@@ -14612,7 +14612,7 @@ function agAnalyzeSelfTest() {
 
 // ---------------- 🚨 Anomaliya qo'riqchisi: kassa va narxlardagi shubhali holatlar (faqat o'qish; barcha filiallar; faqat egaga) ----------------
 type AnomItem = { lvl: 1 | 2 | 3; kind: string; ts: number; amount: number; line: string };
-const ANOM_KIND: Record<string, string> = { cancel: '↩️ Bekor qilingan kirimlar', bigout: '💸 Katta chiqimlar', nocat: '❓ Izohsiz / kategoriyasiz chiqimlar', refund: '💵 O‘quvchiga qaytarilgan pul', dup: '👯 Takroriy kirimlar', night: '🌙 Ish vaqtidan tashqari', inkfix: '🔁 Inkassa tuzatishlari', lowday: '📉 Kirimi keskin past kunlar', price: '🏷 Narxi guruhdagidan past o‘quvchilar' };
+const ANOM_KIND: Record<string, string> = { cancel: '↩️ Bekor qilingan kirimlar', bigout: '💸 Katta chiqimlar', nocat: '❓ Izohsiz / kategoriyasiz chiqimlar', refund: '💵 O‘quvchiga qaytarilgan pul', dup: '👯 Takroriy kirimlar', mistake: '✏️ Adashib kiritilgan (tuzatish)', transfer: '🔀 Boshqa filialga o‘tkazilgan', night: '🌙 Ish vaqtidan tashqari', inkfix: '🔁 Inkassa tuzatishlari', lowday: '📉 Kirimi keskin past kunlar', price: '🏷 Narxi guruhdagidan past o‘quvchilar' };
 const median = (xs: number[]) => { if (!xs.length) return 0; const a = xs.slice().sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 function anomalyCalc(tx: any[], prices: any[] | null, todayYmd: string) {
   const items: AnomItem[] = [];
@@ -14630,11 +14630,15 @@ function anomalyCalc(tx: any[], prices: any[] | null, todayYmd: string) {
   // 3) Izohsiz va kategoriyasiz chiqim (≥ 200 ming)
   outs.filter(t => (!t.category || t.category === '—') && !String(t.comment || '').trim() && t.amount >= 200_000 && t.amount < thr).forEach(t => items.push({ lvl: 2, kind: 'nocat', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}` }));
   // 4) O'quvchiga qaytarilgan pul
-  outs.filter(t => t.subtype === 'student' || (t.studentId && !t.category?.match(/oylik|maosh|ish haqi/i))).forEach(t => items.push({ lvl: t.amount >= 1_000_000 ? 3 : 2, kind: 'refund', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.category)}${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
+  const mistake = (t: any) => /adashib|xato kirit/i.test(`${t.category} ${t.comment}`), transfer = (t: any) => /filial/i.test(`${t.category} ${t.comment}`) && /o['‘’`ʻ]?tkaz/i.test(`${t.category} ${t.comment}`);
+  const stOut = outs.filter(t => t.subtype === 'student' || (t.studentId && !t.category?.match(/oylik|maosh|ish haqi|avans/i)));
+  stOut.filter(mistake).forEach(t => items.push({ lvl: 1, kind: 'mistake', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b>${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
+  stOut.filter(t => !mistake(t) && transfer(t)).forEach(t => items.push({ lvl: 1, kind: 'transfer', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b>${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
+  stOut.filter(t => !mistake(t) && !transfer(t)).forEach(t => items.push({ lvl: t.amount >= 1_000_000 ? 3 : 2, kind: 'refund', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.category)}${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
   // 5) Takroriy kirim: bir o'quvchi, bir xil summa, 30 daqiqa ichida
   const bySt = new Map<string, any[]>();
   ins.filter(t => t.studentId).forEach(t => (bySt.get(`${t.studentId}|${t.amount}`) || bySt.set(`${t.studentId}|${t.amount}`, []).get(`${t.studentId}|${t.amount}`)!).push(t));
-  for (const L of bySt.values()) { L.sort((a, b) => ts(a) - ts(b)); for (let i = 1; i < L.length; i++) if (ts(L[i]) - ts(L[i - 1]) <= 30 * 60_000) items.push({ lvl: 2, kind: 'dup', ts: ts(L[i]), amount: L[i].amount, line: `${when(L[i - 1])} va ${hm(new Date(ts(L[i])).toISOString())}${who(L[i])} · <b>${sum(L[i].amount)}</b> × 2 · ${esc(L[i].method || '—')}` }); }
+  for (const L of bySt.values()) { L.sort((a, b) => ts(a) - ts(b)); for (let i = 1; i < L.length; i++) if (ts(L[i]) - ts(L[i - 1]) <= 30 * 60_000) { const fixed = stOut.some(o => mistake(o) && o.studentId === L[i].studentId && o.amount === L[i].amount && ts(o) >= ts(L[i - 1]) - 60_000 && ts(o) - ts(L[i]) <= 2 * DAY); items.push({ lvl: fixed ? 1 : 2, kind: 'dup', ts: ts(L[i]), amount: L[i].amount, line: `${when(L[i - 1])} va ${hm(new Date(ts(L[i])).toISOString())}${who(L[i])} · <b>${sum(L[i].amount)}</b> × 2 · ${esc(L[i].method || '—')}${fixed ? ' · ✅ tuzatilgan' : ' · ❗ tuzatilmagan'}` }); } }
   // 6) Ish vaqtidan tashqari (07:00 dan oldin yoki 22:00 dan keyin; aniq 00:00 — faqat sana, hisobga olinmaydi)
   live.forEach(t => { const d = new Date(ts(t) + TZ), h = d.getUTCHours(), m = d.getUTCMinutes(); if ((h < 7 || h >= 22) && !(h === 0 && m === 0 && d.getUTCSeconds() === 0)) items.push({ lvl: 1, kind: 'night', ts: ts(t), amount: t.amount, line: `${when(t)} · ${t.type === 'payIn' ? 'kirim' : 'chiqim'}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}` }); });
   // 7) Inkassa tuzatishlari (adashib kiritilgan / qaytarilgan)
@@ -14680,12 +14684,13 @@ function anomalySelfTest() {
     T({ type: 'payOut', category: 'Ta’mir', amount: 5_000_000, studentId: null, person: 'Kassir', method: 'Click' }),
     T({ type: 'payOut', category: '—', amount: 400_000, studentId: null, person: 'Kassir', method: 'Click' }),
     T({ type: 'payOut', category: 'Qaytarish', subtype: 'student', amount: 250_000 }),
-    T({ date: '2026-12-11T18:30:00Z', studentId: 's3' })
+    T({ date: '2026-12-11T18:30:00Z', studentId: 's3' }),
+    T({ type: 'payOut', category: 'Adashib kiritilgan', comment: 'Adashib kiritildi', studentId: 's2', amount: 300_000, date: '2026-12-10T08:20:00Z' })
   ];
   const r = anomalyCalc(tx, [{ name: 'Vali', group: 'G1', price: 300_000, expected: 450_000, discount: false }, { name: 'Sobir', group: 'G1', price: 300_000, expected: 450_000, discount: true }], '2026-12-23');
   const n = (k: string) => r.items.filter(x => x.kind === k).length;
   chk('bekor', n('cancel') === 1 && r.items.find(x => x.kind === 'cancel')?.lvl === 3);
-  chk('takroriy', n('dup') === 1);
+  chk('takroriy', n('dup') === 1 && r.items.find(x => x.kind === 'dup')?.lvl === 1 && n('mistake') === 1);
   chk('katta chiqim', n('bigout') === 1);
   chk('kategoriyasiz', n('nocat') === 1);
   chk('qaytarish', n('refund') === 1);
