@@ -2283,14 +2283,14 @@ async function aiMedia(chatId: number, m: any) {
 // 🆓 Bepul rejim: Claude balansi tugasa yoki kalit bo'lmasa — Google Gemini (bepul limit) o'sha vositalar bilan javob beradi
 const GEM_MODELS = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'];
 let claudeDownUntil = 0;
-async function geminiAgent(system: string, history: any[], content: any[], tools: any[]): Promise<string> {
+async function geminiAgent(system: string, history: any[], content: any[], tools: any[], maxSteps?: number): Promise<string> {
   const parts = content.map((c: any) => c.type === 'image' ? { inline_data: { mime_type: c.source.media_type, data: c.source.data } } : { text: String(c.text || '') });
   const contents: any[] = [
     ...history.map((h: any) => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: typeof h.content === 'string' ? h.content : JSON.stringify(h.content) }] })),
     { role: 'user', parts }
   ];
   const decl = tools.map((t: any) => ({ name: t.name, description: t.description, parametersJsonSchema: t.input_schema || t.inputSchema }));
-  for (let step = 0; step < 8; step++) {
+  for (let step = 0; step < (maxSteps || 8); step++) {
     const j: any = await gemCall(GEM_MODELS, { systemInstruction: { parts: [{ text: system }] }, contents, ...(decl.length ? { tools: [{ functionDeclarations: decl }] } : {}), generationConfig: { temperature: 0.3 } }, 25_000);
     const cand = j.candidates?.[0], cp: any[] = cand?.content?.parts || [];
     const calls = cp.filter(x => x.functionCall);
@@ -2305,6 +2305,7 @@ async function geminiAgent(system: string, history: any[], content: any[], tools
     }
     contents.push({ role: 'user', parts: resp });
   }
+  if (maxSteps) throw Object.assign(new Error('gemini: qadamlar tugadi'), { status: -1 });
   return 'Javob tayyorlanmadi — savolni soddaroq yozib ko‘ring.';
 }
 
@@ -10591,7 +10592,7 @@ async function onMessage(m: any) {
     await setSession(chatId, null);
     const q = text.replace(/^\/agent(@\S+)?/i, '').trim();
     const c = await agCfg();
-    if (q && agIsOwner(c, m.from?.id) && agReady(c)) return agCreate(c, { source: 'private', chatId, messageId: m.message_id, from: m.from, text: q });
+    if (q && agIsOwner(c, m.from?.id) && agOn(c)) return agCreate(c, { source: 'private', chatId, messageId: m.message_id, from: m.from, text: q });
     return agentPanel(chatId, m.from);
   }
   // Menejerlar guruhidagi tugmalar: /start att → 📅 Davomat, /start risk → ⚠️ Xavf ostida
@@ -12491,6 +12492,8 @@ const agDry = () => !!als.getStore()?.dry;
 async function agCfg(): Promise<AgCfg> { const v: any = (await getSetting<Partial<AgCfg>>('agentCfg', {})) || {}; return { ...AG_DEF, ...v, aliases: Array.isArray(v.aliases) && v.aliases.length ? v.aliases : AG_DEF.aliases }; }
 async function agCfgSet(patch: Partial<AgCfg>) { await admin.from('crm_settings').upsert({ key: 'agentCfg', value: { ...(await agCfg()), ...patch } }); }
 const agReady = (c: AgCfg) => !!c.ownerTg && !!c.ownerDigits;
+// Qabul/rejalash uchun ega yetarli; Edutizim akkaunti faqat ✅ bajarishda kerak
+const agOn = (c: AgCfg) => !!c.ownerTg;
 const agIsOwner = (c: AgCfg, id?: number | string) => !!c.ownerTg && String(id) === String(c.ownerTg);
 const agOwnerName = (c: AgCfg) => c.ownerName || 'Maqsud';
 const agBy = (c: AgCfg) => `Agent · ${agOwnerName(c)}`;
@@ -12559,7 +12562,7 @@ async function agGroupHook(m: any): Promise<boolean> {
   const text = String(m.text || m.caption || '').trim();
   if ((!text && !m.photo) || text.startsWith('/') || m.from?.is_bot) return false;
   const c = await agCfg();
-  if (!agReady(c)) return false;
+  if (!agOn(c)) return false;
   if (String(await getSetting<number | null>('managersChatId', null)) !== String(m.chat.id)) return false;
   // Agent savoliga javob (shu savolga reply)
   const rid = m.reply_to_message?.message_id;
@@ -12836,31 +12839,59 @@ function agTaskText(t: any, c: AgCfg) {
   const src = t.source === 'daily' ? 'kunlik narx nazorati' : t.source === 'private' ? 'egasining o‘zi' : 'Menejerlar guruhi';
   return `[Bugun: ${dmyY(ymdNow())}, ${WD_UZ[now.getUTCDay()]}, soat ${String(now.getUTCHours()).padStart(2, '0')}:${String(now.getUTCMinutes()).padStart(2, '0')} · Manba: ${src} · Yozgan: ${t.from_name || '—'} · Agent egasi: ${agOwnerName(c)}]\n\nVazifa matni:\n«${t.text}»${qa ? `\n\nAniqlashtirish:\n${qa}` : ''}${fix ? `\n\n${fix}` : ''}`;
 }
-async function agentPlan(id: number, ctxOut?: { ctx?: AgCtx }) {
+// Claude ishlamay Gemini ishlatilganda egaga kuniga bir marta sabab
+async function agGemNotice(c: AgCfg, why: string) {
+  if (!why || !c.ownerTg || agDry()) return;
+  const day = ymdNow();
+  if ((await getSetting<string | null>('agentGemNoticeDay', null)) === day) return;
+  await admin.from('crm_settings').upsert({ key: 'agentGemNoticeDay', value: day });
+  await send(c.ownerTg, `ℹ️ <b>Agent Gemini (zaxira) bilan ishlayapti</b>\nSabab: ${esc(why)}.${/balans/i.test(why) ? '\nClaude’ga qaytish uchun platform.claude.com → Plans & Billing bo‘limida balansni to‘ldiring.' : ''}\n<i>Rejalarni diqqat bilan tekshiring — ✅ bosmaguningizcha hech narsa bajarilmaydi.</i>`);
+}
+async function agentPlan(id: number, ctxOut?: { ctx?: AgCtx; gem?: boolean }) {
   const c = await agCfg();
   const { data: t } = await admin.from('crm_agent_tasks').select('*').eq('id', id).maybeSingle();
   if (!t) return;
   const ctx: AgCtx = { cfg: c, steps: [], st: new Map(), grp: new Map(), pol: new Map(), kassa: new Map(), tx: new Map(), bells: null, att: new Map(), reasons: null };
   if (ctxOut) ctxOut.ctx = ctx;
-  const client = await aiClientGet();
-  let final: any = null, err = '';
-  if (!client) err = 'Claude API kaliti kiritilmagan';
-  else try {
-    const content: any[] = [{ type: 'text', text: agTaskText(t, c) }];
-    const photo = (t.history || []).find((h: any) => h.k === 'photo');
-    if (photo?.id && !agDry()) { const bytes = await tgFileBytes(photo.id).catch(() => null); if (bytes && bytes.length < 4_500_000) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64(bytes) } }); }
-    final = await client.beta.messages.toolRunner({
+  const client = ctxOut?.gem ? null : await aiClientGet();
+  const hasGem = !!(await getSecret('gemini_api_key'));
+  let final: any = null, err = '', gemText: string | null = null, claudeWhy = '';
+  const content: any[] = [{ type: 'text', text: agTaskText(t, c) }];
+  const photo = (t.history || []).find((h: any) => h.k === 'photo');
+  if (photo?.id && !agDry()) { const bytes = await tgFileBytes(photo.id).catch(() => null); if (bytes && bytes.length < 4_500_000) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64(bytes) } }); }
+  let useGem = !client || (hasGem && Date.now() < claudeDownUntil);
+  if (!client) claudeWhy = ctxOut?.gem ? '' : 'Claude API kaliti kiritilmagan';
+  else if (useGem) claudeWhy = 'Claude API balansi tugagan';
+  if (!useGem) try {
+    final = await client!.beta.messages.toolRunner({
       model: AI_MODEL, max_tokens: 16000,
       betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
       output_config: { effort: 'high' },
       system: [{ type: 'text', text: AG_SYSTEM, cache_control: { type: 'ephemeral' } }],
       tools: agTools(ctx), messages: [{ role: 'user', content }], max_iterations: 14
     } as any).runUntilDone();
-  } catch (e) { console.error('agent plan', e); err = e instanceof Anthropic.APIError ? `Claude xatosi (${e.status})` : String((e as Error)?.message || e).slice(0, 200); }
-  const usage = final?.usage ? { in: final.usage.input_tokens || 0, out: final.usage.output_tokens || 0, cache: final.usage.cache_read_input_tokens || 0 } : null;
-  let summary = (final?.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n').trim().slice(0, 1500);
-  if (!err && final?.stop_reason === 'refusal') err = 'Claude bu vazifani rad etdi';
-  if (!err && final?.stop_reason === 'tool_use') err = 'Reja oxiriga yetmadi (juda ko‘p qadam)';
+  } catch (e) {
+    console.error('agent plan', e);
+    const credit = e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message);
+    const down = credit || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError;
+    claudeWhy = credit ? 'Claude API balansi tugagan' : e instanceof Anthropic.AuthenticationError ? 'Claude API kaliti noto‘g‘ri' : e instanceof Anthropic.PermissionDeniedError ? 'Claude akkauntida ruxsat yo‘q' : e instanceof Anthropic.RateLimitError ? 'Claude band (limit)' : e instanceof Anthropic.APIError ? `Claude xatosi (${e.status})` : String((e as Error)?.message || e).slice(0, 200);
+    if (hasGem && (down || e instanceof Anthropic.RateLimitError || e instanceof Anthropic.InternalServerError || (e instanceof Anthropic.APIError && Number(e.status) >= 500))) {
+      if (down) claudeDownUntil = Date.now() + 30 * 60_000;
+      useGem = true;
+    } else err = claudeWhy;
+  }
+  // 🆓 Gemini zaxira: o'sha reja vositalari, toza holatdan (Claude qo'shgan yarim bosqichlar o'chadi)
+  if (useGem) {
+    ctx.steps = []; ctx.question = undefined; ctx.notTask = undefined;
+    if (!hasGem) err = `${claudeWhy || 'Claude ishlamadi'}; Gemini kaliti ham kiritilmagan`;
+    else try { gemText = await geminiAgent(AG_SYSTEM, [], content, agTools(ctx), 14); }
+    catch (e: any) { console.error('agent gemini', String(e)); err = `${claudeWhy ? claudeWhy + '; ' : ''}${e?.status === -1 ? 'Gemini rejani oxiriga yetkaza olmadi' : e?.status === 429 ? 'Gemini limiti tugadi — birozdan so‘ng 🔁' : e?.status === 0 ? 'Gemini kaliti yo‘q' : 'Gemini javob bermadi'}`; }
+  }
+  const usage = final?.usage ? { in: final.usage.input_tokens || 0, out: final.usage.output_tokens || 0, cache: final.usage.cache_read_input_tokens || 0 } : useGem ? { model: 'gemini', why: claudeWhy || null } : null;
+  let summary = (useGem ? String(gemText || '') : (final?.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n')).trim().slice(0, 1500);
+  if (!err && !useGem && final?.stop_reason === 'refusal') err = 'Claude bu vazifani rad etdi';
+  if (!err && !useGem && final?.stop_reason === 'tool_use') err = 'Reja oxiriga yetmadi (juda ko‘p qadam)';
+  if (useGem && !err) await agGemNotice(c, claudeWhy);
   const upd = (patch: Record<string, unknown>) => admin.from('crm_agent_tasks').update({ ...patch, usage, updated_at: agNow() }).eq('id', id);
   const qaN = (t.history || []).filter((h: any) => h.k === 'qa').length;
   if (!err && ctx.notTask) {
@@ -12900,8 +12931,9 @@ async function agCard(t: any) {
   const src = t.source === 'daily' ? '💲 Kunlik narx nazorati' : t.source === 'private' ? '🔒 Shaxsiy' : '👥 Menejerlar guruhi';
   const txt = `📥 <b>Vazifa #${t.id}</b> · ${src}${t.from_name ? ` · 👤 ${esc(t.from_name)}` : ''}\n` +
     (t.source !== 'daily' ? `«${esc(String(t.text || '').slice(0, 700))}»\n` : '') +
-    (t.summary ? `\n🤖 ${esc(t.summary)}\n` : '') +
-    (plan.length ? `\n<b>Reja (${plan.length}):</b>\n${plan.map((s, i) => `${i + 1}. ${s.line}`).join('\n')}\n\n<i>✅ bosilgach Edutizim’ga sizning akkauntingizdan yoziladi.</i>` : '');
+    (t.summary ? `\n🤖${t.usage?.model === 'gemini' ? ' <i>Gemini (zaxira)</i>' : ''} ${esc(t.summary)}\n` : '') +
+    (plan.length ? `\n<b>Reja (${plan.length}):</b>\n${plan.map((s, i) => `${i + 1}. ${s.line}`).join('\n')}\n\n<i>✅ bosilgach Edutizim’ga sizning akkauntingizdan yoziladi.</i>` : '') +
+    (plan.length && !c.ownerDigits ? `\n🔑 <b>Edutizim akkauntingiz ulanmagan</b> — ✅ dan oldin /agent → «🔗 Edutizim akkauntimni ulash».` : '');
   const rows: any[] = [...(plan.length && t.status === 'proposed' ? [[ib(`✅ Bajarish (${plan.length})`, `ag:ok:${t.id}`)]] : []), [ib('✏️ Tuzatish', `ag:ed:${t.id}`), ib('❌ Rad etish', `ag:no:${t.id}`)]];
   if (t.status === 'failed') rows.push([ib('🔁 Qayta rejalash', `ag:rp:${t.id}`)]);
   await sendLong(c.ownerTg, txt, { reply_markup: { inline_keyboard: rows } });
@@ -12965,7 +12997,7 @@ async function agRun(c: AgCfg, s: AgStep): Promise<{ ok: boolean; err?: string; 
 async function agentExec(chatId: number, id: number, from: any) {
   const c = await agCfg();
   if (!agIsOwner(c, from?.id)) return void send(chatId, '⛔ Faqat agent egasi tasdiqlaydi.');
-  if (!c.ownerDigits) return void send(chatId, '🔑 Avval Edutizim akkauntingizni ulang: /agent');
+  if (!c.ownerDigits) return void send(chatId, '🔑 Avval Edutizim akkauntingizni ulang — keyin shu kartadagi ✅ ni qayta bosing.', { reply_markup: { inline_keyboard: [[ib('🔗 Edutizim akkauntimni ulash', 'ag:lnk')]] } });
   const { data: t0 } = await admin.from('crm_agent_tasks').select('id,status,updated_at').eq('id', id).maybeSingle();
   if (!t0) return void send(chatId, 'Vazifa topilmadi.');
   if (t0.status !== 'proposed') return void send(chatId, `ℹ️ Vazifa #${id}: ${AG_ST[t0.status] || t0.status}`);
@@ -13045,7 +13077,7 @@ async function agDailyCompute() {
 }
 async function agentDaily(force = false) {
   const c = await agCfg();
-  if (!agReady(c) || (!c.daily && !force)) return { skipped: true };
+  if (!agOn(c) || (!c.daily && !force)) return { skipped: true };
   const r = await agDailyCompute();
   await admin.from('crm_agent_tasks').update({ status: 'expired', updated_at: agNow() }).eq('source', 'daily').eq('status', 'proposed');
   const head = `💲 Kunlik narx nazorati · ${dmyY(ymdNow())} · ${r.students} o‘quvchi tekshirildi`;
@@ -13092,7 +13124,7 @@ async function agentPanel(chatId: number, from: any) {
     const { data: acc } = c.ownerDigits ? { data: null } : await admin.from('crm_edu_accounts').select('full_name').eq('tg_id', chatId).eq('ok', true).maybeSingle();
     if (acc) rows.push([ib(`✅ «${String(acc.full_name || 'shu').slice(0, 24)}» akkauntini ishlatish`, 'ag:use')]);
     rows.push([ib(c.ownerDigits ? '🔄 Edutizim akkauntini qayta ulash' : '🔗 Edutizim akkauntimni ulash', 'ag:lnk')]);
-    if (c.ownerDigits) rows.push([ib('✍️ Vazifa berish', 'ag:nw'), ib(`📋 Ochiq (${(open || []).length})`, 'ag:ls')], [ib('💲 Narxni hozir tekshirish', 'ag:pc'), ib(c.daily ? '⏸ Kunlikni o‘chirish' : '▶️ Kunlikni yoqish', 'ag:dl')], [ib('🏷 Istisnolar', 'ag:exl')]);
+    rows.push([ib('✍️ Vazifa berish', 'ag:nw'), ib(`📋 Ochiq (${(open || []).length})`, 'ag:ls')], [ib('💲 Narxni hozir tekshirish', 'ag:pc'), ib(c.daily ? '⏸ Kunlikni o‘chirish' : '▶️ Kunlikni yoqish', 'ag:dl')], [ib('🏷 Istisnolar', 'ag:exl')]);
   }
   if (c.ownerTg && !own && await isAdmin(from?.id)) rows.push([ib('♻️ Egani almashtirish', 'ag:rst')]);
   await send(chatId, txt, { reply_markup: { inline_keyboard: rows } });
@@ -13218,7 +13250,7 @@ async function agStep(chatId: number, s: Session, m: any, text: string): Promise
 async function agFwOffer(chatId: number, m: any): Promise<boolean> {
   const c = await agCfg();
   const text = String(m.text || m.caption || '').trim();
-  if (!agIsOwner(c, m.from?.id) || !agReady(c) || !text) return false;
+  if (!agIsOwner(c, m.from?.id) || !agOn(c) || !text) return false;
   const o = m.forward_origin || {};
   const who = o.sender_user ? [o.sender_user.first_name, o.sender_user.last_name].filter(Boolean).join(' ') : o.sender_user_name || m.forward_sender_name || o.chat?.title || '';
   await setSession(chatId, 'ag_fw', { text: text.slice(0, 4000), who, photo: m.photo?.length ? m.photo[m.photo.length - 1].file_id : null });
@@ -13261,6 +13293,7 @@ async function agSelfTest(b: any = {}) {
   chk('trig mention', agMentioned(cf, { text: '@maqsud_b qarang', entities: [{ type: 'mention', offset: 0, length: 9 }] }));
   chk('trig yo‘q', !agMentioned(cf, { text: 'Salom hammaga, bugun dars bor' }));
   chk('trig ichida yo‘q', !agMentioned(cf, { text: 'Abdumaqsudov keldi' }));
+  chk('ulanmagan: qabul bor', agOn({ ...cf, ownerDigits: null }) && !agReady({ ...cf, ownerDigits: null }));
   // Reja vositalari (tarmoqsiz — kontekst oldindan to'ldiriladi)
   const ctx: AgCtx = { cfg: { ...cf, phase2: true }, steps: [], st: new Map(), grp: new Map(), pol: new Map(), kassa: new Map(), tx: new Map(), bells: [{ id: 'b1', type: 'price', studentId: 's1', groupId: 'g1', oldPrice: 40000, newPrice: 25000, name: 'Ali Valiyev', group: 'IELTS-3' }], att: new Map(), reasons: [{ id: 'r1', name: 'Shaxsiy sabab' }] };
   ctx.st.set('s1', { id: 's1', name: 'Ali Valiyev', branchId: 'br1', birthdate: bdOf(16) });
@@ -13290,6 +13323,12 @@ async function agSelfTest(b: any = {}) {
   const { data: t } = await admin.from('crm_agent_tasks').insert({ source: 'group', chat_id: -1, message_id: 1, from_name: 'zz_test', text: 'zz_test', status: 'proposed', plan: ctx.steps }).select('id').single();
   try {
     await als.run({ role: 'top', user: null, menu: MENU, from: { id: 111 }, book: false, dry: dryTo } as any, async () => {
+      // Edutizim ulanmagan: ✅ hech narsa bajarmaydi, «ulang» deydi
+      await admin.from('crm_settings').upsert({ key: 'agentCfg', value: { ...saved, ownerTg: 111, ownerDigits: null, phase2: true } });
+      await agentExec(111, t!.id, { id: 111 });
+      const { data: tU } = await admin.from('crm_agent_tasks').select('status').eq('id', t!.id).single();
+      chk('ulanmagan ✅ to‘xtaydi', tU?.status === 'proposed' && !dryTo.some(x => x.to === 'edu') && dryTo.some(x => /ulang/i.test(String(x.text))));
+      dryTo.length = 0;
       await admin.from('crm_settings').upsert({ key: 'agentCfg', value: { ...saved, ownerTg: 111, ownerDigits: '000000000', phase2: true } });
       await agentExec(111, t!.id, { id: 111 });
       const n1 = dryTo.filter(x => x.to === 'edu').length;
@@ -13310,15 +13349,15 @@ async function agSelfTest(b: any = {}) {
   // Ixtiyoriy: haqiqiy ma'lumotda kunlik narx hisobi (faqat o'qish)
   if (b.daily) { const r = await agDailyCompute(); out.daily = { students: r.students, steps: r.steps.length, asks: r.asks.length, errs: r.errs, sample: r.steps.slice(0, 8).map(s => stripHtml(s.line)), askSample: r.asks.slice(0, 8) }; }
   // Ixtiyoriy: bitta haqiqiy Claude rejalash (o'qish haqiqiy, bajarish yo'q, xabar yo'q)
-  if (b.llm) {
+  if (b.llm || b.gem) {
     const dry2: any[] = [];
     const { data: s1 } = await admin.from('crm_edu_students').select('full_name').eq('data->>groupsCount', '1').limit(1).maybeSingle();
     const { data: t3 } = await admin.from('crm_agent_tasks').insert({ source: 'group', chat_id: -1, message_id: 1, from_name: 'zz_test', text: `Maqsud aka, ${s1?.full_name || 'Ali Valiyev'}ning dars narxini tekshirib, qoidaga moslab qo‘ying`, status: 'planning' }).select('id').single();
     try {
-      const holder: { ctx?: AgCtx } = {};
+      const holder: { ctx?: AgCtx; gem?: boolean } = { gem: !!b.gem };
       await als.run({ role: 'top', user: null, menu: MENU, from: { id: 111 }, book: false, dry: dry2 } as any, () => agentPlan(t3!.id, holder));
       const { data: t4 } = await admin.from('crm_agent_tasks').select('status,summary,plan,question,usage').eq('id', t3!.id).single();
-      out.llm = { status: t4?.status, summary: t4?.summary, question: t4?.question, plan: (t4?.plan || []).map((s: any) => stripHtml(s.line)), usage: t4?.usage, sent: dry2.length };
+      out[b.gem ? 'gem' : 'llm'] = { status: t4?.status, summary: t4?.summary, question: t4?.question, plan: (t4?.plan || []).map((s: any) => stripHtml(s.line)), usage: t4?.usage, sent: dry2.length };
     } finally { await admin.from('crm_agent_tasks').delete().eq('from_name', 'zz_test'); }
   }
   return { ok: !fails.length, fails, ...out };
