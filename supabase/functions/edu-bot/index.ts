@@ -14122,6 +14122,8 @@ async function agIntroText() {
     `<b>5. 📜 Hammasi jurnalda</b>\nHar bir amalim yozib boriladi: kim so‘radi, nima qilindi, kim tasdiqladi.\n\n` +
     `<b>6. ⏰ Davomat nazorati va 🎙 ovoz</b>\nDars boshlanib 20 daqiqada davomat qo‘yilmasa ustozga eslataman, 40 daqiqada shu yerga yozaman. Menga ovozli xabar ham yuborsangiz bo‘ladi: «${esc(al)}, …» deb boshlang yoki to‘lovni ovozda ayting. Muhim eslatmalarni ovozli ham yuboraman 🔊\n\n` +
     `<b>7. 🧠 Kun tahlili</b>\nHar kuni 20:00 da kunni tahlil qilaman: davomat, notcoming xavfi, kim yaxshi ishladi, kim ketib qolishi mumkin va ertaga nima qilish kerak — yozma va ovozli.\n\n` +
+    `<b>8. 💬 Savol bering</b>\n«${esc(al)}, Ali Valiyev bugun keldimi?», «IELTS-3 da necha kishi?» — Edutizim’dan tekshirib darhol javob beraman (ovozli savolga ovozli javob).\n\n` +
+    `<b>9. 🎯 KPI, 💸 qarz, 🔄 qaytarish, 🆕 sinov</b>\n16:00 da har biringizning KPI balingizni ko‘rsataman, dushanba — hafta g‘olibi 🏆. Qarzdorlarga 1-3-7 kun SMS ketadi, 3-kundan sizga qo‘ng‘iroq ro‘yxati. Seshanba — guruhdan chiqqanlarni qaytarish ro‘yxati. Sinov darsidan 24 soatda yozilmaganlarni eslataman.\n\n` +
     `<b>⚠️ Qoidalar</b>\n• Guruhga telefon raqamlar va summalar chiqmaydi.\n• Edutizim’ga faqat ${own} tasdig‘idan keyin yozaman (3-dars himoyasi va SMS — avtomatik).\n• Bir xabarda bitta vazifa — aniq ism va guruh bilan.\n\nSavol bo‘lsa — pastdagi tugmalarni bosing 👇`;
 }
 async function aggKb() {
