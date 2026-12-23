@@ -5610,6 +5610,20 @@ async function finTick(force: string | boolean = false) {
   if (await due('agFollowDay', h >= 20.67)) res.follow = await followTick().catch(e => ({ error: String(e) }));
   if (await due('agAnDay', (await agCfg()).analyze !== false && !isSundayNow() && h >= 20)) res.agAn = await agAnalyzeKick({ group: true }).catch(e => ({ error: String(e) }));
   if (await due('agWeekDay', new Date(Date.now() + TZ).getUTCDay() === 1 && h >= 9.15)) res.agWeek = await agWeeklySend().catch(e => ({ error: String(e) }));
+  // 🤖 Super agent — har biri alohida chaqiruvda
+  {
+    const sc = await agCfg(), wd = new Date(Date.now() + TZ).getUTCDay(), md = localDay(), dimN = daysInMonth();
+    const kick = (job: string, b: Record<string, unknown> = {}) => saKick(job, b).catch(e => ({ error: String(e) }));
+    const anH = `${today}-${Math.floor(h)}`;
+    if (sc.anomaly !== false && h >= 9 && h < 22.5 && (await getSetting<string>('anomHour', '')) !== anH) { await admin.from('crm_settings').upsert({ key: 'anomHour', value: anH }); res.anom = await kick('anomWatch'); }
+    if (await due('anomDayDay', sc.anomaly !== false && h >= 21.5)) res.anomDay = await kick('anomDay');
+    if (await due('anomMonDay', sc.anomaly !== false && wd === 1 && h >= 9.3)) res.anomMon = await kick('anomMonth');
+    if (await due('fcDay', sc.forecast !== false && ((wd === 1 && h >= 9.4) || (md === 20 && h >= 9.4) || (md === dimN && h >= 18)))) res.fc = await kick('forecast');
+    if (await due('kpiMidDay', sc.kpi !== false && wd !== 0 && h >= 16.1)) res.kpiMid = await kick('kpi', { mode: 'mid' });
+    if (await due('kpiSaveDay', sc.kpi !== false && wd !== 0 && h >= 19.5)) res.kpiSave = await kick('kpi', { mode: 'save' });
+    if (await due('kpiWeekDay', sc.kpi !== false && wd === 1 && h >= 9.5)) res.kpiWeek = await kick('kpi', { mode: 'week' });
+    Object.assign(res, await saTick2(sc, { today, h, wd, due, kick }).catch((e: unknown) => ({ sa2: String(e) })));
+  }
   if (await due('agentPriceDay', h >= 9 && !isSundayNow())) res.agent = await agentDaily().catch(e => ({ error: String(e) }));
   res.cards = await cardsRefreshStep().catch(e => ({ error: String(e) }));
   if (await due('finChalDay', h >= 19)) res.chal = await chalDaily().catch(e => ({ error: String(e) }));
@@ -12515,7 +12529,7 @@ async function audSelfTest() {
 // reja tuzadi (Claude), egasiga ✅/✏️/❌ kartasi yuboradi va ✅ dan keyin aniq kod bilan (LLM emas)
 // egasining SHAXSIY Edutizim akkauntidan bajaradi. Guruhga summa va telefon chiqmaydi.
 // =========================================================
-type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean; ncGuard?: boolean; absSms?: boolean; absSmsText?: string; attWatch?: boolean; voice?: boolean; weekly?: boolean; analyze?: boolean };
+type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean; ncGuard?: boolean; absSms?: boolean; absSmsText?: string; attWatch?: boolean; voice?: boolean; weekly?: boolean; analyze?: boolean; anomaly?: boolean; forecast?: boolean; kpi?: boolean; debtPilot?: boolean; winback?: boolean; trial?: boolean };
 // =====================================================================
 // 🛡 JARVIS — markaz tarmoq qo'riqchisi (faqat bot egasi uchun)
 //  • Internet: har 2 daqiqada router masofaviy manziliga TCP (2 ta ketma-ket xato = uzilish)
@@ -13135,7 +13149,7 @@ async function jvSelfTest() {
 
 type AgStep = { type: string; p: Record<string, any>; line: string; gline: string };
 type AgPol = { kind: 'kid' | 'adult' | null; age: number | null; exp: Record<string, number>; why: string; ask?: string; exc?: string };
-type AgCtx = { cfg: AgCfg; steps: AgStep[]; question?: string; notTask?: string; st: Map<string, any>; grp: Map<string, any[]>; pol: Map<string, AgPol>; kassa: Map<string, any>; tx: Map<string, any>; bells: any[] | null; att: Map<string, any>; reasons: any[] | null; extra?: AgStep[]; audit?: { students: number; asks: string[]; errs: string[] } };
+type AgCtx = { cfg: AgCfg; steps: AgStep[]; question?: string; notTask?: string; answer?: string; st: Map<string, any>; grp: Map<string, any[]>; pol: Map<string, AgPol>; kassa: Map<string, any>; tx: Map<string, any>; bells: any[] | null; att: Map<string, any>; reasons: any[] | null; extra?: AgStep[]; audit?: { students: number; asks: string[]; errs: string[] } };
 const AG_DEF: AgCfg = { aliases: ['maqsud', 'мақсуд', 'максуд'], daily: true, maxPerDay: 40, phase2: false, ncGuard: true, absSms: true, attWatch: true, voice: true, weekly: true, analyze: true };
 const AG_STAFF: Role[] = ['top', 'senior', 'service', 'teacher', 'media', 'finance', 'auditor'];
 const AG_MIN = 30000, AG_MAX_PAY = 20_000_000, AG_MAX_STEPS = 20;
@@ -13251,13 +13265,18 @@ function agPayMsg(text: string, photo = false): boolean {
   const amount = /\d[\d\s.,]{2,}\d|\d+\s*(k|ming|mln|million)\b/.test(t);
   return pos && (amount || photo);
 }
+// Savolmi? (savol belgisi yoki so'roq so'zlari) — savollar kuniga 200 tagacha, vazifa chegarasini yemaydi
+const agIsQuestion = (t: string) => /\?\s*$/.test(String(t).trim()) || /(^|[\s,])(qancha|nechta|necha|kim|kimlar|qaysi|qachon|qanday|nima(ga)?|qayerda|bormi|keldimi|to['‘’]?ladimi)([\s,?!.]|$)/i.test(String(t));
 async function agCreate(c: AgCfg, o: { source: 'group' | 'private'; chatId: number; messageId?: number; from: any; text: string; photo?: string | null; auto?: boolean }) {
   // Avtomatik to'lov xabarlari alohida hisoblanadi (kuniga 120 tagacha), qo'lda vazifalar chegarasini yemaydi
   let cq = admin.from('crm_agent_tasks').select('id', { count: 'exact', head: true }).in('source', ['group', 'private']).gte('created_at', new Date(dayStart(Date.now())).toISOString());
-  cq = o.auto ? cq.contains('history', [{ k: 'auto' }]) : cq.not('history', 'cs', '[{"k":"auto"}]');
+  cq = o.auto ? cq.contains('history', [{ k: 'auto' }]) : cq.not('history', 'cs', '[{"k":"auto"}]').not('history', 'cs', '[{"k":"ask"}]');
   const { count } = await cq;
+  const isQ = !o.auto && agIsQuestion(o.text);
+  let qn = 0;
+  if (isQ) { const { count: n } = await admin.from('crm_agent_tasks').select('id', { count: 'exact', head: true }).contains('history', [{ k: 'ask' }]).gte('created_at', new Date(dayStart(Date.now())).toISOString()); qn = n || 0; }
   const cap = o.auto ? 120 : c.maxPerDay;
-  if ((count || 0) >= cap) return o.auto ? undefined : void send(o.chatId, `⏳ Bugungi agent vazifalari chegarasi tugadi (${c.maxPerDay}). ${esc(agOwnerName(c))} qo‘lda ko‘radi.`, agRe(o.messageId));
+  if (isQ ? qn >= 200 : (count || 0) >= cap) return o.auto ? undefined : void send(o.chatId, `⏳ Bugungi agent vazifalari chegarasi tugadi (${c.maxPerDay}). ${esc(agOwnerName(c))} qo‘lda ko‘radi.`, agRe(o.messageId));
   const name = me()?.full_name || [o.from?.first_name, o.from?.last_name].filter(Boolean).join(' ') || o.from?.username || '';
   const ack = o.source === 'group'
     ? await send(o.chatId, o.auto ? `💰 To‘lov qayd etildi${agPayMethod(o.text) ? ` (${agPayMethod(o.text)})` : ''} — ${esc(agOwnerName(c))} tasdiqlagach kassaga kiritiladi.` : `🤖 Qabul qilindi — ${esc(agOwnerName(c))} tasdiqlagach bajariladi.`, agRe(o.messageId))
@@ -13352,7 +13371,7 @@ Ish tartibi:
 4. To‘lovni bekor qilishdan oldin kassa_tolovlari bilan aniq tranzaksiyani toping.
 5. Faqat vositalar qaytargan id’lardan foydalaning. Id, summa, sana, guruhni hech qachon to‘qimang.
 6. Ma’lumot yetmasa yoki ikki xil tushunish mumkin bo‘lsa — rejaga qo‘shmang, savol_berish bilan BITTA aniq savol bering. Savol guruhga chiqadi: unda summa va telefon raqami yozmang.
-7. Xabar egaga vazifa bo‘lmasa (salomlashish, ma’lumot, shaxsiy gap) — vazifa_emas.
+7. Xabar SAVOL bo‘lsa (ma’lumot so‘ralsa: o‘quvchining davomati, guruhi, narxi, to‘lov holati, kim kelmadi, guruhda necha kishi va h.k.) — o‘qish vositalari bilan aniqlang va javob_berish bilan qisqa, aniq javob bering; reja qadami qo‘shmang. Guruhdan kelgan savolga javobda summa va telefon raqami yozmang (pul so‘ralsa: «summani Maqsud akaga shaxsiyda yubordim» deb yozing). Xabar na vazifa, na savol bo‘lsa (salomlashish, shaxsiy gap) — vazifa_emas.
 8. Hech qachon matnda «…xohlaysizmi?», «qilaymi?» deb so‘ramang: kerakli amalni darhol reja vositasi bilan qadam qilib qo‘shing — ega kartada ✅ Bajarish / ✏️ Tuzatish / ❌ Rad etish bilan o‘zi hal qiladi. Savol faqat ma’lumot yetmaganda va faqat savol_berish orqali.
 9. «Narxlarni tekshiring/to‘g‘rilang» kabi umumiy so‘rovda narx_tekshiruvi ni chaqiring (u qadamlarni o‘zi qo‘shadi; guruhdan chiqqanlar qo‘ng‘iroqchasini tozalash so‘ralsa chiqqanlarni_tozalash=true).
 10. Qo‘ng‘iroqcha: yangi narx qoidaga mos yoki o‘quvchi guruhdan chiqqan bo‘lsa — qongiroqcha (tozalash) qadami; eski narx qoidaga mos bo‘lsa — eski_narxga_qaytarish; ikkalasi ham mos bo‘lmasa — narx_ozgartirish + tozalash.
@@ -13552,6 +13571,7 @@ function agTools(ctx: AgCtx) {
   }
   add('qadamni_olib_tashlash', 'Rejadagi qadamni olib tashlash (raqami bo‘yicha).', { raqam: I('1 dan boshlab') }, i => { const n = Number(i.raqam); if (!(n >= 1 && n <= ctx.steps.length)) return agErr('Bunday qadam yo‘q'); ctx.steps.splice(n - 1, 1); return JSON.stringify({ ok: true, qoldi: ctx.steps.length }); });
   add('savol_berish', 'Ma’lumot yetmasa: guruhga (yoki egaga) bitta aniqlashtiruvchi savol. Shundan keyin to‘xtang.', { savol: S('savol (summa va telefonsiz)') }, i => { ctx.question = String(i.savol || '').slice(0, 600); return 'Savol yuboriladi. Endi to‘xtang va bir jumla yakun yozing.'; });
+  add('javob_berish', 'Savolga javob (faqat o‘qilgan ma’lumot asosida; hech narsa o‘zgartirilmaydi). Shundan keyin to‘xtang.', { javob: S('qisqa aniq javob, o‘zbekcha') }, i => { ctx.answer = String(i.javob || '').slice(0, 1500); return 'Javob yuboriladi. To‘xtang.'; });
   add('vazifa_emas', 'Xabar egaga vazifa emas (salom, ma’lumot va h.k.).', { sabab: S('qisqa') }, i => { ctx.notTask = String(i.sabab || 'vazifa emas').slice(0, 200); return 'Tushunildi. To‘xtang.'; });
   return T;
 }
@@ -13607,7 +13627,7 @@ async function agentPlan(id: number, ctxOut?: { ctx?: AgCtx; gem?: boolean }) {
   }
   // 🆓 Gemini zaxira: o'sha reja vositalari, toza holatdan (Claude qo'shgan yarim bosqichlar o'chadi)
   if (useGem) {
-    ctx.steps = []; ctx.question = undefined; ctx.notTask = undefined;
+    ctx.steps = []; ctx.question = undefined; ctx.notTask = undefined; ctx.answer = undefined;
     if (!hasGem) err = `${claudeWhy || 'Claude ishlamadi'}; Gemini kaliti ham kiritilmagan`;
     else try { gemText = await geminiAgent(AG_SYSTEM, [], content, agTools(ctx), 14); }
     catch (e: any) { console.error('agent gemini', String(e)); err = `${claudeWhy ? claudeWhy + '; ' : ''}${e?.status === -1 ? 'Gemini rejani oxiriga yetkaza olmadi' : e?.status === 429 ? 'Gemini limiti tugadi — birozdan so‘ng 🔁' : e?.status === 0 ? 'Gemini kaliti yo‘q' : 'Gemini javob bermadi'}`; }
@@ -13622,6 +13642,18 @@ async function agentPlan(id: number, ctxOut?: { ctx?: AgCtx; gem?: boolean }) {
   // Model qadam qo'shmay matnda so'rasa — bu savol (aniqlashtirish oqimi)
   if (!err && !ctx.steps.length && !ctx.question && !ctx.notTask && /\?\s*$/.test(summary)) ctx.question = summary.slice(-500);
   if (!err && ctx.audit?.asks.length) summary = `${summary}\n❔ So‘rash kerak (${ctx.audit.asks.length}): ${ctx.audit.asks.slice(0, 10).join('; ')}${ctx.audit.asks.length > 10 ? ' …' : ''}`.trim().slice(0, 2500);
+  if (!err && ctx.answer && !ctx.steps.length) {
+    const ans = ctx.answer;
+    await upd({ status: 'done', summary: `💬 ${ans}`.slice(0, 1500), history: [...(t.history || []), { k: 'ask' }], done_at: agNow(), question: null, ask_msg_id: null });
+    if (t.source === 'group' && t.ack_msg_id && !agDry()) await tg(await token(), 'deleteMessage', { chat_id: t.chat_id, message_id: t.ack_msg_id }).catch(() => {});
+    if (agDry()) return;
+    const safe = t.source === 'group' ? agSafeLong(ans) : ans;
+    const r = await send(t.chat_id, `💬 ${esc(safe)}`, agRe(t.message_id)).catch(() => null);
+    // Ovozli savolga — ovozli javob ham (alohida chaqiruvda, CPU chegarasi)
+    if (r?.ok && String(t.text || '').startsWith('🎙')) await agAnalyzeKick({ voiceTo: t.chat_id, text: safe.replace(/…/g, '').slice(0, 900), reply: r.result?.message_id || t.message_id || null }).catch(() => {});
+    if (t.source === 'group' && t.chat_id !== c.ownerTg && /so['‘’]?m|summa|qarz|to['‘’]?lov|balans/i.test(ans) && c.ownerTg) await send(c.ownerTg, `💬 <b>Guruhdagi savolga to‘liq javob</b>${t.from_name ? ` (${esc(t.from_name)})` : ''}:\n<i>${esc(String(t.text || '').slice(0, 300))}</i>\n\n${esc(ans)}`).catch(() => {});
+    return;
+  }
   if (!err && ctx.notTask) {
     await upd({ status: 'rejected', summary: `Vazifa emas: ${ctx.notTask}` });
     if (t.source === 'group' && t.ack_msg_id && !agDry()) await tg(await token(), 'deleteMessage', { chat_id: t.chat_id, message_id: t.ack_msg_id }).catch(() => {});
@@ -13874,6 +13906,9 @@ async function agentPanel(chatId: number, from: any) {
     `📩 Kelmaganlarga SMS (sababsiz, faqat Globus): ${c.absSms !== false ? `✅ ustoz belgilashi bilan o‘quvchi va ota-onaga · bugun ${await absSmsCount()} ta` : '⏸ o‘chirilgan'}\n` +
     `⏰ Davomat nazorati (+20 daq ustozga, +40 daq guruhga): ${c.attWatch !== false ? '✅' : '⏸ o‘chirilgan'} · 🔊 Ovozli eslatmalar: ${c.voice !== false ? '✅' : '⏸'} · 📈 Haftalik hisobot (Du 09:10): ${c.weekly !== false ? '✅' : '⏸'}\n` +
     `🧠 Kunlik tahlil (20:00 · sizga to‘liq, guruhga qisqa, ovoz bilan): ${c.analyze !== false ? '✅' : '⏸ o‘chirilgan'}\n` +
+    `💬 Guruhda savol-javob: ✅ «${esc(c.aliases[0] || 'Maqsud')}, … keldimi?» — darhol javob (summasiz)\n` +
+    `🚨 Anomaliya qo‘riqchisi (har soat, barcha filiallar, sizga): ${c.anomaly !== false ? '✅' : '⏸'} · 🔮 Oy prognozi (Du, 20-sana, oy oxiri): ${c.forecast !== false ? '✅' : '⏸'}\n` +
+    `🎯 Menejer KPI (16:00 guruhga, Du g‘olib): ${c.kpi !== false ? '✅' : '⏸'}\n` + await saPanelLines(c) +
     `📊 Bugun: ${today || 0}/${c.maxPerDay} vazifa · ochiq: ${(open || []).length}`;
   const rows: any[] = [];
   if (!c.ownerTg && ['top', 'finance'].includes(role())) rows.push([ib('🙋 Meni agent egasi qilish', 'ag:own')]);
@@ -13881,7 +13916,7 @@ async function agentPanel(chatId: number, from: any) {
     const { data: acc } = c.ownerDigits ? { data: null } : await admin.from('crm_edu_accounts').select('full_name').eq('tg_id', chatId).eq('ok', true).maybeSingle();
     if (acc) rows.push([ib(`✅ «${String(acc.full_name || 'shu').slice(0, 24)}» akkauntini ishlatish`, 'ag:use')]);
     rows.push([ib(c.ownerDigits ? '🔄 Edutizim akkauntini qayta ulash' : '🔗 Edutizim akkauntimni ulash', 'ag:lnk')]);
-    rows.push([ib('✍️ Vazifa berish', 'ag:nw'), ib(`📋 Ochiq (${(open || []).length})`, 'ag:ls')], [ib('💲 Narxni hozir tekshirish', 'ag:pc'), ib(c.daily ? '⏸ Kunlikni o‘chirish' : '▶️ Kunlikni yoqish', 'ag:dl')], [ib('🏷 Istisnolar', 'ag:exl'), ib('📜 Jurnal', 'ag:j:t:a:0')], [ib(c.ncGuard !== false ? '⏸ 3-dars himoyasini o‘chirish' : '🛡 3-dars himoyasini yoqish', 'ag:ng')], [ib(c.absSms !== false ? '⏸ Kelmaganlar SMS’ini o‘chirish' : '📩 Kelmaganlar SMS’ini yoqish', 'ag:sm'), ib('📩 Bugungi SMS’lar', 'ag:sl')], [ib(c.attWatch !== false ? '⏸ Davomat nazoratini o‘chirish' : '⏰ Davomat nazoratini yoqish', 'ag:aw'), ib(c.voice !== false ? '🔇 Ovozni o‘chirish' : '🔊 Ovozni yoqish', 'ag:vc')], [ib('📈 Haftalik hisobot', 'ag:wk'), ib('🔁 Qaytdi/qaytmadi', 'agg:back')], [ib('🧠 Tahlil hozir', 'ag:an'), ib(c.analyze !== false ? '⏸ Kunlik tahlilni o‘chirish' : '🧠 Kunlik tahlilni yoqish', 'ag:az')], [ib('📣 Guruhga o‘zini tanishtirish', 'ag:in')]);
+    rows.push([ib('✍️ Vazifa berish', 'ag:nw'), ib(`📋 Ochiq (${(open || []).length})`, 'ag:ls')], [ib('💲 Narxni hozir tekshirish', 'ag:pc'), ib(c.daily ? '⏸ Kunlikni o‘chirish' : '▶️ Kunlikni yoqish', 'ag:dl')], [ib('🏷 Istisnolar', 'ag:exl'), ib('📜 Jurnal', 'ag:j:t:a:0')], [ib(c.ncGuard !== false ? '⏸ 3-dars himoyasini o‘chirish' : '🛡 3-dars himoyasini yoqish', 'ag:ng')], [ib(c.absSms !== false ? '⏸ Kelmaganlar SMS’ini o‘chirish' : '📩 Kelmaganlar SMS’ini yoqish', 'ag:sm'), ib('📩 Bugungi SMS’lar', 'ag:sl')], [ib(c.attWatch !== false ? '⏸ Davomat nazoratini o‘chirish' : '⏰ Davomat nazoratini yoqish', 'ag:aw'), ib(c.voice !== false ? '🔇 Ovozni o‘chirish' : '🔊 Ovozni yoqish', 'ag:vc')], [ib('📈 Haftalik hisobot', 'ag:wk'), ib('🔁 Qaytdi/qaytmadi', 'agg:back')], [ib('🧠 Tahlil hozir', 'ag:an'), ib(c.analyze !== false ? '⏸ Kunlik tahlilni o‘chirish' : '🧠 Kunlik tahlilni yoqish', 'ag:az')], [ib('🚨 Anomaliyalar', 'ag:anm'), ib('🔮 Prognoz', 'ag:fc'), ib('🎯 KPI', 'ag:kp')], [ib(c.anomaly !== false ? '⏸ Anomaliya' : '🚨 Anomaliya', 'ag:ax'), ib(c.forecast !== false ? '⏸ Prognoz' : '🔮 Prognoz', 'ag:fx'), ib(c.kpi !== false ? '⏸ KPI' : '🎯 KPI', 'ag:kx')], ...saPanelRows(c), [ib('📣 Guruhga o‘zini tanishtirish', 'ag:in')]);
   } else if (['top', 'auditor'].includes(role()) || await isAdmin(from?.id)) rows.push([ib('📜 Agent jurnali', 'ag:j:t:a:0')]);
   if (c.ownerTg && !own && await isAdmin(from?.id)) rows.push([ib('♻️ Egani almashtirish', 'ag:rst')]);
   await send(chatId, txt, { reply_markup: { inline_keyboard: rows } });
@@ -14355,7 +14390,7 @@ async function agWeeklyText() {
     `🛡 <b>3-dars himoyasi</b>: ${nc} ta davomat bekor qilindi\n` +
     `📩 <b>Kelmaganlarga SMS</b>: ${smsOk} ta yuborildi${sms.length - smsOk ? ` · xato ${sms.length - smsOk}` : ''}\n\n` +
     followText((F || []) as any[], '🔁 <b>Qaytdi/qaytmadi</b>') + '\n\n' +
-    `⏰ <b>Davomat kechikkan darslar</b>: ${(W || []).length} ta` + (twTop.length ? '\n' + twTop.map(([k, n]) => `   • ${esc(k)} — ${n} marta`).join('\n') : '');
+    `⏰ <b>Davomat kechikkan darslar</b>: ${(W || []).length} ta` + (twTop.length ? '\n' + twTop.map(([k, n]) => `   • ${esc(k)} — ${n} marta`).join('\n') : '') + await saWeekLines().catch(() => '');
 }
 async function agWeeklySend() {
   const c = await agCfg();
@@ -14399,7 +14434,7 @@ async function agWatchSelfTest() {
   chk('davomat ovozi', attWatchVoice([{ name: 'x', teacher: 'Aziza Xidirova', start: '14:00' }]).includes('Aziza ustozning soat 14:00'));
   chk('ovozli vazifa', agMentioned(await agCfg(), { text: 'maqsud, Alini guruhdan chiqar', chat: { id: 1 } }) && agPayMsg('Ali Valiyev 500 ming naqd to‘ladi') && !agPayMsg('bugun havo yaxshi'));
   chk('qaytdi matni', followText([{ manager: 'Ramz Sheraliyev', outcome: 'came' }, { manager: 'Ramz Sheraliyev', outcome: 'absent' }]).includes('1/2 qaytdi (50%)'));
-  fails.push(...agAnalyzeSelfTest(), ...anomalySelfTest());
+  fails.push(...agAnalyzeSelfTest(), ...anomalySelfTest(), ...saSelfTest(), ...sa2SelfTest());
   const [watch, follow, week] = await Promise.all([attWatchTick(true).catch(e => ({ error: String(e) })), followTick(true).catch(e => ({ error: String(e) })), agWeeklyText().then(t => t.length).catch(() => -1)]);
   return { ok: !fails.length && !(watch as any).error && !(follow as any).error && week > 0, fails, watch, follow, weekLen: week };
 }
@@ -14480,7 +14515,9 @@ async function agAnalyzeData() {
   const teachers = [...tStat.entries()].filter(([, v]) => v.c + v.a > 0).map(([n, v]) => ({ ism: n, guruhlar: v.groups, faol_oquvchi: v.active || null, kelmaslik_foiz_7kun: pctOf(v.a, v.c + v.a), davomat_kechikkan: v.late, guruhga_yozilgan_kechikish: v.late2, ketgan_7kun: v.left, qoshilgan_7kun: v.joined }))
     .sort((a, b) => b.kelmaslik_foiz_7kun - a.kelmaslik_foiz_7kun).slice(0, 25);
   const sms = (smsQ.data || []) as any[];
+  const { data: kpiQ } = await admin.from('crm_mgr_kpi').select('name,score,metrics').eq('day', today).order('score', { ascending: false });
   return {
+    menejer_kpi: ((kpiQ || []) as any[]).map(k => ({ ism: k.name, ball: k.score, izoh: k.metrics?.izoh, xavf: k.metrics?.xavf, qaytdi: k.metrics?.qaytdi, tolov: k.metrics?.tolov?.[0] ?? 0 })),
     sana: today, filial: 'Globus', hafta_kuni: WD_UZ[new Date(now + TZ).getUTCDay()],
     markaz: {
       bugun_darslar: todayLessons.length, davomat_qoyilgan_guruh: byGroup.size, davomat_qoyilmagan: unmarked.slice(0, 10),
@@ -14499,6 +14536,7 @@ async function agAnalyzeData() {
 }
 const AN_SYS = `Sen Registan LC o‘quv markazi (Globus filiali) egasi uchun kundalik tahlilchisan. Senga bugungi va oxirgi 7 kunlik ma’lumotlar JSON ko‘rinishida beriladi.
 Qoidalar: faqat berilgan ma’lumotga tayan, raqam o‘ylab topma; ma’lumot bo‘lmasa «ma’lumot yo‘q» de. O‘zbek tilida (lotin), aniq, amaliy, qisqa yoz. Har xulosada raqam + bu nima degani + sabab yoki ehtimoliy sabab bo‘lsin. Kim, nima, qachon qilishini ism bilan ayt.
+menejer_kpi — menejerlarning bugungi KPI bali (0–100; izoh/xavf/qaytdi = [bajarildi, jami]); bo‘lsa «👥 Menejerlar» bo‘limida va guruh xulosasida ballni ayt.
 Natija — JSON, 4 maydon:
 owner — egaga to‘liq tahlil. Telegram HTML (faqat <b> va <i>). 4 bo‘lim, sarlavhalari: «🧠 Markaz holati», «👥 Menejerlar», «📉 Ketish xavfi», «👨‍🏫 Ustozlar». Har bo‘limda 2–5 ta «•» bilan boshlanadigan punkt. Ketish xavfida eng xavfli 5–7 o‘quvchini ism, guruh, mas’ul menejer bilan yoz. Oxirida «✅ Ertaga nima qilish kerak» — 3–5 ta aniq tavsiya. Kassa va qarz summalarini shu yerda ko‘rsatish mumkin. 3000 belgidan oshmasin.
 group — menejerlar guruhiga qisqa xulosa, Telegram HTML, 8–12 qator. PUL SUMMASI, KASSA, QARZ MIQDORI, TELEFON RAQAMI YOZILMAYDI. Yaxshi ishlagan menejerni ism bilan maqta, orqada qolganga muloyim eslat, ertangi aniq vazifalarni ayt (kimga qo‘ng‘iroq qilish). 900 belgidan oshmasin.
@@ -14602,6 +14640,7 @@ function agAnalyzeSelfTest() {
   chk('html toza', agHtml('<b>A</b> & <script>x</script> <i>i</i>') === '<b>A</b> &amp; &lt;script&gt;x&lt;/script&gt; <i>i</i>');
   const g = agSafeLong('Ramz: 2 500 000 so‘m yig‘di\nTel +998 90 123 45 67\n85% davomat · 12 ta o‘quvchi');
   chk('guruhda summa yo‘q', !/2 500 000|so‘m/.test(g) && !/123 45 67/.test(g) && g.includes('85%') && g.includes('12 ta'));
+  chk('savolmi', agIsQuestion('Maqsud, Ali Valiyev bugun keldimi') && agIsQuestion('IELTS-3 da necha kishi?') && !agIsQuestion('Maqsud, Alini guruhdan chiqar') && !agIsQuestion('Ali 500 ming naqd to‘ladi'));
   const vp = voiceParts('Birinchi gap. '.repeat(60));
   chk('ovoz qismlari', vp.length >= 2 && vp.length <= 4 && vp.every(p => p.length <= 480 * 1.4));
   chk('json parse', anParse('```json\n{"owner":"x","group":"y","voice_owner":"z","voice_group":"w"}\n```')?.group === 'y' && anParse('nima') === null);
@@ -14611,8 +14650,8 @@ function agAnalyzeSelfTest() {
 }
 
 // ---------------- 🚨 Anomaliya qo'riqchisi: kassa va narxlardagi shubhali holatlar (faqat o'qish; barcha filiallar; faqat egaga) ----------------
-type AnomItem = { lvl: 1 | 2 | 3; kind: string; ts: number; amount: number; line: string };
-const ANOM_KIND: Record<string, string> = { cancel: '↩️ Bekor qilingan kirimlar', bigout: '💸 Katta chiqimlar', nocat: '❓ Izohsiz / kategoriyasiz chiqimlar', refund: '💵 O‘quvchiga qaytarilgan pul', dup: '👯 Takroriy kirimlar', mistake: '✏️ Adashib kiritilgan (tuzatish)', transfer: '🔀 Boshqa filialga o‘tkazilgan', night: '🌙 Ish vaqtidan tashqari', inkfix: '🔁 Inkassa tuzatishlari', lowday: '📉 Kirimi keskin past kunlar', price: '🏷 Narxi guruhdagidan past o‘quvchilar' };
+type AnomItem = { lvl: 1 | 2 | 3; kind: string; id?: string; ts: number; amount: number; line: string };
+const ANOM_KIND: Record<string, string> = { burst: '⚡ Ketma-ket tuzatish/qaytarish (1 soatda 3+)', cancel: '↩️ Bekor qilingan kirimlar', bigout: '💸 Katta chiqimlar', nocat: '❓ Izohsiz / kategoriyasiz chiqimlar', refund: '💵 O‘quvchiga qaytarilgan pul', dup: '👯 Takroriy kirimlar', mistake: '✏️ Adashib kiritilgan (tuzatish)', transfer: '🔀 Boshqa filialga o‘tkazilgan', night: '🌙 Ish vaqtidan tashqari', inkfix: '🔁 Inkassa tuzatishlari', lowday: '📉 Kirimi keskin past kunlar', price: '🏷 Narxi guruhdagidan past o‘quvchilar' };
 const median = (xs: number[]) => { if (!xs.length) return 0; const a = xs.slice().sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 function anomalyCalc(tx: any[], prices: any[] | null, todayYmd: string) {
   const items: AnomItem[] = [];
@@ -14623,26 +14662,40 @@ function anomalyCalc(tx: any[], prices: any[] | null, todayYmd: string) {
   const ins = live.filter(t => t.type === 'payIn' && !isInk(t.method));
   const outs = live.filter(t => t.type === 'payOut' && !isMoveOut(t) && !isInk(t.method));
   // 1) Bekor qilingan kirimlar
-  tx.filter(t => t.cancelled && t.type === 'payIn').forEach(t => items.push({ lvl: t.amount >= 1_000_000 ? 3 : 2, kind: 'cancel', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
+  tx.filter(t => t.cancelled && t.type === 'payIn').forEach(t => items.push({ lvl: t.amount >= 1_000_000 ? 3 : 2, kind: 'cancel', id: String(t.id), ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
   // 2) Katta chiqimlar (oylik medianadan 4 barobar va ≥ 1 mln)
   const thr = Math.max(1_000_000, median(outs.map(t => t.amount)) * 4);
-  outs.filter(t => t.amount >= thr).forEach(t => items.push({ lvl: t.amount >= thr * 3 ? 3 : 2, kind: 'bigout', ts: ts(t), amount: t.amount, line: `${when(t)} · ${esc(t.category)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ' · <i>izohsiz</i>'}` }));
+  outs.filter(t => t.amount >= thr).forEach(t => items.push({ lvl: t.amount >= thr * 3 ? 3 : 2, kind: 'bigout', id: String(t.id), ts: ts(t), amount: t.amount, line: `${when(t)} · ${esc(t.category)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ' · <i>izohsiz</i>'}` }));
   // 3) Izohsiz va kategoriyasiz chiqim (≥ 200 ming)
-  outs.filter(t => (!t.category || t.category === '—') && !String(t.comment || '').trim() && t.amount >= 200_000 && t.amount < thr).forEach(t => items.push({ lvl: 2, kind: 'nocat', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}` }));
+  outs.filter(t => (!t.category || t.category === '—') && !String(t.comment || '').trim() && t.amount >= 200_000 && t.amount < thr).forEach(t => items.push({ lvl: 2, kind: 'nocat', id: String(t.id), ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}` }));
   // 4) O'quvchiga qaytarilgan pul
   const mistake = (t: any) => /adashib|xato kirit/i.test(`${t.category} ${t.comment}`), transfer = (t: any) => /filial/i.test(`${t.category} ${t.comment}`) && /o['‘’`ʻ]?tkaz/i.test(`${t.category} ${t.comment}`);
   const stOut = outs.filter(t => t.subtype === 'student' || (t.studentId && !t.category?.match(/oylik|maosh|ish haqi|avans/i)));
-  stOut.filter(mistake).forEach(t => items.push({ lvl: 1, kind: 'mistake', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b>${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
-  stOut.filter(t => !mistake(t) && transfer(t)).forEach(t => items.push({ lvl: 1, kind: 'transfer', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b>${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
-  stOut.filter(t => !mistake(t) && !transfer(t)).forEach(t => items.push({ lvl: t.amount >= 1_000_000 ? 3 : 2, kind: 'refund', ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.category)}${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
+  stOut.filter(mistake).forEach(t => items.push({ lvl: 1, kind: 'mistake', id: String(t.id), ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b>${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
+  stOut.filter(t => !mistake(t) && transfer(t)).forEach(t => items.push({ lvl: 1, kind: 'transfer', id: String(t.id), ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b>${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
+  stOut.filter(t => !mistake(t) && !transfer(t)).forEach(t => items.push({ lvl: t.amount >= 1_000_000 ? 3 : 2, kind: 'refund', id: String(t.id), ts: ts(t), amount: t.amount, line: `${when(t)}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.category)}${t.comment ? ` · <i>${esc(String(t.comment).slice(0, 60))}</i>` : ''}` }));
+  // 4b) Bir xodim 1 soat ichida 3+ tuzatish/qaytarish — 🔴
+  const byP = new Map<string, any[]>();
+  stOut.filter(t => mistake(t) || !transfer(t)).forEach(t => { const k = String(t.person || '—'); (byP.get(k) || byP.set(k, []).get(k)!).push(t); });
+  for (const [p, L] of byP) {
+    L.sort((a, b) => ts(a) - ts(b));
+    for (let i = 0; i + 2 < L.length; i++) {
+      if (ts(L[i + 2]) - ts(L[i]) > 3600_000) continue;
+      let j = i + 2;
+      while (j + 1 < L.length && ts(L[j + 1]) - ts(L[i]) <= 3600_000) j++;
+      const g = L.slice(i, j + 1), tot = g.reduce((a, t) => a + t.amount, 0);
+      items.push({ lvl: 3, kind: 'burst', id: `b${g[0].id}`, ts: ts(g[0]), amount: tot, line: `${when(g[0])}–${hm(new Date(ts(g[g.length - 1])).toISOString())} · ${esc(p)} · <b>${g.length} ta</b> · jami <b>${sum(tot)}</b>` });
+      i = j;
+    }
+  }
   // 5) Takroriy kirim: bir o'quvchi, bir xil summa, 30 daqiqa ichida
   const bySt = new Map<string, any[]>();
   ins.filter(t => t.studentId).forEach(t => (bySt.get(`${t.studentId}|${t.amount}`) || bySt.set(`${t.studentId}|${t.amount}`, []).get(`${t.studentId}|${t.amount}`)!).push(t));
-  for (const L of bySt.values()) { L.sort((a, b) => ts(a) - ts(b)); for (let i = 1; i < L.length; i++) if (ts(L[i]) - ts(L[i - 1]) <= 30 * 60_000) { const fixed = stOut.some(o => mistake(o) && o.studentId === L[i].studentId && o.amount === L[i].amount && ts(o) >= ts(L[i - 1]) - 60_000 && ts(o) - ts(L[i]) <= 2 * DAY); items.push({ lvl: fixed ? 1 : 2, kind: 'dup', ts: ts(L[i]), amount: L[i].amount, line: `${when(L[i - 1])} va ${hm(new Date(ts(L[i])).toISOString())}${who(L[i])} · <b>${sum(L[i].amount)}</b> × 2 · ${esc(L[i].method || '—')}${fixed ? ' · ✅ tuzatilgan' : ' · ❗ tuzatilmagan'}` }); } }
+  for (const L of bySt.values()) { L.sort((a, b) => ts(a) - ts(b)); for (let i = 1; i < L.length; i++) if (ts(L[i]) - ts(L[i - 1]) <= 30 * 60_000) { const fixed = stOut.some(o => mistake(o) && o.studentId === L[i].studentId && o.amount === L[i].amount && ts(o) >= ts(L[i - 1]) - 60_000 && ts(o) - ts(L[i]) <= 2 * DAY); items.push({ lvl: fixed ? 1 : 2, kind: 'dup', id: String(L[i].id), ts: ts(L[i]), amount: L[i].amount, line: `${when(L[i - 1])} va ${hm(new Date(ts(L[i])).toISOString())}${who(L[i])} · <b>${sum(L[i].amount)}</b> × 2 · ${esc(L[i].method || '—')}${fixed ? ' · ✅ tuzatilgan' : ' · ❗ tuzatilmagan'}` }); } }
   // 6) Ish vaqtidan tashqari (07:00 dan oldin yoki 22:00 dan keyin; aniq 00:00 — faqat sana, hisobga olinmaydi)
-  live.forEach(t => { const d = new Date(ts(t) + TZ), h = d.getUTCHours(), m = d.getUTCMinutes(); if ((h < 7 || h >= 22) && !(h === 0 && m === 0 && d.getUTCSeconds() === 0)) items.push({ lvl: 1, kind: 'night', ts: ts(t), amount: t.amount, line: `${when(t)} · ${t.type === 'payIn' ? 'kirim' : 'chiqim'}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}` }); });
+  live.forEach(t => { const d = new Date(ts(t) + TZ), h = d.getUTCHours(), m = d.getUTCMinutes(); if ((h < 7 || h >= 22) && !(h === 0 && m === 0 && d.getUTCSeconds() === 0)) items.push({ lvl: 1, kind: 'night', id: String(t.id), ts: ts(t), amount: t.amount, line: `${when(t)} · ${t.type === 'payIn' ? 'kirim' : 'chiqim'}${who(t)} · <b>${sum(t.amount)}</b> · ${esc(t.method || '—')}` }); });
   // 7) Inkassa tuzatishlari (adashib kiritilgan / qaytarilgan)
-  live.filter(t => isInkRev(t)).forEach(t => items.push({ lvl: 1, kind: 'inkfix', ts: ts(t), amount: t.amount, line: `${when(t)} · ${esc(t.category)}${who(t)} · <b>${sum(t.amount)}</b>` }));
+  live.filter(t => isInkRev(t)).forEach(t => items.push({ lvl: 1, kind: 'inkfix', id: String(t.id), ts: ts(t), amount: t.amount, line: `${when(t)} · ${esc(t.category)}${who(t)} · <b>${sum(t.amount)}</b>` }));
   // 8) Kirimi keskin past kunlar (yakshanbasiz; bugun hisobga olinmaydi)
   const byDay = new Map<string, number>();
   ins.forEach(t => { const d = new Date(ts(t) + TZ); if (d.getUTCDay() === 0) return; const k = d.toISOString().slice(0, 10); byDay.set(k, (byDay.get(k) || 0) + t.amount); });
@@ -14696,6 +14749,547 @@ function anomalySelfTest() {
   chk('qaytarish', n('refund') === 1);
   chk('tungi', n('night') === 1);
   chk('narx', n('price') === 1);
+  return fails;
+}
+
+// =====================================================================
+// 🤖 SUPER AGENT — anomaliya qo'riqchisi, oy prognozi, menejer KPI (+ 2-bosqich: qarz, qaytarish, sinov)
+// Og'ir ishlar alohida chaqiruvda bajariladi (saKick → agAnalyze {job}) — CPU chegarasi
+// =====================================================================
+const saKick = (job: string, b: Record<string, unknown> = {}) => agAnalyzeKick({ job, ...b });
+// Matnli AI (Claude → Gemini zaxira); ishlamasa null
+async function aiText(system: string, user: string): Promise<{ text: string; ai: string } | null> {
+  const client = await aiClientGet();
+  if (client && Date.now() >= claudeDownUntil) try {
+    const r: any = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 8000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'low' }, system, messages: [{ role: 'user', content: user }] } as any);
+    const t = (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('').trim();
+    if (r.stop_reason !== 'refusal' && t) return { text: t, ai: 'claude' };
+  } catch (e) {
+    console.error('aiText claude', String(e).slice(0, 200));
+    if (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message) || e instanceof Anthropic.AuthenticationError) claudeDownUntil = Date.now() + 30 * 60_000;
+  }
+  if (await getSecret('gemini_api_key')) try { const t = String(await geminiAgent(system, [], [{ type: 'text', text: user }], [], 1) || '').trim(); if (t) return { text: t, ai: 'gemini' }; } catch (e) { console.error('aiText gemini', String(e).slice(0, 200)); }
+  return null;
+}
+const lvlIc = (l: number) => (l === 3 ? '🔴' : l === 2 ? '🟠' : '🟡');
+
+// ---------------- 🚨 Anomaliya qo'riqchisi (barcha filiallar, faqat egaga) ----------------
+const ANOM_LIVE = ['burst', 'cancel', 'bigout', 'nocat', 'refund', 'dup'];
+const anomKey = (b: string, x: AnomItem) => `${b}|${x.kind}:${x.id || `${x.ts}:${x.amount}`}`;
+// Bugungi yangi 🔴/🟠 holatlar (oxirgi 14 kun fonida) → egaga darhol; takrorlanmaydi (crm_anom_seen)
+async function anomalyWatchTick(dry = false) {
+  const c = await agCfg();
+  if (c.anomaly === false && !dry) return { ok: true, off: true };
+  const brs = await finBranches(), now = Date.now(), d0 = dayStart(now), today = ymdNow();
+  const out: { b: { id: string; name: string }; items: AnomItem[] }[] = [], errs: string[] = [];
+  for (const b of brs) {
+    try {
+      const { tx } = await audTx(b.id, d0 - 14 * DAY, now);
+      const { items } = anomalyCalc(tx, null, today);
+      // takroriy kirim 30 daqiqa kutiladi — shu orada tuzatilishi mumkin
+      const fresh = items.filter(x => x.ts >= d0 && x.lvl >= 2 && ANOM_LIVE.includes(x.kind) && !(x.kind === 'dup' && now - x.ts < 30 * 60_000));
+      if (!fresh.length) continue;
+      const keys = fresh.map(x => anomKey(b.id, x));
+      const { data: seen } = await admin.from('crm_anom_seen').select('key').in('key', keys);
+      const S = new Set((seen || []).map((r: any) => r.key));
+      const nw = fresh.filter((_, i) => !S.has(keys[i]));
+      if (!nw.length) continue;
+      if (!dry) await admin.from('crm_anom_seen').upsert(nw.map(x => ({ key: anomKey(b.id, x), kind: x.kind, branch_id: b.id, lvl: x.lvl, amount: x.amount, line: stripHtml(x.line).slice(0, 300), tx_at: new Date(x.ts).toISOString() })), { onConflict: 'key', ignoreDuplicates: true });
+      out.push({ b, items: nw });
+    } catch (e) { errs.push(`${brShort(b.name)}: ${String((e as Error)?.message || e).slice(0, 80)}`); }
+  }
+  if (out.length && c.ownerTg && !dry) {
+    const txt = `🚨 <b>Anomaliya qo‘riqchisi</b> · ${hm(new Date().toISOString())}\n<i>Kassada yangi shubhali holat</i>\n\n` +
+      out.map(o => `🏫 <b>${esc(brShort(o.b.name))}</b>\n` + o.items.sort((a, b) => b.lvl - a.lvl).slice(0, 12).map(x => `${lvlIc(x.lvl)} <b>${esc(ANOM_KIND[x.kind].replace(/^\S+\s/, ''))}</b>: ${x.line}`).join('\n')).join('\n\n');
+    await sendLong(c.ownerTg, txt, { reply_markup: { inline_keyboard: [[ib('🚨 Oylik hisobot', 'ag:anm'), ib('🤖 Agent', 'ag:p')]] } });
+  }
+  return { ok: true, n: out.reduce((a, o) => a + o.items.length, 0), branches: brs.length, errs, ...(dry ? { sample: out.map(o => ({ b: o.b.name, items: o.items.slice(0, 5).map(x => `${x.kind} ${stripHtml(x.line)}`) })) } : {}) };
+}
+// 21:30 — kun yakuni: filial bo'yicha bugungi anomaliyalar soni
+async function anomalyDaySend(dry = false) {
+  const c = await agCfg();
+  if (!c.ownerTg || (c.anomaly === false && !dry)) return { ok: true, off: true };
+  const brs = await finBranches(), now = Date.now(), d0 = dayStart(now), today = ymdNow();
+  const L: string[] = [];
+  let tot = 0;
+  for (const b of brs) {
+    try {
+      const { tx } = await audTx(b.id, d0 - 14 * DAY, now);
+      const { items, stats } = anomalyCalc(tx, null, today);
+      const td = items.filter(x => x.ts >= d0 && !['lowday', 'price'].includes(x.kind));
+      const insT = tx.filter(t => !t.cancelled && t.type === 'payIn' && !isInk(t.method) && new Date(t.date).getTime() >= d0);
+      tot += td.length;
+      const by = Object.keys(ANOM_KIND).map(k => [k, td.filter(x => x.kind === k).length] as const).filter(([, n]) => n);
+      L.push(`🏫 <b>${esc(brShort(b.name))}</b> · kirim ${sum(insT.reduce((a, t) => a + t.amount, 0))} (${insT.length} ta)\n` + (td.length ? `   ${lvlIc(3)} ${td.filter(x => x.lvl === 3).length} · ${lvlIc(2)} ${td.filter(x => x.lvl === 2).length} · ${lvlIc(1)} ${td.filter(x => x.lvl === 1).length} — ${by.map(([k, n]) => `${ANOM_KIND[k].split(' ')[0]} ${n}`).join(' · ')}` : '   ✅ shubhali holat yo‘q') + (stats.cancelled ? '' : ''));
+    } catch (e) { L.push(`🏫 <b>${esc(brShort(b.name))}</b>: ⚠️ ${esc(String((e as Error)?.message || e).slice(0, 80))}`); }
+  }
+  const txt = `🌙 <b>Kassa nazorati · ${dmyY(today).slice(0, 5)}</b>\n\n${L.join('\n\n')}`;
+  if (!dry) await send(c.ownerTg, txt, { reply_markup: { inline_keyboard: [[ib('🚨 Oylik hisobot', 'ag:anm')]] } });
+  return { ok: true, n: tot, ...(dry ? { text: stripHtml(txt).slice(0, 600) } : {}) };
+}
+// Oylik hisobot — bitta filial yoki hammasi (dushanba 09:18)
+async function anomalyMonthSend(chat: number, brId?: string | null) {
+  const brs = brId ? (await finBranches()).filter(b => b.id === brId) : await finBranches();
+  for (const b of brs) {
+    const r = await anomalyReport(b.id).catch(e => ({ text: `🚨 ${esc(brShort(b.name))}: ⚠️ ${esc(String((e as Error)?.message || e).slice(0, 120))}`, n: 0 }));
+    await sendLong(chat, r.text);
+  }
+  return { ok: true, branches: brs.length };
+}
+
+// ---------------- 🔮 Oy prognozi (egaga) ----------------
+const nonSun = (y: number, m: number, d1: number, d2: number) => { let c = 0; for (let d = d1; d <= d2; d++) { const dt = new Date(Date.UTC(y, m, d)); if (dt.getUTCMonth() !== m) break; if (dt.getUTCDay() !== 0) c++; } return c; };
+// Ikki usul: o'tgan oy egri chizig'i (shu kungacha ulush) va ish kunlari sur'ati
+function forecastCalc(o: { cur: number; prevToDay: number | null; prevTotal: number | null; day: number; y: number; m: number; dim: number }) {
+  const el = Math.max(1, nonSun(o.y, o.m, 1, o.day)), rem = nonSun(o.y, o.m, o.day + 1, o.dim);
+  const pace = o.cur + o.cur / el * rem;
+  const r = o.prevTotal && o.prevTotal > 0 && o.prevToDay !== null ? o.prevToDay / o.prevTotal : null;
+  const curve = r && r >= 0.15 ? o.cur / r : null;
+  const fc = Math.round(curve ?? pace);
+  return { fc, pace: Math.round(pace), curve: curve === null ? null : Math.round(curve), ratio: r, lo: Math.round(Math.min(pace, curve ?? pace)), hi: Math.round(Math.max(pace, curve ?? pace)), el, rem, vsPrev: o.prevTotal ? Math.round((fc / o.prevTotal - 1) * 100) : null };
+}
+async function forecastData() {
+  const brs = await finBranches();
+  const n = new Date(Date.now() + TZ), y = n.getUTCFullYear(), m = n.getUTCMonth(), day = n.getUTCDate(), dim = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const m0 = Date.UTC(y, m, 1) - TZ, pm0 = Date.UTC(y, m - 1, 1) - TZ;
+  const rows: any[] = [];
+  for (const b of brs) {
+    try {
+      const meta = await edu('kassaMeta', { branchId: b.id });
+      if (!meta?.ok) throw new Error(meta?.error || 'kassa');
+      const inc = await txFor('payIn', pm0, Date.now(), meta.cashboxes || [], b.id);
+      let cur = 0, prevTo = 0, prevAll = 0;
+      for (const t of inc.filter((t: any) => !/inkassa/i.test(t.method || '') || t.category !== '—')) {
+        const ts = new Date(t.date).getTime();
+        if (ts >= m0) cur += t.amount;
+        else { prevAll += t.amount; if (new Date(ts + TZ).getUTCDate() <= day) prevTo += t.amount; }
+      }
+      const snap = await finSnapshot(b.id);
+      const plans = await payPlans(snap.act.map(s => s.id));
+      const exp25 = snap.act.reduce((a, s) => a + chargeUntil(plans.get(s.id) || [], FIN_DEADLINE), 0);
+      rows.push({ id: b.id, name: brShort(b.name), cur, prevTo, prevAll, exp25, active: snap.active, debtors: snap.debtors, debtSum: snap.debtSum, f: forecastCalc({ cur, prevToDay: prevTo, prevTotal: prevAll, day, y, m, dim }) });
+    } catch (e) { rows.push({ id: b.id, name: brShort(b.name), error: String((e as Error)?.message || e).slice(0, 100) }); }
+  }
+  const ok = rows.filter(r => !r.error);
+  const S = (k: string) => ok.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const total = ok.length ? { cur: S('cur'), prevTo: S('prevTo'), prevAll: S('prevAll'), exp25: S('exp25'), active: S('active'), debtors: S('debtors'), debtSum: S('debtSum'), f: forecastCalc({ cur: S('cur'), prevToDay: S('prevTo'), prevTotal: S('prevAll'), day, y, m, dim }) } : null;
+  const ym = `${y}-${String(m + 1).padStart(2, '0')}`;
+  const [{ data: d1 }, { data: d7 }] = await Promise.all([
+    admin.from('crm_fin_daily').select('day,active,debtors,debt_sum').gte('day', `${ym}-01`).order('day').limit(1),
+    admin.from('crm_fin_daily').select('day,active,debtors,debt_sum').lte('day', new Date(Date.now() + TZ - 7 * DAY).toISOString().slice(0, 10)).order('day', { ascending: false }).limit(1)
+  ]);
+  return { y, m, day, dim, rows, total, monthStart: d1?.[0] || null, weekAgo: d7?.[0] || null };
+}
+const FC_SYS = `Sen Registan LC o‘quv markazi egasi uchun moliyaviy tahlilchisan. Senga oy prognozi raqamlari JSON beriladi (so‘mda). Faqat shu raqamlarga tayan, raqam o‘ylab topma.
+O‘zbek tilida (lotin), 4–6 qisqa gap, oddiy matn (Telegram HTML: faqat <b>): 1) oy qanday yakunlanishi kutilmoqda va o‘tgan oyga nisbatan; 2) eng katta xavf (qaysi filial, qarzdorlar, aktiv o‘quvchi kamayishi); 3) qolgan kunlarga 2–3 aniq tavsiya. Ro‘yxat yoki sarlavha yozma.`;
+async function forecastText(useAi = true) {
+  const d = await forecastData();
+  const mln = (v: number) => `${(v / 1e6).toFixed(1).replace('.0', '')} mln`;
+  const line = (r: any, name: string) => r.error ? `🏫 <b>${esc(name)}</b>: ⚠️ ${esc(r.error)}` :
+    `🏫 <b>${esc(name)}</b>: yig‘ildi <b>${mln(r.cur)}</b> → prognoz <b>≈ ${mln(r.f.fc)}</b>${r.f.lo !== r.f.hi ? ` <i>(${mln(r.f.lo)}–${mln(r.f.hi)})</i>` : ''}\n` +
+    `   o‘tgan oy: ${r.prevAll ? `${mln(r.prevAll)} (shu kunga ${mln(r.prevTo)}) · ${r.f.vsPrev >= 0 ? '📈 +' : '📉 '}${r.f.vsPrev}%` : 'ma’lumot yo‘q'}\n` +
+    `   🎯 ${FIN_DEADLINE}-sanagacha kutilgan: ${mln(r.exp25)} · 👥 aktiv ${r.active} · 🔴 qarzdor ${r.debtors} (${mln(r.debtSum)})`;
+  const T = d.total;
+  const trend = T && d.monthStart ? `👥 Aktiv o‘quvchi: <b>${T.active}</b> (oy boshida ${d.monthStart.active}, ${T.active - d.monthStart.active >= 0 ? '+' : ''}${T.active - d.monthStart.active})` +
+    (d.weekAgo ? ` · qarzdorlar ${T.debtors} (7 kun oldin ${d.weekAgo.debtors})` : '') : '';
+  let txt = `🔮 <b>Oy prognozi · ${OY_UZ[d.m]}</b> (${d.day}-kun · ${T?.f.el ?? '—'} ish kuni o‘tdi, ${T?.f.rem ?? '—'} qoldi)\n\n` +
+    (T ? `${line(T, 'Jami markaz')}\n\n` : '') + d.rows.map(r => line(r, r.name)).join('\n\n') + (trend ? `\n\n${trend}` : '') +
+    `\n\n<i>Prognoz: o‘tgan oyning shu kungacha bo‘lgan ulushi va ish kunlari sur’ati bo‘yicha.</i>`;
+  let ai: string | null = null;
+  if (useAi && T) {
+    const j = { oy: OY_UZ[d.m], kun: d.day, oy_kunlari: d.dim, jami: { yigildi: T.cur, prognoz: T.f.fc, oraliq: [T.f.lo, T.f.hi], otgan_oy_jami: T.prevAll, otgan_oy_shu_kunga: T.prevTo, ozgarish_foiz: T.f.vsPrev, kutilgan_25_sanagacha: T.exp25, aktiv: T.active, qarzdorlar: T.debtors, qarz: T.debtSum }, filiallar: d.rows.filter(r => !r.error).map(r => ({ nom: r.name, yigildi: r.cur, prognoz: r.f.fc, otgan_oy: r.prevAll, ozgarish_foiz: r.f.vsPrev, aktiv: r.active, qarzdorlar: r.debtors, qarz: r.debtSum })), oy_boshida_aktiv: d.monthStart?.active ?? null, hafta_oldin: d.weekAgo };
+    const r = await aiText(FC_SYS, JSON.stringify(j)).catch(() => null);
+    if (r?.text) { ai = r.ai; txt += `\n\n🤖 <b>Xulosa</b>\n${agHtml(r.text).slice(0, 1500)}`; }
+  }
+  return { text: txt, ai, data: d };
+}
+async function forecastSend(chat?: number | null, dry = false) {
+  const c = await agCfg();
+  const to = chat || c.ownerTg;
+  const r = await forecastText(!dry);
+  if (!dry && to) await sendLong(to, r.text, { reply_markup: { inline_keyboard: [[ib('🔮 Yangilash', 'ag:fc'), ib('🤖 Agent', 'ag:p')]] } });
+  return { ok: true, ai: r.ai, total: r.data.total ? { cur: r.data.total.cur, fc: r.data.total.f.fc, vsPrev: r.data.total.f.vsPrev } : null, errs: r.data.rows.filter(x => x.error).map(x => `${x.name}: ${x.error}`), ...(dry ? { text: stripHtml(r.text).slice(0, 900) } : {}) };
+}
+
+// ---------------- 🎯 Menejer KPI va ballar (Globus) ----------------
+type KpiM = { izoh: [number, number]; xavf: [number, number]; qaytdi: [number, number]; tolov: [number, number]; sinov: [number, number] };
+const KPI_W: Record<keyof KpiM, number> = { izoh: 30, xavf: 20, qaytdi: 20, tolov: 15, sinov: 15 };
+// Ma'lumoti yo'q ko'rsatkich hisobga olinmaydi (ball 0–100 ga keltiriladi)
+function kpiScore(m: KpiM) {
+  let got = 0, max = 0;
+  for (const k of Object.keys(KPI_W) as (keyof KpiM)[]) { const [a, n] = m[k]; if (n > 0) { max += KPI_W[k]; got += KPI_W[k] * Math.min(1, a / n); } }
+  return max ? Math.round(got / max * 100) : 0;
+}
+const kpiBar = (s: number) => '▰'.repeat(Math.round(s / 10)) + '▱'.repeat(10 - Math.round(s / 10));
+async function kpiCompute() {
+  const s = await mgrSnapshot();
+  if (!s.ok) throw new Error(s.error);
+  const d0 = dayStart(Date.now()), w7 = new Date(d0 + TZ - 7 * DAY).toISOString().slice(0, 10), m30 = new Date(d0 + TZ - 30 * DAY).toISOString().slice(0, 10);
+  const [{ data: fu }, { data: tasks }, trQ] = await Promise.all([
+    admin.from('crm_ag_followup').select('manager,outcome').gte('lesson_date', w7).in('outcome', ['came', 'absent']),
+    admin.from('crm_agent_tasks').select('from_tg,plan,result').eq('status', 'done').gte('done_at', new Date(d0).toISOString()),
+    admin.from('crm_trial_watch').select('manager,outcome').gte('trial_date', m30)
+  ]);
+  const pays = new Map<number, number>();
+  ((tasks || []) as any[]).forEach(t => { const n = ((t.plan || []) as any[]).filter((p, i) => p.type === 'pay' && (t.result?.[i]?.ok ?? true)).length; if (n && t.from_tg) pays.set(Number(t.from_tg), (pays.get(Number(t.from_tg)) || 0) + n); });
+  const maxPay = Math.max(0, ...pays.values());
+  const same = (a: string, m: MgrStat) => !!a && normN(a) === normN(m.name);
+  const rows = s.mgrs.filter(m => m.key !== MGR_NONE).map(m => {
+    const f = ((fu || []) as any[]).filter(x => same(x.manager, m)), tr = ((trQ.data || []) as any[]).filter(x => same(x.manager, m) && x.outcome);
+    const pay = m.tg ? pays.get(m.tg) || 0 : 0;
+    const met: KpiM = { izoh: [m.done, m.n], xavf: [m.rdone, m.rn], qaytdi: [f.filter(x => x.outcome === 'came').length, f.length], tolov: [pay, maxPay], sinov: [tr.filter(x => x.outcome === 'converted').length, tr.length] };
+    return { key: m.key, name: m.name, tg: m.tg, m: met, score: kpiScore(met), mgr: m };
+  }).sort((a, b) => b.score - a.score);
+  return rows;
+}
+const kpiLine = (r: { m: KpiM }) => `✍️ izoh ${r.m.izoh[0]}/${r.m.izoh[1]} · ⚠️ xavf ${r.m.xavf[0]}/${r.m.xavf[1]} · 🔁 qaytdi ${r.m.qaytdi[0]}/${r.m.qaytdi[1]} · 💳 to‘lov ${r.m.tolov[0]}${r.m.sinov[1] ? ` · 🆕 sinov ${r.m.sinov[0]}/${r.m.sinov[1]}` : ''}`;
+// mode: mid — 16:00 guruhga; save — 19:30 bazaga; week — dushanba g'olib
+async function kpiTick(mode: string, dry = false) {
+  const c = await agCfg();
+  if (c.kpi === false && !dry) return { ok: true, off: true };
+  const grp = await getSetting<number | null>('managersChatId', null), today = ymdNow();
+  if (mode === 'week') {
+    const from = new Date(dayStart(Date.now()) + TZ - 7 * DAY).toISOString().slice(0, 10);
+    const { data } = await admin.from('crm_mgr_kpi').select('day,manager_key,name,tg,score').gte('day', from).lt('day', today);
+    const by = new Map<string, { name: string; tg: number | null; s: number[] }>();
+    ((data || []) as any[]).forEach(r => { const v = by.get(r.manager_key) || by.set(r.manager_key, { name: r.name, tg: r.tg, s: [] }).get(r.manager_key)!; v.s.push(Number(r.score) || 0); });
+    const L = [...by.entries()].map(([key, v]) => ({ key, name: v.name, tg: v.tg, avg: Math.round(v.s.reduce((a, x) => a + x, 0) / v.s.length), days: v.s.length })).filter(x => x.days >= 2).sort((a, b) => b.avg - a.avg);
+    if (!L.length) return { ok: true, empty: true };
+    const medal = ['🥇', '🥈', '🥉'];
+    const txt = `🏆 <b>Haftaning eng yaxshi menejeri — ${mgrTag(L[0])}!</b>\n<i>O‘rtacha KPI ball, oxirgi 7 kun</i>\n\n` + L.map((x, i) => `${medal[i] || `${i + 1}.`} ${i ? mgrTag(x, false) : `<b>${esc(x.name)}</b>`} ${kpiBar(x.avg)} <b>${x.avg}</b> ball`).join('\n') +
+      `\n\n<i>Ball: izoh 30 · xavfdagilar 20 · qaytganlar 20 · to‘lov 15 · sinov→guruh 15</i>`;
+    if (!dry && grp) { const r = await send(grp, txt).catch(() => null); if (r?.ok) await mgrVoice(grp, `Hurmatli menejerlar! O‘tgan haftaning eng yaxshi menejeri — ${vName(L[0].name)}, o‘rtacha ${L[0].avg} ball. Tabriklaymiz! ${L.length > 1 ? `Ikkinchi o‘rinda ${vName(L[1].name)}. ` : ''}Yangi haftada hammaga omad, har bir kelmagan o‘quvchiga izoh yozishni unutmang.`, { reply_to_message_id: String(r.result.message_id) }); }
+    return { ok: true, n: L.length, top: L[0].name, ...(dry ? { text: stripHtml(txt) } : {}) };
+  }
+  const rows = await kpiCompute();
+  if (mode === 'save' && !dry && rows.length) await admin.from('crm_mgr_kpi').upsert(rows.map(r => ({ day: today, manager_key: r.key, name: r.name, tg: r.tg, metrics: r.m, score: r.score, updated_at: new Date().toISOString() })), { onConflict: 'day,manager_key' });
+  if (mode === 'mid' && rows.length) {
+    const txt = `🎯 <b>KPI · ${hm(new Date().toISOString())} holati</b>\n\n` + rows.map((r, i) => `${i + 1}. ${mgrTag(r)} ${kpiBar(r.score)} <b>${r.score}</b>\n   ${kpiLine(r)}`).join('\n') +
+      `\n\n<i>Kun oxirigacha ballni oshirish mumkin: har kelmaganga izoh, xavfdagilarga qo‘ng‘iroq.</i>`;
+    if (!dry && grp) await send(grp, txt).catch(() => null);
+    if (dry) return { ok: true, n: rows.length, text: stripHtml(txt).slice(0, 900) };
+  }
+  return { ok: true, mode, n: rows.length, scores: rows.map(r => `${r.name}: ${r.score}`) };
+}
+// Fon ishlari dispetcheri
+async function saJob(job: string, b: any): Promise<any> {
+  const dry = !!b.dry, chat = Number(b.chat) || null;
+  switch (job) {
+    case 'anomWatch': return anomalyWatchTick(dry);
+    case 'anomDay': return anomalyDaySend(dry);
+    case 'anomMonth': { const c = await agCfg(); const to = chat || c.ownerTg; return to ? anomalyMonthSend(to, b.branch ? String(b.branch) : null) : { ok: false, error: 'ega yo‘q' }; }
+    case 'forecast': return forecastSend(chat, dry);
+    case 'kpi': return kpiTick(String(b.mode || 'mid'), dry);
+    default: return saJob2(job, b);
+  }
+}
+function saSelfTest() {
+  const fails: string[] = [], chk = (n: string, v: boolean) => { if (!v) fails.push(n); };
+  // KPI: ma'lumoti yo'q ko'rsatkich chiqarib tashlanadi
+  chk('kpi to‘liq', kpiScore({ izoh: [10, 10], xavf: [5, 5], qaytdi: [2, 2], tolov: [3, 3], sinov: [1, 1] }) === 100);
+  chk('kpi yarim', kpiScore({ izoh: [5, 10], xavf: [0, 0], qaytdi: [0, 0], tolov: [0, 0], sinov: [0, 0] }) === 50);
+  chk('kpi aralash', kpiScore({ izoh: [10, 10], xavf: [0, 4], qaytdi: [0, 0], tolov: [0, 0], sinov: [0, 0] }) === 60);
+  // Prognoz: o'tgan oyning shu kunigacha 50% → 2x
+  const f = forecastCalc({ cur: 100, prevToDay: 50, prevTotal: 100, day: 15, y: 2026, m: 11, dim: 31 });
+  chk('prognoz egri', f.fc === 200 && f.curve === 200 && f.vsPrev === 100);
+  const g = forecastCalc({ cur: 100, prevToDay: null, prevTotal: null, day: 31, y: 2026, m: 11, dim: 31 });
+  chk('prognoz oxirgi kun', g.fc === 100 && g.rem === 0);
+  chk('yakshanbasiz', nonSun(2026, 11, 1, 31) === 27);
+  // Anomaliya: bir xodim 1 soatda 3 qaytarish → 🔴 burst
+  const T = (o: any) => ({ id: Math.random(), amount: 100_000, type: 'payOut', category: 'Qaytarish', subtype: 'student', method: 'Naqd', date: '2026-12-10T07:00:00Z', studentId: 's1', comment: '', person: 'Kassir', cancelled: false, ...o });
+  const r = anomalyCalc([T({}), T({ date: '2026-12-10T07:20:00Z', studentId: 's2' }), T({ date: '2026-12-10T07:50:00Z', studentId: 's3' }), T({ date: '2026-12-10T10:00:00Z', studentId: 's4' })], null, '2026-12-23');
+  chk('burst', r.items.filter(x => x.kind === 'burst').length === 1 && r.items.find(x => x.kind === 'burst')?.lvl === 3);
+  chk('anom id', r.items.filter(x => x.kind === 'refund').every(x => !!x.id));
+  return fails;
+}
+
+// ---------------- 🤖 2-bosqich: umumiy (faqat Globus) ----------------
+async function saGlobus() { return (await finBranches()).find(b => AG_NC_BRANCH.test(b.name)) || null; }
+// Bot foydalanuvchilari (menejerlar) — Edutizim moderator id yoki ismi bo'yicha
+async function saMgrUsers() {
+  const { data } = await admin.from('crm_edu_bot_users').select('tg_id,full_name,employee_id').in('role', ['top', 'senior', 'service']);
+  return ((data || []) as any[]).map(u => { const nm = String(u.full_name || '').split('|')[0].trim(); return { tg: Number(u.tg_id), name: nm, emp: String(u.employee_id || ''), nn: normN(nm) }; });
+}
+function saMgrOf(us: Awaited<ReturnType<typeof saMgrUsers>>, id: string | null, name: string | null) {
+  const u = (id && us.find(x => x.emp && x.emp === id)) || (name && us.find(x => x.nn && x.nn === normN(name))) || null;
+  return { key: id ? `id:${id}` : name ? `nm:${normN(name)}` : MGR_NONE, name: String(name || u?.name || '').trim() || 'Mas’ul biriktirilmagan', tg: u?.tg ?? null };
+}
+// O'quvchi qo'shimcha ma'lumoti (sinxron nusxa): menejer, guruh, holat, oxirgi to'lov
+async function saStudentInfo(ids: string[]) {
+  const M = new Map<string, any>();
+  for (let i = 0; i < ids.length; i += 300) {
+    const { data } = await admin.from('crm_edu_students').select('id,full_name,data->moderator,data->groupName,data->_state,data->_states,data->lastPaidAt,data->balance').in('id', ids.slice(i, i + 300));
+    ((data || []) as any[]).forEach(r => M.set(r.id, { name: r.full_name, modId: r.moderator?._id || null, mod: String(r.moderator?.fullName || [r.moderator?.firstName, r.moderator?.lastName].filter(Boolean).join(' ')).trim() || null, group: String(r.groupName || '').trim(), state: r._state, states: r._states || {}, lastPaidAt: r.lastPaidAt || null, balance: Number(r.balance) || 0 }));
+  }
+  return M;
+}
+// Menejer bo'yicha guruhlangan ro'yxat (summasiz) — guruhga
+function saByMgr(items: { mgr: { key: string; name: string; tg: number | null }; line: string }[], cap = 8) {
+  const by = new Map<string, { mgr: any; L: string[] }>();
+  items.forEach(x => { const v = by.get(x.mgr.key) || by.set(x.mgr.key, { mgr: x.mgr, L: [] }).get(x.mgr.key)!; v.L.push(x.line); });
+  return [...by.values()].sort((a, b) => b.L.length - a.L.length).map(v => `${mgrTag(v.mgr)} (${v.L.length}):\n${v.L.slice(0, cap).map(l => `   • ${l}`).join('\n')}${mgrMore(v.L.length, cap)}`).join('\n\n');
+}
+
+// ---------------- 💸 Qarz undirish avtopiloti (Globus, 1-3-7 kun) ----------------
+const DP_TXT: Record<string, string> = {
+  1: 'Hurmatli ota-ona! {ism}ning Registan LC dagi to‘lov muddati keldi: {qarz}. Iltimos, to‘lovni amalga oshiring. Rahmat!',
+  3: 'Hurmatli ota-ona! {ism}ning {qarz} to‘lovi hali qilinmagan. Iltimos, bugun-ertaga to‘lang yoki markaz bilan bog‘laning. Registan LC',
+  7: 'Hurmatli ota-ona! {ism}ning {qarz} qarzi 7 kundan beri yopilmagan. Iltimos, to‘lovni zudlik bilan amalga oshiring. Registan LC'
+};
+const DP_CAP = 150;
+// Qaysi bosqich SMS'i yuboriladi (0 — hech biri). SMS'lar orasida kamida 40 soat.
+function dpDecide(r: { cycle_at: string; sms1_at?: string | null; sms3_at?: string | null; sms7_at?: string | null; broken_at?: string | null }, o: { now: number; promiseOpen: boolean; promiseBroken: boolean }): { stage: 0 | 1 | 3 | 7; broken?: boolean } {
+  if (o.promiseOpen) return { stage: 0 };
+  const last = Math.max(0, ...[r.sms1_at, r.sms3_at, r.sms7_at].filter(Boolean).map(x => Date.parse(String(x))));
+  if (last && o.now - last < 40 * 3600_000) return { stage: 0 };
+  const days = (o.now - Date.parse(r.cycle_at)) / DAY;
+  if (o.promiseBroken && !r.broken_at) return { stage: r.sms7_at ? 0 : 7, broken: true };
+  if (days >= 7 && !r.sms7_at) return { stage: 7 };
+  if (days >= 3 && !r.sms3_at && !r.sms7_at) return { stage: 3 };
+  if (days >= 1 && !r.sms1_at && !r.sms3_at && !r.sms7_at) return { stage: 1 };
+  return { stage: 0 };
+}
+async function debtPilotTick(dry = false) {
+  const c = await agCfg();
+  if (c.debtPilot === false && !dry) return { ok: true, off: true };
+  const br = await saGlobus();
+  if (!br) return { ok: false, error: 'Globus filiali topilmadi' };
+  const now = Date.now(), nowIso = new Date(now).toISOString(), today = ymdNow();
+  const st = (await finStudents(br.id)).filter(s => s.active && !s.frozen);
+  const stMap = new Map(st.map(s => [s.id, s]));
+  const debt = st.filter(s => s.balance < 0), debtIds = new Set(debt.map(s => s.id));
+  const { data: openQ } = await admin.from('crm_debt_pilot').select('*').is('outcome', null).eq('branch_id', br.id);
+  const open = (openQ || []) as any[], O = new Map(open.map(r => [r.student_id, r]));
+  // 1) Yopish: qarz yopilgan yoki o'quvchi ketgan
+  const closed = open.filter(r => !debtIds.has(r.student_id)).map(r => ({ id: r.id, outcome: stMap.has(r.student_id) ? 'paid' : 'left' }));
+  if (!dry) for (const x of closed) await admin.from('crm_debt_pilot').update({ outcome: x.outcome, closed_at: nowIso, updated_at: nowIso }).eq('id', x.id);
+  // 2) Yangi sikllar: qarz boshlanishi (0 balans vaqti) 7 kundan eski bo'lsa — bugundan, yumshoq boshlanadi
+  const fresh = debt.filter(s => !O.has(s.id));
+  const zero = new Map<string, string>();
+  for (let i = 0; i < fresh.length; i += 300) { const { data } = await admin.from('crm_fin_balance_state').select('student_id,zero_at').in('student_id', fresh.slice(i, i + 300).map(s => s.id)); ((data || []) as any[]).forEach(r => r.zero_at && zero.set(r.student_id, r.zero_at)); }
+  const info = await saStudentInfo(debt.map(s => s.id));
+  const newRows = fresh.map(s => { const z = zero.get(s.id), zt = z ? Date.parse(z) : NaN, inf = info.get(s.id); return { student_id: s.id, branch_id: br.id, name: s.name, manager: inf?.mod || null, group_name: inf?.group || null, cycle_at: Number.isFinite(zt) && now - zt < 7 * DAY ? new Date(zt).toISOString() : nowIso, debt_start: s.balance, balance: s.balance }; });
+  if (!dry && newRows.length) for (let i = 0; i < newRows.length; i += 200) await admin.from('crm_debt_pilot').insert(newRows.slice(i, i + 200));
+  const { data: allQ } = dry ? { data: [...open, ...newRows.map((r, i) => ({ ...r, id: -1 - i }))] } : await admin.from('crm_debt_pilot').select('*').is('outcome', null).eq('branch_id', br.id);
+  const rows = ((allQ || []) as any[]).filter(r => debtIds.has(r.student_id));
+  // 3) Va'dalar: ochiq (muddati kelmagan) — pauza; buzilgan — 7-kun + menejerga
+  const prom = new Map<string, any[]>();
+  for (let i = 0; i < rows.length; i += 300) { const { data } = await admin.from('crm_edu_promises').select('id,student_id,due_date,status').in('student_id', rows.slice(i, i + 300).map(r => r.student_id)).gte('due_date', new Date(now + TZ - 21 * DAY).toISOString().slice(0, 10)); ((data || []) as any[]).forEach(p => (prom.get(p.student_id) || prom.set(p.student_id, []).get(p.student_id)!).push(p)); }
+  const dec = rows.map(r => {
+    const P = (prom.get(r.student_id) || []).sort((a, b) => String(b.due_date).localeCompare(String(a.due_date)));
+    const promiseOpen = P.some(p => p.status === 'pending' && p.due_date >= today);
+    const lastP = P[0], promiseBroken = !!lastP && ['broken', 'late'].includes(lastP.status) && Date.parse(`${lastP.due_date}T23:59:59Z`) - TZ >= Date.parse(r.cycle_at) && lastP.due_date < today;
+    return { r, s: stMap.get(r.student_id)!, d: dpDecide(r, { now, promiseOpen, promiseBroken }), promiseOpen, pid: lastP?.id || null };
+  });
+  const pick = dec.filter(x => x.d.stage).sort((a, b) => b.d.stage - a.d.stage || a.s.balance - b.s.balance).slice(0, DP_CAP);
+  const txt = { ...DP_TXT, ...((await getSetting<any>('debtPilotTxt', {})) || {}) };
+  const sent: typeof pick = [];
+  let failed = 0;
+  if (!dry && pick.length) for (const stg of [7, 3, 1] as const) {
+    const L = pick.filter(x => x.d.stage === stg);
+    if (!L.length) continue;
+    const r = await smsByBranch(L.map(x => ({ ...x.s, branch: br.id })), s => fillSms(txt[stg], s), `Bot (qarz avtopiloti ${stg}-kun)`);
+    failed += r.failed;
+    for (const x of L.filter(x => r.okIds.has(x.s.id))) {
+      sent.push(x);
+      await admin.from('crm_debt_pilot').update({ [`sms${stg}_at`]: nowIso, balance: x.s.balance, updated_at: nowIso, ...(x.d.broken ? { broken_at: nowIso, promise_id: x.pid } : {}), ...(stg >= 3 ? { task_at: nowIso } : {}) }).eq('id', x.r.id);
+    }
+  }
+  const S = dry ? pick : sent;
+  // 4) Menejerlarga (summasiz): 3-kun va va'dasi buzilganlar — bugun qo'ng'iroq
+  const us = await saMgrUsers();
+  const mk = (x: any) => { const inf = info.get(x.s.id); return { mgr: saMgrOf(us, inf?.modId || null, inf?.mod || x.r.manager), line: `${esc(x.s.name)}${inf?.group || x.r.group_name ? ` — ${esc(inf?.group || x.r.group_name)}` : ''}${x.d.broken ? ' · ⚠️ va’da buzildi' : x.d.stage === 7 ? ' · 7-kun' : ''}` }; };
+  const callL = S.filter(x => x.d.stage >= 3).map(mk);
+  const grp = await getSetting<number | null>('managersChatId', null);
+  const gTxt = callL.length ? `💸 <b>Qarz avtopiloti · ${dmyY(today).slice(0, 5)}</b>\nOta-onalarga eslatma SMS ketdi. Bugun qo‘ng‘iroq qilib, to‘lov sanasini aniqlang va Edutizim’ga va’da qilib kiriting:\n\n${saByMgr(callL)}\n\n<i>Va’da kiritilsa — muddatgacha SMS to‘xtaydi; to‘lov tushsa — avtopilot yopiladi.</i>` : '';
+  if (!dry && gTxt && grp) await sendLong(grp, gTxt).catch(() => null);
+  // 5) Egaga (summalar bilan): 7-kun ro'yxati va kunlik xulosa
+  const s7 = S.filter(x => x.d.stage === 7);
+  const oTxt = `💸 <b>Qarz avtopiloti · Globus · ${dmyY(today).slice(0, 5)}</b>\n` +
+    `📩 SMS: 1-kun ${S.filter(x => x.d.stage === 1).length} · 3-kun ${S.filter(x => x.d.stage === 3).length} · 7-kun ${s7.length}${failed ? ` · ⚠️ xato ${failed}` : ''}\n` +
+    `✅ Yopildi: to‘ladi ${closed.filter(x => x.outcome === 'paid').length} · ketdi ${closed.filter(x => x.outcome === 'left').length} · 🤝 va’da kutilmoqda ${dec.filter(x => x.promiseOpen).length} · 🆕 yangi qarzdor ${newRows.length}\n` +
+    `📊 Ochiq sikl: ${rows.length} ta · jami qarz ${sum(-rows.reduce((a, r) => a + (stMap.get(r.student_id)?.balance || 0), 0))}` +
+    (s7.length ? `\n\n🔴 <b>7 kundan oshgan</b> (qat’iy SMS ketdi):\n${s7.sort((a, b) => a.s.balance - b.s.balance).slice(0, 25).map((x, i) => `${i + 1}. ${esc(x.s.name)} — <b>${sum(-x.s.balance)}</b>${x.d.broken ? ' · va’da buzildi' : ''}${x.r.manager ? ` · ${esc(x.r.manager)}` : ''}`).join('\n')}` : '');
+  if (!dry && c.ownerTg && (S.length || closed.length || newRows.length)) await sendLong(c.ownerTg, oTxt, { reply_markup: { inline_keyboard: [[ib('💸 Ochiq ro‘yxat', 'ag:dpl'), ib('🤖 Agent', 'ag:p')]] } }).catch(() => null);
+  return { ok: true, debtors: debt.length, open: rows.length, fresh: newRows.length, closed: closed.length, sms: { 1: S.filter(x => x.d.stage === 1).length, 3: S.filter(x => x.d.stage === 3).length, 7: s7.length }, paused: dec.filter(x => x.promiseOpen).length, failed, ...(dry ? { group: stripHtml(gTxt).slice(0, 500), owner: stripHtml(oTxt).slice(0, 500) } : {}) };
+}
+async function debtPilotList(chat: number) {
+  const { data } = await admin.from('crm_debt_pilot').select('*').is('outcome', null).order('cycle_at').limit(300);
+  const L = (data || []) as any[];
+  const st = (r: any) => r.sms7_at ? '🔴 7' : r.sms3_at ? '🟠 3' : r.sms1_at ? '🟡 1' : '⚪️ 0';
+  const { data: cl } = await admin.from('crm_debt_pilot').select('outcome').not('outcome', 'is', null).gte('closed_at', new Date(Date.now() - 7 * DAY).toISOString());
+  const paid = ((cl || []) as any[]).filter(r => r.outcome === 'paid').length;
+  await sendLong(chat, `💸 <b>Qarz avtopiloti · ochiq ${L.length} ta</b>\n<i>Bosqich: oxirgi yuborilgan SMS kuni · 7 kunda to‘lab yopilgan: ${paid}</i>\n\n` +
+    (L.map((r, i) => `${i + 1}. ${st(r)} ${esc(r.name || r.student_id)} — ${sum(-(Number(r.balance) || 0))} · ${Math.floor((Date.now() - Date.parse(r.cycle_at)) / DAY)} kun${r.broken_at ? ' · va’da buzildi' : ''}`).join('\n') || '—'));
+}
+
+// ---------------- 🔄 Ketganlarni qaytarish (Globus, oxirgi 30 kun) ----------------
+const WB_SKIP = /bitir|tugat|graduat|chet\s*el|ko['‘’]?chib|vafot/i;
+async function winbackCollect(br: { id: string }) {
+  const since = new Date(Date.now() - 30 * DAY).toISOString();
+  const out: any[] = [];
+  for (let f = 0; f < 5000; f += 1000) {
+    const { data } = await admin.from('crm_edu_students').select('id,full_name,data->_state,data->_states,data->prevState,data->archiveDate,data->reason,data->archivenGroup,data->moderator,data->_branch').gte('data->>archiveDate', since).range(f, f + 999);
+    ((data || []) as any[]).forEach(r => {
+      const inBr = String(r._branch?.id || '') === br.id || !!(r._states && r._states[br.id]);
+      const state = r._states?.[br.id] || r._state;
+      if (!inBr || state === 'active' || r.prevState !== 'active') return;
+      const reason = String(r.reason?.name || r.reason || '').trim();
+      if (WB_SKIP.test(reason)) return;
+      out.push({ student_id: r.id, left_at: r.archiveDate, branch_id: br.id, name: r.full_name, group_name: String(r.archivenGroup?.name || '').trim() || null, reason: reason.slice(0, 200) || null, manager: String(r.moderator?.fullName || '').trim() || null, modId: r.moderator?._id || null });
+    });
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+// mode: check — qaytganlarni belgilash (har kuni); list — seshanba: menejerlarga ro'yxat
+async function winbackTick(mode: string, dry = false) {
+  const c = await agCfg();
+  if (c.winback === false && !dry) return { ok: true, off: true };
+  const br = await saGlobus();
+  if (!br) return { ok: false, error: 'Globus filiali topilmadi' };
+  const nowIso = new Date().toISOString();
+  const found = await winbackCollect(br);
+  if (!dry && found.length) await admin.from('crm_winback').upsert(found.map(({ modId: _m, ...r }) => r), { onConflict: 'student_id,left_at', ignoreDuplicates: true });
+  // Qaytganlar: hozir yana aktiv
+  const { data: openQ } = await admin.from('crm_winback').select('*').in('status', ['new', 'listed']);
+  const open = (openQ || []) as any[];
+  const info = await saStudentInfo(open.map(r => r.student_id));
+  const back = open.filter(r => { const i = info.get(r.student_id); return i && (i.states?.[br.id] || i.state) === 'active'; });
+  const lost = open.filter(r => !back.includes(r) && Date.now() - Date.parse(r.left_at) > 45 * DAY);
+  if (!dry) {
+    for (const r of back) await admin.from('crm_winback').update({ status: 'returned', returned_at: nowIso }).eq('student_id', r.student_id).eq('left_at', r.left_at);
+    for (const r of lost) await admin.from('crm_winback').update({ status: 'lost' }).eq('student_id', r.student_id).eq('left_at', r.left_at);
+  }
+  let posted = 0, gTxt = '';
+  if (mode === 'list') {
+    const fresh = (dry ? found.filter(f => !open.some(o => o.student_id === f.student_id)).concat(open) : open).filter(r => !back.includes(r) && !lost.includes(r) && (r.status || 'new') === 'new');
+    const us = await saMgrUsers();
+    const items = fresh.map(r => ({ mgr: saMgrOf(us, r.modId || null, r.manager), line: `${esc(r.name)}${r.group_name ? ` — ${esc(r.group_name)}` : ''}${r.reason ? ` · <i>${esc(String(r.reason).slice(0, 60))}</i>` : ''} · ${dmy(Date.parse(r.left_at))}` }));
+    const grp = await getSetting<number | null>('managersChatId', null);
+    if (items.length) {
+      gTxt = `🔄 <b>Ketganlarni qaytarish · ${dmyY(ymdNow()).slice(0, 5)}</b>\nOxirgi 30 kunda guruhdan chiqqanlar. Iltimos, shu hafta qo‘ng‘iroq qiling: sababini aniqlang, qaytish taklifini bering, natijani Edutizim izohiga yozing.\n\n${saByMgr(items, 10)}\n\n<i>Qaytgan o‘quvchini agent o‘zi aniqlaydi va KPI’ga qo‘shadi.</i>`;
+      if (!dry && grp) { const r = await sendLong(grp, gTxt).catch(() => null); if (r !== null) { posted = fresh.length; for (const x of fresh) await admin.from('crm_winback').update({ status: 'listed', listed_at: nowIso }).eq('student_id', x.student_id).eq('left_at', x.left_at); } }
+    }
+  }
+  return { ok: true, mode, found: found.length, open: open.length, returned: back.length, lost: lost.length, posted, ...(dry ? { group: stripHtml(gTxt).slice(0, 600) } : {}) };
+}
+
+// ---------------- 🆕 Sinov darsi → to'lov (Globus) ----------------
+// Holat: 24 soatda guruhga o'tmasa/to'lamasa — menejerga; 72 soatda — egaga; 14 kunda — yo'qotilgan
+function trialDecide(o: { ageH: number; stage: number; active: boolean; paid: boolean }): { outcome?: 'converted' | 'lost'; stage?: number } {
+  if (o.active && o.paid) return { outcome: 'converted' };
+  if (o.ageH >= 14 * 24) return { outcome: 'lost' };
+  if (o.stage < 2 && o.ageH >= 72) return { stage: 2 };
+  if (o.stage < 1 && o.ageH >= 24) return { stage: 1 };
+  return {};
+}
+async function trialTick(dry = false) {
+  const c = await agCfg();
+  if (c.trial === false && !dry) return { ok: true, off: true };
+  const br = await saGlobus();
+  if (!br) return { ok: false, error: 'Globus filiali topilmadi' };
+  const now = Date.now(), nowIso = new Date(now).toISOString();
+  const a = await edu('attStates', { states: ['trial'], fromDate: new Date(now - 6 * DAY).toISOString(), toDate: nowIso });
+  if (!a?.ok) return { ok: false, error: `Edutizim: ${a?.error || 'xato'}` };
+  const { data: openQ } = await admin.from('crm_trial_watch').select('*').is('outcome', null);
+  const open = (openQ || []) as any[], has = new Set(open.map(r => r.student_id));
+  const seen = new Set<string>();
+  const add = ((a.rows || []) as any[]).filter(r => r.studentId && !has.has(r.studentId) && !seen.has(r.studentId) && seen.add(r.studentId)).map(r => ({ student_id: String(r.studentId), trial_date: new Date(Date.parse(r.lessonDate) + TZ).toISOString().slice(0, 10), trial_at: new Date(r.lessonDate).toISOString(), branch_id: br.id, name: r.name, group_id: r.groupId || null, group_name: r.group || null, teacher: r.teacher || null, manager: r.manager || null, manager_id: r.managerId || null }));
+  if (!dry && add.length) await admin.from('crm_trial_watch').upsert(add, { onConflict: 'student_id,trial_date', ignoreDuplicates: true });
+  const all = [...open, ...(dry ? add.map(r => ({ ...r, stage: 0 })) : add.map(r => ({ ...r, stage: 0 })))];
+  const info = await saStudentInfo(all.map(r => r.student_id));
+  const res = all.map(r => {
+    const i = info.get(r.student_id), t0 = Date.parse(r.trial_at || `${r.trial_date}T12:00:00Z`);
+    const active = !!i && (i.states?.[br.id] || i.state) === 'active';
+    const paid = !!i && (!!i.lastPaidAt && Date.parse(i.lastPaidAt) >= t0 - DAY || i.balance > 0);
+    return { r, i, active, d: trialDecide({ ageH: (now - t0) / 3600_000, stage: Number(r.stage) || 0, active, paid }) };
+  });
+  const conv = res.filter(x => x.d.outcome === 'converted'), lost = res.filter(x => x.d.outcome === 'lost');
+  const s1 = res.filter(x => x.d.stage === 1), s2 = res.filter(x => x.d.stage === 2);
+  if (!dry) for (const x of res) {
+    if (x.d.outcome) await admin.from('crm_trial_watch').update({ outcome: x.d.outcome, closed_at: nowIso }).eq('student_id', x.r.student_id).eq('trial_date', x.r.trial_date);
+    else if (x.d.stage) await admin.from('crm_trial_watch').update({ stage: x.d.stage, ...(x.d.stage === 1 ? { task_at: nowIso } : { owner_at: nowIso }) }).eq('student_id', x.r.student_id).eq('trial_date', x.r.trial_date);
+  }
+  const us = await saMgrUsers();
+  const line = (x: any) => `${esc(x.r.name)}${x.r.group_name ? ` — ${esc(x.r.group_name)}` : ''} · sinov ${dmy(Date.parse(x.r.trial_at || x.r.trial_date))}${x.active ? ' · guruhda, to‘lov yo‘q' : ''}`;
+  const gTxt = s1.length ? `🆕 <b>Sinov darsi → to‘lov</b>\nSinov darsiga kelgan, lekin hali guruhga yozilmagan/to‘lamagan. Bugun qo‘ng‘iroq qiling: taassurotini so‘rang, guruh va to‘lov sanasini kelishing:\n\n${saByMgr(s1.map(x => ({ mgr: saMgrOf(us, x.r.manager_id || x.i?.modId || null, x.r.manager || x.i?.mod || null), line: line(x) })))}` : '';
+  const grp = await getSetting<number | null>('managersChatId', null);
+  if (!dry && gTxt && grp) await sendLong(grp, gTxt).catch(() => null);
+  const oTxt = s2.length || conv.length ? `🆕 <b>Sinov → to‘lov · Globus</b>\n✅ To‘lab guruhga o‘tdi: ${conv.length}${conv.length ? ` (${conv.slice(0, 8).map(x => esc(x.r.name)).join(', ')})` : ''}\n` + (s2.length ? `\n⏳ <b>72 soatdan oshdi, natija yo‘q</b> (${s2.length}):\n${s2.slice(0, 20).map((x, i) => `${i + 1}. ${line(x)}${x.r.manager ? ` · ${esc(x.r.manager)}` : ''}`).join('\n')}` : '') : '';
+  if (!dry && oTxt && c.ownerTg && s2.length) await sendLong(c.ownerTg, oTxt).catch(() => null);
+  return { ok: true, trialRows: (a.rows || []).length, added: add.length, open: open.length, converted: conv.length, lost: lost.length, toMgr: s1.length, toOwner: s2.length, ...(dry ? { group: stripHtml(gTxt).slice(0, 500), owner: stripHtml(oTxt).slice(0, 400) } : {}) };
+}
+
+// ---------------- 2-bosqich: panel, jadval, dispetcher ----------------
+async function saPanelLines(c: AgCfg) {
+  const m30 = new Date(Date.now() - 30 * DAY).toISOString();
+  const [dp, wb, tr] = await Promise.all([
+    admin.from('crm_debt_pilot').select('id', { count: 'exact', head: true }).is('outcome', null),
+    admin.from('crm_winback').select('status').gte('left_at', m30),
+    admin.from('crm_trial_watch').select('outcome').gte('trial_date', m30.slice(0, 10))
+  ]);
+  const W = (wb.data || []) as any[], T = (tr.data || []) as any[];
+  return `💸 Qarz avtopiloti (Globus, 1-3-7 kun SMS, 10:30): ${c.debtPilot !== false ? `✅ · ochiq ${dp.count || 0}` : '⏸'}\n` +
+    `🔄 Ketganlarni qaytarish (Se 10:00): ${c.winback !== false ? `✅ · 30 kunda ${W.length} ketdi, ${W.filter(x => x.status === 'returned').length} qaytdi` : '⏸'}\n` +
+    `🆕 Sinov→to‘lov (11:00, 17:00): ${c.trial !== false ? `✅ · 30 kunda ${T.length} sinov, ${T.filter(x => x.outcome === 'converted').length} to‘ladi` : '⏸'}\n` +
+    `📞 Robot qo‘ng‘iroq (Uztelecom SIP): ${(await getSecret('voximplant_api_key').catch(() => '')) ? '✅ ulangan' : '⏳ SIP va Voximplant ma’lumotlari kutilmoqda'}\n`;
+}
+const saPanelRows = (c: AgCfg) => [
+  [ib(c.debtPilot !== false ? '⏸ Qarz avtopiloti' : '💸 Qarz avtopiloti', 'ag:dx'), ib('💸 Ochiq qarzlar', 'ag:dpl')],
+  [ib(c.winback !== false ? '⏸ Qaytarish' : '🔄 Qaytarish', 'ag:wx'), ib(c.trial !== false ? '⏸ Sinov→to‘lov' : '🆕 Sinov→to‘lov', 'ag:tx')]
+];
+async function saTick2(sc: AgCfg, o: { today: string; h: number; wd: number; due: (k: string, c: boolean) => Promise<boolean>; kick: (job: string, b?: Record<string, unknown>) => Promise<any> }) {
+  const res: Record<string, unknown> = {};
+  if (await o.due('dpDay', sc.debtPilot !== false && o.wd !== 0 && o.h >= 10.5 && o.h < 19)) res.debtPilot = await o.kick('debtPilot');
+  if (await o.due('wbListDay', sc.winback !== false && o.wd === 2 && o.h >= 10 && o.h < 19)) res.wbList = await o.kick('winback', { mode: 'list' });
+  else if (await o.due('wbCheckDay', sc.winback !== false && o.h >= 11)) res.wbCheck = await o.kick('winback', { mode: 'check' });
+  if (await o.due('trialAmDay', sc.trial !== false && o.wd !== 0 && o.h >= 11 && o.h < 13)) res.trialAm = await o.kick('trial');
+  if (await o.due('trialPmDay', sc.trial !== false && o.wd !== 0 && o.h >= 17 && o.h < 19.5)) res.trialPm = await o.kick('trial');
+  return res;
+}
+async function saJob2(job: string, b: any): Promise<any> {
+  const dry = !!b.dry;
+  switch (job) {
+    case 'debtPilot': return debtPilotTick(dry);
+    case 'winback': return winbackTick(String(b.mode || 'check'), dry);
+    case 'trial': return trialTick(dry);
+    case 'test': return { ok: true, fails: saSelfTest() };
+    default: return { ok: false, error: `noma’lum ish: ${job}` };
+  }
+}
+// Haftalik hisobotga qo'shimcha
+async function saWeekLines() {
+  const w = new Date(Date.now() - 7 * DAY).toISOString();
+  const [dp, wb, tr] = await Promise.all([
+    admin.from('crm_debt_pilot').select('outcome,sms1_at,sms3_at,sms7_at').or(`closed_at.gte.${w},sms1_at.gte.${w},sms3_at.gte.${w},sms7_at.gte.${w}`),
+    admin.from('crm_winback').select('status,returned_at,listed_at').or(`returned_at.gte.${w},listed_at.gte.${w}`),
+    admin.from('crm_trial_watch').select('outcome,closed_at').gte('created_at', w)
+  ]);
+  const D = (dp.data || []) as any[], W = (wb.data || []) as any[], T = (tr.data || []) as any[];
+  const smsN = D.reduce((a, r) => a + [r.sms1_at, r.sms3_at, r.sms7_at].filter(x => x && x >= w).length, 0);
+  return `\n\n💸 <b>Qarz avtopiloti</b>: ${smsN} SMS · to‘lab yopildi ${D.filter(r => r.outcome === 'paid').length}` +
+    `\n🔄 <b>Qaytarish</b>: ro‘yxatga ${W.filter(r => r.listed_at && r.listed_at >= w).length} · qaytdi ${W.filter(r => r.returned_at && r.returned_at >= w).length}` +
+    `\n🆕 <b>Sinov→to‘lov</b>: ${T.length} sinov · to‘ladi ${T.filter(r => r.outcome === 'converted').length}`;
+}
+function sa2SelfTest() {
+  const fails: string[] = [], chk = (n: string, v: boolean) => { if (!v) fails.push(n); };
+  const now = Date.parse('2026-12-20T06:00:00Z'), ago = (d: number) => new Date(now - d * DAY).toISOString();
+  chk('qarz 0-kun', dpDecide({ cycle_at: ago(0.5) }, { now, promiseOpen: false, promiseBroken: false }).stage === 0);
+  chk('qarz 1-kun', dpDecide({ cycle_at: ago(1.2) }, { now, promiseOpen: false, promiseBroken: false }).stage === 1);
+  chk('qarz 3-kun', dpDecide({ cycle_at: ago(3.1), sms1_at: ago(2) }, { now, promiseOpen: false, promiseBroken: false }).stage === 3);
+  chk('qarz oraliq 40 soat', dpDecide({ cycle_at: ago(7.5), sms3_at: ago(1) }, { now, promiseOpen: false, promiseBroken: false }).stage === 0);
+  chk('qarz 7-kun', dpDecide({ cycle_at: ago(7.5), sms1_at: ago(6), sms3_at: ago(4) }, { now, promiseOpen: false, promiseBroken: false }).stage === 7);
+  chk('qarz tugadi', dpDecide({ cycle_at: ago(12), sms1_at: ago(11), sms3_at: ago(9), sms7_at: ago(5) }, { now, promiseOpen: false, promiseBroken: false }).stage === 0);
+  chk('va’da pauza', dpDecide({ cycle_at: ago(8) }, { now, promiseOpen: true, promiseBroken: false }).stage === 0);
+  const br = dpDecide({ cycle_at: ago(2), sms1_at: ago(1.8) }, { now, promiseOpen: false, promiseBroken: true });
+  chk('va’da buzildi', br.stage === 7 && !!br.broken);
+  chk('sinov to‘ladi', trialDecide({ ageH: 30, stage: 1, active: true, paid: true }).outcome === 'converted');
+  chk('sinov 24s', trialDecide({ ageH: 26, stage: 0, active: false, paid: false }).stage === 1);
+  chk('sinov 72s', trialDecide({ ageH: 80, stage: 1, active: true, paid: false }).stage === 2);
+  chk('sinov kutish', !trialDecide({ ageH: 10, stage: 0, active: false, paid: false }).stage);
+  chk('sinov yo‘qotildi', trialDecide({ ageH: 15 * 24, stage: 2, active: false, paid: false }).outcome === 'lost');
+  chk('qaytarish istisno', WB_SKIP.test('Kursni tugatdi') && !WB_SKIP.test('ustoz almashgani uchun'));
   return fails;
 }
 
@@ -14803,6 +15397,26 @@ async function agCallback(chatId: number, data: string, q: any) {
     case 'aw': await agCfgSet({ attWatch: c.attWatch === false }); return agentPanel(chatId, q.from);
     case 'vc': await agCfgSet({ voice: c.voice === false }); return agentPanel(chatId, q.from);
     case 'az': await agCfgSet({ analyze: c.analyze === false }); return agentPanel(chatId, q.from);
+    case 'ax': await agCfgSet({ anomaly: c.anomaly === false }); return agentPanel(chatId, q.from);
+    case 'fx': await agCfgSet({ forecast: c.forecast === false }); return agentPanel(chatId, q.from);
+    case 'kx': await agCfgSet({ kpi: c.kpi === false }); return agentPanel(chatId, q.from);
+    case 'dx': await agCfgSet({ debtPilot: c.debtPilot === false }); return agentPanel(chatId, q.from);
+    case 'wx': await agCfgSet({ winback: c.winback === false }); return agentPanel(chatId, q.from);
+    case 'tx': await agCfgSet({ trial: c.trial === false }); return agentPanel(chatId, q.from);
+    case 'dpl': return debtPilotList(chatId);
+    case 'anm': {
+      const brs = await finBranches(), i = data.split(':')[2];
+      if (i === undefined) return void send(chatId, '🚨 <b>Anomaliyalar · oy boshidan</b>\nQaysi filial?', { reply_markup: { inline_keyboard: [...brs.map((b, k) => [ib(`🏫 ${brShort(b.name)}`, `ag:anm:${k}`)]), [ib('🏫 Hammasi', 'ag:anm:a')]] } });
+      const b = i === 'a' ? null : brs[Number(i)];
+      const k = await saKick('anomMonth', { chat: chatId, branch: b?.id || null });
+      return void send(chatId, k.kicked ? '⏳ Hisobot tayyorlanmoqda (1 daqiqagacha)…' : '⚠️ Boshlab bo‘lmadi');
+    }
+    case 'fc': { const k = await saKick('forecast', { chat: chatId }); return void send(chatId, k.kicked ? '🔮 Prognoz hisoblanmoqda (1–2 daqiqa)…' : '⚠️ Boshlab bo‘lmadi'); }
+    case 'kp': {
+      const rows = await kpiCompute().catch(e => { void send(chatId, `⚠️ ${esc(String((e as Error)?.message || e))}`); return null; });
+      if (!rows) return;
+      return void send(chatId, `🎯 <b>Menejer KPI · hozir</b>\n\n${rows.map((r, i) => `${i + 1}. <b>${esc(r.name)}</b> ${kpiBar(r.score)} <b>${r.score}</b>\n   ${kpiLine(r)}`).join('\n') || 'Bugun ma’lumot yo‘q'}\n\n<i>Ball: izoh 30 · xavfdagilar 20 · qaytganlar 20 · to‘lov 15 · sinov→guruh 15 (ma’lumoti yo‘q ko‘rsatkich hisobga olinmaydi)</i>`);
+    }
     case 'an': { const k = await agAnalyzeKick({ chat: chatId }); return void send(chatId, k.kicked ? '🧠 Tahlil tayyorlanmoqda — 1–2 daqiqada matn va ovozli tushuntirish keladi.' : `⚠️ Tahlilni boshlab bo‘lmadi (${esc(String(k.status))}).`); }
     case 'wk': return void sendLong(chatId, await agWeeklyText(), { reply_markup: { inline_keyboard: [[ib('🔁 Qaytdi/qaytmadi', 'agg:back'), ib('🤖 Agent', 'ag:p')]] } });
     case 'ing': return agIntroPost(chatId);
@@ -15113,7 +15727,7 @@ Deno.serve(async req => {
     if (b.action === 'absSmsTick') return new Response(JSON.stringify(await absSmsTick().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'agTick5') { const sms = await absSmsTick().catch(e => ({ ok: false, error: String((e as Error)?.message || e) })); const watch = await attWatchTick().catch(e => ({ ok: false, error: String((e as Error)?.message || e) })); return new Response(JSON.stringify({ sms, watch }), { headers: { 'Content-Type': 'application/json' } }); }
     if (b.action === 'agAnalyze') {
-      const job = b.voice ? agAnVoiceStep(String(b.voice), Number(b.i) || 0).catch(e => ({ ok: false, error: String(e) })) : agAnalyzeRun({ group: !!b.group, chat: Number(b.chat) || null, dry: !!b.dry }).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }));
+      const job = b.job ? saJob(String(b.job), b).catch(e => ({ ok: false, error: String((e as Error)?.message || e) })) : b.voiceTo ? ttsVoice(Number(b.voiceTo), String(b.text || '').slice(0, 900), b.reply ? { reply_to_message_id: String(b.reply) } : {}).catch(e => ({ ok: false, error: String(e) })) : b.voice ? agAnVoiceStep(String(b.voice), Number(b.i) || 0).catch(e => ({ ok: false, error: String(e) })) : agAnalyzeRun({ group: !!b.group, chat: Number(b.chat) || null, dry: !!b.dry }).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }));
       if (b.dry || b.sync || typeof EdgeRuntime === 'undefined' || !EdgeRuntime?.waitUntil) return new Response(JSON.stringify(await job), { headers: { 'Content-Type': 'application/json' } });
       EdgeRuntime.waitUntil(job.then(r => console.log('agAnalyze', JSON.stringify(r).slice(0, 300))));
       return new Response(JSON.stringify({ ok: true, started: true }), { headers: { 'Content-Type': 'application/json' } });
