@@ -94,6 +94,7 @@ const B_ENGT = '🇬🇧 English materiallar';
 const B_AUD = '🧮 Audit markazi';
 const B_AUDJ = '📜 Harakatlar jurnali';
 const B_AUDQ = '✅ Tasdiqlash navbati';
+const B_JV = '🛡 Jarvis';
 const B_CANCEL = '❌ Bekor qilish';
 const B_SKIP = '⏭ O‘tkazib yuborish';
 
@@ -5205,7 +5206,7 @@ async function dtGate(chatId: number, kind: 'text' | 'cb', v: string): Promise<b
   const r = role();
   if (!DT_ROLES.includes(r) || me()?.director || !v) return false;
   if (kind === 'text') {
-    if ([B_DMY, B_CANCEL, '/cancel', '/id', '/start', '/menu', '/vazifa', B_GRAD, B_LVUP, B_GRADS, B_VOUCH, B_DJ, B_ENG, B_ENGT, '/bitiruvchi', '/daraja', '/bitiruvchilar', '/vaucher', '/djadval', '/english'].includes(v)) return false;
+    if ([B_DMY, B_CANCEL, '/cancel', '/id', '/start', '/menu', '/vazifa', B_GRAD, B_LVUP, B_GRADS, B_VOUCH, B_DJ, B_ENG, B_ENGT, B_JV, '/jarvis', '/bitiruvchi', '/daraja', '/bitiruvchilar', '/vaucher', '/djadval', '/english'].includes(v)) return false;
     const isMenu = !!ACCESS[v] || !!SEC_BY_LABEL[v] || v.startsWith('/') || v === B_HOME || Object.values(GO).includes(v);
     if (!isMenu || DT_WORK_TEXT[r]?.includes(v)) return false;
   } else {
@@ -10590,7 +10591,7 @@ async function onMessage(m: any) {
   }
 
   if (cmd === '/akkaunt' && ['top', 'senior', 'service', 'teacher', 'auditor'].includes(r) && me()?.phone) return accountView(chatId);
-  if (cmd === '/jarvis' && await isAdmin(m.from?.id)) { await setSession(chatId, null); return jarvisPanel(chatId, m.from); }
+  if ((text === B_JV || cmd === '/jarvis') && await isAdmin(m.from?.id)) { await setSession(chatId, null); return jarvisPanel(chatId, m.from); }
   if (cmd === '/agent' && ['top', 'finance'].includes(r)) {
     await setSession(chatId, null);
     const q = text.replace(/^\/agent(@\S+)?/i, '').trim();
@@ -13636,7 +13637,8 @@ async function menuOf(r: Role, user: any, tgId: number, inGroup = false) {
     : [false, false];
   const eng = inGroup ? null : await engFlag(r, user, tgId).catch(() => null);
   const base: any = user?.director ? MENU_DIRECTOR : book ? MENU_TEACHER_BOOK : menuFor(r);
-  const extra: any[][] = [...(ind ? [[{ text: B_INDT }]] : []), ...(eng && !(SECTION_ROLES.includes(r) && !user?.director) ? [[{ text: eng === 'head' ? B_ENG : B_ENGT }]] : [])];
+  const jv = !inGroup && await isAdmin(tgId).catch(() => false);
+  const extra: any[][] = [...(jv ? [[{ text: B_JV }]] : []), ...(ind ? [[{ text: B_INDT }]] : []), ...(eng && !(SECTION_ROLES.includes(r) && !user?.director) ? [[{ text: eng === 'head' ? B_ENG : B_ENGT }]] : [])];
   const mnu = extra.length && base?.keyboard ? { ...base, keyboard: [...base.keyboard, ...extra] } : base;
   return { book, ind, eng, mnu };
 }
