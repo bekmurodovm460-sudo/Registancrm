@@ -19,6 +19,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import * as XLSX from 'npm:xlsx@0.18.5';
 import jpeg from 'npm:jpeg-js@0.4.4';
 import * as jsQRm from 'npm:jsqr@1.4.0';
+import QRCode from 'npm:qrcode@1.5.4';
+import { modPow, rsaRawHex, tpActBody, tpAesDec, tpAesEnc, TpAuthError, TpCryptoError, TpEx, tpFindPwField, tpHosts, tpList, tpOpen, tpParseRet, tpSignText, TP_ERR_BAD, TP_ERR_PWD, TP_HOST_ATTRS, TP_WAN_ATTRS, type TpHost, type TpMode } from '../_shared/tplink_ex.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -10592,6 +10594,8 @@ async function onMessage(m: any) {
 
   if (cmd === '/akkaunt' && ['top', 'senior', 'service', 'teacher', 'auditor'].includes(r) && me()?.phone) return accountView(chatId);
   if ((text === B_JV || cmd === '/jarvis') && await isAdmin(m.from?.id)) { await setSession(chatId, null); return jarvisPanel(chatId, m.from); }
+  // 💬 "Jarvis, kim ulangan?" — matn yoki ovoz (ovoz yuqorida matnga aylantirilgan)
+  if (m.chat.type === 'private' && /^(jarvis|жарвис|джарвис)(?=[\s,.:!?-]|$)/i.test(text) && text.length > 8 && await isAdmin(m.from?.id)) return jvAsk(chatId, m.from, text.replace(/^(jarvis|жарвис|джарвис)[\s,.:!-]*/i, '') || text);
   if (cmd === '/agent' && ['top', 'finance'].includes(r)) {
     await setSession(chatId, null);
     const q = text.replace(/^\/agent(@\S+)?/i, '').trim();
@@ -12489,20 +12493,39 @@ async function audSelfTest() {
 type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean };
 // =====================================================================
 // 🛡 JARVIS — markaz tarmoq qo'riqchisi (faqat bot egasi uchun)
-//  Router masofaviy boshqaruvi (tashqi IP / tplinkdns) orqali: internet uzilishini kuzatadi (cron */2),
-//  Wi‑Fi QR'ni o'qib nom/parolni saqlaydi, router admin parolini saqlaydi. Xabarlar faqat egaga.
-//  Kim ulangan / begona qurilma / Wi‑Fi parolini almashtirish — router modeli aniqlangach (drayver).
+//  • Internet: har 2 daqiqada router masofaviy manziliga TCP (2 ta ketma-ket xato = uzilish)
+//  • TP-Link XC220-G3v (EX oilasi, _shared/tplink_ex.ts): kim ulangan, begona qurilma (10 daqiqada),
+//    Wi‑Fi parolini almashtirish (QR'dagi joriy parol bo'yicha maydonni topib), qayta yuklash
+//  • 💬 Aqlli suhbat: "Jarvis, kim ulangan?" — Claude (yoki Gemini zaxira) vositalar bilan javob beradi
+//  Yozish amallari (parol, qayta yuklash) faqat ega ✅ bosgandan keyin. Xabarlar faqat egaga.
 // =====================================================================
 type JvDown = { from: string; to: string };
-type JvCfg = { url?: string | null; on: boolean; ownerTg?: number | null; model?: string | null; ssid?: string | null; wifiAt?: string | null; state?: 'up' | 'down' | null; since?: string | null; failAt?: string | null; fails: number; lastAt?: string | null; lastMs?: number | null; lastErr?: string | null; downs: JvDown[] };
-const JV_DEF: JvCfg = { on: false, fails: 0, downs: [] };
-const JV_PW = 'jarvis_router_password', JV_WIFI = 'jarvis_wifi_password';
-async function jvCfg(): Promise<JvCfg> { const v: any = (await getSetting<any>('jarvisCfg', {})) || {}; return { ...JV_DEF, ...v, downs: Array.isArray(v.downs) ? v.downs : [] }; }
+type JvPwField = { oid: string; stack: string; attr: string };
+type JvCfg = {
+  url?: string | null; on: boolean; ownerTg?: number | null; model?: string | null; fw?: string | null; ssid?: string | null; wifiAt?: string | null;
+  state?: 'up' | 'down' | null; since?: string | null; failAt?: string | null; fails: number; lastAt?: string | null; lastMs?: number | null; lastErr?: string | null; downs: JvDown[];
+  user?: string | null; mode?: TpMode | null; authErr?: string | null; scan?: boolean; lastScan?: string | null; scanErr?: string | null; seeded?: boolean;
+  known: Record<string, string>; alerted: Record<string, string>; wanIp?: string | null; devCount?: number | null;
+};
+const JV_DEF: JvCfg = { on: false, fails: 0, downs: [], known: {}, alerted: {} };
+const JV_PW = 'jarvis_router_password', JV_WIFI = 'jarvis_wifi_password', JV_PEND = 'jarvis_wifi_pending';
+async function jvCfg(): Promise<JvCfg> {
+  const v: any = (await getSetting<any>('jarvisCfg', {})) || {};
+  return { ...JV_DEF, ...v, downs: Array.isArray(v.downs) ? v.downs : [], known: v.known && typeof v.known === 'object' ? v.known : {}, alerted: v.alerted && typeof v.alerted === 'object' ? v.alerted : {} };
+}
 async function jvSet(patch: Partial<JvCfg>) { await admin.from('crm_settings').upsert({ key: 'jarvisCfg', value: { ...(await jvCfg()), ...patch } }); }
 const jvMin = (a: string, b: string) => Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 60_000));
 const jvWhen = (iso?: string | null) => iso ? `${dmy(Date.parse(iso))} ${hm(iso)}` : '—';
+const jvPrivIp = (ip: string) => /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip);
+const jvRandMac = (mac: string) => /^.[26AE]/i.test(mac.replace(/[^0-9A-F]/gi, ''));
+const jvNight = (ms = Date.now()) => { const h = new Date(ms + TZ).getUTCHours(); return h >= 21 || h < 7; };
+const jvDevName = (h: TpHost, c?: JvCfg) => c?.known?.[h.mac] && !/^(tanish|🙈)/.test(c.known[h.mac]) ? c.known[h.mac] : h.name && h.name !== '--' ? h.name : jvRandMac(h.mac) ? 'telefon/noutbuk (yashirin MAC)' : 'nomsiz qurilma';
+const jvMacId = (mac: string) => mac.replace(/:/g, '');
+const jvIdMac = (id: string) => String(id || '').toUpperCase().replace(/[^0-9A-F]/g, '').replace(/(..)(?!$)/g, '$1:');
+// LLM javobini xavfsiz HTML'ga: hammasi ekranlanadi, faqat <b>, <i>, <code> qaytariladi
+const jvSafe = (t: string) => esc(String(t || '')).replace(/&lt;(\/?)(b|i|code)&gt;/g, '<$1$2>').slice(0, 3800);
 
-// Router manzili: tashqi IP yoki domen (http://x.tplinkdns.com:8080). Ichki manzil bulutdan ko'rinmaydi.
+// Router manzili: tashqi IP yoki domen (http://x:8080). Ichki manzil bulutdan ko'rinmaydi.
 function jvTarget(u: string): { host: string; port: number; url: string } | { err: string } {
   let s = String(u || '').trim().replace(/\s+/g, '');
   if (!s) return { err: 'Manzil bo‘sh' };
@@ -12510,7 +12533,7 @@ function jvTarget(u: string): { host: string; port: number; url: string } | { er
   let x: URL;
   try { x = new URL(s); } catch { return { err: 'Manzil noto‘g‘ri' }; }
   const h = x.hostname.toLowerCase();
-  if (!h || h === 'localhost' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(h) || h === 'tplinkwifi.net' || h === 'tplinklogin.net') return { err: 'Bu markaz ichidagi manzil — bulutdan ko‘rinmaydi. Tashqi IP yoki TP-Link DDNS domeni (…tplinkdns.com) kerak.' };
+  if (!h || h === 'localhost' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(h) || h === 'tplinkwifi.net' || h === 'tplinklogin.net') return { err: 'Bu markaz ichidagi manzil — bulutdan ko‘rinmaydi. Routerning tashqi (WAN) IP manzili kerak.' };
   if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h)) return { err: 'Bu provayderning ichki (CGNAT) manzili — tashqaridan ko‘rinmaydi. Provayderdan “oq/statik IP” so‘rang.' };
   const port = Number(x.port) || (x.protocol === 'https:' ? 443 : 80);
   return { host: h, port, url: `${x.protocol}//${h}${x.port ? ':' + x.port : ''}` };
@@ -12546,10 +12569,119 @@ function jvNext(c: JvCfg, ok: boolean, now: string): { c: JvCfg; ev: 'down' | 'u
   if (n.fails >= 2 && c.state !== 'down') { n.state = 'down'; n.since = n.failAt; return { c: n, ev: 'down' }; }
   return { c: n, ev: null };
 }
-async function jvNotify(c: JvCfg, text: string) {
+async function jvNotify(c: JvCfg, text: string, rows?: any[][]) {
+  if (agDry()) return void send(0, text);
   const ids = c.ownerTg ? [String(c.ownerTg)] : await ownerIds();
-  for (const id of ids) await send(id, text).catch(() => {});
+  for (const id of ids) await send(id, text, rows ? { reply_markup: { inline_keyboard: rows } } : {}).catch(() => {});
 }
+
+// ---------- Router (TP-Link EX/XC) ----------
+async function jvConn(c: JvCfg): Promise<TpEx> {
+  if (!c.url) throw new Error('router manzili kiritilmagan (🌐 Router manzili)');
+  if (!c.user) throw new Error('admin login kiritilmagan (🔑 Admin login)');
+  if (c.authErr) throw new Error(`kirish to‘xtatilgan: ${c.authErr}. 🔑 Admin login’ni yangilang`);
+  const pw = await getSecret(JV_PW);
+  if (!pw) throw new Error('admin parol kiritilmagan (🔑 Admin login)');
+  try {
+    const s = await tpOpen(c.url, c.user, pw, c.mode || null, 15000);
+    if (s.mode !== c.mode) await jvSet({ mode: s.mode });
+    return s;
+  } catch (e) {
+    if (e instanceof TpAuthError) {
+      await jvSet({ authErr: e.message });
+      await jvNotify(c, `🔑 <b>Jarvis routerga kira olmadi:</b> ${esc(e.message)}.\nRouter bloklab qo‘ymasligi uchun qayta urinmayman — /jarvis → 🔑 Admin login.`);
+    }
+    throw e;
+  }
+}
+async function jvWith<T>(c: JvCfg, fn: (s: TpEx) => Promise<T>): Promise<T> {
+  const s = await jvConn(c);
+  try { return await fn(s); } finally { await s.logout(); }
+}
+async function jvHostsLive(s: TpEx): Promise<TpHost[]> {
+  let r = await s.act({ op: 'gl', oid: 'DEV2_HOST_ENTRY', attrs: TP_HOST_ATTRS });
+  if (!tpList(r.data).length) { await s.page('/main/networkMap.htm').catch(() => ''); r = await s.act({ op: 'gl', oid: 'DEV2_HOST_ENTRY', attrs: TP_HOST_ATTRS }); }
+  return tpHosts(r.data).filter(h => h.active);
+}
+async function jvWan(s: TpEx): Promise<string | null> {
+  const r = await s.act({ op: 'gl', oid: 'DEV2_ADT_WAN', attrs: TP_WAN_ATTRS }).catch(() => null);
+  return tpList(r?.data).map(x => String(x?.connIPv4Address || '')).find(ip => ip && ip !== '0.0.0.0') || null;
+}
+// Begona (sof): tanishlar ro'yxatida yo'q va oxirgi 24 soatda ogohlantirilmagan
+function jvNewHosts(c: JvCfg, hosts: TpHost[], now: number): TpHost[] {
+  return hosts.filter(h => !c.known?.[h.mac] && !(c.alerted?.[h.mac] && now - Date.parse(c.alerted[h.mac]) < 24 * 3600_000));
+}
+async function jvAlert(c: JvCfg, h: TpHost) {
+  const id = jvMacId(h.mac);
+  await jvNotify(c, `🚨 <b>Jarvis: yangi qurilma ulandi</b>${jvNight() ? ' 🌙 <b>tungi vaqtda!</b>' : ''}\n📱 ${esc(jvDevName(h))}\n🌐 ${esc(h.ip)} · ${esc(h.conn)} · <code>${esc(h.mac)}</code>\n<i>Tanimasangiz — Wi‑Fi parolini almashtiring: barcha begonalar uziladi, yangi parol faqat sizga keladi.</i>`,
+    [[ib('✅ Tanish', `jv:ok:${id}`), ib('🙈 E’tiborsiz', `jv:ig:${id}`)], [ib('🔐 Wi‑Fi parolini almashtirish', 'jv:pwc')]]);
+}
+// Skan: birinchi marta — hammasi tanish; keyin yangilar haqida xabar
+async function jvScan(c: JvCfg, notify = true): Promise<{ hosts: TpHost[]; fresh: TpHost[]; wan: string | null; seeded: boolean }> {
+  const { hosts, wan } = await jvWith(c, async s => ({ hosts: await jvHostsLive(s), wan: await jvWan(s) }));
+  const now = new Date().toISOString(), nowMs = Date.now();
+  const c2 = await jvCfg();
+  if (!c2.seeded) {
+    const known = { ...c2.known };
+    for (const h of hosts) if (!known[h.mac]) known[h.mac] = h.name && h.name !== '--' ? h.name : 'tanish';
+    await jvSet({ known, seeded: true, lastScan: now, scanErr: null, wanIp: wan, devCount: hosts.length });
+    if (notify) await jvNotify(c2, `🛡 <b>Jarvis:</b> hozir ulangan ${hosts.length} ta qurilma tanish deb belgilandi. Bundan keyin yangi qurilma ulansa darhol xabar beraman.`);
+    return { hosts, fresh: [], wan, seeded: true };
+  }
+  const fresh = jvNewHosts(c2, hosts, nowMs);
+  const alerted: Record<string, string> = {};
+  for (const [k, v] of Object.entries(c2.alerted)) if (nowMs - Date.parse(v) < 7 * 86400_000) alerted[k] = v;
+  for (const h of fresh) alerted[h.mac] = now;
+  await jvSet({ alerted, lastScan: now, scanErr: null, wanIp: wan, devCount: hosts.length });
+  if (notify) for (const h of fresh.slice(0, 5)) await jvAlert(c2, h);
+  return { hosts, fresh, wan, seeded: false };
+}
+// Wi‑Fi parol maydonini topish: qiymati QR'dagi joriy parolga teng bo'lgan atribut (taxmin qilinmaydi)
+const JV_PW_OIDS = ['DEV2_ADT_WIFI_COMMON', 'DEV2_ADT_WIFI', 'DEV2_ADT_WIFI_SSID', 'DEV2_ADT_WIFI_SECURITY', 'DEV2_WIFI_AP_SEC', 'DEV2_WIFI_SSID', 'DEV2_WIFI_AP'];
+async function jvFindPw(s: TpEx, current: string): Promise<JvPwField[]> {
+  const cands = [...JV_PW_OIDS];
+  try {
+    const js = await s.page('/js/oid_str.js');
+    for (const m of js.matchAll(/\b(DEV2_[A-Z0-9_]*(?:WIFI|WLAN)[A-Z0-9_]*)\b/g)) if (/SEC|PSK|KEY|SSID|COMMON|_AP\b|ADT_WIFI/.test(m[1]) && !cands.includes(m[1])) cands.push(m[1]);
+  } catch { /* */ }
+  for (const oid of cands.slice(0, 16)) {
+    const r = await s.act({ op: 'gl', oid }).catch(() => null);
+    const f = tpFindPwField(r?.data, current).filter(x => !/ssid|name/i.test(x.attr));
+    if (f.length) return f.map(x => ({ ...x, oid }));
+  }
+  return [];
+}
+function jvGenPw(n = 12): string {
+  const all = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (;;) { const p = Array.from(crypto.getRandomValues(new Uint32Array(n)), x => all[x % all.length]).join(''); if (/[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p)) return p; }
+}
+const jvQrEsc = (s: string) => String(s).replace(/([\\;,:"])/g, '\\$1');
+const jvWifiStr = (ssid: string, pw: string) => `WIFI:T:WPA;S:${jvQrEsc(ssid)};P:${jvQrEsc(pw)};;`;
+function jvQrMatrix(text: string): { n: number; get: (x: number, y: number) => boolean } {
+  const q = (QRCode as any).create(text, { errorCorrectionLevel: 'M' });
+  return { n: q.modules.size, get: (x: number, y: number) => !!q.modules.get(x, y) };
+}
+async function jvWifiQrPng(ssid: string, pw: string): Promise<Uint8Array> {
+  const m = jvQrMatrix(jvWifiStr(ssid, pw)), sc = 12, pad = 4, W = (m.n + pad * 2) * sc;
+  let d = '';
+  for (let y = 0; y < m.n; y++) for (let x = 0; x < m.n; x++) if (m.get(x, y)) d += `M${(x + pad) * sc} ${(y + pad) * sc}h${sc}v${sc}h-${sc}z`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${W + 56}" viewBox="0 0 ${W} ${W + 56}"><rect width="100%" height="100%" fill="#ffffff"/><path d="${d}" fill="#000000"/><text x="${W / 2}" y="${W + 30}" font-family="Inter" font-size="26" font-weight="700" text-anchor="middle" fill="#111111">Wi-Fi: ${esc(ssid)}</text></svg>`;
+  return await svgPng(svg);
+}
+async function jvSendPhoto(chatId: number | string, png: Uint8Array, caption: string) {
+  const f = new FormData();
+  f.append('chat_id', String(chatId)); f.append('photo', new Blob([png as BlobPart], { type: 'image/png' }), 'wifi.png'); f.append('caption', caption); f.append('parse_mode', 'HTML');
+  return tg(await token(), 'sendPhoto', f);
+}
+function jvNeedRouter(c: JvCfg): string | null {
+  if (!c.url) return '🌐 Avval router manzilini kiriting (📖 yo‘riqnoma).';
+  if (!c.user) return '🔑 Avval router admin login va parolini kiriting.';
+  if (c.authErr) return `🔑 Router kirishni rad etgan: ${c.authErr}. Admin login’ni yangilang.`;
+  return null;
+}
+const jvErr = (e: unknown) => String((e as Error)?.message || e).replace(/https?:\/\/\S+/g, 'router').slice(0, 160);
+
+// ---------- Cron ----------
 async function jarvisTick(force = false) {
   const c = await jvCfg();
   if ((!c.on && !force) || !c.url) return { skipped: true };
@@ -12564,7 +12696,13 @@ async function jarvisTick(force = false) {
     ? `🔴 <b>Jarvis: markazda internet uzildi</b>\nRouter ${hm(n.since!)} dan beri javob bermayapti (${esc(r.err || '')}).\n<i>Provayder, elektr yoki router o‘chgan bo‘lishi mumkin. Tiklanganda xabar beraman.</i>`
     : `⚠️ <b>Jarvis routerga ulana olmayapti</b> (${esc(r.err || '')}).\nManzil yoki routerdagi masofaviy boshqaruvni tekshiring: /jarvis`);
   if (ev === 'up') { const d = n.downs[n.downs.length - 1]; await jvNotify(c, `🟢 <b>Jarvis: internet qayta ishlayapti</b>\nUzilish: ${jvMin(d.from, d.to)} daqiqa (${hm(d.from)}–${hm(d.to)}).`); }
-  return { ok: r.ok, ms: r.ms, err: r.err, state: n.state, ev };
+  // 🚨 Begona qurilma skani — har ~10 daqiqada, faqat internet bor va login to'g'ri bo'lsa
+  let scan: any = null;
+  if (r.ok && c.scan && !jvNeedRouter(c) && (!c.lastScan || Date.now() - Date.parse(c.lastScan) >= 570_000)) {
+    try { const x = await jvScan(c, true); scan = { hosts: x.hosts.length, fresh: x.fresh.length }; }
+    catch (e) { scan = { error: jvErr(e) }; await jvSet({ lastScan: new Date().toISOString(), scanErr: jvErr(e) }); }
+  }
+  return { ok: r.ok, ms: r.ms, err: r.err, state: n.state, ev, scan };
 }
 
 // Wi‑Fi QR: WIFI:T:WPA;S:nom;P:parol;H:false;;  (\ bilan ekranlangan belgilar)
@@ -12584,53 +12722,197 @@ function jvWifiParse(s: string): { ssid: string; pass: string; type: string } | 
   if (!inKey && k) f[k.toUpperCase()] = v;
   return f.S ? { ssid: f.S, pass: f.P || '', type: f.T || (f.P ? 'WPA' : 'nopass') } : null;
 }
+const jsQRfn = (): any => typeof (jsQRm as any).default === 'function' ? (jsQRm as any).default : (jsQRm as any).default?.default;
 async function jvQrRead(fileId: string): Promise<string | null> {
   const bytes = await tgFileBytes(fileId).catch(() => null);
   if (!bytes) return null;
   try {
     const img = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 256 });
-    const jsQR: any = typeof (jsQRm as any).default === 'function' ? (jsQRm as any).default : (jsQRm as any).default?.default;
-    const q = jsQR(new Uint8ClampedArray(img.data.buffer, img.data.byteOffset, img.data.byteLength), img.width, img.height);
+    const q = jsQRfn()(new Uint8ClampedArray(img.data.buffer, img.data.byteOffset, img.data.byteLength), img.width, img.height);
     return q?.data || null;
   } catch (e) { console.error('jv qr', String(e)); return null; }
 }
 
+// ---------- Panel ----------
 async function jarvisPanel(chatId: number, from: any) {
   if (!await isAdmin(from?.id)) return void send(chatId, '⛔ Jarvis faqat bot egasi uchun.');
   const c = await jvCfg();
   const [pw, wf] = await Promise.all([getSecret(JV_PW), getSecret(JV_WIFI)]);
   const st = !c.url ? '⚪ router ulanmagan' : !c.state ? '⚪ hali tekshirilmagan' : c.state === 'up' ? `🟢 internet ishlayapti (${jvWhen(c.since)} dan)` : `🔴 uzilgan (${jvWhen(c.since)} dan)`;
   const downs = (c.downs || []).slice(-5).reverse().map(d => `• ${jvWhen(d.from)}–${hm(d.to)} (${jvMin(d.from, d.to)} daq)`).join('\n');
+  const known = Object.keys(c.known).length;
   const txt = `🛡 <b>Jarvis — markaz tarmoq qo‘riqchisi</b>\n\n` +
     `🌐 Router: ${c.url ? `<code>${esc(c.url)}</code>` : '❌ ulanmagan'}${c.model ? ` · ${esc(c.model)}` : ''}\n` +
+    `🔑 Admin: ${c.user && pw ? (c.authErr ? `⚠️ ${esc(c.authErr)}` : `✅ ${esc(c.user)}`) : '—'}\n` +
     `📡 Holat: ${st}\n` +
     (c.lastAt ? `⏱ Oxirgi tekshiruv: ${jvWhen(c.lastAt)}${c.lastMs != null ? ` · ${c.lastMs} ms` : c.lastErr ? ` · ${esc(c.lastErr)}` : ''}\n` : '') +
-    `👁 Kuzatuv: ${c.on ? '✅ har 2 daqiqada' : '⏸ o‘chiq'}\n` +
+    `👁 Internet kuzatuvi: ${c.on ? '✅ har 2 daqiqada' : '⏸ o‘chiq'}\n` +
+    `🚨 Begona qurilma kuzatuvi: ${c.scan ? `✅ har 10 daqiqada${c.lastScan ? ` · oxirgi ${hm(c.lastScan)}` : ''}` : '⏸ o‘chiq'} · tanish: ${known}${c.scanErr ? `\n   ⚠️ ${esc(c.scanErr)}` : ''}\n` +
+    (c.devCount != null ? `📱 Oxirgi skan: ${c.devCount} ta qurilma${c.wanIp ? ` · WAN ${esc(c.wanIp)}${jvPrivIp(c.wanIp) ? ' (ichki IP!)' : ''}` : ''}\n` : '') +
     `📶 Wi‑Fi: ${c.ssid ? `<b>${esc(c.ssid)}</b>${wf ? ' · parol saqlangan' : ''}` : '— (QR yuboring)'}\n` +
-    `🔑 Router admin paroli: ${pw ? '✅ saqlangan' : '—'}\n` +
     (downs ? `\n<b>Oxirgi uzilishlar:</b>\n${downs}\n` : '') +
-    `\n<i>📱 Kim ulangan · 🚫 begona qurilma · 🔐 Wi‑Fi parolini almashtirish — router modeli aniqlangach yoqiladi (router ostidagi yorliq rasmi kerak).</i>`;
+    `\n💬 <i>Menga oddiy so‘z bilan yozing yoki ovoz yuboring: “Jarvis, kim ulangan?”, “Jarvis, internet bormi?”</i>`;
   const rows: any[] = [
-    [ib('🔄 Hozir tekshirish', 'jv:chk'), ib(c.on ? '⏸ Kuzatuvni to‘xtatish' : '▶️ Kuzatuvni yoqish', 'jv:on')],
-    [ib('🌐 Router manzili', 'jv:url'), ib('🔑 Admin parol', 'jv:pw')],
+    [ib('📱 Kim ulangan', 'jv:dev'), ib('💬 Jarvis’dan so‘rash', 'jv:ai')],
+    [ib('🔄 Internetni tekshirish', 'jv:chk'), ib(c.on ? '⏸ Kuzatuvni to‘xtatish' : '▶️ Kuzatuvni yoqish', 'jv:on')],
+    [ib(c.scan ? '🚨 Begona: o‘chirish' : '🚨 Begona qurilma: yoqish', 'jv:scan'), ib('🔐 Wi‑Fi parolini almashtirish', 'jv:pwc')],
+    [ib('🌐 Router manzili', 'jv:url'), ib('🔑 Admin login', 'jv:pw')],
     [ib('📷 Wi‑Fi QR yuborish', 'jv:qr'), ...(c.ssid ? [ib('📶 Wi‑Fi ma’lumoti', 'jv:wf')] : [])],
-    [ib('📖 Routerni ulash yo‘riqnomasi', 'jv:help')]
+    [ib('🔁 Routerni qayta yuklash', 'jv:rb'), ib('🔎 Router ma’lumoti', 'jv:inf')],
+    [ib('📖 Ulash yo‘riqnomasi', 'jv:help')]
   ];
   await send(chatId, txt, { reply_markup: { inline_keyboard: rows } });
 }
-const JV_HELP = `📖 <b>Jarvis’ni TP-Link routerga ulash</b>\n\n` +
-  `Markazdagi Wi‑Fi’ga ulangan telefon yoki kompyuterda:\n` +
-  `1️⃣ Brauzerda <b>tplinkwifi.net</b> (yoki 192.168.0.1 / 192.168.1.1) oching, admin parol bilan kiring.\n` +
-  `2️⃣ <b>Qo‘shimcha (Advanced) → Tizim (System) → Boshqaruv (Administration)</b> → <b>Masofaviy boshqaruv (Remote Management)</b>ni yoqing. Port: <b>8080</b> (yoki boshqa), ruxsat: <b>barcha qurilmalar</b>. Saqlang.\n` +
-  `3️⃣ <b>Qo‘shimcha → Tarmoq → Dinamik DNS</b> → TP-Link DDNS: TP-Link ID bilan kirib domen yarating (masalan <code>registan.tplinkdns.com</code>).\n` +
-  `4️⃣ <b>Holat (Status) → Internet</b> dagi IP’ni ko‘ring: <b>100.64…100.127</b>, <b>10.…</b>, <b>172.16…31</b> yoki <b>192.168…</b> bo‘lsa — provayder ochiq IP bermagan: provayderdan “oq/statik IP” so‘rang.\n` +
-  `5️⃣ Botda <b>🌐 Router manzili</b> → <code>http://registan.tplinkdns.com:8080</code> (yoki <code>http://TASHQI_IP:8080</code>).\n` +
-  `6️⃣ <b>🔑 Admin parol</b> — router admin paroli (Wi‑Fi paroli emas). Masofaviy boshqaruv ochiq bo‘lgani uchun parol <b>kuchli</b> bo‘lsin (kamida 12 belgi).\n\n` +
-  `<i>Wi‑Fi QR faqat tarmoq nomi va parolini saqlash uchun: bulutdagi bot Wi‑Fi radiosi orqali ulana olmaydi — nazorat routerning masofaviy boshqaruvi orqali bo‘ladi.</i>`;
+const JV_HELP = `📖 <b>Jarvis’ni TP-Link XC220-G3v ga ulash</b>\n\n` +
+  `Markaz Wi‑Fi’siga ulangan telefonda (mobil internet o‘chiq):\n` +
+  `1️⃣ Brauzerda <code>http://192.168.1.1</code> oching. Ochilmasa — Wi‑Fi sozlamalaridagi <b>Shlyuz / Gateway / Router</b> IP’ni yozing.\n` +
+  `2️⃣ Yorliqdagi <b>Username / Password</b> bilan kiring (Wi‑Fi paroli emas). 5 ta xato urinishda router vaqtincha bloklaydi.\n` +
+  `3️⃣ Admin parol yorliqdagicha bo‘lsa — kuchli parolga almashtiring (System Tools → Administration / Account).\n` +
+  `4️⃣ <b>Remote Management</b> (Advanced → System Tools → Administration yoki Security): HTTP’ni yoqing, port <b>8080</b>, ruxsat — barcha IP. Saqlang.\n` +
+  `5️⃣ Status sahifasida <b>WAN / Internet IP</b>’ni ko‘ring. <b>100.64–100.127</b>, <b>10.x</b>, <b>172.16–31.x</b> yoki <b>192.168.x</b> bo‘lsa — provayder ochiq IP bermagan: provayderdan <b>“oq IP”</b> so‘rang.\n` +
+  `6️⃣ Botda <b>🌐 Router manzili</b> → <code>http://TASHQI_IP:8080</code>\n` +
+  `7️⃣ <b>🔑 Admin login</b> → login va parol (xabarlaringiz darhol o‘chiriladi).\n` +
+  `8️⃣ <b>📷 Wi‑Fi QR</b> yuboring (parol almashtirish uchun kerak), so‘ng <b>📱 Kim ulangan</b> va <b>🚨 Begona qurilma</b>ni yoqing.\n\n` +
+  `⚠️ <b>Xavfsizlik:</b> TP-Link bu model bo‘yicha zaifliklar haqida ogohlantirgan (CVE-2025-30237…30241). Proshivkani yangilang (System Tools → Firmware Upgrade yoki provayder orqali); masofaviy boshqaruvda faqat kuchli parol.`;
+
+async function jvDevicesView(chatId: number) {
+  const c = await jvCfg();
+  const need = jvNeedRouter(c);
+  if (need) return void send(chatId, need, { reply_markup: { inline_keyboard: [[ib('📖 Yo‘riqnoma', 'jv:help'), ib('🛡 Jarvis', 'jv:home')]] } });
+  await send(chatId, '🔎 Routerdan so‘rayapman…');
+  let x: Awaited<ReturnType<typeof jvScan>>;
+  try { x = await jvScan(c, false); } catch (e) { return void send(chatId, `⚠️ Routerdan ma’lumot olinmadi: ${esc(jvErr(e))}`); }
+  const c2 = await jvCfg();
+  const unk = x.hosts.filter(h => !c2.known[h.mac]);
+  const line = (h: TpHost) => `${c2.known[h.mac] ? '🟢' : '🔴'} <b>${esc(jvDevName(h, c2))}</b> · ${esc(h.ip)} · ${esc(h.conn)} · <code>${esc(h.mac.slice(-8))}</code>`;
+  const wifi = x.hosts.filter(h => h.conn !== 'kabel').length;
+  const txt = `📱 <b>Ulangan qurilmalar: ${x.hosts.length}</b> (Wi‑Fi ${wifi}, kabel ${x.hosts.length - wifi})\n` +
+    (x.wan ? `🌐 WAN: ${esc(x.wan)}${jvPrivIp(x.wan) ? ' — <i>ichki IP, provayderdan “oq IP” kerak</i>' : ''}\n` : '') +
+    (x.seeded ? `\n<i>Birinchi skan: hammasi tanish deb belgilandi.</i>\n` : '') + '\n' +
+    [...unk, ...x.hosts.filter(h => c2.known[h.mac])].slice(0, 60).map(line).join('\n') +
+    (unk.length ? `\n\n🔴 Begona: ${unk.length} ta. Taniganingizni ✅ bilan belgilang, qolganini Wi‑Fi parolini almashtirib chiqaring.` : '\n\n✅ Begona qurilma yo‘q.');
+  const rows: any[][] = unk.slice(0, 8).map(h => [ib(`✅ ${jvDevName(h, c2).slice(0, 24)} — tanish`, `jv:ok:${jvMacId(h.mac)}`)]);
+  rows.push([ib('🔄 Yangilash', 'jv:dev'), ib('🔐 Wi‑Fi parolini almashtirish', 'jv:pwc')]);
+  await send(chatId, txt, { reply_markup: { inline_keyboard: rows } });
+}
+async function jvPwStart(chatId: number): Promise<string> {
+  const c = await jvCfg();
+  const need = jvNeedRouter(c);
+  if (need) { await send(chatId, need); return need; }
+  const cur = await getSecret(JV_WIFI);
+  if (!cur) { const m = '📷 Avval hozirgi Wi‑Fi QR kodini yuboring — routerdagi parol maydonini shu parol orqali aniq topaman.'; await send(chatId, m, { reply_markup: { inline_keyboard: [[ib('📷 Wi‑Fi QR yuborish', 'jv:qr')]] } }); return m; }
+  await send(chatId, '🔎 Routerdan Wi‑Fi parol maydonini qidiryapman…');
+  let fields: JvPwField[];
+  try { fields = await jvWith(c, s => jvFindPw(s, cur)); } catch (e) { const m = `⚠️ Router bilan ishlab bo‘lmadi: ${jvErr(e)}`; await send(chatId, esc(m)); return m; }
+  if (!fields.length) { const m = '⚠️ Routerda saqlangan QR’dagi parolga teng maydon topilmadi. Parol allaqachon o‘zgargan bo‘lishi mumkin — hozirgi Wi‑Fi QR’ni qayta yuboring.'; await send(chatId, m); return m; }
+  const np = jvGenPw();
+  await admin.from('crm_secrets').upsert({ key: JV_PEND, value: JSON.stringify({ pw: np, fields, at: Date.now() }) });
+  const radios = new Set(fields.map(f => f.stack)).size;
+  await send(chatId, `🔐 <b>Wi‑Fi “${esc(c.ssid || '')}” paroli almashtiriladi</b> (${radios} ta radio).\n• Hamma qurilmalar uziladi, begonalar qayta ulana olmaydi.\n• Yangi parol va QR faqat sizga keladi.\n\nTasdiqlaysizmi? (15 daqiqa amal qiladi)`, { reply_markup: { inline_keyboard: [[ib('✅ Almashtirish', 'jv:pwy'), ib('❌ Bekor', 'jv:pwn')]] } });
+  return 'Tasdiqlash kartasi egaga yuborildi — ega ✅ bosishi kerak.';
+}
+async function jvPwApply(chatId: number) {
+  const raw = await getSecret(JV_PEND);
+  await admin.from('crm_secrets').delete().eq('key', JV_PEND);
+  let p: { pw: string; fields: JvPwField[]; at: number } | null = null;
+  try { p = JSON.parse(raw || 'null'); } catch { /* */ }
+  if (!p?.pw || !p.fields?.length || Date.now() - p.at > 15 * 60_000) return void send(chatId, '⌛ Tasdiqlash muddati o‘tgan. 🔐 tugmasini qayta bosing.');
+  const c = await jvCfg();
+  await send(chatId, '⏳ Routerga yozyapman…');
+  let ok = false;
+  try {
+    ok = await jvWith(c, async s => {
+      for (const f of p!.fields) await s.act({ op: 'so', oid: f.oid, stack: f.stack, attrs: { [f.attr]: p!.pw } });
+      let found = 0;
+      for (const oid of new Set(p!.fields.map(f => f.oid))) found += tpFindPwField((await s.act({ op: 'gl', oid })).data, p!.pw).length;
+      return found >= p!.fields.length;
+    });
+  } catch (e) { return void send(chatId, `⚠️ Parol o‘zgartirilmadi: ${esc(jvErr(e))}`); }
+  await admin.from('crm_secrets').upsert({ key: JV_WIFI, value: p.pw });
+  await jvSet({ wifiAt: new Date().toISOString() });
+  const cap = `${ok ? '✅ <b>Wi‑Fi paroli almashtirildi</b>' : '⚠️ <b>Router yozuvni qabul qildi, lekin tekshiruvda tasdiqlanmadi</b> — ulanib ko‘ring'}\n📶 ${esc(c.ssid || '')}\n🔒 Yangi parol: <tg-spoiler>${esc(p.pw)}</tg-spoiler>\n<i>QR’ni xodimlarga o‘zingiz ko‘rsating. Guruhga hech narsa yuborilmadi.</i>`;
+  try { await jvSendPhoto(chatId, await jvWifiQrPng(c.ssid || 'Wi-Fi', p.pw), cap); } catch (e) { console.error('jv qr png', e); await send(chatId, cap); }
+}
+
+// ---------- 💬 Aqlli suhbat ----------
+const JV_SYSTEM = `Sen — Jarvis, Registan o‘quv markazi tarmog‘ining aqlli qo‘riqchisisan (TP-Link XC220-G3v router). Faqat markaz egasi bilan gaplashasan.
+Qoidalar:
+1. O‘zbek tilida qisqa, aniq va do‘stona javob ber. Faqat <b>, <i>, <code> teglaridan foydalan.
+2. Ma’lumotni faqat vositalardan ol, taxmin qilma. Kerak bo‘lsa bir nechta vositani ketma-ket chaqir.
+3. Wi‑Fi parolini almashtirish va routerni qayta yuklash — faqat “…_taklifi” vositalari orqali: ular egaga ✅ tugmali karta yuboradi; o‘zing bajarilgan dema.
+4. Parollarni hech qachon matnda yozma.
+5. Qurilma nomi bo‘lmasa yoki “yashirin MAC” bo‘lsa — bu odatda telefon/noutbuk (MAC tasodifiy). Begona qurilma tungi vaqtda ulansa, alohida ogohlantir.
+6. Internet uzilishlari haqida so‘ralsa — holat vositasidagi tarixni tahlil qil (necha marta, qancha vaqt, qaysi soatlarda ko‘p).
+7. Router ulanmagan bo‘lsa — nimani sozlash kerakligini qisqa ayt (📖 yo‘riqnoma).`;
+function jvTools(chatId: number) {
+  const T: any[] = [];
+  const add = (name: string, description: string, props: Record<string, any>, run: (i: any) => any) =>
+    T.push(betaTool({ name, description, strict: true, inputSchema: { type: 'object', properties: props, required: Object.keys(props), additionalProperties: false }, run: async (i: any) => { try { const r = await run(i || {}); return typeof r === 'string' ? r : JSON.stringify(r); } catch (e) { return 'Xato: ' + jvErr(e); } } } as any));
+  const S = (d: string) => ({ type: 'string', description: d });
+  add('holat', 'Jarvis holati: internet (ishlayapti/uzilgan, qachondan), oxirgi tekshiruv, kuzatuvlar yoqilganmi, router/login sozlanganmi, Wi‑Fi nomi, oxirgi 20 ta uzilish tarixi, oxirgi skandagi qurilmalar soni.', {}, async () => {
+    const c = await jvCfg();
+    return { hozir: new Date(Date.now() + TZ).toISOString().slice(0, 16).replace('T', ' '), internet: c.state || 'nomaʼlum', qachondan: c.since ? jvWhen(c.since) : null, oxirgi_tekshiruv: c.lastAt ? jvWhen(c.lastAt) : null, javob_ms: c.lastMs, xato: c.lastErr, internet_kuzatuvi: c.on, begona_kuzatuvi: !!c.scan, router_manzili: !!c.url, admin_login: !!c.user, login_xatosi: c.authErr || null, model: c.model || null, wifi: c.ssid || null, tanishlar: Object.keys(c.known).length, oxirgi_skan: c.lastScan ? jvWhen(c.lastScan) : null, qurilmalar_soni: c.devCount ?? null, wan_ip_ichki: c.wanIp ? jvPrivIp(c.wanIp) : null, uzilishlar: (c.downs || []).slice(-20).map(d => ({ dan: jvWhen(d.from), gacha: hm(d.to), daqiqa: jvMin(d.from, d.to) })) };
+  });
+  add('internetni_tekshirish', 'Hozir routerga ulanib, internet bor-yo‘qligini tekshirish.', {}, async () => {
+    const c = await jvCfg(); if (!c.url) return 'Router manzili kiritilmagan';
+    const t = jvTarget(c.url); if ('err' in t) return t.err;
+    const r = await jvProbe(t); return r.ok ? { internet: 'bor', ms: r.ms } : { internet: 'yo‘q yoki router javob bermayapti', sabab: r.err };
+  });
+  add('qurilmalar', 'Routerga hozir ulangan qurilmalar (jonli): nom, IP, ulanish turi, MAC, tanish/begona, yashirin MAC belgisi.', {}, async () => {
+    const c = await jvCfg(); const need = jvNeedRouter(c); if (need) return need;
+    const x = await jvScan(c, false); const c2 = await jvCfg();
+    return { jami: x.hosts.length, tungi_vaqt: jvNight(), qurilmalar: x.hosts.map(h => ({ nom: jvDevName(h, c2), ip: h.ip, turi: h.conn, mac: h.mac, tanish: !!c2.known[h.mac], yashirin_mac: jvRandMac(h.mac) })) };
+  });
+  add('tanish_qilish', 'Qurilmani tanish deb belgilash va nom berish (masalan “Qabulxona kompyuteri”).', { mac: S('MAC manzil (AA:BB:CC:DD:EE:FF)'), nom: S('qurilma nomi') }, async i => {
+    const mac = jvIdMac(i.mac); if (mac.length !== 17) return 'MAC noto‘g‘ri';
+    const c = await jvCfg(); await jvSet({ known: { ...c.known, [mac]: String(i.nom || 'tanish').slice(0, 40) } }); return `✅ ${mac} — “${i.nom}” deb saqlandi`;
+  });
+  add('begona_qilish', 'Qurilmani tanishlar ro‘yxatidan chiqarish (keyingi ulanishda ogohlantiriladi).', { mac: S('MAC manzil') }, async i => {
+    const mac = jvIdMac(i.mac); const c = await jvCfg(); const known = { ...c.known }; delete known[mac]; await jvSet({ known }); return `${mac} tanishlardan chiqarildi`;
+  });
+  add('wifi_parol_almashtirish_taklifi', 'Wi‑Fi parolini almashtirishni taklif qilish: egaga ✅ tugmali tasdiqlash kartasi yuboriladi (o‘zi almashtirmaydi).', {}, () => jvPwStart(chatId));
+  add('qayta_yuklash_taklifi', 'Routerni qayta yuklashni taklif qilish: egaga ✅ tugmali karta yuboriladi.', {}, async () => {
+    const c = await jvCfg(); const need = jvNeedRouter(c); if (need) return need;
+    await send(chatId, '🔁 Routerni qayta yuklaysizmi? Internet 1–2 daqiqaga uziladi.', { reply_markup: { inline_keyboard: [[ib('✅ Qayta yuklash', 'jv:rby'), ib('❌ Bekor', 'jv:rbn')]] } });
+    return 'Tasdiqlash kartasi yuborildi';
+  });
+  return T;
+}
+async function jvAsk(chatId: number, from: any, q: string) {
+  const client = await aiClientGet();
+  const hasGem = !!(await getSecret('gemini_api_key'));
+  if (!client && !hasGem) return void send(chatId, '⚠️ AI kaliti yo‘q — Jarvis tugmalari bilan ishlang.');
+  await typing(chatId);
+  const s = await getSession(chatId);
+  const hist: { role: string; content: string }[] = s.step === 'jv_ai' && Array.isArray(s.data?.h) ? s.data.h.slice(-8) : [];
+  const content = [{ type: 'text', text: `[Hozir: ${new Date(Date.now() + TZ).toISOString().slice(0, 16).replace('T', ' ')} (Toshkent)]\n${q}` }];
+  let out = '', err = '';
+  let useGem = !client || (hasGem && Date.now() < claudeDownUntil);
+  if (!useGem) try {
+    const fin: any = await client!.beta.messages.toolRunner({
+      model: AI_MODEL, max_tokens: 4000,
+      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      output_config: { effort: 'medium' },
+      system: [{ type: 'text', text: JV_SYSTEM, cache_control: { type: 'ephemeral' } }],
+      tools: jvTools(chatId), messages: [...hist.map(h => ({ role: h.role, content: h.content })), { role: 'user', content }], max_iterations: 8
+    } as any).runUntilDone();
+    out = (fin?.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('').trim();
+  } catch (e) {
+    console.error('jarvis ai', e);
+    const credit = e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message);
+    const down = credit || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError;
+    if (hasGem) { if (down) claudeDownUntil = Date.now() + 30 * 60_000; useGem = true; } else err = 'AI javob bermadi';
+  }
+  if (useGem && hasGem) try { out = await geminiAgent(JV_SYSTEM, hist, content, jvTools(chatId), 8); } catch (e: any) { console.error('jarvis gem', String(e)); err = e?.status === 429 ? 'AI limiti tugadi — birozdan so‘ng' : 'AI javob bermadi'; }
+  if (!out) return void send(chatId, `⚠️ ${err || 'Javob tayyorlanmadi'}. Jarvis tugmalaridan foydalaning: /jarvis`);
+  if (s.step === 'jv_ai') await setSession(chatId, 'jv_ai', { h: [...hist, { role: 'user', content: q.slice(0, 1500) }, { role: 'assistant', content: out.slice(0, 2000) }].slice(-8) });
+  await send(chatId, `🛡 ${jvSafe(out)}`, { reply_markup: { inline_keyboard: [[ib('📱 Kim ulangan', 'jv:dev'), ib('🛡 Panel', 'jv:home')]] } });
+}
 
 async function jvCallback(chatId: number, data: string, q: any) {
   if (!await isAdmin(q.from?.id)) return void send(chatId, '⛔ Jarvis faqat bot egasi uchun.');
-  const a = data.split(':')[1];
+  const [, a, arg] = data.split(':');
+  if (a === 'home') return jarvisPanel(chatId, q.from);
   if (a === 'chk') {
     const c = await jvCfg();
     if (!c.url) return void send(chatId, '🌐 Avval router manzilini kiriting.', { reply_markup: { inline_keyboard: [[ib('🌐 Router manzili', 'jv:url'), ib('📖 Yo‘riqnoma', 'jv:help')]] } });
@@ -12641,11 +12923,53 @@ async function jvCallback(chatId: number, data: string, q: any) {
     return jarvisPanel(chatId, q.from);
   }
   if (a === 'on') { const c = await jvCfg(); if (!c.on && !c.url) return void send(chatId, '🌐 Avval router manzilini kiriting.'); await jvSet({ on: !c.on, ownerTg: q.from.id, fails: 0, failAt: null }); return jarvisPanel(chatId, q.from); }
-  if (a === 'url') { await setSession(chatId, 'jv_url', {}); return void send(chatId, '🌐 Router manzilini yozing (tashqi IP yoki domen, port bilan):\n<code>http://registan.tplinkdns.com:8080</code>', { reply_markup: CANCEL_KB }); }
-  if (a === 'pw') { await setSession(chatId, 'jv_pw', {}); return void send(chatId, '🔑 Router <b>admin</b> parolini yozing (Wi‑Fi paroli emas). Xabar darhol o‘chiriladi.', { reply_markup: CANCEL_KB }); }
-  if (a === 'qr') { await setSession(chatId, 'jv_qr', {}); return void send(chatId, '📷 Wi‑Fi QR kod rasmini yuboring (yoki QR matnini: <code>WIFI:S:nom;T:WPA;P:parol;;</code>). Rasm darhol o‘chiriladi.', { reply_markup: CANCEL_KB }); }
+  if (a === 'scan') {
+    const c = await jvCfg();
+    if (!c.scan) { const need = jvNeedRouter(c); if (need) return void send(chatId, need); }
+    await jvSet({ scan: !c.scan, on: !c.scan ? true : c.on, ownerTg: q.from.id, lastScan: null });
+    if (!c.scan) await send(chatId, '🚨 Begona qurilma kuzatuvi yoqildi: har 10 daqiqada tekshiraman. Birinchi skanda hozirgi qurilmalar tanish deb belgilanadi.');
+    return jarvisPanel(chatId, q.from);
+  }
+  if (a === 'dev') return jvDevicesView(chatId);
+  if (a === 'ai') { await setSession(chatId, 'jv_ai', { h: [] }); return void send(chatId, '💬 Savolingizni yozing yoki ovozli xabar yuboring. Masalan: “kim ulangan?”, “bugun internet necha marta uzildi?”, “begona qurilma bormi?”', { reply_markup: CANCEL_KB }); }
+  if (a === 'ok' || a === 'ig') {
+    const mac = jvIdMac(arg || ''); if (mac.length !== 17) return;
+    const c = await jvCfg();
+    await jvSet({ known: { ...c.known, [mac]: a === 'ok' ? (c.known[mac] || 'tanish') : '🙈 e’tiborsiz' } });
+    return void send(chatId, a === 'ok' ? `✅ <code>${mac}</code> tanish deb belgilandi. Nom berish: “Jarvis, ${mac} — qabulxona kompyuteri”.` : `🙈 <code>${mac}</code> bo‘yicha boshqa ogohlantirmayman.`);
+  }
+  if (a === 'pwc') { await jvPwStart(chatId); return; }
+  if (a === 'pwy') return jvPwApply(chatId);
+  if (a === 'pwn') { await admin.from('crm_secrets').delete().eq('key', JV_PEND); return void send(chatId, '❌ Parol almashtirish bekor qilindi.'); }
+  if (a === 'rb') { const need = jvNeedRouter(await jvCfg()); if (need) return void send(chatId, need); return void send(chatId, '🔁 Routerni qayta yuklaysizmi? Internet 1–2 daqiqaga uziladi.', { reply_markup: { inline_keyboard: [[ib('✅ Qayta yuklash', 'jv:rby'), ib('❌ Bekor', 'jv:rbn')]] } }); }
+  if (a === 'rby') {
+    const c = await jvCfg();
+    try { const s = await jvConn(c); await s.act({ op: 'op', oid: 'ACT_REBOOT' }).catch(() => null); }
+    catch (e) { return void send(chatId, `⚠️ Qayta yuklab bo‘lmadi: ${esc(jvErr(e))}`); }
+    return void send(chatId, `🔁 Router qayta yuklanmoqda (1–2 daqiqa).${c.on ? ' Internet qaytganda xabar beraman.' : ''}`);
+  }
+  if (a === 'rbn') return void send(chatId, '❌ Bekor qilindi.');
+  if (a === 'inf') {
+    const c = await jvCfg(); const need = jvNeedRouter(c); if (need) return void send(chatId, need);
+    await send(chatId, '🔎 Router ma’lumotini olyapman…');
+    try {
+      const r = await jvWith(c, async s => {
+        const d = (await s.act({ op: 'go', oid: 'DEV2_DEV_INFO', attrs: ['modelName', 'hardwareVersion', 'softwareVersion'] }).catch(() => null))?.data || {};
+        const wan = await jvWan(s);
+        const js = await s.page('/js/oid_str.js').catch(() => '');
+        const oids = [...new Set([...js.matchAll(/\b(DEV2_[A-Z0-9_]*(?:MAC|FILTER|ACL|BLACK|WHITE|PARENT)[A-Z0-9_]*)\b/g)].map(m => m[1]))].slice(0, 15);
+        return { d, wan, oids };
+      });
+      await jvSet({ model: r.d.modelName || c.model || null, fw: r.d.softwareVersion || null, wanIp: r.wan });
+      return void send(chatId, `🔎 <b>Router</b>\n📦 ${esc(r.d.modelName || '—')} · ${esc(r.d.hardwareVersion || '')}\n💾 Proshivka: ${esc(r.d.softwareVersion || '—')}\n🌐 WAN: ${esc(r.wan || '—')}${r.wan && jvPrivIp(r.wan) ? ' (ichki IP!)' : ''}\n🔐 Kirish rejimi: ${esc((await jvCfg()).mode || '')}\n🧩 Bloklash/filtr bo‘limlari: ${r.oids.length ? r.oids.map(x => `<code>${x}</code>`).join(', ') : 'topilmadi'}`);
+    } catch (e) { return void send(chatId, `⚠️ ${esc(jvErr(e))}`); }
+  }
+  if (a === 'url') { await setSession(chatId, 'jv_url', {}); return void send(chatId, '🌐 Routerning tashqi manzilini yozing (port bilan):\n<code>http://TASHQI_IP:8080</code>', { reply_markup: CANCEL_KB }); }
+  if (a === 'pw') { await setSession(chatId, 'jv_user', {}); return void send(chatId, '🔑 Router <b>login</b>ini (Username) yozing — yorliqda, odatda <code>admin</code>.', { reply_markup: kb([['admin', 'user'], [B_CANCEL]]) }); }
+  if (a === 'qr') { await setSession(chatId, 'jv_qr', {}); return void send(chatId, '📷 Wi‑Fi QR kod rasmini yuboring (yoki matn: <code>WIFI:S:nom;T:WPA;P:parol;;</code>). Xabar darhol o‘chiriladi.', { reply_markup: CANCEL_KB }); }
   if (a === 'wf') {
     const [c, wf] = await Promise.all([jvCfg(), getSecret(JV_WIFI)]);
+    if (wf && c.ssid) { try { return void await jvSendPhoto(chatId, await jvWifiQrPng(c.ssid, wf), `📶 <b>${esc(c.ssid)}</b>\n🔒 Parol: <tg-spoiler>${esc(wf)}</tg-spoiler>\n<i>Saqlangan: ${jvWhen(c.wifiAt)}</i>`); } catch (e) { console.error('jv wf png', e); } }
     return void send(chatId, `📶 <b>${esc(c.ssid || '')}</b>\n🔒 Parol: <tg-spoiler>${esc(wf || '—')}</tg-spoiler>\n<i>Saqlangan: ${jvWhen(c.wifiAt)}</i>`);
   }
   if (a === 'help') return void send(chatId, JV_HELP);
@@ -12654,14 +12978,26 @@ async function jvStep(chatId: number, s: any, m: any, text: string): Promise<boo
   if (!await isAdmin(m.from?.id)) return false;
   const del = async () => m.message_id && !agDry() ? tg(await token(), 'deleteMessage', { chat_id: chatId, message_id: m.message_id }).catch(() => {}) : Promise.resolve();
   switch (s.step) {
+    case 'jv_ai': {
+      if (!text || text.startsWith('/')) return false;
+      await jvAsk(chatId, m.from, text);
+      return true;
+    }
     case 'jv_url': {
       const t = jvTarget(text);
       if ('err' in t) { await send(chatId, `⚠️ ${esc(t.err)}\nQayta yozing yoki ❌ Bekor.`); return true; }
       await setSession(chatId, null);
       await jvSet({ url: t.url, ownerTg: m.from.id, state: null, since: null, fails: 0, failAt: null, lastErr: null });
       const r = await jvProbe(t);
-      await send(chatId, r.ok ? `✅ Router topildi (${r.ms} ms). Kuzatuvni yoqing — internet uzilsa darhol yozaman.` : `⚠️ Manzil saqlandi, lekin router javob bermadi: ${esc(r.err || '')}.\nRouterda masofaviy boshqaruv yoqilganini tekshiring (📖 yo‘riqnoma).`, { reply_markup: menu() });
+      await send(chatId, r.ok ? `✅ Router topildi (${r.ms} ms). Endi 🔑 Admin login’ni kiriting.` : `⚠️ Manzil saqlandi, lekin router javob bermadi: ${esc(r.err || '')}.\nRouterda Remote Management yoqilganini tekshiring (📖 yo‘riqnoma).`, { reply_markup: menu() });
       await jarvisPanel(chatId, m.from);
+      return true;
+    }
+    case 'jv_user': {
+      const u = text.trim();
+      if (!/^[\w.@-]{2,40}$/.test(u)) { await send(chatId, 'Loginni to‘g‘ri yozing (masalan admin).'); return true; }
+      await setSession(chatId, 'jv_pw', { user: u });
+      await send(chatId, '🔑 Endi router <b>admin parolini</b> yozing (Wi‑Fi paroli emas). Xabar darhol o‘chiriladi.', { reply_markup: CANCEL_KB });
       return true;
     }
     case 'jv_pw': {
@@ -12669,7 +13005,17 @@ async function jvStep(chatId: number, s: any, m: any, text: string): Promise<boo
       if (text.length < 4) { await send(chatId, 'Parolni to‘liq yozing.'); return true; }
       await setSession(chatId, null);
       await admin.from('crm_secrets').upsert({ key: JV_PW, value: text });
-      await send(chatId, `🔑 Router admin paroli saqlandi (xabaringiz o‘chirildi).${text.length < 12 ? '\n⚠️ Parol qisqa — masofaviy boshqaruv ochiq bo‘lsa, kamida 12 belgili kuchli parol qo‘ying.' : ''}`, { reply_markup: menu() });
+      await jvSet({ user: String(s.data?.user || 'admin'), authErr: null, mode: null, ownerTg: m.from.id });
+      let msg = `🔑 Admin login saqlandi (xabaringiz o‘chirildi).${text.length < 12 ? '\n⚠️ Parol qisqa — masofaviy boshqaruv ochiq bo‘lsa, kamida 12 belgili kuchli parol qo‘ying.' : ''}`;
+      const c = await jvCfg();
+      if (c.url) {
+        try {
+          const d = await jvWith(c, async x => (await x.act({ op: 'go', oid: 'DEV2_DEV_INFO', attrs: ['modelName', 'softwareVersion'] }).catch(() => null))?.data || {});
+          await jvSet({ model: d.modelName || null, fw: d.softwareVersion || null });
+          msg += `\n✅ Routerga kirildi${d.modelName ? `: ${esc(d.modelName)}` : ''}. Endi 📱 Kim ulangan’ni bosing.`;
+        } catch (e) { msg += `\n⚠️ Routerga kirib bo‘lmadi: ${esc(jvErr(e))}`; }
+      } else msg += '\n🌐 Router manzili kiritilgach tekshiraman.';
+      await send(chatId, msg, { reply_markup: menu() });
       await jarvisPanel(chatId, m.from);
       return true;
     }
@@ -12682,7 +13028,7 @@ async function jvStep(chatId: number, s: any, m: any, text: string): Promise<boo
       await setSession(chatId, null);
       await admin.from('crm_secrets').upsert({ key: JV_WIFI, value: w.pass });
       await jvSet({ ssid: w.ssid, wifiAt: new Date().toISOString(), ownerTg: m.from.id });
-      await send(chatId, `📶 Wi‑Fi saqlandi: <b>${esc(w.ssid)}</b> · ${esc(w.type)}${w.pass ? ' · parol yashirin saqlandi' : ' · parolsiz'}\n<i>Router nazorati uchun 📖 yo‘riqnoma bo‘yicha masofaviy boshqaruvni ulang.</i>`, { reply_markup: menu() });
+      await send(chatId, `📶 Wi‑Fi saqlandi: <b>${esc(w.ssid)}</b> · ${esc(w.type)}${w.pass ? ' · parol yashirin saqlandi' : ' · parolsiz'}`, { reply_markup: menu() });
       await jarvisPanel(chatId, m.from);
       return true;
     }
@@ -12693,9 +13039,9 @@ async function jvSelfTest() {
   const fails: string[] = [];
   const chk = (n: string, v: boolean) => { if (!v) fails.push(n); };
   const T = (u: string) => jvTarget(u);
-  chk('url domen', !('err' in T('registan.tplinkdns.com:8080')) && (T('registan.tplinkdns.com:8080') as any).port === 8080);
+  chk('url ip:port', (T('http://84.54.1.2:8080') as any).port === 8080);
   chk('url https', (T('https://1.2.3.4') as any).port === 443);
-  chk('ichki rad', 'err' in T('192.168.0.1') && 'err' in T('http://10.0.0.1:80') && 'err' in T('tplinkwifi.net'));
+  chk('ichki rad', 'err' in T('192.168.1.1') && 'err' in T('http://10.0.0.1:80') && 'err' in T('tplinkwifi.net'));
   chk('cgnat rad', 'err' in T('100.72.1.5:8080'));
   const w = jvWifiParse('WIFI:T:WPA;S:Registan\\;LC;P:pa\\:ss;H:false;;');
   chk('qr parse', w?.ssid === 'Registan;LC' && w?.pass === 'pa:ss' && w?.type === 'WPA');
@@ -12706,8 +13052,44 @@ async function jvSelfTest() {
   s = jvNext(s.c, false, t2); chk('2 xato — uzildi', s.ev === 'down' && s.c.state === 'down' && s.c.since === t1);
   s = jvNext(s.c, false, t2); chk('takror jim', !s.ev);
   s = jvNext(s.c, true, t3); chk('tiklandi', s.ev === 'up' && s.c.downs.length === 1 && jvMin(s.c.downs[0].from, s.c.downs[0].to) === 28);
-  const p = await jvProbe({ host: '192.0.2.1', port: 9 }, 1500).catch(e => ({ ok: true, ms: 0, err: String(e) }));
-  return { ok: !fails.length, fails, probeUnreachable: p };
+  // 🔐 TP-Link protokoli (sof): raw RSA (64-bit sinov kaliti) — har blok ochilganda asl matn
+  const p = 4294967291n, q2 = 4294967279n, n = p * q2, e = 65537n, phi = (p - 1n) * (q2 - 1n);
+  const inv = (a: bigint, m: bigint) => { let [o, r] = [a, m], [x0, x1] = [1n, 0n]; while (r) { const k = o / r; [o, r] = [r, o - k * r]; [x0, x1] = [x1, x0 - k * x1]; } return ((x0 % m) + m) % m; };
+  const d = inv(e, phi), nn = n.toString(16).padStart(16, '0'), msg = 'key=1234567890123456&iv=6543210987654321&h=abc&s=99';
+  const hex = rsaRawHex(msg, nn, '010001');
+  let back = ''; for (let i = 0; i < hex.length; i += 16) { const mm = modPow(BigInt('0x' + hex.slice(i, i + 16)), d, n); back += mm.toString(16).padStart(16, '0'); }
+  chk('rsa raw', hex.length % 16 === 0 && new TextDecoder().decode(Uint8Array.from(back.match(/../g)!.map(x => parseInt(x, 16)))).replace(/\0+$/, '') === msg);
+  chk('sign matni', tpSignText('cbc', true, 'K', 'I', 'H', 5) === 'key=K&iv=I&h=H&s=5' && tpSignText('gcm', true, 'K', 'I', 'H', 5) === 'key=Sw==&iv=SQ==&h=H&s=5' && tpSignText('cbc', false, 'K', 'I', 'H', 7) === 'h=H&s=7');
+  chk('act body', tpActBody({ op: 'gl', oid: 'DEV2_HOST_ENTRY', attrs: ['a', 'b'] }) === '{"data":{"stack":"0,0,0,0,0,0","pstack":"0,0,0,0,0,0","a":"", "b":""},"operation":"gl","oid":"DEV2_HOST_ENTRY"}'
+    && tpActBody({ op: 'so', oid: 'X', stack: '1,0,0,0,0,0', attrs: { k: 'v"1' } }) === '{"data":{"stack":"1,0,0,0,0,0","pstack":"0,0,0,0,0,0","k":"v\\"1"},"operation":"so","oid":"X"}');
+  for (const md of ['cbc', 'gcm'] as TpMode[]) {
+    const k = '1234567890123456', iv = md === 'gcm' ? '123456789012' : '6543210987654321', plain = '{"data":{"x":"Salom ✓"}}';
+    const en = await tpAesEnc(md, k, iv, plain);
+    chk('aes ' + md, await tpAesDec(md, k, iv, en.data + (en.tag || '')) === plain && (md === 'cbc' ? !en.tag : en.tag!.length === 24));
+  }
+  let cryptoErr = false; try { await tpAesDec('cbc', '1234567890123456', '6543210987654321', 'ERR-CRYPTO'); } catch (x) { cryptoErr = x instanceof TpCryptoError; }
+  chk('aes xato turi', cryptoErr);
+  chk('ret', tpParseRet('$.ret=0;') === 0 && tpParseRet('$.ret=71233;') === TP_ERR_PWD && tpParseRet('{"ret":71234}') === TP_ERR_BAD && tpParseRet('x') === null);
+  const hosts = tpHosts([{ active: '1', X_TP_LanConnType: '3', physAddress: 'aa-bb-cc-00-11-22', IPAddress: '192.168.1.5', hostName: 'iPhone', stack: '1,0,0,0,0,0' }, { active: '0', X_TP_LanConnType: '0', physAddress: 'AA:BB:CC:00:11:33', IPAddress: '192.168.1.6', hostName: '' }]);
+  chk('hosts', hosts.length === 2 && hosts[0].mac === 'AA:BB:CC:00:11:22' && hosts[0].conn === 'Wi‑Fi 5' && hosts[0].active && !hosts[1].active && hosts[1].conn === 'kabel');
+  chk('pw maydon', JSON.stringify(tpFindPwField([{ primarySsid: 'Reg', X_TP_PreSharedKey: 'Old#1', stack: '1,0,0,0,0,0' }, { X_TP_PreSharedKey: 'Old#1', stack: '2,0,0,0,0,0' }], 'Old#1')) === JSON.stringify([{ stack: '1,0,0,0,0,0', attr: 'X_TP_PreSharedKey' }, { stack: '2,0,0,0,0,0', attr: 'X_TP_PreSharedKey' }]) && !tpFindPwField([{ a: 'x' }], '').length);
+  const now = Date.parse(t3), cfg: JvCfg = { ...JV_DEF, known: { 'AA:BB:CC:00:11:22': 'iPhone' }, alerted: { 'AA:BB:CC:00:11:44': new Date(now - 3600_000).toISOString(), 'AA:BB:CC:00:11:55': new Date(now - 30 * 3600_000).toISOString() } };
+  const mk = (mac: string) => ({ mac, ip: '1', name: '', conn: 'Wi‑Fi 2.4', active: true });
+  chk('begona', jvNewHosts(cfg, ['AA:BB:CC:00:11:22', 'AA:BB:CC:00:11:33', 'AA:BB:CC:00:11:44', 'AA:BB:CC:00:11:55'].map(mk), now).map(h => h.mac).join() === 'AA:BB:CC:00:11:33,AA:BB:CC:00:11:55');
+  chk('yashirin mac', jvRandMac('DA:11:22:33:44:55') && !jvRandMac('A0:11:22:33:44:55') && jvDevName(mk('DA:11:22:33:44:55')) === 'telefon/noutbuk (yashirin MAC)');
+  chk('mac id', jvIdMac(jvMacId('AA:BB:CC:00:11:22')) === 'AA:BB:CC:00:11:22');
+  const pw = jvGenPw(); chk('parol', pw.length === 12 && /[a-z]/.test(pw) && /[A-Z]/.test(pw) && /\d/.test(pw) && !/[0O1lI]/.test(pw));
+  chk('safe html', jvSafe('<b>ok</b> <script>x</script> & <i>y</i>') === '<b>ok</b> &lt;script&gt;x&lt;/script&gt; &amp; <i>y</i>');
+  // QR: matritsa → RGBA → jsQR bilan qayta o'qiladi (aynan WIFI satri)
+  const ws = jvWifiStr('Registan;LC', 'Ab:c\\9'), mtx = jvQrMatrix(ws), sc = 6, pad = 4, W = (mtx.n + pad * 2) * sc, px = new Uint8ClampedArray(W * W * 4).fill(255);
+  for (let y = 0; y < mtx.n; y++) for (let x = 0; x < mtx.n; x++) if (mtx.get(x, y)) for (let dy = 0; dy < sc; dy++) for (let dx = 0; dx < sc; dx++) { const i = (((y + pad) * sc + dy) * W + (x + pad) * sc + dx) * 4; px[i] = px[i + 1] = px[i + 2] = 0; }
+  const rq = jsQRfn()(px, W, W);
+  chk('qr yaratish', rq?.data === ws && jvWifiParse(rq.data)?.pass === 'Ab:c\\9' && jvWifiParse(rq.data)?.ssid === 'Registan;LC');
+  let png = 0; try { png = (await jvWifiQrPng('Registan LC', 'Ab12cd34Ef')).length; } catch (x) { fails.push('qr png: ' + String(x).slice(0, 80)); }
+  chk('qr png', png > 1000);
+  chk('vositalar', jvTools(0).length === 7);
+  const pr = await jvProbe({ host: '192.0.2.1', port: 9 }, 1500).catch(x => ({ ok: true, ms: 0, err: String(x) }));
+  return { ok: !fails.length, fails, probeUnreachable: pr, png };
 }
 
 type AgStep = { type: string; p: Record<string, any>; line: string; gline: string };
