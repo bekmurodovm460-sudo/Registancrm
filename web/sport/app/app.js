@@ -144,6 +144,7 @@ async function adm() {
     <br><button class="g" id="nt">➕ Murabbiy qo'shish</button></div>
   <h3>Dars jadvali</h3><div class="card">${cls.map(c => `<div class="row" data-c="${c.id}" style="cursor:pointer"><span><b>${DAYS[c.weekday]} ${E(c.time)}</b><br><span class="mut">${E(c.title)}</span></span><span class="mut">✎</span></div>`).join('') || '<span class="mut">Jadval bo\'sh</span>'}<br><button class="g" id="nc">➕ Dars qo'shish</button></div>
   <h3>Kassa</h3><div class="card"><div class="row" style="border:0;padding:0"><span class="mut">Jami qoldiq</span><b>${M(kb.boxes.reduce((a, x) => a + Object.values(x.methods).reduce((c, v) => c + v, 0), 0))}</b></div><br><button id="ok2">🏦 Kassalar sahifasi</button></div>
+  <h3>Turniket</h3><div class="card"><button id="gt">🚪 Turniket sozlamalari</button></div>
   <h3>Sozlama</h3><div class="card"><button class="g" id="nk">📞 Aloqa matnini o'zgartirish</button></div>
   <h3>A'zolar</h3><input id="mq" placeholder="Ism yoki telefon bo'yicha qidirish"><div id="ml" class="card" style="margin-top:10px"></div><button class="g" id="nm">➕ Yangi a'zo</button> <button class="g" id="arcv">🗄 Arxiv</button>`);
   const arcModal = () => act(async () => { const [ap, at, am] = await Promise.all([api('adm_plans', { archived: true }), api('adm_trainers', { archived: true }), api('adm_members', { q: '', archived: true })]); const row = (k, x, n) => `<div class="row"><span><b>${E(x.name)}</b><br><span class="mut">${n}</span></span><button class="g" data-r="${k}:${x.id}" style="width:auto">♻️</button></div>`; const m = modal(`<h3 style="margin-top:0">🗄 Arxiv</h3><h4>Tariflar</h4>${ap.map(x => row('plan', x, M(x.price))).join('') || '<span class="mut">Bo\'sh</span>'}<h4>Murabbiylar</h4>${at.map(x => row('trainer', x, E(x.phone || ''))).join('') || '<span class="mut">Bo\'sh</span>'}<h4>A'zolar</h4>${am.map(x => row('member', x, E(x.phone || ''))).join('') || '<span class="mut">Bo\'sh</span>'}<br><button class="g" id="x">Yopish</button>`); m.querySelector('#x').onclick = () => m.remove(); m.querySelectorAll('[data-r]').forEach(b => b.onclick = () => act(async () => { const [k, id] = b.dataset.r.split(':'); await api('adm_archive', { kind: k, id: +id, value: false }); m.remove(); toast('♻️ Arxivdan chiqarildi'); adm() })) });
@@ -184,6 +185,16 @@ async function adm() {
   };
   window.__kb = kb; window.__ref = null; window.__kf = { cashForm, moveForm, form };
   $('#ok2').onclick = () => kassaPage();
+  $('#gt').onclick = () => act(async () => {
+    const g = await api('adm_gate_info');
+    const m = modal(`<h3 style="margin-top:0">🚪 Turniket</h3><p class="mut">Qurilma a'zoning QR kodini serverga yuboradi; abonement faol bo'lsa eshik ochiladi va tashrif yoziladi.</p>
+      <div class="mut">Holat</div><p>${g.has_key ? '🟢 Kalit yaratilgan' : '⚪️ Kalit yo\'q — qurilma o\'tkaza olmaydi'} · bugun turniketdan: <b>${g.today}</b></p>
+      <div class="mut">Qurilma manzili</div><input readonly value="${E(g.url || 'Manzil sozlanmagan')}" onclick="this.select()"><br><br>
+      <button id="gk">${g.has_key ? '🔄 Yangi kalit yaratish' : '🔑 Kalit yaratish'}</button><div id="gkv"></div>
+      <h4>So'nggi turniket kirishlari</h4>${g.recent.map(x => `<div class="row"><span>${E(x.member?.name || '')}</span><span class="mut">${E(new Date(x.at).toLocaleString('uz', { timeZone: 'Asia/Tashkent', dateStyle: 'short', timeStyle: 'short' }))}</span></div>`).join('') || '<span class="mut">Hali kirish yo\'q</span>'}<br><button class="g" id="x">Yopish</button>`);
+    m.querySelector('#x').onclick = () => m.remove();
+    m.querySelector('#gk').onclick = () => (!g.has_key || confirm('Eski kalit ishlamay qoladi, qurilmani qayta sozlash kerak. Davom etasizmi?')) && act(async () => { const r = await api('adm_gate_key'); if (r.error) throw new Error(r.error); m.querySelector('#gkv').innerHTML = `<p class="mut">Yangi kalit (faqat hozir ko'rinadi, qurilmaga kiriting):</p><input readonly value="${E(r.key)}" onclick="this.select()">`; });
+  });
   $('#nk').onclick = async () => { const i = await api('info'); form('Aloqa matni', [{ k: 'text', l: 'Matn (a\'zolar ko\'radi)', v: i.contact }], o => api('adm_contact_save', o)); };
   $('#nm').onclick = () => form("Yangi a'zo", [{ k: 'name', l: 'Ism' }, { k: 'phone', l: 'Telefon' }], o => api('adm_member_add', o));
   const memberModal = id => act(async () => {

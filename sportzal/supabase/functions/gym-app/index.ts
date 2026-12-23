@@ -83,10 +83,17 @@ Deno.serve(async req => {
         const { tg_id: _t, ...safe } = m;
         return json({ ...safe, is_admin: await isAdminMember(m), debt: await debtOf(m.id), trainer: tr?.name || null, visits_month: count || 0, days_left: left, today: todayTk() });
       }
-      case 'adm_stats': case 'adm_plans': case 'adm_plan_save': case 'adm_trainers': case 'adm_trainer_save': case 'adm_members': case 'adm_member_add': case 'adm_member_get': case 'adm_member_save': case 'adm_member_del': case 'adm_sell': case 'adm_pay_debt': case 'adm_expense': case 'adm_classes': case 'adm_class_save': case 'adm_class_del': case 'adm_contact_save': case 'adm_plan_del': case 'adm_trainer_del': case 'adm_cash_boxes': case 'adm_cash_list': case 'adm_cash_pay': case 'adm_cash_transfer': case 'adm_cash_cancel': case 'adm_box_save': case 'adm_archive': {
+      case 'adm_stats': case 'adm_plans': case 'adm_plan_save': case 'adm_trainers': case 'adm_trainer_save': case 'adm_members': case 'adm_member_add': case 'adm_member_get': case 'adm_member_save': case 'adm_member_del': case 'adm_sell': case 'adm_pay_debt': case 'adm_expense': case 'adm_classes': case 'adm_class_save': case 'adm_class_del': case 'adm_contact_save': case 'adm_plan_del': case 'adm_trainer_del': case 'adm_cash_boxes': case 'adm_cash_list': case 'adm_cash_pay': case 'adm_cash_transfer': case 'adm_cash_cancel': case 'adm_box_save': case 'adm_archive': case 'adm_gate_info': case 'adm_gate_key': {
         if (!(await isAdminMember(m))) return json({ error: 'Ruxsat yo\'q' }, 403);
         if (action === 'adm_stats') return json((await admin.rpc('gym_bot_stats')).data);
         if (action === 'adm_plans') return json((await admin.from('gym_plans').select('*').eq('archived', !!b.archived).order('price')).data || []);
+        if (action === 'adm_gate_info') {
+          const fu = (await getSecret('functions_url')).replace(/\/+$/, ''), has = !!(await getSecret('gate_key'));
+          const rows = (await admin.from('gym_visits').select('at,member:gym_members(name)').eq('src', 'gate').order('id', { ascending: false }).limit(15)).data || [];
+          const today = (await admin.from('gym_visits').select('id', { count: 'exact', head: true }).eq('src', 'gate').eq('day', todayTk())).count || 0;
+          return json({ url: fu ? fu + '/gym-gate' : '', has_key: has, today, recent: rows });
+        }
+        if (action === 'adm_gate_key') { const k = rand(24); const { error } = await admin.from('gym_secrets').upsert({ key: 'gate_key', value: k }); return error ? json({ error: 'Saqlanmadi' }, 400) : json({ key: k }); }
         if (action === 'adm_archive') { const t = ({ member: 'gym_members', trainer: 'gym_trainers', plan: 'gym_plans' } as Record<string, string>)[String(b.kind)]; if (!t) return json({ error: 'Noto\'g\'ri' }, 400); const { error } = await admin.from(t).update({ archived: !!b.value }).eq('id', Number(b.id)); return error ? json({ error: 'Saqlanmadi' }, 400) : json({ ok: true }); }
         if (action === 'adm_plan_save') {
           const name = String(b.name || '').trim().slice(0, 60), price = int(b.price), days = int(b.days, 3650), visits = b.visits ? int(b.visits, 10000) : null;
