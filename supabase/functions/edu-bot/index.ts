@@ -10596,7 +10596,7 @@ async function onMessage(m: any) {
   if ((text === B_JV || cmd === '/jarvis') && await isAdmin(m.from?.id)) { await setSession(chatId, null); return jarvisPanel(chatId, m.from); }
   // 💬 "Jarvis, kim ulangan?" — matn yoki ovoz (ovoz yuqorida matnga aylantirilgan)
   if (m.chat.type === 'private' && /^(jarvis|жарвис|джарвис)(?=[\s,.:!?-]|$)/i.test(text) && text.length > 8 && await isAdmin(m.from?.id)) return jvAsk(chatId, m.from, text.replace(/^(jarvis|жарвис|джарвис)[\s,.:!-]*/i, '') || text);
-  if (cmd === '/agent' && ['top', 'finance'].includes(r)) {
+  if (cmd === '/agent' && ['top', 'finance', 'auditor'].includes(r)) {
     await setSession(chatId, null);
     const q = text.replace(/^\/agent(@\S+)?/i, '').trim();
     const c = await agCfg();
@@ -13701,7 +13701,7 @@ async function agentExec(chatId: number, id: number, from: any) {
   const status = okN === plan.length ? 'done' : okN ? 'partial' : 'failed';
   await admin.from('crm_agent_tasks').update({ status, result: res, done_at: agNow(), updated_at: agNow() }).eq('id', id);
   if (okN) auditCache = null;
-  await sendLong(chatId, `${status === 'done' ? '✅' : status === 'partial' ? '⚠️' : '❌'} <b>#${id}: ${okN}/${plan.length} bajarildi</b>\n\n${plan.map((s, i) => `${res[i].ok ? '✅' : '⚠️'} ${s.line}${res[i].ok ? (res[i].note ? `\n   <i>${esc(res[i].note)}</i>` : '') : `\n   ↳ ${esc(res[i].err || '')}`}`).join('\n')}`);
+  await sendLong(chatId, `${status === 'done' ? '✅' : status === 'partial' ? '⚠️' : '❌'} <b>#${id}: ${okN}/${plan.length} bajarildi</b>\n\n${plan.map((s, i) => `${res[i].ok ? '✅' : '⚠️'} ${s.line}${res[i].ok ? (res[i].note ? `\n   <i>${esc(res[i].note)}</i>` : '') : `\n   ↳ ${esc(res[i].err || '')}`}`).join('\n')}`, { reply_markup: { inline_keyboard: [[ib('📜 Agent jurnali', 'ag:j:t:a:0')]] } });
   if (t.source === 'group') {
     const okL = plan.filter((_, i) => res[i].ok).map(s => `• ${s.gline}`), badL = plan.filter((_, i) => !res[i].ok).map(s => `• ${s.gline.replace(/ — .*$/, '')}`);
     await send(t.chat_id, agSafe(`${okN ? `✅ Bajarildi (${agOwnerName(c)} tasdiqladi):\n${okL.join('\n')}` : ''}${badL.length ? `${okN ? '\n\n' : ''}⚠️ Bajarilmadi — ${agOwnerName(c)} qo‘lda ko‘radi:\n${badL.join('\n')}` : ''}`), agRe(t.message_id));
@@ -13818,10 +13818,50 @@ async function agentPanel(chatId: number, from: any) {
     const { data: acc } = c.ownerDigits ? { data: null } : await admin.from('crm_edu_accounts').select('full_name').eq('tg_id', chatId).eq('ok', true).maybeSingle();
     if (acc) rows.push([ib(`✅ «${String(acc.full_name || 'shu').slice(0, 24)}» akkauntini ishlatish`, 'ag:use')]);
     rows.push([ib(c.ownerDigits ? '🔄 Edutizim akkauntini qayta ulash' : '🔗 Edutizim akkauntimni ulash', 'ag:lnk')]);
-    rows.push([ib('✍️ Vazifa berish', 'ag:nw'), ib(`📋 Ochiq (${(open || []).length})`, 'ag:ls')], [ib('💲 Narxni hozir tekshirish', 'ag:pc'), ib(c.daily ? '⏸ Kunlikni o‘chirish' : '▶️ Kunlikni yoqish', 'ag:dl')], [ib('🏷 Istisnolar', 'ag:exl')]);
-  }
+    rows.push([ib('✍️ Vazifa berish', 'ag:nw'), ib(`📋 Ochiq (${(open || []).length})`, 'ag:ls')], [ib('💲 Narxni hozir tekshirish', 'ag:pc'), ib(c.daily ? '⏸ Kunlikni o‘chirish' : '▶️ Kunlikni yoqish', 'ag:dl')], [ib('🏷 Istisnolar', 'ag:exl'), ib('📜 Jurnal', 'ag:j:t:a:0')]);
+  } else if (['top', 'auditor'].includes(role()) || await isAdmin(from?.id)) rows.push([ib('📜 Agent jurnali', 'ag:j:t:a:0')]);
   if (c.ownerTg && !own && await isAdmin(from?.id)) rows.push([ib('♻️ Egani almashtirish', 'ag:rst')]);
   await send(chatId, txt, { reply_markup: { inline_keyboard: rows } });
+}
+// ---------------- 📜 Agent jurnali (faqat o'qish: ega, top, auditor) ----------------
+const AG_JK: Record<string, { l: string; t: string[] | null }> = { a: { l: 'hammasi', t: null }, x: { l: 'bekor qilish/chiqarish', t: ['cancel', 'attcancel', 'gremove', 'freeze', 'bell'] }, d: { l: 'davomat', t: ['attset', 'attcancel'] } };
+const AG_JP: Record<string, { l: string; d: number }> = { t: { l: 'bugun', d: 0 }, w: { l: '7 kun', d: 7 }, m: { l: '30 kun', d: 30 } };
+const agWhen = (iso?: string | null) => iso ? `${dmy(Date.parse(iso))} ${hm(iso)}` : '—';
+// Vazifa → mos qadamlar (natijasi bilan); tur filtri bo'yicha
+function agJournalItems(t: any, kind: string) {
+  const plan: AgStep[] = t.plan || [], res: any[] = t.result || [], ty = AG_JK[kind]?.t || null;
+  return plan.map((s, i) => ({ s, r: res[i] || { ok: false, err: 'natija yo‘q' } })).filter(x => !ty || ty.includes(x.s.type));
+}
+function agJournalText(tasks: any[], kind: string, ownerName: string) {
+  return tasks.map(t => {
+    const items = agJournalItems(t, kind), shown = items.slice(0, 8);
+    const src = t.source === 'daily' ? '💲 kunlik' : t.source === 'private' ? '🔒 shaxsiy' : '👥 guruh';
+    return `<b>#${t.id}</b> · ${agWhen(t.done_at || t.decided_at)} · ${src}${t.from_name ? ` · 👤 ${esc(String(t.from_name).slice(0, 40))}` : ''}\n` +
+      (t.source !== 'daily' && t.text ? `<i>«${esc(String(t.text).split('\n')[0].slice(0, 80))}»</i>\n` : '') +
+      shown.map(x => `${x.r.ok ? '✅' : '⚠️'} ${x.s.line}${x.r.ok ? (x.r.note ? `\n   <i>${esc(String(x.r.note))}</i>` : '') : `\n   ↳ ${esc(String(x.r.err || ''))}`}`).join('\n') +
+      (items.length > shown.length ? `\n… +${items.length - shown.length} ta` : '') +
+      `\n✔️ ${esc(ownerName)} tasdiqladi · ${agWhen(t.decided_at)}`;
+  }).join('\n\n');
+}
+async function agJournal(chatId: number, per: string, kind: string, page: number) {
+  const P = AG_JP[per] ? per : 't', K = AG_JK[kind] ? kind : 'a';
+  const since = AG_JP[P].d ? new Date(dayStart(Date.now()) - AG_JP[P].d * DAY).toISOString() : new Date(dayStart(Date.now())).toISOString();
+  const [{ data }, c] = await Promise.all([
+    admin.from('crm_agent_tasks').select('id,source,text,from_name,status,plan,result,decided_at,done_at').in('status', ['done', 'partial', 'failed']).not('result', 'is', null).gte('done_at', since).order('done_at', { ascending: false }).limit(60),
+    agCfg()
+  ]);
+  const all = (data || []).filter((t: any) => agJournalItems(t, K).length);
+  const PG = 10, pages = Math.max(1, Math.ceil(all.length / PG)), pg = Math.min(Math.max(0, page), pages - 1), list = all.slice(pg * PG, pg * PG + PG);
+  const items = all.flatMap((t: any) => agJournalItems(t, K)), okN = items.filter(x => x.r.ok).length;
+  const head = `📜 <b>Agent jurnali · ${AG_JP[P].l} · ${AG_JK[K].l}</b> — ${all.length} ta vazifa, ${items.length} amal (✅ ${okN}${items.length - okN ? `, ⚠️ ${items.length - okN}` : ''})${pages > 1 ? ` · ${pg + 1}/${pages}` : ''}\n` +
+    `<i>Edutizim’da bu amallar ${c.ownerDigits ? 'shaxsiy akkaunt' : 'asosiy bot akkaunti'} nomidan ko‘rinadi.</i>`;
+  const cb = (p: string, k: string, n: number) => `ag:j:${p}:${k}:${n}`;
+  const rows: any[] = [
+    Object.entries(AG_JP).map(([k, v]) => ib(`${k === P ? '• ' : ''}${v.l}`, cb(k, K, 0))),
+    [ib(`${K === 'a' ? '• ' : ''}Hammasi`, cb(P, 'a', 0)), ib(`${K === 'x' ? '• ' : ''}↩️ Bekor/chiqarish`, cb(P, 'x', 0)), ib(`${K === 'd' ? '• ' : ''}📅 Davomat`, cb(P, 'd', 0))],
+    [...(pg > 0 ? [ib('⬅️', cb(P, K, pg - 1))] : []), ...(pg < pages - 1 ? [ib('➡️', cb(P, K, pg + 1))] : []), ib('🤖 Agent', 'ag:p')]
+  ];
+  await sendLong(chatId, `${head}\n\n${list.length ? agJournalText(list, K, agOwnerName(c)) : 'Bu davrda agent bunday amal bajarmagan.'}`, { reply_markup: { inline_keyboard: rows } });
 }
 async function agExcView(chatId: number) {
   const [exc, ign] = await Promise.all([getSetting<any[]>('agentPriceExceptions', []), getSetting<any[]>('agentPriceIgnore', [])]);
@@ -13846,6 +13886,11 @@ async function agCallback(chatId: number, data: string, q: any) {
     if (!(await isAdmin(q.from?.id))) return void send(chatId, '⛔ Ruxsat yo‘q.');
     await agCfgSet({ ownerTg: null, ownerDigits: null, ownerUser: null, ownerName: null, eduName: null });
     return agentPanel(chatId, q.from);
+  }
+  if (act === 'j') {
+    if (!own && !['top', 'auditor'].includes(role()) && !(await isAdmin(q.from?.id))) return void send(chatId, '⛔ Ruxsat yo‘q.');
+    const [, , per, kind, pg] = data.split(':');
+    return agJournal(chatId, per || 't', kind || 'a', Number(pg) || 0);
   }
   if (!own) return void send(chatId, '⛔ Faqat agent egasi.');
   switch (act) {
@@ -14021,6 +14066,14 @@ async function agSelfTest(b: any = {}) {
   chk('davomat bekor ok', (await run('davomatni_bekor', { guruh_id: 'g1', dars_id: 'L1', davomat_idlar: ['A1'], sabab: 'xato' })).ok === true);
   chk('qadam olib tashlash', (await run('qadamni_olib_tashlash', { raqam: ctx.steps.length })).ok === true);
   out.steps = ctx.steps.map(s => stripHtml(s.line));
+  // 📜 Jurnal (sof)
+  const jt = { id: 7, source: 'group', from_name: 'Nozima', text: 'Alining davomatini bekor qiling', decided_at: new Date().toISOString(), done_at: new Date().toISOString(),
+    plan: [{ type: 'attcancel', line: '🗑 Davomat bekor: 20.12.2026 · <b>Ali</b>', p: {}, gline: '' }, { type: 'gremove', line: '🚪 <b>Ali</b> guruhdan chiqariladi', p: {}, gline: '' }, { type: 'pay', line: '💰 Kirim', p: {}, gline: '' }, ...Array.from({ length: 9 }, () => ({ type: 'attset', line: '✅ Davomat', p: {}, gline: '' }))],
+    result: [{ ok: true }, { ok: false, err: 'Edutizim rad etdi' }, { ok: true }, ...Array.from({ length: 9 }, () => ({ ok: true }))] };
+  const jx = agJournalText([jt], 'x', 'Maqsud'), ja = agJournalText([jt], 'a', 'Maqsud'), jd = agJournalText([jt], 'd', 'Maqsud');
+  chk('jurnal bekor', jx.includes('✅ 🗑 Davomat bekor') && jx.includes('⚠️ 🚪') && jx.includes('↳ Edutizim rad etdi') && jx.includes('Maqsud tasdiqladi') && !jx.includes('💰'));
+  chk('jurnal +N', ja.includes('… +4 ta') && jd.includes('… +2 ta'));
+  chk('jurnal bo‘sh tur', !agJournalItems({ plan: [{ type: 'pay', line: '', p: {}, gline: '' }], result: [{ ok: true }] }, 'd').length);
   // Bajarish: atomik + dry (Edutizim'ga yozilmaydi) + guruh javobida summa/telefon yo'q
   const dryTo: any[] = [];
   const saved = await agCfg();
