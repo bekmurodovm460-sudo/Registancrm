@@ -13203,6 +13203,12 @@ async function agGroupHook(m: any): Promise<boolean> {
   await agCreate(c, { source: 'group', chatId: m.chat.id, messageId: m.message_id, from: m.from, text: text || '(rasm)', photo: m.photo?.length ? m.photo[m.photo.length - 1].file_id : null, auto });
   return true;
 }
+// Matndagi to'lov usuli (faqat ko'rsatish uchun; kassadagi aniq usulni agent kassa_malumoti dan tanlaydi)
+function agPayMethod(text: string): string {
+  const t = String(text || '').toLowerCase();
+  const m = [['naqd', /naqd|нақд|налич/], ['Click', /click|клик/], ['Payme', /payme|пейми/], ['Uzum', /uzum|узум/], ['terminal', /terminal|терминал/], ['karta', /karta|plastik|карта|пластик|perevod|o'tkaz|o‘tkaz/]] as const;
+  return m.filter(([, r]) => r.test(t)).map(([n]) => n).join(' + ');
+}
 // 💰 Menejer to'lov haqida yozdimi («Maqsud» deb murojaatsiz ham): ijobiy fe'l + summa (yoki chek rasmi), inkorsiz
 function agPayMsg(text: string, photo = false): boolean {
   const t = String(text || '').toLowerCase().replace(/[‘’`ʻʼ]/g, "'");
@@ -13221,7 +13227,7 @@ async function agCreate(c: AgCfg, o: { source: 'group' | 'private'; chatId: numb
   if ((count || 0) >= cap) return o.auto ? undefined : void send(o.chatId, `⏳ Bugungi agent vazifalari chegarasi tugadi (${c.maxPerDay}). ${esc(agOwnerName(c))} qo‘lda ko‘radi.`, agRe(o.messageId));
   const name = me()?.full_name || [o.from?.first_name, o.from?.last_name].filter(Boolean).join(' ') || o.from?.username || '';
   const ack = o.source === 'group'
-    ? await send(o.chatId, o.auto ? `💰 To‘lov qayd etildi — ${esc(agOwnerName(c))} tasdiqlagach kassaga kiritiladi.` : `🤖 Qabul qilindi — ${esc(agOwnerName(c))} tasdiqlagach bajariladi.`, agRe(o.messageId))
+    ? await send(o.chatId, o.auto ? `💰 To‘lov qayd etildi${agPayMethod(o.text) ? ` (${agPayMethod(o.text)})` : ''} — ${esc(agOwnerName(c))} tasdiqlagach kassaga kiritiladi.` : `🤖 Qabul qilindi — ${esc(agOwnerName(c))} tasdiqlagach bajariladi.`, agRe(o.messageId))
     : await send(o.chatId, '🤖 Vazifa qabul qilindi — reja tuzilmoqda (≈1 daqiqa)…');
   const { data: t, error } = await admin.from('crm_agent_tasks').insert({ source: o.source, chat_id: o.chatId, message_id: o.messageId || null, ack_msg_id: ack?.result?.message_id || null, from_tg: o.from?.id || null, from_name: name, text: String(o.text).slice(0, 4000), status: 'planning', history: [...(o.photo ? [{ k: 'photo', id: o.photo }] : []), ...(o.auto ? [{ k: 'auto' }] : [])] }).select('id').single();
   if (error || !t) { console.error('agent insert', error); return; }
@@ -13398,7 +13404,7 @@ function agTools(ctx: AgCtx) {
     if (![...ctx.tx.values()].some((x: any) => x.sid === sid)) await agStudentTx(ctx, sid, 3).catch(() => null);
     const dup = [...ctx.tx.values()].find((x: any) => x.sid === sid && Math.round(Number(x.amount)) === amount && Date.now() - Date.parse(x.date) < 3 * DAY);
     if (dup) return agErr(`Bu to‘lov Edutizim’da allaqachon bor: ${dmy(Date.parse(dup.date))} ${hm(dup.date)}${dup.person ? `, ${dup.person}` : ''} — qayta kiritilmaydi (vazifa_emas)`);
-    return agStage(ctx, { type: 'pay', p: { studentId: sid, amount, cashboxId: cb.id, typeId: ty.id, methodId: mt.id, comment: String(i.izoh || '').slice(0, 200), name: st.name, branchId: st.branchId }, line: `💰 Kirim <b>${sum(amount)}</b> · ${esc(methodName(mt))} · ${esc(cb.name)} — <b>${esc(st.name)}</b>${i.izoh ? ` <i>(${esc(String(i.izoh).slice(0, 80))})</i>` : ''}`, gline: `💰 ${esc(st.name)} — to‘lov kiritildi` });
+    return agStage(ctx, { type: 'pay', p: { studentId: sid, amount, cashboxId: cb.id, typeId: ty.id, methodId: mt.id, method: methodName(mt), comment: String(i.izoh || '').slice(0, 200), name: st.name, branchId: st.branchId }, line: `💰 Kirim <b>${sum(amount)}</b> · ${esc(methodName(mt))} · ${esc(cb.name)} — <b>${esc(st.name)}</b>${i.izoh ? ` <i>(${esc(String(i.izoh).slice(0, 80))})</i>` : ''}`, gline: `💰 ${esc(st.name)} — to‘lov kiritildi (${esc(methodName(mt))})` });
   });
   add('tolov_bekor', 'Rejaga: kassa kirimini bekor qilish. Avval kassa_tolovlari bilan topilgan bo‘lishi shart.', { tranzaksiya_id: S('tranzaksiya id'), sabab: S('sabab') }, i => {
     const tx = ctx.tx.get(String(i.tranzaksiya_id));
@@ -13844,7 +13850,7 @@ async function agentPanel(chatId: number, from: any) {
   await send(chatId, txt, { reply_markup: { inline_keyboard: rows } });
 }
 // ---------------- 📜 Agent jurnali (faqat o'qish: ega, top, auditor) ----------------
-const AG_JK: Record<string, { l: string; t: string[] | null }> = { a: { l: 'hammasi', t: null }, x: { l: 'bekor qilish/chiqarish', t: ['cancel', 'attcancel', 'gremove', 'freeze', 'bell'] }, d: { l: 'davomat', t: ['attset', 'attcancel'] } };
+const AG_JK: Record<string, { l: string; t: string[] | null }> = { a: { l: 'hammasi', t: null }, x: { l: 'bekor qilish/chiqarish', t: ['cancel', 'attcancel', 'gremove', 'freeze', 'bell'] }, d: { l: 'davomat', t: ['attset', 'attcancel'] }, p: { l: 'to‘lovlar', t: ['pay', 'cancel', 'promise'] } };
 const AG_JP: Record<string, { l: string; d: number }> = { t: { l: 'bugun', d: 0 }, w: { l: '7 kun', d: 7 }, m: { l: '30 kun', d: 30 } };
 const agWhen = (iso?: string | null) => iso ? `${dmy(Date.parse(iso))} ${hm(iso)}` : '—';
 // Vazifa → mos qadamlar (natijasi bilan); tur filtri bo'yicha
@@ -13863,6 +13869,20 @@ function agJournalText(tasks: any[], kind: string, ownerName: string) {
       `\n✔️ ${esc(ownerName)} tasdiqladi · ${agWhen(t.decided_at)}`;
   }).join('\n\n');
 }
+// Bajarilgan kirimlar usul bo'yicha: naqd / Click / terminal …
+function agPayTotals(items: { s: AgStep; r: any }[]): string {
+  const by = new Map<string, { n: number; sum: number }>();
+  for (const x of items) {
+    if (x.s.type !== 'pay' || !x.r.ok) continue;
+    const k = String(x.s.p.method || (String(x.s.line).match(/· ([^·<]+) · /)?.[1] || 'boshqa')).trim();
+    const v = by.get(k) || by.set(k, { n: 0, sum: 0 }).get(k)!;
+    v.n++; v.sum += Number(x.s.p.amount) || 0;
+  }
+  if (!by.size) return '';
+  const rows = [...by.entries()].sort((a, b) => b[1].sum - a[1].sum);
+  const tot = rows.reduce((a, [, v]) => a + v.sum, 0);
+  return `💰 <b>Kiritilgan: ${sum(tot)}</b>\n${rows.map(([k, v]) => `• ${esc(k)}: ${v.n} ta · ${sum(v.sum)}`).join('\n')}\n`;
+}
 async function agJournal(chatId: number, per: string, kind: string, page: number) {
   const P = AG_JP[per] ? per : 't', K = AG_JK[kind] ? kind : 'a';
   const since = AG_JP[P].d ? new Date(dayStart(Date.now()) - AG_JP[P].d * DAY).toISOString() : new Date(dayStart(Date.now())).toISOString();
@@ -13874,11 +13894,13 @@ async function agJournal(chatId: number, per: string, kind: string, page: number
   const PG = 10, pages = Math.max(1, Math.ceil(all.length / PG)), pg = Math.min(Math.max(0, page), pages - 1), list = all.slice(pg * PG, pg * PG + PG);
   const items = all.flatMap((t: any) => agJournalItems(t, K)), okN = items.filter(x => x.r.ok).length;
   const head = `📜 <b>Agent jurnali · ${AG_JP[P].l} · ${AG_JK[K].l}</b> — ${all.length} ta vazifa, ${items.length} amal (✅ ${okN}${items.length - okN ? `, ⚠️ ${items.length - okN}` : ''})${pages > 1 ? ` · ${pg + 1}/${pages}` : ''}\n` +
+    (K === 'p' ? agPayTotals(items) : '') +
     `<i>Edutizim’da bu amallar ${c.ownerDigits ? 'shaxsiy akkaunt' : 'asosiy bot akkaunti'} nomidan ko‘rinadi.</i>`;
   const cb = (p: string, k: string, n: number) => `ag:j:${p}:${k}:${n}`;
   const rows: any[] = [
     Object.entries(AG_JP).map(([k, v]) => ib(`${k === P ? '• ' : ''}${v.l}`, cb(k, K, 0))),
-    [ib(`${K === 'a' ? '• ' : ''}Hammasi`, cb(P, 'a', 0)), ib(`${K === 'x' ? '• ' : ''}↩️ Bekor/chiqarish`, cb(P, 'x', 0)), ib(`${K === 'd' ? '• ' : ''}📅 Davomat`, cb(P, 'd', 0))],
+    [ib(`${K === 'a' ? '• ' : ''}Hammasi`, cb(P, 'a', 0)), ib(`${K === 'p' ? '• ' : ''}💰 To‘lovlar`, cb(P, 'p', 0))],
+    [ib(`${K === 'x' ? '• ' : ''}↩️ Bekor/chiqarish`, cb(P, 'x', 0)), ib(`${K === 'd' ? '• ' : ''}📅 Davomat`, cb(P, 'd', 0))],
     [...(pg > 0 ? [ib('⬅️', cb(P, K, pg - 1))] : []), ...(pg < pages - 1 ? [ib('➡️', cb(P, K, pg + 1))] : []), ib('🤖 Agent', 'ag:p')]
   ];
   await sendLong(chatId, `${head}\n\n${list.length ? agJournalText(list, K, agOwnerName(c)) : 'Bu davrda agent bunday amal bajarmagan.'}`, { reply_markup: { inline_keyboard: rows } });
@@ -14072,6 +14094,7 @@ async function agSelfTest(b: any = {}) {
   chk('to‘lov xabari', agPayMsg('Ali Valiyev 500 000 naqd to‘ladi') && agPayMsg('Sardor 450k click orqali to’lov qildi') && agPayMsg('Ali Valiyev to‘ladi', true) && agPayMsg('Иван 300 000 тўлади'));
   chk('to‘lov xabari emas', !agPayMsg('Ali 500 000 to‘lamadi') && !agPayMsg('Ali 500 000 to‘lashi kerak, eslatib qo‘ying') && !agPayMsg('Bugun dars 14:00 da') && !agPayMsg('Ali to‘ladi'));
   chk('to‘lov ok', (await run('tolov_kiritish', { oquvchi_id: 's1', summa: 520000, kassa_id: 'c1', tur_id: 't1', usul_id: 'm1', izoh: 'Dekabr' })).ok === true);
+  chk('guruhda usul', ctx.steps.some(x => x.type === 'pay' && x.gline.includes('(Naqd)') && x.p.method === 'Naqd'));
   chk('bekor ok', (await run('tolov_bekor', { tranzaksiya_id: 'x1', sabab: 'xato kiritilgan' })).ok === true);
   chk('bekor noma’lum', !!(await run('tolov_bekor', { tranzaksiya_id: 'x9', sabab: '' })).xato);
   chk('va’da o‘tgan sana', !!(await run('vada_sanasi', { oquvchi_id: 's1', sana: '2020-01-01', summa: 0, izoh: '' })).xato);
@@ -14096,6 +14119,9 @@ async function agSelfTest(b: any = {}) {
   const jx = agJournalText([jt], 'x', 'Maqsud'), ja = agJournalText([jt], 'a', 'Maqsud'), jd = agJournalText([jt], 'd', 'Maqsud');
   chk('jurnal bekor', jx.includes('✅ 🗑 Davomat bekor') && jx.includes('⚠️ 🚪') && jx.includes('↳ Edutizim rad etdi') && jx.includes('Maqsud tasdiqladi') && !jx.includes('💰'));
   chk('jurnal +N', ja.includes('… +4 ta') && jd.includes('… +2 ta'));
+  const pt = agPayTotals([{ s: { type: 'pay', line: '', gline: '', p: { amount: 500000, method: 'Naqd' } }, r: { ok: true } }, { s: { type: 'pay', line: '', gline: '', p: { amount: 300000, method: 'Click' } }, r: { ok: true } }, { s: { type: 'pay', line: '', gline: '', p: { amount: 200000, method: 'Naqd' } }, r: { ok: true } }, { s: { type: 'pay', line: '', gline: '', p: { amount: 900000, method: 'Terminal' } }, r: { ok: false } }]);
+  chk('usul jami', pt.includes('Naqd: 2 ta') && pt.includes('Click: 1 ta') && !pt.includes('Terminal'));
+  chk('usul matndan', agPayMethod('Ali 500k naqd to‘ladi') === 'naqd' && agPayMethod('Sardor click orqali') === 'Click' && agPayMethod('terminal 300 000') === 'terminal' && agPayMethod('Ali 500 000 to‘ladi') === '');
   chk('jurnal bo‘sh tur', !agJournalItems({ plan: [{ type: 'pay', line: '', p: {}, gline: '' }], result: [{ ok: true }] }, 'd').length);
   // Bajarish: atomik + dry (Edutizim'ga yozilmaydi) + guruh javobida summa/telefon yo'q
   const dryTo: any[] = [];
