@@ -2214,11 +2214,17 @@ function pcmFrom(b64data: string, mime: string): { pcm: Int16Array; rate: number
   return { pcm, rate };
 }
 async function sendVoiceReply(chatId: number, reply: string) {
+  let t = speechText(reply);
+  if (t.length > 1200) t = t.slice(0, 1200).replace(/[^.!?\n]*$/, '') + ' Batafsil javob yuqorida yozilgan.';
+  await ttsVoice(chatId, t);
+}
+// 🔊 Matn → Gemini TTS → MP3 → Telegram ovozli xabar (guruh eslatmalari ham shundan)
+async function ttsVoice(chatId: number | string, text: string, extra: Record<string, string> = {}): Promise<{ ok: boolean; error?: string }> {
   try {
     const key = await getSecret('gemini_api_key');
-    let t = speechText(reply);
-    if (!key || t.length < 2) return;
-    if (t.length > 1200) t = t.slice(0, 1200).replace(/[^.!?\n]*$/, '') + ' Batafsil javob yuqorida yozilgan.';
+    const t = speechText(text).slice(0, 1500);
+    if (!key) return { ok: false, error: 'Gemini kaliti yo‘q' };
+    if (t.length < 2) return { ok: false, error: 'matn bo‘sh' };
     await tg(await token(), 'sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
     let audio: { pcm: Int16Array; rate: number } | null = null;
     for (const model of TTS_MODELS) {
@@ -2231,17 +2237,19 @@ async function sendVoiceReply(chatId: number, reply: string) {
       if (r.ok && part) { audio = pcmFrom(part.inlineData.data, part.inlineData.mimeType || ''); if (audio) break; }
       console.error('tts', model, r.status, JSON.stringify(j).slice(0, 200));
     }
-    if (!audio?.pcm.length) return;
+    if (!audio?.pcm.length) return { ok: false, error: 'TTS javob bermadi' };
     const enc = new Mp3Encoder(1, audio.rate, 48), chunks: Uint8Array[] = [];
     for (let i = 0; i < audio.pcm.length; i += 1152) { const b = enc.encodeBuffer(audio.pcm.subarray(i, i + 1152)); if (b.length) chunks.push(new Uint8Array(b)); }
     const fl = enc.flush(); if (fl.length) chunks.push(new Uint8Array(fl));
     const fd = new FormData();
     fd.append('chat_id', String(chatId));
     fd.append('duration', String(Math.round(audio.pcm.length / audio.rate)));
-    fd.append('voice', new Blob(chunks, { type: 'audio/mpeg' }), 'javob.mp3');
+    for (const [k, v] of Object.entries(extra)) fd.append(k, v);
+    fd.append('voice', new Blob(chunks, { type: 'audio/mpeg' }), 'ovoz.mp3');
     const res = await fetch(`https://api.telegram.org/bot${await token()}/sendVoice`, { method: 'POST', body: fd });
-    if (!res.ok) console.error('sendVoice', res.status, (await res.text()).slice(0, 200));
-  } catch (e) { console.error('voice reply', String(e)); }
+    if (!res.ok) { const e = (await res.text()).slice(0, 200); console.error('sendVoice', res.status, e); return { ok: false, error: `Telegram ${res.status}: ${e}` }; }
+    return { ok: true };
+  } catch (e) { console.error('voice', String(e)); return { ok: false, error: String((e as Error)?.message || e).slice(0, 200) }; }
 }
 
 async function aiStart(chatId: number) {
@@ -14541,6 +14549,10 @@ Deno.serve(async req => {
     if (b.action === 'jarvisTick') return new Response(JSON.stringify(await jarvisTick().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'jarvisTest') return new Response(JSON.stringify(await jvSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'absSmsTick') return new Response(JSON.stringify(await absSmsTick().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
+    if (b.action === 'voiceSay' && String(b.text || '').trim()) {
+      const c = await agCfg(), to = b.to === 'owner' ? c.ownerTg : await getSetting<number | null>('managersChatId', null);
+      return new Response(JSON.stringify(to ? await ttsVoice(to, String(b.text).slice(0, 500)) : { ok: false, error: 'chat yo‘q' }), { headers: { 'Content-Type': 'application/json' } });
+    }
     if (b.action === 'agIntroTest') return new Response(JSON.stringify(await agIntroSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'agIntroPreview') { const c = await agCfg(); if (c.ownerTg) await agIntroPreview(c.ownerTg); return new Response(JSON.stringify({ ok: !!c.ownerTg }), { headers: { 'Content-Type': 'application/json' } }); }
     if (b.action === 'absSmsTest') return new Response(JSON.stringify(await absSmsSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
