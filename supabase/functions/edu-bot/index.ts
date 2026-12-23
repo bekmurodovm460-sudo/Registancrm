@@ -12491,7 +12491,7 @@ async function audSelfTest() {
 // reja tuzadi (Claude), egasiga ✅/✏️/❌ kartasi yuboradi va ✅ dan keyin aniq kod bilan (LLM emas)
 // egasining SHAXSIY Edutizim akkauntidan bajaradi. Guruhga summa va telefon chiqmaydi.
 // =========================================================
-type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean; ncGuard?: boolean };
+type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean; ncGuard?: boolean; absSms?: boolean; absSmsText?: string };
 // =====================================================================
 // 🛡 JARVIS — markaz tarmoq qo'riqchisi (faqat bot egasi uchun)
 //  • Internet: har 2 daqiqada router masofaviy manziliga TCP (2 ta ketma-ket xato = uzilish)
@@ -13112,7 +13112,7 @@ async function jvSelfTest() {
 type AgStep = { type: string; p: Record<string, any>; line: string; gline: string };
 type AgPol = { kind: 'kid' | 'adult' | null; age: number | null; exp: Record<string, number>; why: string; ask?: string; exc?: string };
 type AgCtx = { cfg: AgCfg; steps: AgStep[]; question?: string; notTask?: string; st: Map<string, any>; grp: Map<string, any[]>; pol: Map<string, AgPol>; kassa: Map<string, any>; tx: Map<string, any>; bells: any[] | null; att: Map<string, any>; reasons: any[] | null; extra?: AgStep[]; audit?: { students: number; asks: string[]; errs: string[] } };
-const AG_DEF: AgCfg = { aliases: ['maqsud', 'мақсуд', 'максуд'], daily: true, maxPerDay: 40, phase2: false, ncGuard: true };
+const AG_DEF: AgCfg = { aliases: ['maqsud', 'мақсуд', 'максуд'], daily: true, maxPerDay: 40, phase2: false, ncGuard: true, absSms: true };
 const AG_STAFF: Role[] = ['top', 'senior', 'service', 'teacher', 'media', 'finance', 'auditor'];
 const AG_MIN = 30000, AG_MAX_PAY = 20_000_000, AG_MAX_STEPS = 20;
 const AG_ST: Record<string, string> = { planning: '⏳ reja tuzilmoqda', clarify: '❓ javob kutilmoqda', proposed: '🕓 tasdiq kutilmoqda', running: '⚙️ bajarilmoqda', done: '✅ bajarildi', partial: '⚠️ qisman bajarildi', rejected: '❌ rad etildi', failed: '⚠️ bajarilmadi', expired: '⌛ eskirgan' };
@@ -13839,6 +13839,7 @@ async function agentPanel(chatId: number, from: any) {
     `👥 ${see}\n💲 Kunlik narx nazorati (09:00): ${c.daily ? '✅ yoqilgan' : '⏸ o‘chirilgan'}\n` +
     `🧩 Guruhga qo‘shish/chiqarish, muzlatish, davomat: ${c.phase2 ? '✅ yoqilgan' : '🔒 sinovdan keyin yoqiladi'}\n` +
     `🛡 3-dars himoyasi (19:00 gacha, faqat Globus): ${c.ncGuard !== false ? '✅ ketma-ket 3-darsni qoldirganning bugungi davomati avtomatik bekor qilinadi' : '⏸ o‘chirilgan'}\n` +
+    `📩 Kelmaganlarga SMS (sababsiz, faqat Globus): ${c.absSms !== false ? `✅ ustoz belgilashi bilan o‘quvchi va ota-onaga · bugun ${await absSmsCount()} ta` : '⏸ o‘chirilgan'}\n` +
     `📊 Bugun: ${today || 0}/${c.maxPerDay} vazifa · ochiq: ${(open || []).length}`;
   const rows: any[] = [];
   if (!c.ownerTg && ['top', 'finance'].includes(role())) rows.push([ib('🙋 Meni agent egasi qilish', 'ag:own')]);
@@ -13846,7 +13847,7 @@ async function agentPanel(chatId: number, from: any) {
     const { data: acc } = c.ownerDigits ? { data: null } : await admin.from('crm_edu_accounts').select('full_name').eq('tg_id', chatId).eq('ok', true).maybeSingle();
     if (acc) rows.push([ib(`✅ «${String(acc.full_name || 'shu').slice(0, 24)}» akkauntini ishlatish`, 'ag:use')]);
     rows.push([ib(c.ownerDigits ? '🔄 Edutizim akkauntini qayta ulash' : '🔗 Edutizim akkauntimni ulash', 'ag:lnk')]);
-    rows.push([ib('✍️ Vazifa berish', 'ag:nw'), ib(`📋 Ochiq (${(open || []).length})`, 'ag:ls')], [ib('💲 Narxni hozir tekshirish', 'ag:pc'), ib(c.daily ? '⏸ Kunlikni o‘chirish' : '▶️ Kunlikni yoqish', 'ag:dl')], [ib('🏷 Istisnolar', 'ag:exl'), ib('📜 Jurnal', 'ag:j:t:a:0')], [ib(c.ncGuard !== false ? '⏸ 3-dars himoyasini o‘chirish' : '🛡 3-dars himoyasini yoqish', 'ag:ng')]);
+    rows.push([ib('✍️ Vazifa berish', 'ag:nw'), ib(`📋 Ochiq (${(open || []).length})`, 'ag:ls')], [ib('💲 Narxni hozir tekshirish', 'ag:pc'), ib(c.daily ? '⏸ Kunlikni o‘chirish' : '▶️ Kunlikni yoqish', 'ag:dl')], [ib('🏷 Istisnolar', 'ag:exl'), ib('📜 Jurnal', 'ag:j:t:a:0')], [ib(c.ncGuard !== false ? '⏸ 3-dars himoyasini o‘chirish' : '🛡 3-dars himoyasini yoqish', 'ag:ng')], [ib(c.absSms !== false ? '⏸ Kelmaganlar SMS’ini o‘chirish' : '📩 Kelmaganlar SMS’ini yoqish', 'ag:sm'), ib('📩 Bugungi SMS’lar', 'ag:sl')]);
   } else if (['top', 'auditor'].includes(role()) || await isAdmin(from?.id)) rows.push([ib('📜 Agent jurnali', 'ag:j:t:a:0')]);
   if (c.ownerTg && !own && await isAdmin(from?.id)) rows.push([ib('♻️ Egani almashtirish', 'ag:rst')]);
   await send(chatId, txt, { reply_markup: { inline_keyboard: rows } });
@@ -13935,6 +13936,104 @@ async function ncGuardSelfTest() {
   chk('faqat Globus', AG_NC_BRANCH.test('Qarshi Globus filiali') && !AG_NC_BRANCH.test('Qarshi Imperial'));
   const dry = await attGuard(true).catch(e => ({ error: String((e as Error)?.message || e) }));
   return { ok: !fails.length && !(dry as any).error, fails, dry };
+}
+
+// ---------------- 📩 Kelmaganlarga SMS (ustoz sababsiz belgilashi bilan; har 5 daqiqada, faqat Globus) ----------------
+const ABS_SMS_DEF = "Hurmatli ota-ona! {ism} bugun {sana} kuni {guruh} darsiga kelmadi. Iltimos, sababini bizga xabar bering. Registan LC";
+// SMS lotin (GSM) bo'lib qolsin: o'zbekcha apostroflar oddiy ' ga; ismdagi izoh/raqamlar olib tashlanadi
+const smsAscii = (t: string) => String(t || '').replace(/[‘’ʻʼ`´]/g, "'").replace(/[«»“”]/g, '"').replace(/[–—]/g, '-');
+const absName = (n: string) => smsAscii(String(n || '').replace(/\([^)]*\)?/g, ' ').replace(/(\s+[\d+/.,-]+)+\s*$/g, '').replace(/\s+/g, ' ').trim());
+const absFill = (t: string, x: any, today: string) => smsAscii(String(t || ABS_SMS_DEF).replace(/\{(ism|name)\}/gi, absName(x.name)).replace(/\{guruh\}/gi, smsAscii(String(x.group || '').replace(/\s+/g, ' ').trim())).replace(/\{sana\}/gi, dmyY(today).slice(0, 5)));
+function absSmsPick(rows: any[], today: string, done: Set<string>) {
+  const seen = new Set<string>();
+  return (rows || []).filter((x: any) => x.id && x.studentId && String(x.state) === 'unreasonable' && agIsToday(x.lessonDate, today) && (!x.sgState || x.sgState === 'active') && !done.has(String(x.id)))
+    .filter((x: any) => { const k = String(x.id); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+async function absSmsCount() {
+  const { count } = await admin.from('crm_abs_sms').select('att_id', { count: 'exact', head: true }).eq('lesson_date', ymdNow()).eq('status', 'sent');
+  return count || 0;
+}
+async function absSmsTick(dry = false) {
+  const c = await agCfg();
+  if (c.absSms === false) return { skipped: 'o‘chirilgan' };
+  const h = localHour();
+  if (!dry && (h < 8 || h >= 21)) return { skipped: 'tungi vaqt' };
+  const today = ymdNow();
+  const brs = (await finBranches()).filter(b => AG_NC_BRANCH.test(b.name));
+  if (!brs.length) return { skipped: 'Globus filiali topilmadi' };
+  const { data: dn } = await admin.from('crm_abs_sms').select('att_id').eq('lesson_date', today);
+  const done = new Set<string>((dn || []).map((r: any) => String(r.att_id)));
+  // Birinchi ishga tushish: shu paytgacha bugun qo'yilgan belgilar uchun SMS yuborilmaydi (faqat yangilari)
+  const since = await getSetting<string | null>('absSmsSince', null);
+  const out: any = { ok: true, today, picked: 0, sent: 0, failed: 0, noParent: 0, seeded: 0, errs: [] as string[] };
+  for (const b of brs) {
+    const r = await edu('absences', { fromDate: `${today}T00:00:00.000Z`, toDate: `${today}T23:59:59.999Z`, branchId: b.id });
+    if (!r?.ok) { out.errs.push(String(r?.error || 'xato')); continue; }
+    const pick = absSmsPick(r.rows || [], today, done).slice(0, 60);
+    out.picked += pick.length;
+    if (dry) { out.sample = pick.slice(0, 3).map((x: any) => absFill(c.absSmsText || ABS_SMS_DEF, x, today)); continue; }
+    if (!pick.length) continue;
+    const base = (x: any) => ({ att_id: String(x.id), student_id: String(x.studentId), name: x.name, group_name: x.group, lesson_date: today, branch_id: b.id });
+    if (!since) {
+      await admin.from('crm_abs_sms').upsert(pick.map((x: any) => ({ ...base(x), status: 'seeded' })), { onConflict: 'att_id', ignoreDuplicates: true });
+      out.seeded += pick.length; continue;
+    }
+    // Navbatni egallash: faqat shu ishga tushish yozib olgan belgilarga SMS ketadi (parallel ishga tushishda takror yo'q)
+    const { data: claimed } = await admin.from('crm_abs_sms').upsert(pick.map((x: any) => ({ ...base(x), status: 'pending' })), { onConflict: 'att_id', ignoreDuplicates: true }).select('att_id');
+    const mine = new Set((claimed || []).map((r: any) => String(r.att_id)));
+    const list = pick.filter((x: any) => mine.has(String(x.id)));
+    if (!list.length) continue;
+    const meta = await edu('smsMeta', { branchId: b.id }).catch(() => null);
+    const integ = (meta?.integrations || [])[0]?.id;
+    const msgs = (to: string) => list.map((x: any) => ({ studentId: String(x.studentId), content: absFill(c.absSmsText || ABS_SMS_DEF, x, today), to }));
+    const [rs, rp] = integ ? await Promise.all([
+      edu('sendSms', { branchId: b.id, integrationId: integ, messages: msgs('student'), by: 'Bot (kelmadi SMS)' }).catch(e => ({ ok: false, error: String(e) })),
+      edu('sendSms', { branchId: b.id, integrationId: integ, messages: msgs('parent'), by: 'Bot (kelmadi SMS)' }).catch(e => ({ ok: false, error: String(e) }))
+    ]) : [{ ok: false, error: 'SMS integratsiyasi topilmadi' }, { ok: false, error: 'SMS integratsiyasi topilmadi' }];
+    const okS = new Set<string>((rs?.okIds || []).map(String)), okP = new Set<string>((rp?.okIds || []).map(String));
+    for (const x of list) {
+      const sid = String(x.studentId), st = okS.has(sid), pa = okP.has(sid);
+      const pErr = String(rp?.failIds?.[sid] || rp?.error || ''), sErr = String(rs?.failIds?.[sid] || rs?.error || '');
+      const noPar = !pa && /ParentNotFound/i.test(pErr);
+      if (noPar) out.noParent++;
+      const ok = st || pa;
+      ok ? out.sent++ : out.failed++;
+      await admin.from('crm_abs_sms').update({ status: ok ? 'sent' : 'failed', to_student: st, to_parent: pa, error: ok ? (noPar ? 'ota-ona raqami yo‘q' : (!st ? sErr.slice(0, 160) : !pa ? pErr.slice(0, 160) : null)) : (sErr || pErr).slice(0, 200) }).eq('att_id', String(x.id));
+    }
+    if (out.failed && out.errs.length < 3) out.errs.push(String(rs?.error || rs?.errors?.[0] || rp?.errors?.[0] || '').slice(0, 160));
+  }
+  if (!dry && !since) await admin.from('crm_settings').upsert({ key: 'absSmsSince', value: new Date().toISOString() });
+  // Hammasi xato bo'lsa — egaga bir marta (kuniga) ogohlantirish
+  if (!dry && out.failed && !out.sent && c.ownerTg && (await getSetting<string>('absSmsWarnDay', '')) !== today) {
+    await admin.from('crm_settings').upsert({ key: 'absSmsWarnDay', value: today });
+    await send(c.ownerTg, `⚠️ <b>Kelmaganlarga SMS</b> yuborilmadi (${out.failed} ta): ${esc(out.errs.filter(Boolean).join('; ') || 'Edutizim xatosi')}`).catch(() => {});
+  }
+  return out;
+}
+async function absSmsList(chatId: number) {
+  const { data } = await admin.from('crm_abs_sms').select('name,group_name,status,to_student,to_parent,error,created_at').eq('lesson_date', ymdNow()).neq('status', 'seeded').order('created_at', { ascending: false }).limit(60);
+  const L = (data || []) as any[];
+  const ok = L.filter(r => r.status === 'sent').length;
+  const lines = L.map(r => `${r.status === 'sent' ? '✅' : r.status === 'pending' ? '⏳' : '⚠️'} ${hm(r.created_at)} · <b>${esc(r.name)}</b> · ${esc(r.group_name || '')}` +
+    (r.status === 'sent' ? ` · ${[r.to_student ? 'o‘quvchi' : '', r.to_parent ? 'ota-ona' : ''].filter(Boolean).join(' + ')}${r.error ? ` <i>(${esc(r.error)})</i>` : ''}` : r.error ? `\n   ↳ ${esc(r.error)}` : ''));
+  await sendLong(chatId, `📩 <b>Kelmaganlarga SMS · ${dmy(Date.now())}</b> (Globus, sababsiz)\nYuborildi: <b>${ok}</b>${L.length - ok ? ` · xato/navbat: ${L.length - ok}` : ''}\n\n${lines.join('\n') || 'Bugun hali SMS yuborilmadi.'}`, { reply_markup: { inline_keyboard: [[ib('🤖 Agent', 'ag:p')]] } });
+}
+async function absSmsSelfTest() {
+  const fails: string[] = [], chk = (n: string, v: boolean) => { if (!v) fails.push(n); };
+  const t = '2026-12-23';
+  const R = (o: any) => ({ id: 'a1', studentId: 's1', name: 'Ali Valiyev', group: 'RN M J 16:00-18:00', state: 'unreasonable', lessonDate: '2026-12-23T00:00:00.000Z', sgState: 'active', ...o });
+  chk('sababsiz', absSmsPick([R({})], t, new Set()).length === 1);
+  chk('sababli emas', !absSmsPick([R({ state: 'reasonable' })], t, new Set()).length);
+  chk('kecha emas', !absSmsPick([R({ lessonDate: '2026-12-22T00:00:00.000Z' })], t, new Set()).length);
+  chk('yuborilgan emas', !absSmsPick([R({})], t, new Set(['a1'])).length);
+  chk('takror bitta', absSmsPick([R({}), R({})], t, new Set()).length === 1);
+  chk('aktiv emas', !absSmsPick([R({ sgState: 'left' })], t, new Set()).length);
+  const m = absFill(ABS_SMS_DEF, R({ name: 'Ozodbek Nematullayev (call center)' }), t);
+  chk('matn', m === "Hurmatli ota-ona! Ozodbek Nematullayev bugun 23.12 kuni RN M J 16:00-18:00 darsiga kelmadi. Iltimos, sababini bizga xabar bering. Registan LC");
+  chk('ism tozalash', absName('Davron Rustamov   2+6') === 'Davron Rustamov' && absName("E`zoza Bobomurodova ( 12-maktab  75/2)") === "E'zoza Bobomurodova");
+  chk('lotin (1 SMS)', /^[\x20-\x7E]+$/.test(m) && m.length <= 160);
+  const dry = await absSmsTick(true).catch(e => ({ error: String((e as Error)?.message || e) }));
+  return { ok: !fails.length && !(dry as any).error, fails, len: m.length, dry };
 }
 
 // ---------------- 📜 Agent jurnali (faqat o'qish: ega, top, auditor) ----------------
@@ -14035,6 +14134,8 @@ async function agCallback(chatId: number, data: string, q: any) {
     }
     case 'dl': await agCfgSet({ daily: !c.daily }); return agentPanel(chatId, q.from);
     case 'ng': await agCfgSet({ ncGuard: c.ncGuard === false }); return agentPanel(chatId, q.from);
+    case 'sm': await agCfgSet({ absSms: c.absSms === false }); return agentPanel(chatId, q.from);
+    case 'sl': return absSmsList(chatId);
     case 'pc': await send(chatId, '⏳ Narxlar tekshirilmoqda (1–2 daqiqa)…'); { const r: any = await agentDaily(true).catch(e => ({ error: String(e) })); if (r?.error) await send(chatId, `⚠️ ${esc(r.error)}`); } return;
     case 'nw': await setSession(chatId, 'ag_new', {}); return void send(chatId, '✍️ Agentga vazifani yozing (masalan: “Ali Valiyevga 13.01 ga va’da sanasi qo‘y”):', { reply_markup: CANCEL_KB });
     case 'ls': {
@@ -14339,6 +14440,8 @@ Deno.serve(async req => {
     // 👤 Individual sinovi: o'z test o'quvchisi bilan davomat stsenariysi (xabarlar yuborilmaydi), oxirida test qatorlari o'chiriladi
     if (b.action === 'jarvisTick') return new Response(JSON.stringify(await jarvisTick().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'jarvisTest') return new Response(JSON.stringify(await jvSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
+    if (b.action === 'absSmsTick') return new Response(JSON.stringify(await absSmsTick().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
+    if (b.action === 'absSmsTest') return new Response(JSON.stringify(await absSmsSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'ncGuardTest') return new Response(JSON.stringify(await ncGuardSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'agentTest') return new Response(JSON.stringify(await agSelfTest(b).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'audTest') return new Response(JSON.stringify(await audSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
