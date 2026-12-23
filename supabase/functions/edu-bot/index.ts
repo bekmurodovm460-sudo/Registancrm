@@ -13838,7 +13838,7 @@ async function agentPanel(chatId: number, from: any) {
     `🔑 Bajaradigan akkaunt: ${c.ownerDigits ? `👤 shaxsiy — ${esc(c.eduName || 'ulangan')}` : '🏢 asosiy bot akkaunti (shaxsiyni ulasangiz — shaxsiydan)'}\n` +
     `👥 ${see}\n💲 Kunlik narx nazorati (09:00): ${c.daily ? '✅ yoqilgan' : '⏸ o‘chirilgan'}\n` +
     `🧩 Guruhga qo‘shish/chiqarish, muzlatish, davomat: ${c.phase2 ? '✅ yoqilgan' : '🔒 sinovdan keyin yoqiladi'}\n` +
-    `🛡 3-dars himoyasi (20:30): ${c.ncGuard !== false ? '✅ ketma-ket 3-darsni qoldirganning bugungi davomati avtomatik bekor qilinadi' : '⏸ o‘chirilgan'}\n` +
+    `🛡 3-dars himoyasi (20:30, faqat Globus): ${c.ncGuard !== false ? '✅ ketma-ket 3-darsni qoldirganning bugungi davomati avtomatik bekor qilinadi' : '⏸ o‘chirilgan'}\n` +
     `📊 Bugun: ${today || 0}/${c.maxPerDay} vazifa · ochiq: ${(open || []).length}`;
   const rows: any[] = [];
   if (!c.ownerTg && ['top', 'finance'].includes(role())) rows.push([ib('🙋 Meni agent egasi qilish', 'ag:own')]);
@@ -13853,6 +13853,7 @@ async function agentPanel(chatId: number, from: any) {
 }
 // ---------------- 🛡 3-dars himoyasi (20:30, avtomatik) ----------------
 // Edutizim ketma-ket 3 dars qoldirganni notcoming qiladi: bugungi (3-, 4-, …) belgini bekor qilib, menejerlarga qo'ng'iroq ro'yxatini beradi
+const AG_NC_BRANCH = /globus/i;
 const agIsToday = (d: any, today: string) => !!d && (String(d).slice(0, 10) === today || (!isNaN(Date.parse(String(d))) && new Date(Date.parse(String(d)) + TZ).toISOString().slice(0, 10) === today));
 function agNcPick(rows: any[], today: string) {
   const seen = new Set<string>();
@@ -13863,9 +13864,11 @@ async function attGuard(dry = false) {
   const c = await agCfg();
   if (c.ncGuard === false) return { skipped: 'o‘chirilgan' };
   const today = ymdNow(), mo = Number(today.slice(5, 7)), yr = Number(today.slice(0, 4));
-  const brs = await finBranches();
+  // Faqat Globus filiali (Imperial'ga tegilmaydi — egasi ko'rsatmasi)
+  const brs = (await finBranches()).filter(b => AG_NC_BRANCH.test(b.name));
+  if (!brs.length) return { skipped: 'Globus filiali topilmadi' };
   const cand: any[] = [], errs: string[] = [];
-  for (const b of (brs.length ? brs : [{ id: '', name: '' }])) {
+  for (const b of brs) {
     const r = await edu('absenceRisk', { days: 21, ...(b.id ? { branchId: b.id } : {}) });
     if (!r?.ok) { errs.push(`${brShort(b.name) || 'asosiy'}: ${r?.error || 'xato'}`); continue; }
     agNcPick(r.rows || [], today).forEach((x: any) => cand.push({ ...x, _bid: b.id || null, _br: brShort(b.name).replace(/^Qarshi\s+/i, '') }));
@@ -13908,7 +13911,7 @@ async function attGuard(dry = false) {
   const okN = res.filter(r => r.ok).length, status = okN === res.length ? 'done' : okN ? 'partial' : 'failed';
   await admin.from('crm_agent_tasks').insert({ source: 'auto', from_name: 'Avto', text: '🛡 3-dars himoyasi: ketma-ket 3-darsni qoldirganlarning bugungi davomati bekor qilindi', status, plan: steps, result: res, decided_at: agNow(), done_at: agNow() });
   const okItems = all.flatMap(l => l.items).filter((_, i) => res[i]?.ok).map(i => i.x);
-  if (c.ownerTg) await sendLong(c.ownerTg, `🛡 <b>3-dars himoyasi · ${dmyY(today)}</b>\nBugungi davomati bekor qilindi: <b>${okN}/${res.length}</b>${miss.length ? ` · belgisi topilmadi: ${miss.length}` : ''}${errs.length ? `\n⚠️ ${esc(errs.join('; '))}` : ''}\n\n${steps.map((s, i) => `${res[i].ok ? '✅' : '⚠️'} ${s.line}${res[i].ok ? '' : `\n   ↳ ${esc(res[i].err || '')}`}`).join('\n')}`, { reply_markup: { inline_keyboard: [[ib('📜 Agent jurnali', 'ag:j:t:x:0')]] } }).catch(() => {});
+  if (c.ownerTg) await sendLong(c.ownerTg, `🛡 <b>3-dars himoyasi · Globus · ${dmyY(today)}</b>\nBugungi davomati bekor qilindi: <b>${okN}/${res.length}</b>${miss.length ? ` · belgisi topilmadi: ${miss.length}` : ''}${errs.length ? `\n⚠️ ${esc(errs.join('; '))}` : ''}\n\n${steps.map((s, i) => `${res[i].ok ? '✅' : '⚠️'} ${s.line}${res[i].ok ? '' : `\n   ↳ ${esc(res[i].err || '')}`}`).join('\n')}`, { reply_markup: { inline_keyboard: [[ib('📜 Agent jurnali', 'ag:j:t:x:0')]] } }).catch(() => {});
   const grp = await getSetting<number | null>('managersChatId', null);
   if (grp && okItems.length) {
     const lines = okItems.slice(0, 40).map((x: any) => `• ${x.name} — ${x.group}${x._br ? ` · ${x._br}` : ''}${x.manager ? ` · mas’ul ${firstName(x.manager)}` : ''}`);
@@ -13929,6 +13932,7 @@ async function ncGuardSelfTest() {
   chk('keldi emas', !agNcPick([R({ state: 'attended' })], t).length);
   chk('takror bitta', agNcPick([R({}), R({})], t).length === 1);
   chk('4 dars ham', agNcPick([R({ streak: 4 })], t).length === 1);
+  chk('faqat Globus', AG_NC_BRANCH.test('Qarshi Globus filiali') && !AG_NC_BRANCH.test('Qarshi Imperial'));
   const dry = await attGuard(true).catch(e => ({ error: String((e as Error)?.message || e) }));
   return { ok: !fails.length && !(dry as any).error, fails, dry };
 }
