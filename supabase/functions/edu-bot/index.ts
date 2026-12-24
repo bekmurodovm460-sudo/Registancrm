@@ -15,6 +15,7 @@ import { svgPng } from '../_shared/card.ts';
 import { cardsPdf } from '../_shared/cards.ts';
 import { admin, getSecret, getSetting, ownerAdminChat, SUPABASE_URL, tg, webhookSecret } from '../_shared/common.ts';
 import { verifyInitData } from '../_shared/tginit.ts';
+import { HW_KPI_FROM, KPI_L, KPI_TIP, KPI_W as TK_W, kpiDetail, kpiNorm, kpiScore as tkScore, type KpiKey, type KpiM as TkM } from '../_shared/tkpi.ts';
 import { HW_MAX_BYTES, HW_MAX_FILES, hwAiKind, hwDue, hwDueAt, hwFileIcon, hwFileOf, hwMethod, hwParseAi, hwResultFile, type HwFile } from '../_shared/hw.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as XLSX from 'npm:xlsx@0.18.5';
@@ -7161,7 +7162,7 @@ async function teachersView(chatId: number, which: 'm' | 'pm' = 'm') {
       [ib(which === 'm' ? '• Bu oy' : 'Bu oy', 'trp:m'), ib(which === 'pm' ? '• O‘tgan oy' : 'O‘tgan oy', 'trp:pm')],
       [ib('📥 Excel (har bir o‘qituvchi)', `txl:${which}`)],
       [ib('🆕 Yangi talabalar', `nst:${which}`), ib('🎧 Menejerlar', `mgv:${which}`)],
-      [ib('📋 O‘qituvchiga vazifa berish', 'tnew')]
+      [ib('🏆 Reyting (KPI)', `kpi:all:${which}`), ib('📋 O‘qituvchiga vazifa berish', 'tnew')]
     ] } });
 }
 
@@ -7323,7 +7324,7 @@ async function myStats(chatId: number, which: 'm' | 'pm' = 'm') {
     `🔁 <b>Konversiya</b>: ${convTxt(t)}\n<i>Sinov darsiga kelganlardan shu oy guruhga qo‘shilganlar ulushi</i>` +
     (t.joined.length ? `\n\n<b>Yangi kelganlar:</b>\n${t.joined.slice(0, 20).map((x: any) => `• ${esc(x.name)} · ${esc(x.group)} · ${dmy(new Date(x.date).getTime())}`).join('\n')}` : '') +
     (t.left.length ? `\n\n<b>Arxivdagilar:</b>\n${t.left.slice(0, 25).map((x: any) => `• ${esc(x.name)} · ${esc(x.phone)} · ${dmy(new Date(x.date).getTime())}${x.reason ? ` — <i>${esc(String(x.reason).slice(0, 50))}</i>` : ''}`).join('\n')}` : ''),
-    { reply_markup: { inline_keyboard: [[ib(which === 'm' ? '• Bu oy' : 'Bu oy', 'my:m'), ib(which === 'pm' ? '• O‘tgan oy' : 'O‘tgan oy', 'my:pm')]] } });
+    { reply_markup: { inline_keyboard: [[ib(which === 'm' ? '• Bu oy' : 'Bu oy', 'my:m'), ib(which === 'pm' ? '• O‘tgan oy' : 'O‘tgan oy', 'my:pm')], [ib('🏆 Mening reytingim', `kpi:me:${which}`)]] } });
 }
 
 // =========================================================
@@ -11120,7 +11121,7 @@ function cbAllowed(data: string, r: Role) {
   if (p === 'wp') return !['blocked', 'pending', 'none', 'call'].includes(r);
   const top = ['kt', 'ks', 'km', 'kb', 'ok', 'kx', 'pay', 'ex', 'exc', 'st', 'ua', 'ur', 'urs', 'adm', 'trp', 'txl', 'tnew', 'tt', 'tp', 'td', 'tc'];
   const svc = ['fa', 'vb', 'chl', 'ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys', 'gr', 'lu', 'dj', 'ind', 'eng'];
-  const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x', 'gr', 'lu', 'dj', 'ind', 'eng', 'ta', 'toy'];
+  const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x', 'gr', 'lu', 'dj', 'ind', 'eng', 'ta', 'toy', 'kpi'];
   if (p === 'brq') return r === 'blocked';
   if (p === 'pqa' || p === 'hw') return !['blocked', 'pending', 'none', 'auditor'].includes(r);
   // 🧮 Buxgalter-auditor: faqat ko'rish (+ o'z belgilari aud:) — yozadigan tugmalar yopiq
@@ -11634,6 +11635,7 @@ async function onCallback(q: any) {
   if (data.startsWith('toy:')) return toyCallback(chatId, data, q);
   if (data.startsWith('pqa:')) return pqAsk(chatId, data, q);
   if (data.startsWith('hw:') && ['teacher', 'top', 'senior'].includes(role())) return hwCallback(chatId, data, q);
+  if (data.startsWith('kpi:')) return tkCallback(chatId, data);
   if (data === 'x') { await setSession(chatId, null); return void send(chatId, '❌ Bekor qilindi.', { reply_markup: menu() }); }
   // Bosh sahifa tugmalari → xuddi menyu tugmasi bosilgandek
   if (data === 'bkf:get' || data === 'bkf:new') return booksLinkSend(chatId, data === 'bkf:new');
@@ -13173,7 +13175,7 @@ async function audSelfTest() {
 // reja tuzadi (Claude), egasiga ✅/✏️/❌ kartasi yuboradi va ✅ dan keyin aniq kod bilan (LLM emas)
 // egasining SHAXSIY Edutizim akkauntidan bajaradi. Guruhga summa va telefon chiqmaydi.
 // =========================================================
-type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean; ncGuard?: boolean; absSms?: boolean; absSmsText?: string; attWatch?: boolean; voice?: boolean; weekly?: boolean; tattPush?: boolean; toy?: boolean; analyze?: boolean; anomaly?: boolean; forecast?: boolean; kpi?: boolean; debtPilot?: boolean; winback?: boolean; trial?: boolean; parentPush?: boolean };
+type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean; ncGuard?: boolean; absSms?: boolean; absSmsText?: string; attWatch?: boolean; voice?: boolean; weekly?: boolean; tattPush?: boolean; toy?: boolean; analyze?: boolean; anomaly?: boolean; forecast?: boolean; kpi?: boolean; debtPilot?: boolean; winback?: boolean; trial?: boolean; parentPush?: boolean; tkpi?: boolean };
 // =====================================================================
 // 🛡 JARVIS — markaz tarmoq qo'riqchisi (faqat bot egasi uchun)
 //  • Internet: har 2 daqiqada router masofaviy manziliga TCP (2 ta ketma-ket xato = uzilish)
@@ -16477,13 +16479,14 @@ async function saPanelLines(c: AgCfg) {
     `📅 Ustoz davomati botdan (dars boshlanib 5 daqiqada ro‘yxat ustozga): ${c.tattPush !== false ? '✅' : '⏸'}\n` +
     `📝 Oylik ustoz hisoboti → ota-onaga SMS (oxirgi kun 18:00): ${c.toy !== false ? `✅ · bu oy yozilgan ${(await admin.from('crm_month_report').select('student_id', { count: 'exact', head: true }).eq('month', toyMonth()).not('grade', 'is', null)).count || 0}` : '⏸'}\n` +
     `👨‍👩‍👧 Ota-onaga Telegram xabarlari (kelmadi, to‘lov; REGISTAN LC boti): ${c.parentPush === true ? '✅' : '⏸ o‘chiq'}\n` +
+    `🏆 Ustoz reytingi (oyning 1-kuni 10:00 — sizga TOP-3, har ustozga o‘zi): ${c.tkpi !== false ? '✅' : '⏸ faqat sizga'}\n` +
     `📞 Robot qo‘ng‘iroq (Uztelecom SIP): ${(await getSecret('voximplant_api_key').catch(() => '')) ? '✅ ulangan' : '⏳ SIP va Voximplant ma’lumotlari kutilmoqda'}\n`;
 }
 const saPanelRows = (c: AgCfg) => [
   [ib(c.debtPilot !== false ? '⏸ Qarz avtopiloti' : '💸 Qarz avtopiloti', 'ag:dx'), ib('💸 Ochiq qarzlar', 'ag:dpl')],
   [ib(c.winback !== false ? '⏸ Qaytarish' : '🔄 Qaytarish', 'ag:wx'), ib(c.trial !== false ? '⏸ Sinov→to‘lov' : '🆕 Sinov→to‘lov', 'ag:tx')],
   [ib(c.tattPush !== false ? '⏸ Ustozga davomat ro‘yxati' : '📅 Ustozga davomat ro‘yxati', 'ag:tp'), ib(c.toy !== false ? '⏸ Oylik hisobot SMS' : '📝 Oylik hisobot SMS', 'ag:ty')],
-  [ib(c.parentPush === true ? '⏸ Ota-onaga xabarlar' : '👨‍👩‍👧 Ota-onaga xabarlar', 'ag:pp')]
+  [ib(c.parentPush === true ? '⏸ Ota-onaga xabarlar' : '👨‍👩‍👧 Ota-onaga xabarlar', 'ag:pp'), ib(c.tkpi !== false ? '⏸ Ustozlarga reyting' : '🏆 Ustozlarga reyting', 'ag:tk')]
 ];
 // =====================================================================
 // 👨‍👩‍👧 OTA-ONA PANELI (REGISTAN LC boti) — faqat Globus
@@ -17050,6 +17053,193 @@ async function hwAiProbe(b: any) {
   return { ok: true, ms: Date.now() - t0, via: g.via, refusal: !!g.refusal, parsed: hwParseAi(g.text), usage: g.usage || null };
 }
 
+// =====================================================================
+// 🏆 USTOZ REYTINGI (KPI, pulsiz) — faqat Globus
+//  6 mezon → 0–100 ball. Ustoz o'zinikini ko'radi, top/senior — to'liq jadval va Excel.
+//  Har kuni ertalab joriy oy hisoblanadi; oyning 1-kuni 10:00 da o'tgan oy yakuni yuboriladi.
+// =====================================================================
+const tkYm = (shift = 0) => { const t = new Date(Date.now() + TZ); const d = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + shift, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
+function tkRange(ym: string) {
+  const [y, m] = ym.split('-').map(Number);
+  const from = Date.UTC(y, m - 1, 1) - TZ, end = Date.UTC(y, m, 1) - TZ - 1;
+  const to = Math.min(end, Date.now()), lastDay = new Date(end + TZ).toISOString().slice(0, 10);
+  return { from, to, end, done: Date.now() > end, d0: `${ym}-01`, d1: new Date(to + TZ).toISOString().slice(0, 10), lastDay };
+}
+const tkHm = (ms: number) => { const d = new Date(ms + TZ).toISOString(); return `${d.slice(8, 10)}.${d.slice(5, 7)} ${d.slice(11, 16)}`; };
+const tkMonName = (ym: string) => `${TOY_MON[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+async function tkPaged(q: () => any, max = 20000) {
+  const out: any[] = [];
+  for (let i = 0; i < max; i += 1000) { const { data } = await q().range(i, i + 999); out.push(...(data || [])); if (!data || data.length < 1000) break; }
+  return out;
+}
+async function tkCompute(ym: string, save = true) {
+  const R = tkRange(ym), iso = (ms: number) => new Date(ms).toISOString();
+  const [tr, dbt, les, watch, groups, toyR, hws] = await Promise.all([
+    edu('teacherReport', { fromDate: iso(R.from), toDate: iso(R.to), branchId: DJ_BRANCH_ID }).catch(e => ({ ok: false, error: String(e) })),
+    edu('debtByTeacher', { branchId: DJ_BRANCH_ID }).catch(() => null),
+    admin.rpc('crm_kpi_lessons', { p_from: R.d0, p_to: R.d1 }),
+    tkPaged(() => admin.from('crm_att_watch').select('teacher,stage').gte('day', R.d0).lte('day', R.d1)),
+    toyGroups(null),
+    tkPaged(() => admin.from('crm_month_report').select('group_id,grade,hw').eq('month', ym)),
+    admin.from('crm_hw').select('id,teacher_emp').not('sent_at', 'is', null).gte('sent_at', iso(R.from)).lte('sent_at', iso(R.end)).limit(5000)
+  ]);
+  if (!tr?.ok) return { ok: false as const, error: String(tr?.error || 'Edutizim hisoboti olinmadi').slice(0, 200) };
+  const hwRows = ((hws as any).data || []) as any[];
+  const subs = hwRows.length ? await tkPaged(() => admin.from('crm_hw_sub').select('hw_id,status,ai_at,created_at,updated_at,confirmed_at').in('hw_id', hwRows.map(h => h.id)).neq('status', 'draft')) : [];
+  const lesBy = new Map(((les.data || []) as any[]).map(x => [String(x.teacher_id), Number(x.lessons) || 0]));
+  const lateBy = new Map<string, { a: number; b: number }>();
+  watch.forEach((w: any) => { const k = kpiNorm(w.teacher); if (!k) return; const v = lateBy.get(k) || lateBy.set(k, { a: 0, b: 0 }).get(k)!; v.a++; if (Number(w.stage) >= 2) v.b++; });
+  const debtBy = new Map<string, number>(((dbt?.teachers || []) as any[]).map(t => [String(t.teacherId), new Set((t.students || []).map((s: any) => s.id)).size]));
+  const toyDone = new Map<string, number>();
+  toyR.forEach((r: any) => { if (r.grade && r.hw) toyDone.set(String(r.group_id), (toyDone.get(String(r.group_id)) || 0) + 1); });
+  const hwBy = new Map<string, number[]>();
+  hwRows.forEach(h => { if (h.teacher_emp) (hwBy.get(String(h.teacher_emp)) || hwBy.set(String(h.teacher_emp), []).get(String(h.teacher_emp))!).push(h.id); });
+  const fast = (s: any) => s.status === 'confirmed' && s.confirmed_at && Date.parse(s.confirmed_at) - Date.parse(s.ai_at || s.updated_at || s.created_at) <= 48 * 3600e3;
+  const today = new Date(Date.now() + TZ).toISOString().slice(0, 10);
+  const opt = { hw: ym >= HW_KPI_FROM, toy: R.done || (today === R.lastDay && localHour() >= 18) };
+  const rows = ((tr.teachers || []) as any[]).filter(t => t.teacherId && (t.start || t.now)).map(t => {
+    const id = String(t.teacherId), grad = new Set(((t.graduated || []) as any[]).map(x => x.id));
+    const lost = ((t.leftActive || []) as any[]).filter(x => x && !grad.has(x.id)).length;
+    const myG = groups.filter(g => g.teacherId === id), late = lateBy.get(kpiNorm(t.name)) || { a: 0, b: 0 };
+    const hids = new Set(hwBy.get(id) || []), mySubs = subs.filter((s: any) => hids.has(s.hw_id));
+    const m: TkM = {
+      start: t.start || 0, lost, now: t.now || 0, trials: t.trials || 0, converted: t.converted || 0,
+      lessons: lesBy.get(id) || 0, late: late.a, late2: late.b, debtors: debtBy.get(id) || 0,
+      hwN: hids.size, hwSubs: mySubs.length, hwFast: mySubs.filter(fast).length,
+      toyDone: myG.reduce((a, g) => a + (toyDone.get(g.id) || 0), 0), toyAll: myG.reduce((a, g) => a + (g.students || 0), 0)
+    };
+    const s = tkScore(m, opt);
+    return { id, name: String(t.name || '—'), m, ...s, rank: 0 };
+  }).filter(x => x.score !== null).sort((a, b) => (b.score! - a.score!) || a.name.localeCompare(b.name));
+  rows.forEach((r, i) => { r.rank = i + 1; });
+  if (save && rows.length) {
+    const at = new Date().toISOString();
+    await admin.from('crm_teacher_kpi').upsert(rows.map((r: any) => ({ month: ym, teacher_emp: r.id, name: r.name, metrics: { ...r.m, pts: r.pts, weak: r.weak, opt }, score: r.score, rank: r.rank, updated_at: at })), { onConflict: 'month,teacher_emp' });
+    await admin.from('crm_teacher_kpi').delete().eq('month', ym).lt('updated_at', at);
+  }
+  return { ok: true as const, ym, n: rows.length, opt, rows };
+}
+// Saqlangan natija (12 soatdan eski bo'lsa — qayta hisoblanadi)
+async function tkLoad(ym: string, force = false) {
+  const { data } = await admin.from('crm_teacher_kpi').select('*').eq('month', ym).order('rank');
+  const L = (data || []) as any[];
+  const fresh = L.length && (ym < tkYm() || Date.now() - Date.parse(L[0].updated_at) < 12 * 3600e3);
+  if (fresh && !force) return { ok: true as const, rows: L, at: L[0].updated_at };
+  const r = await tkCompute(ym, true);
+  if (!r.ok) return L.length ? { ok: true as const, rows: L, at: L[0].updated_at, stale: r.error } : r;
+  const { data: d2 } = await admin.from('crm_teacher_kpi').select('*').eq('month', ym).order('rank');
+  return { ok: true as const, rows: (d2 || []) as any[], at: new Date().toISOString() };
+}
+const tkBar = (p: number | null, w: number) => p === null ? '—' : `${String(p).replace(/\.0$/, '')}/${w}`;
+const tkMedal = (r: number) => (r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : `${r}.`);
+function tkCard(x: any, total: number) {
+  const m = x.metrics || {}, pts = m.pts || {};
+  const lines = (Object.keys(TK_W) as KpiKey[]).map(k => `${KPI_L[k]}: <b>${tkBar(pts[k] ?? null, TK_W[k])}</b>${pts[k] === null || pts[k] === undefined ? ` <i>(${k === 'hw' && !m.opt?.hw ? 'keyingi oydan' : k === 'toy' && !m.opt?.toy ? 'oy oxirida' : 'ma’lumot kam'})</i>` : `\n     <i>${esc(kpiDetail(k, m) || '')}</i>`}`);
+  const tips = ((m.weak || []) as KpiKey[]).map(k => `💡 ${KPI_TIP[k]}`);
+  return `⭐ Ball: <b>${x.score}/100</b> · 🏆 <b>${x.rank}-o‘rin</b> (${total} ustoz ichida)\n\n${lines.join('\n')}${tips.length ? `\n\n${tips.join('\n')}` : ''}`;
+}
+async function tkMine(chatId: number, which: 'm' | 'pm' = 'm') {
+  const emp = me()?.employee_id ? String(me()!.employee_id) : null;
+  if (!emp) return void send(chatId, '⚠️ Profilingiz Edutizim’dagi ustozga bog‘lanmagan — top menejerga ayting.', { reply_markup: menu() });
+  const ym = tkYm(which === 'pm' ? -1 : 0);
+  const { data: c } = await admin.from('crm_teacher_kpi').select('updated_at').eq('month', ym).limit(1);
+  if (!c?.length) await send(chatId, '⏳ Reyting hisoblanmoqda (30–60 soniya)…');
+  const r = await tkLoad(ym);
+  if (!r.ok) return void send(chatId, `⚠️ ${esc(r.error)}`, { reply_markup: menu() });
+  const x = r.rows.find(z => String(z.teacher_emp) === emp);
+  const kb = [[ib(which === 'm' ? '• Bu oy' : 'Bu oy', 'kpi:me:m'), ib(which === 'pm' ? '• O‘tgan oy' : 'O‘tgan oy', 'kpi:me:pm')]];
+  if (!x) return void send(chatId, `🏆 <b>Mening reytingim · ${tkMonName(ym)}</b>\n\nBu oy uchun ma’lumot yetarli emas (Globus’da aktiv guruh kerak).`, { reply_markup: { inline_keyboard: kb } });
+  await send(chatId, `🏆 <b>Mening reytingim · ${tkMonName(ym)}${ym === tkYm() ? ' (joriy)' : ''}</b>\n\n${tkCard(x, r.rows.length)}\n\n<i>Reyting faqat motivatsiya uchun — pulga bog‘liq emas. Yangilangan: ${tkHm(Date.parse(r.at))}</i>`, { reply_markup: { inline_keyboard: kb } });
+}
+async function tkAll(chatId: number, which: 'm' | 'pm' = 'm', force = false) {
+  const ym = tkYm(which === 'pm' ? -1 : 0);
+  if (force) await send(chatId, '⏳ Reyting qayta hisoblanmoqda (30–60 soniya)…');
+  const r = await tkLoad(ym, force);
+  if (!r.ok) return void send(chatId, `⚠️ ${esc(r.error)}`, { reply_markup: menu() });
+  const L = r.rows;
+  const line = (x: any) => { const p = x.metrics?.pts || {}; return `${tkMedal(x.rank)} <b>${esc(x.name)}</b> — <b>${x.score}</b>\n     👥${tkBar(p.ret ?? null, 30)} 🆕${tkBar(p.conv ?? null, 15)} 📅${tkBar(p.att ?? null, 20)} 💰${tkBar(p.debt ?? null, 15)} 📚${tkBar(p.hw ?? null, 10)} 📝${tkBar(p.toy ?? null, 10)}`; };
+  await sendLong(chatId, `🏆 <b>Ustozlar reytingi · ${DJ_BRANCH_NAME} · ${tkMonName(ym)}${ym === tkYm() ? ' (joriy)' : ''}</b>\n` +
+    `<i>0–100 ball, pulsiz. 👥 saqlash · 🆕 sinov→guruh · 📅 davomat o‘z vaqtida · 💰 qarzsiz · 📚 uy vazifasi · 📝 oylik hisobot</i>\n\n` +
+    (L.length ? L.map(line).join('\n') : 'Ma’lumot yo‘q.') + `\n\n<i>Yangilangan: ${tkHm(Date.parse(r.at))}${(r as any).stale ? ' · ⚠️ yangilab bo‘lmadi' : ''}</i>`,
+    { reply_markup: { inline_keyboard: [
+      [ib(which === 'm' ? '• Bu oy' : 'Bu oy', 'kpi:all:m'), ib(which === 'pm' ? '• O‘tgan oy' : 'O‘tgan oy', 'kpi:all:pm')],
+      [ib('📥 Excel', `kpi:xl:${which}`), ib('🔄 Yangilash', `kpi:re:${which}`)]
+    ] } });
+}
+async function tkExcel(chatId: number, which: 'm' | 'pm') {
+  const ym = tkYm(which === 'pm' ? -1 : 0);
+  const r = await tkLoad(ym);
+  if (!r.ok) return void send(chatId, `⚠️ ${esc(r.error)}`);
+  const rows = r.rows.map(x => { const m = x.metrics || {}, p = m.pts || {}; return {
+    'O‘rin': x.rank, 'Ustoz': x.name, 'Ball (0–100)': x.score,
+    'Saqlash (30)': p.ret ?? '', 'Oy boshida': m.start, 'Ketgan': m.lost,
+    'Sinov→guruh (15)': p.conv ?? '', 'Sinov': m.trials, 'Qo‘shilgan': m.converted,
+    'Davomat o‘z vaqtida (20)': p.att ?? '', 'Darslar': m.lessons, 'Kechikkan': m.late, 'Juda kech': m.late2,
+    'Qarzsiz (15)': p.debt ?? '', 'Aktiv o‘quvchi': m.now, 'Qarzdor': m.debtors,
+    'Uy vazifasi (10)': p.hw ?? '', 'Vazifalar': m.hwN, 'Topshiriq': m.hwSubs, '48 soatda tasdiq': m.hwFast,
+    'Oylik hisobot (10)': p.toy ?? '', 'Yozilgan': m.toyDone, 'Jami o‘quvchi': m.toyAll
+  }; });
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Reyting');
+  const bytes = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+  const fd = new FormData();
+  fd.append('chat_id', String(chatId));
+  fd.append('document', new Blob([new Uint8Array(bytes)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Ustozlar_reytingi_${ym}.xlsx`);
+  fd.append('caption', `🏆 Ustozlar reytingi · ${tkMonName(ym)} · ${r.rows.length} ustoz`);
+  const res = await tg(await token(), 'sendDocument', fd);
+  if (!res?.ok) await send(chatId, `⚠️ Fayl yuborilmadi: ${esc(res?.description || '')}`);
+}
+async function tkCallback(chatId: number, data: string) {
+  const [, op, w] = data.split(':'), which = w === 'pm' ? 'pm' : 'm';
+  const boss = ['top', 'senior'].includes(role());
+  if (op === 'me') return tkMine(chatId, which);
+  if (!boss) return void send(chatId, '⛔ Bu bo‘lim rahbarlar uchun.');
+  if (op === 'all') return tkAll(chatId, which);
+  if (op === 're') return tkAll(chatId, which, true);
+  if (op === 'xl') return tkExcel(chatId, which);
+}
+// Oy yakuni: egaga TOP-3 va oxirgi 3, har ustozga — o'z natijasi (shaxsan)
+async function tkSnapTick(dry = false) {
+  const ym = tkYm(-1), r = await tkCompute(ym, !dry);
+  if (!r.ok) return r;
+  const L = r.rows, n = L.length, c = await agCfg();
+  const top = L.slice(0, 3), low = n > 6 ? L.slice(-3) : [];
+  const owner = `🏆 <b>Ustozlar reytingi · ${tkMonName(ym)} yakuni</b> (${DJ_BRANCH_NAME}, ${n} ustoz)\n\n<b>Eng yaxshilar:</b>\n${top.map(x => `${tkMedal(x.rank)} ${esc(x.name)} — <b>${x.score}</b>`).join('\n')}` +
+    (low.length ? `\n\n<b>Yordam kerak:</b>\n${low.map(x => `${x.rank}. ${esc(x.name)} — <b>${x.score}</b> (${x.weak.map((k: KpiKey) => KPI_L[k].replace(/^\S+\s/, '')).join(', ') || '—'})`).join('\n')}` : '');
+  const to = c.ownerTg ? [String(c.ownerTg)] : await topIds();
+  const out: any = { ym, n, owner: to.length, teachers: 0 };
+  if (dry) return { ...out, sample: owner.slice(0, 400) };
+  for (const id of to) await send(id, owner, { reply_markup: { inline_keyboard: [[ib('🏆 To‘liq jadval', 'kpi:all:pm'), ib('📥 Excel', 'kpi:xl:pm')]] } }).catch(() => null);
+  if (c.tkpi !== false) {
+    const { data: U } = await admin.from('crm_edu_bot_users').select('tg_id,employee_id').eq('role', 'teacher').in('employee_id', L.map(x => x.id));
+    for (const u of (U || []) as any[]) {
+      const x: any = L.find(z => z.id === String(u.employee_id));
+      if (!x) continue;
+      const card = tkCard({ ...x, metrics: { ...x.m, pts: x.pts, weak: x.weak, opt: r.opt } }, n);
+      const ok = await send(u.tg_id, `🏆 <b>${tkMonName(ym)} — sizning natijangiz</b>\n\n${card}\n\n<i>Reyting faqat motivatsiya uchun, pulga bog‘liq emas. Faqat sizga yuborildi.</i>`, { reply_markup: { inline_keyboard: [[ib('🏆 Mening reytingim', 'kpi:me:m')]] } }).catch(() => null);
+      if (ok?.ok) out.teachers++;
+    }
+  }
+  return out;
+}
+async function tkSelfTest() {
+  const fails: string[] = [], chk = (n: string, v: boolean) => { if (!v) fails.push(n); };
+  const base: TkM = { start: 40, lost: 0, now: 40, trials: 5, converted: 3, lessons: 30, late: 0, late2: 0, debtors: 0, hwN: 4, hwSubs: 10, hwFast: 10, toyDone: 40, toyAll: 40 };
+  chk('a’lo 100', tkScore(base, { hw: true, toy: true }).score === 100);
+  chk('0 dan past emas', (tkScore({ ...base, lost: 40, converted: 0, late: 30, debtors: 40, hwN: 0, hwSubs: 0, hwFast: 0, toyDone: 0 }, { hw: true, toy: true }).score ?? -1) === 0);
+  chk('mezonsiz normallash', tkScore({ ...base, trials: 0 }, { hw: false, toy: false }).score === 100);
+  chk('kechikish ball', tkScore({ ...base, late: 3 }, { hw: false, toy: false }).pts.att === 16);
+  chk('saqlash 90%', tkScore({ ...base, lost: 4 }, { hw: false, toy: false }).pts.ret === 15);
+  chk('zaif maslahat', tkScore({ ...base, late: 15 }, { hw: false, toy: false }).weak[0] === 'att');
+  const [r, snap] = await Promise.all([tkCompute(tkYm(), false), tkSnapTick(true).catch(e => ({ error: String(e) }))]);
+  if (!r.ok) return { ok: false, fails, error: r.error };
+  const sc = r.rows.map(x => x.score as number);
+  chk('0–100', sc.every(s => s >= 0 && s <= 100));
+  const G = await toyGroups(null), gt = new Set(G.map(g => g.teacherId));
+  const outside = r.rows.filter(x => !gt.has(x.id)).map(x => x.name);
+  return { ok: !fails.length, fails, n: r.n, opt: r.opt, min: Math.min(...sc), max: Math.max(...sc), noGlobusGroup: outside.length, top3: r.rows.slice(0, 3).map(x => ({ s: x.score, pts: x.pts })), snap: { n: (snap as any).n, owner: (snap as any).owner, err: (snap as any).error } };
+}
+
 async function saTick2(sc: AgCfg, o: { today: string; h: number; wd: number; due: (k: string, c: boolean) => Promise<boolean>; kick: (job: string, b?: Record<string, unknown>) => Promise<any> }) {
   const res: Record<string, unknown> = {};
   if (await o.due('dpDay', sc.debtPilot !== false && o.wd !== 0 && o.h >= 10.5 && o.h < 19)) res.debtPilot = await o.kick('debtPilot');
@@ -17074,6 +17264,9 @@ async function saTick2(sc: AgCfg, o: { today: string; h: number; wd: number; due
   if (hwQ) res.hwAi = await o.kick('hwAi');
   const hwAt = Number(await getSetting<number>('hwRemAt', 0)) || 0;
   if (o.h >= 8 && o.h < 21.5 && Date.now() - hwAt > 30 * 60_000) { await admin.from('crm_settings').upsert({ key: 'hwRemAt', value: Date.now() }); res.hwRem = await o.kick('hwRem'); }
+  // 🏆 Ustoz reytingi: joriy oy har kuni ertalab, o'tgan oy yakuni 1-sana 10:00
+  if (await o.due('kpiCalcDay', o.h >= 7 && o.h < 9)) res.kpiCalc = await o.kick('kpiCalc');
+  if (await o.due('kpiSnapDay', dom === 1 && o.h >= 10 && o.h < 13)) res.kpiSnap = await o.kick('kpiSnap');
   const ea = await engArcStale().catch(e => String(e));
   if (ea) res.engArc = ea;
   return res;
@@ -17092,6 +17285,8 @@ async function saJob2(job: string, b: any): Promise<any> {
     case 'pqEsc': return pqEscalate(dry);
     case 'hwAi': return hwAiTick(dry);
     case 'hwRem': return hwRemindTick(dry);
+    case 'kpiCalc': { const r = await tkCompute(tkYm(), !dry); return r.ok ? { ok: true, n: r.n } : r; }
+    case 'kpiSnap': return tkSnapTick(dry);
     case 'test': return { ok: true, fails: saSelfTest() };
     default: return { ok: false, error: `noma’lum ish: ${job}` };
   }
@@ -17244,6 +17439,7 @@ async function agCallback(chatId: number, data: string, q: any) {
     case 'tp': await agCfgSet({ tattPush: c.tattPush === false }); return agentPanel(chatId, q.from);
     case 'ty': await agCfgSet({ toy: c.toy === false }); return agentPanel(chatId, q.from);
     case 'pp': await agCfgSet({ parentPush: c.parentPush !== true }); return agentPanel(chatId, q.from);
+    case 'tk': await agCfgSet({ tkpi: c.tkpi === false }); return agentPanel(chatId, q.from);
     case 'dpl': return debtPilotList(chatId);
     case 'anm': {
       const brs = await finBranches(), i = data.split(':')[2];
@@ -17602,6 +17798,7 @@ Deno.serve(async req => {
     if (b.action === 'ncGuardTest') return new Response(JSON.stringify(await ncGuardSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'agentTest') return new Response(JSON.stringify(await agSelfTest(b).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'audTest') return new Response(JSON.stringify(await audSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
+    if (b.action === 'kpiTest') return new Response(JSON.stringify(await tkSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'hwTest') return new Response(JSON.stringify(await hwSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'hwAiProbe') return new Response(JSON.stringify(await hwAiProbe(b).catch(e => ({ ok: false, error: String((e as Error)?.message || e).slice(0, 300) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'parTest') return new Response(JSON.stringify(await parSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
