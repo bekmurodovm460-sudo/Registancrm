@@ -16,6 +16,7 @@ export type KpiM = {
   lessons: number; late: number; late2: number; debtors: number;
   hwN: number; hwSubs: number; hwFast: number; toyDone: number; toyAll: number;
 };
+export const KPI_NEUTRAL = 0.75;
 const c01 = (x: number) => Math.max(0, Math.min(1, x));
 const r1 = (x: number) => Math.round(x * 10) / 10;
 export function kpiScore(m: KpiM, o: { hw: boolean; toy: boolean }) {
@@ -27,10 +28,13 @@ export function kpiScore(m: KpiM, o: { hw: boolean; toy: boolean }) {
     hw: o.hw ? r1(KPI_W.hw * (0.5 * c01(m.hwN / 4) + 0.5 * (m.hwSubs ? m.hwFast / m.hwSubs : m.hwN ? 1 : 0))) : null,
     toy: o.toy && m.toyAll ? r1(KPI_W.toy * c01(m.toyDone / m.toyAll)) : null
   };
-  const keys = (Object.keys(KPI_W) as KpiKey[]).filter(k => pts[k] !== null);
-  const max = keys.reduce((a, k) => a + KPI_W[k], 0);
-  const got = keys.reduce((a, k) => a + (pts[k] as number), 0);
-  const score = max ? Math.round(got / max * 100) : null;
+  // Butun oy uchun yoqilmagan mezon (uy vazifasi, oylik hisobot) hisobga kirmaydi;
+  // ustozda ma'lumot kam bo'lgan mezon — o'rtacha (75%) deb olinadi, shunda kam ma'lumotli ustoz osongina 100 olmaydi
+  const on = (Object.keys(KPI_W) as KpiKey[]).filter(k => (k !== 'hw' || o.hw) && (k !== 'toy' || o.toy));
+  const keys = on.filter(k => pts[k] !== null);
+  const max = on.reduce((a, k) => a + KPI_W[k], 0);
+  const got = on.reduce((a, k) => a + (pts[k] ?? KPI_W[k] * KPI_NEUTRAL), 0);
+  const score = keys.length ? Math.round(got / max * 100) : null;
   const weak = keys.map(k => ({ k, r: (pts[k] as number) / KPI_W[k] })).filter(x => x.r < 0.8).sort((a, b) => a.r - b.r).slice(0, 2).map(x => x.k);
   return { pts, score, weak };
 }

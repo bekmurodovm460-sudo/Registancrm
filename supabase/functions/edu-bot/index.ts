@@ -17145,7 +17145,7 @@ const tkBar = (p: number | null, w: number) => p === null ? '—' : `${String(p)
 const tkMedal = (r: number) => (r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : `${r}.`);
 function tkCard(x: any, total: number) {
   const m = x.metrics || {}, pts = m.pts || {};
-  const lines = (Object.keys(TK_W) as KpiKey[]).map(k => `${KPI_L[k]}: <b>${tkBar(pts[k] ?? null, TK_W[k])}</b>${pts[k] === null || pts[k] === undefined ? ` <i>(${k === 'hw' && !m.opt?.hw ? 'keyingi oydan' : k === 'toy' && !m.opt?.toy ? 'oy oxirida' : 'ma’lumot kam'})</i>` : `\n     <i>${esc(kpiDetail(k, m) || '')}</i>`}`);
+  const lines = (Object.keys(TK_W) as KpiKey[]).map(k => `${KPI_L[k]}: <b>${tkBar(pts[k] ?? null, TK_W[k])}</b>${pts[k] === null || pts[k] === undefined ? ` <i>(${k === 'hw' && !m.opt?.hw ? 'keyingi oydan' : k === 'toy' && !m.opt?.toy ? 'oy oxirida' : 'ma’lumot kam — o‘rtacha hisoblandi'})</i>` : `\n     <i>${esc(kpiDetail(k, m) || '')}</i>`}`);
   const tips = ((m.weak || []) as KpiKey[]).map(k => `💡 ${KPI_TIP[k]}`);
   return `⭐ Ball: <b>${x.score}/100</b> · 🏆 <b>${x.rank}-o‘rin</b> (${total} ustoz ichida)\n\n${lines.join('\n')}${tips.length ? `\n\n${tips.join('\n')}` : ''}`;
 }
@@ -17238,7 +17238,8 @@ async function tkSelfTest() {
   const base: TkM = { start: 40, lost: 0, now: 40, trials: 5, converted: 3, lessons: 30, late: 0, late2: 0, debtors: 0, hwN: 4, hwSubs: 10, hwFast: 10, toyDone: 40, toyAll: 40 };
   chk('a’lo 100', tkScore(base, { hw: true, toy: true }).score === 100);
   chk('0 dan past emas', (tkScore({ ...base, lost: 40, converted: 0, late: 30, debtors: 40, hwN: 0, hwSubs: 0, hwFast: 0, toyDone: 0 }, { hw: true, toy: true }).score ?? -1) === 0);
-  chk('mezonsiz normallash', tkScore({ ...base, trials: 0 }, { hw: false, toy: false }).score === 100);
+  chk('kam ma’lumot — o‘rtacha', tkScore({ ...base, trials: 0 }, { hw: false, toy: false }).score === 95);
+  chk('faqat 1 mezon 100 emas', (tkScore({ ...base, start: 0, now: 2, lessons: 0 }, { hw: false, toy: false }).score ?? 100) < 100);
   chk('kechikish ball', tkScore({ ...base, late: 3 }, { hw: false, toy: false }).pts.att === 16);
   chk('saqlash 90%', tkScore({ ...base, lost: 4 }, { hw: false, toy: false }).pts.ret === 15);
   chk('zaif maslahat', tkScore({ ...base, late: 15 }, { hw: false, toy: false }).weak[0] === 'att');
