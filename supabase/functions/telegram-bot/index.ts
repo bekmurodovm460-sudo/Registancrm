@@ -15,6 +15,7 @@ import { catOfGrades, keyFromRows, keyPreview, KM_TEST_CATS, parseKey, pickKmTes
 import { analyze, computeScore, nameKey, classKey, regIdOf, FIELDS, matchKey, matchStudent } from '../_shared/evalbee.js';
 import { parseRoster, crmSchool, groupRoster } from '../_shared/roster.ts';
 import { rosterPdf } from '../_shared/listpdf.ts';
+import { HW_MAX_BYTES, HW_MAX_FILES, hwDue, hwFileOf, hwMethod, type HwFile } from '../_shared/hw.ts';
 
 // Asosiy bo'limlar
 const BTN_SEC1 = '📚 Maktab imtihonlari javoblari';
@@ -898,7 +899,7 @@ async function parentHome(chatId: number, from: any, msgId?: number) {
     const kmLine = r ? `🧒 Kids Mock: 🚪 ${esc(r.room || '—')} · ${r.confirm === 'Boraman' ? '✅ keladi' : kmDeclined(r) ? '❌ kela olmaydi' : '❔ tasdiqlanmagan'}` : '🧒 Kids Mock: ariza yo‘q';
     lines.push(`${i + 1}. <b>${esc(name)}</b>\n   📚 Faol guruhlar: ${gs.length}\n   ${kmLine}`);
     kb.push([ib(`📚 ${shortName(name, 20)}`, `pr:g:${sid}`), ib('🧒 Kids Mock', `pr:k:${sid}`)]);
-    if (isGlobus(s)) kb.push([ib('📅 Davomat', `pr:a:${sid}`), ib('💰 To‘lov', `pr:p:${sid}`), ib('✍️ Ustozga', `pr:q:${sid}`)]);
+    if (isGlobus(s)) kb.push([ib('📅 Davomat', `pr:a:${sid}`), ib('💰 To‘lov', `pr:p:${sid}`)], [ib('📚 Uy vazifasi', `pr:h:${sid}`), ib('✍️ Ustozga', `pr:q:${sid}`)]);
   });
   // Edutizim'ga bog'lanmagan (ism bo'yicha) arizalar — oldingi so'rovlar ham ko'rinadi
   const loose = regs.filter(r => !r.edu_student_id && r.status !== 'Bekor');
@@ -1061,6 +1062,96 @@ async function parentQSend(chatId: number, m: any, s: Session, raw: string) {
   }
   await send(chatId, '✅ Savolingiz ustozga yuborildi. Javob shu yerga keladi.', { reply_markup: MENU });
 }
+// 📚 Uy vazifasi (Globus): ko'rish, topshirish (rasm/matn/PDF/ovoz), baho
+const hwStIc = (x: any) => !x ? '⏳ topshirilmagan' : x.status === 'confirmed' ? `✅ baho: <b>${x.score}/10</b>` : x.status === 'draft' ? '✍️ boshlangan, «✅ Topshirdim» bosilmagan' : '🕓 topshirildi, tekshirilmoqda';
+const hwActiveGids = (s: any) => (Array.isArray(s?.data?.groupsList) ? s.data.groupsList : []).filter((g: any) => g?.state === 'active' && g._id).map((g: any) => String(g._id));
+async function parentHw(chatId: number, from: any, sid: string) {
+  const s = await parentStu(chatId, from, sid);
+  if (!s) return;
+  const gids = hwActiveGids(s);
+  const { data: H } = gids.length ? await admin.from('crm_hw').select('id,group_name,text,due_at,sent_at,files').in('group_id', gids).not('sent_at', 'is', null).order('sent_at', { ascending: false }).limit(8) : { data: [] as any[] };
+  const L = (H || []) as any[];
+  if (!L.length) return void send(chatId, `📚 <b>${esc(s.full_name || '')}</b>\n\nHozircha botda uy vazifasi berilmagan.`, { reply_markup: { inline_keyboard: [backHome] } });
+  const { data: S } = await admin.from('crm_hw_sub').select('hw_id,status,score').eq('student_id', sid).in('hw_id', L.map(h => h.id));
+  const sm = new Map(((S || []) as any[]).map(x => [x.hw_id, x]));
+  const now = Date.now(), kb: any[][] = [];
+  const lines = L.map((h, i) => {
+    const x = sm.get(h.id), open = (!x || x.status === 'draft') && now < Date.parse(h.due_at) + 3 * 86400e3;
+    if (open && kb.length < 4) kb.push([ib(`📤 Topshirish · ${shortName(h.group_name || '', 14)} ${hwDue(h.due_at).slice(0, 5)}`, `pr:hs:${h.id}:${sid}`)]);
+    if (kb.length < 6 && (h.files || []).length) kb.push([ib(`📎 Vazifa fayllari · ${hwDue(h.sent_at).slice(0, 5)}`, `pr:hf:${h.id}:${sid}`)]);
+    return `${i + 1}. <b>${esc(h.group_name || '')}</b> · ⏰ ${hwDue(h.due_at)}\n   📝 ${esc(String(h.text || '(fayllarda)').slice(0, 120))}\n   ${hwStIc(x)}`;
+  });
+  kb.push(backHome);
+  await send(chatId, `📚 <b>Uy vazifalari · ${esc(s.full_name || '')}</b>\n\n${lines.join('\n\n')}`, { reply_markup: { inline_keyboard: kb } });
+}
+async function hwOfStudent(chatId: number, from: any, hwId: number, sid: string) {
+  const s = await parentStu(chatId, from, sid);
+  if (!s) return null;
+  const { data: hw } = await admin.from('crm_hw').select('*').eq('id', hwId).not('sent_at', 'is', null).maybeSingle();
+  if (!hw || !hwActiveGids(s).includes(String(hw.group_id))) { await send(chatId, '⚠️ Bu vazifa farzandingiz guruhiga tegishli emas.', { reply_markup: { inline_keyboard: [backHome] } }); return null; }
+  return { s, hw };
+}
+async function hwFilesSend(chatId: number, hw: any) {
+  const t = await token();
+  for (const f of (hw.pub_files || []) as HwFile[]) { const [method, field] = hwMethod(f); await tg(t, method, { chat_id: chatId, [field]: f.id }).catch(() => null); }
+  if (!(hw.pub_files || []).length && (hw.files || []).length) await send(chatId, '📎 Fayllarni ustozdan so‘rang (bot hali nusxa olmagan).');
+}
+async function hwSubStart(chatId: number, from: any, hwId: number, sid: string) {
+  const r = await hwOfStudent(chatId, from, hwId, sid);
+  if (!r) return;
+  const { s, hw } = r;
+  if (Date.now() > Date.parse(hw.due_at) + 3 * 86400e3) return void send(chatId, `⌛ Bu vazifa muddati (${hwDue(hw.due_at)}) o‘tib ketgan.`, { reply_markup: { inline_keyboard: [backHome] } });
+  const { data: ex } = await admin.from('crm_hw_sub').select('*').eq('hw_id', hwId).eq('student_id', sid).maybeSingle();
+  if (ex && ex.status !== 'draft') return void send(chatId, `✅ <b>${esc(s.full_name || '')}</b> bu vazifani topshirgan.\n${hwStIc(ex)}`, { reply_markup: { inline_keyboard: [[ib('📚 Uy vazifalari', `pr:h:${sid}`)]] } });
+  let sub = ex;
+  if (!sub) {
+    const { data: n, error } = await admin.from('crm_hw_sub').insert({ hw_id: hwId, student_id: sid, student_name: s.full_name || null, by_tg: from?.id, by_chat: chatId }).select('*').single();
+    if (error) { const { data: again } = await admin.from('crm_hw_sub').select('*').eq('hw_id', hwId).eq('student_id', sid).maybeSingle(); sub = again; } else sub = n;
+  }
+  if (!sub || sub.status !== 'draft') return void send(chatId, '⚠️ Qayta urinib ko‘ring.');
+  await setSession(chatId, 'hw_sub', { sub: sub.id, sid });
+  await send(chatId, `📤 <b>Topshirish</b> · ${esc(hw.group_name || '')}\n👤 ${esc(s.full_name || '')}\n📝 ${esc(String(hw.text || '(vazifa fayllarda)').slice(0, 400))}\n⏰ Muddat: ${hwDue(hw.due_at)}\n\n` +
+    `Javobni yuboring: <b>daftar rasmi</b> (bir nechta bo‘lishi mumkin), <b>matn</b>, <b>PDF</b> yoki <b>ovozli xabar</b>.\nHammasini yuborgach «✅ Topshirdim» ni bosing.` +
+    `${(sub.files || []).length || sub.text ? `\n\n📎 Hozircha qo‘shilgan: ${(sub.files || []).length} fayl${sub.text ? ' + matn' : ''}` : ''}`,
+    { reply_markup: { inline_keyboard: [[ib('✅ Topshirdim', `pr:hd:${sub.id}`)], [ib('❌ Bekor', `pr:hx:${sub.id}`)]] } });
+}
+async function hwSubAdd(chatId: number, m: any, s: any, raw: string) {
+  const f = hwFileOf(m), txt = raw || String(m.caption || '').trim();
+  if (!f && !txt) return void send(chatId, '📎 Rasm, matn, PDF yoki ovozli xabar yuboring.');
+  if (f && (Number(f.size) || 0) > HW_MAX_BYTES) return void send(chatId, '⚠️ Fayl 20 MB dan katta — kichikroq qilib yuboring.');
+  const { data: n, error } = await admin.rpc('crm_hw_sub_append', { p_id: Number(s.data?.sub), p_file: f, p_text: txt ? txt.slice(0, 3000) : null });
+  if (error || n === null || n === undefined) { await setSession(chatId, null); return void send(chatId, '⚠️ Topshiriq topilmadi yoki allaqachon yuborilgan.', { reply_markup: MENU }); }
+  if (f && Number(n) >= HW_MAX_FILES && !m.media_group_id) await send(chatId, `⚠️ Ko‘pi bilan ${HW_MAX_FILES} ta fayl.`);
+  if (m.media_group_id && Number(n) % 5 !== 1) return;
+  await send(chatId, `✅ Qo‘shildi${f ? ` · fayllar: ${n}` : ''}. Yana yuborishingiz yoki topshirishingiz mumkin.`, { reply_markup: { inline_keyboard: [[ib('✅ Topshirdim', `pr:hd:${s.data?.sub}`)], [ib('❌ Bekor', `pr:hx:${s.data?.sub}`)]] } });
+}
+async function hwSubDone(chatId: number, from: any, subId: number, cancel: boolean) {
+  const { data: sub } = await admin.from('crm_hw_sub').select('*').eq('id', subId).maybeSingle();
+  if (!sub || !await parentOwns(chatId, from, String(sub.student_id))) return void send(chatId, 'Topilmadi.', { reply_markup: MENU });
+  await setSession(chatId, null);
+  if (cancel) {
+    if (sub.status === 'draft') await admin.from('crm_hw_sub').delete().eq('id', subId).eq('status', 'draft');
+    return void send(chatId, '❌ Bekor qilindi.', { reply_markup: MENU });
+  }
+  if (sub.status !== 'draft') return void send(chatId, `✅ Allaqachon topshirilgan. ${hwStIc(sub)}`, { reply_markup: MENU });
+  if (!(sub.files || []).length && !String(sub.text || '').trim()) { await setSession(chatId, 'hw_sub', { sub: subId, sid: sub.student_id }); return void send(chatId, '📎 Avval javobni yuboring (rasm, matn, PDF yoki ovoz).'); }
+  const { data: u } = await admin.from('crm_hw_sub').update({ status: 'queue', by_tg: from?.id, by_chat: chatId, updated_at: new Date().toISOString() }).eq('id', subId).eq('status', 'draft').select('id').maybeSingle();
+  if (!u) return void send(chatId, '✅ Allaqachon topshirilgan.', { reply_markup: MENU });
+  await send(chatId, `✅ <b>Qabul qilindi!</b>\n\n🤖 AI tekshiradi, keyin ustoz tasdiqlaydi — baho shu botga keladi.`, { reply_markup: MENU });
+}
+// Guruh chatidagi havola: t.me/<bot>?start=hw<id> → ulangan bo'lsa topshirish, bo'lmasa raqam ulash
+async function hwDeep(chatId: number, from: any, hwId: number) {
+  const p = await getParent(from?.id);
+  const { data: hw } = await admin.from('crm_hw').select('id,group_id,group_name').eq('id', hwId).not('sent_at', 'is', null).maybeSingle();
+  if (!hw) return void send(chatId, '⚠️ Vazifa topilmadi.', { reply_markup: MENU });
+  if (!p) { await send(chatId, `📚 <b>${esc(hw.group_name || '')}</b> uy vazifasini topshirish uchun avval raqamingizni ulang (ota-ona yoki o‘quvchi raqami). Keyin «👨‍👩‍👧 Ota-ona paneli» → «📚 Uy vazifasi».`); return parentAsk(chatId); }
+  const { ids } = await parentKids(chatId, p);
+  const { data: st } = ids.length ? await admin.from('crm_edu_students').select('id,full_name,data').in('id', ids) : { data: [] as any[] };
+  const mine = ((st || []) as any[]).filter(s => hwActiveGids(s).includes(String(hw.group_id)));
+  if (mine.length === 1) return hwSubStart(chatId, from, hwId, String(mine[0].id));
+  if (!mine.length) return void send(chatId, `⚠️ Raqamingizga ulangan farzand <b>${esc(hw.group_name || '')}</b> guruhida topilmadi.`, { reply_markup: { inline_keyboard: [backHome] } });
+  return void send(chatId, 'Qaysi farzand uchun topshirasiz?', { reply_markup: { inline_keyboard: mine.map(s => [ib(`👤 ${shortName(s.full_name || '', 24)}`, `pr:hs:${hwId}:${s.id}`)]) } });
+}
 async function parentCallback(chatId: number, data: string, from: any, msgId?: number) {
   if (data === 'pr:home') return parentHome(chatId, from, msgId);
   if (data === 'pr:link') return parentAsk(chatId, true);
@@ -1070,6 +1161,10 @@ async function parentCallback(chatId: number, data: string, from: any, msgId?: n
   if (k === 'p' && v) return parentPay(chatId, from, v);
   if (k === 'q' && v) return parentQStart(chatId, from, v);
   if (k === 'qg' && v && w) return parentQStart(chatId, from, v, w);
+  if (k === 'h' && v) return parentHw(chatId, from, v);
+  if (k === 'hs' && v && w) { await setSession(chatId, null); return hwSubStart(chatId, from, Number(v), w); }
+  if (k === 'hf' && v && w) { const r = await hwOfStudent(chatId, from, Number(v), w); return r ? hwFilesSend(chatId, r.hw) : undefined; }
+  if ((k === 'hd' || k === 'hx') && v) return hwSubDone(chatId, from, Number(v), k === 'hx');
   if (k === 'g' && v) return parentGroups(chatId, from, v, msgId);
   if (k === 'k' && v) return parentMock(chatId, from, v);
   if (k === 'm' && v) {
@@ -3923,6 +4018,8 @@ async function onMessage(m: any) {
   // 📱 Android ilova: kirishni tasdiqlash va raqam ulash
   const ap = raw.match(/^\/start\s+app_([0-9a-f]{32})$/);
   if (ap) { await setSession(chatId, null); return appLoginAsk(chatId, ap[1], m.from); }
+  const hwp = raw.match(/^\/start\s+hw(\d+)$/);
+  if (hwp) { await setSession(chatId, null); return hwDeep(chatId, m.from, Number(hwp[1])); }
   if (/^\/start\s+pjoin$/.test(raw)) { await setSession(chatId, null); return pjoinAsk(chatId); }
   if (text === '/android' || /^\/start\s+android$/.test(raw)) { await setSession(chatId, null); return androidHome(chatId, m.from); }
   if (text === '/start' || text === '/menu' || text === BTN_HOME) {
@@ -3960,6 +4057,7 @@ async function onMessage(m: any) {
     if (raw && !raw.startsWith('/')) return parentQSend(chatId, m, s, raw);
     return void send(chatId, '✍️ Savolni matn bilan yozing yoki ❌ Bekor qiling.', { reply_markup: CANCEL_KB });
   }
+  if (s.step === 'hw_sub' && !raw.startsWith('/')) return hwSubAdd(chatId, m, s, raw);
   if (s.step?.startsWith('kt_')) return ktMessage(chatId, m, s, raw);
   if (s.step && ['km_place', 'km_date', 'km_time', 'km_rooms', 'km_ses', 'km_bra', 'km_brn', 'km_search'].includes(s.step) && raw && !raw.startsWith('/')) {
     const t = await getActor(m.from?.id);
