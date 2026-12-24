@@ -5,6 +5,7 @@
 //  • kassa — Edutizim kassalari: qoldiq, bugungi amallar; kirim/chiqim va bekor qilish (faqat top menejer,
 //    shaxsiy Edutizim akkaunti nomidan — botdagi “💰 Kirim / 💸 Chiqim” bilan bir xil qoidalar)
 //  • render* — GitHub Actions (render.yml, OIDC): AI montaj va 🎓 Akademiya video darslari
+//  • engArc* — GitHub Actions (render.yml → engarc): English Department katta ZIP/RAR arxivlari (edu-bot'ga uzatiladi)
 // Davomat faqat o'qiladi.
 // =========================================================
 import { admin, cors, getSecret, getSetting, json, ownerAdminChat, SUPABASE_URL, tg } from '../_shared/common.ts';
@@ -372,9 +373,27 @@ async function lessonApi(body: any) {
   return json({ ok: false, error: 'Noma’lum amal' }, 400);
 }
 
+// 📦 ENGZ-2: katta ZIP/RAR arxivlar — runner (render.yml → engarc, render/engarc.py). Faqat workflow_dispatch (botning o'zi
+// ishga tushiradi) va ruxsat etilgan branch'dan; ish edu-bot'da (engArcHook). Bot kalitlarini faqat Next qaytaradi.
+const ENGARC_REFS = ['refs/heads/main', 'refs/heads/claude/html-site-web-platform-pltyl0'];
+async function engArcApi(body: any, claims: any) {
+  if (claims.event_name !== 'workflow_dispatch' || !ENGARC_REFS.includes(String(claims.ref))) return json({ ok: false, error: 'ruxsat yo‘q' }, 403);
+  const op = String(body.action).slice('engArc'.length);
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/edu-bot`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') },
+    body: JSON.stringify({ ...body, action: 'engArcHook', op, run: claims.run_id }), signal: AbortSignal.timeout(140_000)
+  });
+  return json(await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` })));
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const body = await req.json().catch(() => ({}));
+  if (String(body.action || '').startsWith('engArc')) {
+    const claims = await verifyGithubOidc((req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''));
+    if (!claims) return json({ ok: false, error: 'GitHub OIDC tokeni yaroqsiz' }, 401);
+    try { return await engArcApi(body, claims); } catch (e) { return json({ ok: false, error: String((e as Error).message || e) }); }
+  }
   if (String(body.action || '').startsWith('render')) {
     const claims = await verifyGithubOidc((req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''));
     if (!claims) return json({ ok: false, error: 'GitHub OIDC tokeni yaroqsiz' }, 401);

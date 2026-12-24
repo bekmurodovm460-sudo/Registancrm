@@ -67,3 +67,38 @@ jobs:
       - name: Video darslarni yasash
         if: steps.q.outputs.count != '0'
         run: python3 render/lesson.py
+
+  # 📦 English Department: 20 MB dan katta (1100 MB gacha) ZIP/RAR arxivlar. Faqat edu-bot ishga tushiradi (workflow_dispatch);
+  # bot kalitlari edu-app'dan OIDC bilan olinadi va logda yashiriladi — logga faqat id, son va MB chiqadi.
+  engarc:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    concurrency:
+      group: eng-arc
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            render
+      - name: Navbatni tekshirish
+        id: q
+        run: |
+          TOKEN=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=registan-render" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+          N=$(curl -sf -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"action":"engArcPending"}' https://bbnakgvgoydahagiwltn.supabase.co/functions/v1/edu-app | python3 -c 'import json,sys; print(json.load(sys.stdin).get("count",0))')
+          echo "count=$N" >> "$GITHUB_OUTPUT"
+          echo "Arxiv navbati: $N"
+      - uses: actions/setup-python@v5
+        if: steps.q.outputs.count != '0'
+        with:
+          python-version: '3.12'
+      - name: unrar va kutubxonalar
+        if: steps.q.outputs.count != '0'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unrar || sudo apt-get install -y -qq unar || sudo apt-get install -y -qq libarchive-tools
+          pip install -q 'telethon>=1.40,<2' cryptg rarfile requests hachoir
+      - name: Arxivlarni ochish
+        if: steps.q.outputs.count != '0'
+        run: python render/engarc.py
