@@ -833,12 +833,12 @@ function agentWritePayload(b: any): { path: string; payload: Record<string, unkn
     return { path: '/attendance-cancel', payload: { lessonId: String(b.lessonId), attendanceIds: ids } };
   }
   if (b.action === 'attendanceSet') {
-    const st = (Array.isArray(b.students) ? b.students : []).map((x: any) => ({ studentId: String(x?.studentId || ''), state: String(x?.state || '') }));
+    const st = (Array.isArray(b.students) ? b.students : []).map((x: any) => ({ studentId: String(x?.studentId || ''), state: String(x?.state || ''), isTrial: x?.isTrial === true, reason: String(x?.reason || '').slice(0, 100) }));
     if (!gid || !b.lessonId) return { error: 'groupId va lessonId kerak' };
     if (!st.length || st.length > 40) return { error: '1–40 o‘quvchi' };
     if (st.some((x: any) => !x.studentId || !['attended', 'reasonable', 'unreasonable'].includes(x.state))) return { error: 'studentId yoki holat noto‘g‘ri' };
     // Edutizim veb-ilovasidagi bitta o'quvchi belgisini qo'yish so'rovi bilan bir xil
-    return { path: '/attendance-set', payload: { groupId: gid, lessonId: String(b.lessonId), students: st.map((x: any) => ({ studentId: x.studentId, moderatorState: x.state, isTrial: false, reason: '' })) } };
+    return { path: '/attendance-set', payload: { groupId: gid, lessonId: String(b.lessonId), students: st.map((x: any) => ({ studentId: x.studentId, moderatorState: x.state, isTrial: x.isTrial && x.state === 'attended', reason: x.reason })) } };
   }
   if (!sid || !gid) return { error: 'studentId va groupId kerak' };
   if (b.action === 'groupStudentAdd') {
