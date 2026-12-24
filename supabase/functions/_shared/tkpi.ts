@@ -23,7 +23,7 @@ export function kpiScore(m: KpiM, o: { hw: boolean; toy: boolean }) {
     ret: m.start >= 3 ? r1(KPI_W.ret * c01(((m.start - m.lost) / m.start - 0.8) / 0.2)) : null,
     conv: m.trials >= 1 ? r1(KPI_W.conv * c01(m.converted / m.trials / 0.6)) : null,
     att: m.lessons >= 4 ? r1(KPI_W.att * c01(1 - (m.late + m.late2) / m.lessons * 2)) : null,
-    debt: m.now >= 3 ? r1(KPI_W.debt * c01(((m.now - m.debtors) / m.now - 0.7) / 0.3)) : null,
+    debt: m.now >= 3 && m.debtors >= 0 ? r1(KPI_W.debt * c01(((m.now - m.debtors) / m.now - 0.7) / 0.3)) : null, // -1 = ma'lumot yo'q
     hw: o.hw ? r1(KPI_W.hw * (0.5 * c01(m.hwN / 4) + 0.5 * (m.hwSubs ? m.hwFast / m.hwSubs : m.hwN ? 1 : 0))) : null,
     toy: o.toy && m.toyAll ? r1(KPI_W.toy * c01(m.toyDone / m.toyAll)) : null
   };

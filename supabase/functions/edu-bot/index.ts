@@ -17074,12 +17074,23 @@ async function tkPaged(q: () => any, max = 20000) {
 }
 async function tkCompute(ym: string, save = true) {
   const R = tkRange(ym), iso = (ms: number) => new Date(ms).toISOString();
-  const [tr, dbt, les, watch, groups, toyR, hws] = await Promise.all([
-    edu('teacherReport', { fromDate: iso(R.from), toDate: iso(R.to), branchId: DJ_BRANCH_ID }).catch(e => ({ ok: false, error: String(e) })),
-    edu('debtByTeacher', { branchId: DJ_BRANCH_ID }).catch(() => null),
+  // Edutizim og'ir so'rovlari ketma-ket (parallel bo'lsa sahifalar jim tushib qoladi) + to'liqlik tekshiruvi
+  const groups = await toyGroups(null);
+  const need = new Set(groups.map(g => g.teacherId).filter(Boolean)).size;
+  let tr: any = null;
+  for (let a = 0; a < 2; a++) {
+    tr = await edu('teacherReport', { fromDate: iso(R.from), toDate: iso(R.to), branchId: DJ_BRANCH_ID }).catch(e => ({ ok: false, error: String(e) }));
+    const got = tr?.ok ? ((tr.teachers || []) as any[]).filter(t => t.start || t.now).length : 0;
+    if (tr?.ok && got >= Math.ceil(need * 0.7)) break;
+    if (tr?.ok) tr = { ok: false, error: `Edutizim to‘liq javob bermadi (${got}/${need} ustoz)` };
+    await new Promise(ok => setTimeout(ok, 4000));
+  }
+  if (!tr?.ok) return { ok: false as const, error: String(tr?.error || 'Edutizim hisoboti olinmadi').slice(0, 200) };
+  const dbt = await edu('debtByTeacher', { branchId: DJ_BRANCH_ID }).catch(() => null);
+  const debtOk = !!dbt?.ok && Array.isArray(dbt.teachers);
+  const [les, watch, toyR, hws] = await Promise.all([
     admin.rpc('crm_kpi_lessons', { p_from: R.d0, p_to: R.d1 }),
     tkPaged(() => admin.from('crm_att_watch').select('teacher,stage').gte('day', R.d0).lte('day', R.d1)),
-    toyGroups(null),
     tkPaged(() => admin.from('crm_month_report').select('group_id,grade,hw').eq('month', ym)),
     admin.from('crm_hw').select('id,teacher_emp').not('sent_at', 'is', null).gte('sent_at', iso(R.from)).lte('sent_at', iso(R.end)).limit(5000)
   ]);
@@ -17104,7 +17115,7 @@ async function tkCompute(ym: string, save = true) {
     const hids = new Set(hwBy.get(id) || []), mySubs = subs.filter((s: any) => hids.has(s.hw_id));
     const m: TkM = {
       start: t.start || 0, lost, now: t.now || 0, trials: t.trials || 0, converted: t.converted || 0,
-      lessons: lesBy.get(id) || 0, late: late.a, late2: late.b, debtors: debtBy.get(id) || 0,
+      lessons: lesBy.get(id) || 0, late: late.a, late2: late.b, debtors: debtOk ? debtBy.get(id) || 0 : -1,
       hwN: hids.size, hwSubs: mySubs.length, hwFast: mySubs.filter(fast).length,
       toyDone: myG.reduce((a, g) => a + (toyDone.get(g.id) || 0), 0), toyAll: myG.reduce((a, g) => a + (g.students || 0), 0)
     };
@@ -17175,7 +17186,7 @@ async function tkExcel(chatId: number, which: 'm' | 'pm') {
     'Saqlash (30)': p.ret ?? '', 'Oy boshida': m.start, 'Ketgan': m.lost,
     'Sinov→guruh (15)': p.conv ?? '', 'Sinov': m.trials, 'Qo‘shilgan': m.converted,
     'Davomat o‘z vaqtida (20)': p.att ?? '', 'Darslar': m.lessons, 'Kechikkan': m.late, 'Juda kech': m.late2,
-    'Qarzsiz (15)': p.debt ?? '', 'Aktiv o‘quvchi': m.now, 'Qarzdor': m.debtors,
+    'Qarzsiz (15)': p.debt ?? '', 'Aktiv o‘quvchi': m.now, 'Qarzdor': m.debtors >= 0 ? m.debtors : '',
     'Uy vazifasi (10)': p.hw ?? '', 'Vazifalar': m.hwN, 'Topshiriq': m.hwSubs, '48 soatda tasdiq': m.hwFast,
     'Oylik hisobot (10)': p.toy ?? '', 'Yozilgan': m.toyDone, 'Jami o‘quvchi': m.toyAll
   }; });
@@ -17201,7 +17212,7 @@ async function tkCallback(chatId: number, data: string) {
 // Oy yakuni: egaga TOP-3 va oxirgi 3, har ustozga — o'z natijasi (shaxsan)
 async function tkSnapTick(dry = false) {
   const ym = tkYm(-1), r = await tkCompute(ym, !dry);
-  if (!r.ok) return r;
+  if (!r.ok) { if (!dry) await admin.from('crm_settings').upsert({ key: 'kpiSnapDay', value: '' }); return r; }
   const L = r.rows, n = L.length, c = await agCfg();
   const top = L.slice(0, 3), low = n > 6 ? L.slice(-3) : [];
   const owner = `🏆 <b>Ustozlar reytingi · ${tkMonName(ym)} yakuni</b> (${DJ_BRANCH_NAME}, ${n} ustoz)\n\n<b>Eng yaxshilar:</b>\n${top.map(x => `${tkMedal(x.rank)} ${esc(x.name)} — <b>${x.score}</b>`).join('\n')}` +
@@ -17231,13 +17242,13 @@ async function tkSelfTest() {
   chk('kechikish ball', tkScore({ ...base, late: 3 }, { hw: false, toy: false }).pts.att === 16);
   chk('saqlash 90%', tkScore({ ...base, lost: 4 }, { hw: false, toy: false }).pts.ret === 15);
   chk('zaif maslahat', tkScore({ ...base, late: 15 }, { hw: false, toy: false }).weak[0] === 'att');
-  const [r, snap] = await Promise.all([tkCompute(tkYm(), false), tkSnapTick(true).catch(e => ({ error: String(e) }))]);
+  const r = await tkCompute(tkYm(), false);
   if (!r.ok) return { ok: false, fails, error: r.error };
   const sc = r.rows.map(x => x.score as number);
   chk('0–100', sc.every(s => s >= 0 && s <= 100));
   const G = await toyGroups(null), gt = new Set(G.map(g => g.teacherId));
   const outside = r.rows.filter(x => !gt.has(x.id)).map(x => x.name);
-  return { ok: !fails.length, fails, n: r.n, opt: r.opt, min: Math.min(...sc), max: Math.max(...sc), noGlobusGroup: outside.length, top3: r.rows.slice(0, 3).map(x => ({ s: x.score, pts: x.pts })), snap: { n: (snap as any).n, owner: (snap as any).owner, err: (snap as any).error } };
+  return { ok: !fails.length, fails, n: r.n, opt: r.opt, min: Math.min(...sc), max: Math.max(...sc), noGlobusGroup: outside.length, top3: r.rows.slice(0, 3).map(x => ({ s: x.score, pts: x.pts })), lessons: r.rows.filter(x => x.m.lessons).length, debtOk: r.rows.some(x => x.m.debtors >= 0) };
 }
 
 async function saTick2(sc: AgCfg, o: { today: string; h: number; wd: number; due: (k: string, c: boolean) => Promise<boolean>; kick: (job: string, b?: Record<string, unknown>) => Promise<any> }) {
@@ -17285,7 +17296,7 @@ async function saJob2(job: string, b: any): Promise<any> {
     case 'pqEsc': return pqEscalate(dry);
     case 'hwAi': return hwAiTick(dry);
     case 'hwRem': return hwRemindTick(dry);
-    case 'kpiCalc': { const r = await tkCompute(tkYm(), !dry); return r.ok ? { ok: true, n: r.n } : r; }
+    case 'kpiCalc': { const r = await tkCompute(tkYm(), !dry); if (!r.ok && !dry) await admin.from('crm_settings').upsert({ key: 'kpiCalcDay', value: '' }); return r.ok ? { ok: true, n: r.n } : r; }
     case 'kpiSnap': return tkSnapTick(dry);
     case 'test': return { ok: true, fails: saSelfTest() };
     default: return { ok: false, error: `noma’lum ish: ${job}` };
