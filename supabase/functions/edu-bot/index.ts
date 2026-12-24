@@ -11120,6 +11120,7 @@ function cbAllowed(data: string, r: Role) {
   const svc = ['fa', 'vb', 'chl', 'ai', 'sch', 'ph', 'att', 'ac', 'rc', 'dbt', 'lc', 'lf', 'lo', 'lm', 'lq', 'cq', 'fin', 'fp', 'fc', 'oq', 'x', 'ch', 'fn', 'fnw', 'nst', 'mys', 'gr', 'lu', 'dj', 'ind', 'eng'];
   const tch = ['ai', 'sch', 'ph', 'bkt', 'pdf', 'tk', 'ti', 'my', 'x', 'gr', 'lu', 'dj', 'ind', 'eng', 'ta', 'toy'];
   if (p === 'brq') return r === 'blocked';
+  if (p === 'pqa' || p === 'hw') return !['blocked', 'pending', 'none', 'auditor'].includes(r);
   // 🧮 Buxgalter-auditor: faqat ko'rish (+ o'z belgilari aud:) — yozadigan tugmalar yopiq
   if (r === 'auditor') return ['go', 'home', 'sec', 'acc', 'acl', 'acu', 'aud', 'ex', 'exc', 'ink', 'x'].includes(p) || /^vb:(fday|st|ex|ink):/.test(data) || /^inkd:(all|mine|p:\d+)$/.test(data) || /^fin:(tbl|day|kpi(:[\w-]+)?)$/.test(data);
   // Rad etilgan belgi bo'yicha javob — moliyachi va boshqa xodimlar ham yoza oladi (kimga yuborilgan bo'lsa)
@@ -11372,6 +11373,7 @@ async function onMessage(m: any) {
   if (String(s.step || '').startsWith('ind_') && await indStep(chatId, s, m, text)) return;
   if (String(s.step || '').startsWith('eng_') && await engStep(chatId, s, m, text)) return;
   if (s.step === 'gh_key' && await ghKeyStep(chatId, m, text)) return;
+  if (s.step === 'pq_ans' && await pqStep(chatId, s, m, text)) return;
   if (String(s.step || '').startsWith('aud_') && await audStep(chatId, s, text, m.from)) return;
   if (String(s.step || '').startsWith('ag_') && await agStep(chatId, s, m, text)) return;
   if (String(s.step || '').startsWith('jv_') && await jvStep(chatId, s, m, text)) return;
@@ -11621,6 +11623,7 @@ async function onCallback(q: any) {
   if (data.startsWith('rb:')) return rbCallback(chatId, data, q);
   if (data.startsWith('ta:')) return tattCallback(chatId, data, q);
   if (data.startsWith('toy:')) return toyCallback(chatId, data, q);
+  if (data.startsWith('pqa:')) return pqAsk(chatId, data, q);
   if (data === 'x') { await setSession(chatId, null); return void send(chatId, '❌ Bekor qilindi.', { reply_markup: menu() }); }
   // Bosh sahifa tugmalari → xuddi menyu tugmasi bosilgandek
   if (data === 'bkf:get' || data === 'bkf:new') return booksLinkSend(chatId, data === 'bkf:new');
@@ -13160,7 +13163,7 @@ async function audSelfTest() {
 // reja tuzadi (Claude), egasiga ✅/✏️/❌ kartasi yuboradi va ✅ dan keyin aniq kod bilan (LLM emas)
 // egasining SHAXSIY Edutizim akkauntidan bajaradi. Guruhga summa va telefon chiqmaydi.
 // =========================================================
-type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean; ncGuard?: boolean; absSms?: boolean; absSmsText?: string; attWatch?: boolean; voice?: boolean; weekly?: boolean; tattPush?: boolean; toy?: boolean; analyze?: boolean; anomaly?: boolean; forecast?: boolean; kpi?: boolean; debtPilot?: boolean; winback?: boolean; trial?: boolean };
+type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean; ncGuard?: boolean; absSms?: boolean; absSmsText?: string; attWatch?: boolean; voice?: boolean; weekly?: boolean; tattPush?: boolean; toy?: boolean; analyze?: boolean; anomaly?: boolean; forecast?: boolean; kpi?: boolean; debtPilot?: boolean; winback?: boolean; trial?: boolean; parentPush?: boolean };
 // =====================================================================
 // 🛡 JARVIS — markaz tarmoq qo'riqchisi (faqat bot egasi uchun)
 //  • Internet: har 2 daqiqada router masofaviy manziliga TCP (2 ta ketma-ket xato = uzilish)
@@ -16462,13 +16465,172 @@ async function saPanelLines(c: AgCfg) {
     `🆕 Sinov→to‘lov (11:00, 17:00): ${c.trial !== false ? `✅ · 30 kunda ${T.length} sinov, ${T.filter(x => x.outcome === 'converted').length} to‘ladi` : '⏸'}\n` +
     `📅 Ustoz davomati botdan (dars boshlanib 5 daqiqada ro‘yxat ustozga): ${c.tattPush !== false ? '✅' : '⏸'}\n` +
     `📝 Oylik ustoz hisoboti → ota-onaga SMS (oxirgi kun 18:00): ${c.toy !== false ? `✅ · bu oy yozilgan ${(await admin.from('crm_month_report').select('student_id', { count: 'exact', head: true }).eq('month', toyMonth()).not('grade', 'is', null)).count || 0}` : '⏸'}\n` +
+    `👨‍👩‍👧 Ota-onaga Telegram xabarlari (kelmadi, to‘lov; REGISTAN LC boti): ${c.parentPush === true ? '✅' : '⏸ o‘chiq'}\n` +
     `📞 Robot qo‘ng‘iroq (Uztelecom SIP): ${(await getSecret('voximplant_api_key').catch(() => '')) ? '✅ ulangan' : '⏳ SIP va Voximplant ma’lumotlari kutilmoqda'}\n`;
 }
 const saPanelRows = (c: AgCfg) => [
   [ib(c.debtPilot !== false ? '⏸ Qarz avtopiloti' : '💸 Qarz avtopiloti', 'ag:dx'), ib('💸 Ochiq qarzlar', 'ag:dpl')],
   [ib(c.winback !== false ? '⏸ Qaytarish' : '🔄 Qaytarish', 'ag:wx'), ib(c.trial !== false ? '⏸ Sinov→to‘lov' : '🆕 Sinov→to‘lov', 'ag:tx')],
-  [ib(c.tattPush !== false ? '⏸ Ustozga davomat ro‘yxati' : '📅 Ustozga davomat ro‘yxati', 'ag:tp'), ib(c.toy !== false ? '⏸ Oylik hisobot SMS' : '📝 Oylik hisobot SMS', 'ag:ty')]
+  [ib(c.tattPush !== false ? '⏸ Ustozga davomat ro‘yxati' : '📅 Ustozga davomat ro‘yxati', 'ag:tp'), ib(c.toy !== false ? '⏸ Oylik hisobot SMS' : '📝 Oylik hisobot SMS', 'ag:ty')],
+  [ib(c.parentPush === true ? '⏸ Ota-onaga xabarlar' : '👨‍👩‍👧 Ota-onaga xabarlar', 'ag:pp')]
 ];
+// =====================================================================
+// 👨‍👩‍👧 OTA-ONA PANELI (REGISTAN LC boti) — faqat Globus
+//  • Davomat nusxasi (crm_att_log, har 10 daqiqada) → ota-onaga "kelmadi" xabari
+//  • To'lov eslatmasi (To'lanishi kerak > 0: birinchi marta va keyin har 7 kunda)
+//  • Ota-ona savoli → ustoz shu botda javob beradi → javob REGISTAN LC boti orqali ota-onaga
+//  Avtomatik xabarlar faqat agent sozlamasida parentPush yoqilganda ketadi
+// =====================================================================
+const PAR_BR = DJ_BRANCH_ID;
+const parDay = (iso: string) => new Date(Date.parse(iso) + TZ).toISOString().slice(0, 10);
+const parShift = (ymd: string, d: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + d * DAY).toISOString().slice(0, 10);
+async function pubSend(chatId: number | string, text: string, extra: Record<string, unknown> = {}) {
+  const t = await getSecret('telegram_bot_token');
+  if (!t) return null;
+  return await tg(t, 'sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', disable_web_page_preview: true, ...extra }).catch(() => null);
+}
+// O'quvchi id → unga bog'langan ota-ona (yoki o'quvchining o'zi) chat_id'lari
+async function parChatsOf(ids: string[]) {
+  const m = new Map<string, number[]>();
+  const uniq = [...new Set(ids.map(String))];
+  for (let i = 0; i < uniq.length; i += 200) {
+    const part = uniq.slice(i, i + 200), set = new Set(part);
+    const { data } = await admin.from('crm_bot_parents').select('chat_id,student_ids').overlaps('student_ids', part);
+    for (const p of (data || []) as any[]) for (const sid of (p.student_ids || []).map(String)) {
+      if (!set.has(sid)) continue;
+      const a = m.get(sid) || [];
+      if (!a.includes(Number(p.chat_id))) a.push(Number(p.chat_id));
+      m.set(sid, a);
+    }
+  }
+  return m;
+}
+async function parNames(ids: string[]) {
+  const m = new Map<string, string>();
+  const uniq = [...new Set(ids.map(String))];
+  for (let i = 0; i < uniq.length; i += 300) {
+    const { data } = await admin.from('crm_edu_students').select('id,full_name').in('id', uniq.slice(i, i + 300));
+    (data || []).forEach((r: any) => m.set(String(r.id), String(r.full_name || '').trim()));
+  }
+  return m;
+}
+async function parAttSync(dry = false) {
+  const today = ymdNow();
+  const bf = await getSetting<string>('parAttBackfill', '');
+  // Birinchi ishga tushishda oxirgi 31 kun 7 kunlik bo'laklarda yuklanadi, keyin faqat bugun
+  let from = today, to = today;
+  if (bf !== 'done') { from = bf || parShift(today, -31); const t = parShift(from, 6); to = t < today ? t : today; }
+  const r = await edu('attLog', { fromDate: `${parShift(from, -1)}T19:00:00.000Z`, toDate: `${to}T23:59:59.999Z`, branchId: PAR_BR });
+  if (!r?.ok) return { ok: false, error: String(r?.error || 'xato').slice(0, 200) };
+  const now = new Date().toISOString();
+  const rows = ((r.rows || []) as any[]).filter(x => x?.id && x.studentId && x.lessonDate && x.state).map(x => ({
+    att_id: String(x.id), student_id: String(x.studentId), group_id: x.groupId ? String(x.groupId) : null, group_name: String(x.group || '').slice(0, 120) || null,
+    teacher_id: x.teacherId ? String(x.teacherId) : null, day: parDay(String(x.lessonDate)), state: String(x.state), reason: String(x.reason || '').slice(0, 200) || null, updated_at: now
+  }));
+  if (dry) return { ok: true, dry: true, from, to, rows: rows.length, days: [...new Set(rows.map(x => x.day))].length, states: rows.reduce((a: any, x) => (a[x.state] = (a[x.state] || 0) + 1, a), {}) };
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await admin.from('crm_att_log').upsert(rows.slice(i, i + 500), { onConflict: 'att_id' });
+    if (error) return { ok: false, error: error.message };
+  }
+  if (bf !== 'done') await admin.from('crm_settings').upsert({ key: 'parAttBackfill', value: to >= today ? 'done' : parShift(to, 1) });
+  const push = await parAbsPush(false).catch(e => ({ error: String(e) }));
+  return { ok: true, from, to, rows: rows.length, push };
+}
+const parAbsText = (name: string, x: any) => `${x.state === 'unreasonable' ? '❌' : '🟡'} <b>${esc(name || 'Farzandingiz')}</b> bugun <b>${esc(x.group_name || 'dars')}</b> darsiga kelmadi` +
+  `${x.state === 'reasonable' ? ` (sababli${x.reason ? `: ${esc(x.reason)}` : ''})` : ''}.\n\nSavolingiz bo‘lsa, ustozga shu yerdan yozing 👇`;
+async function parAbsPush(dry = false) {
+  const c = await agCfg(), today = ymdNow(), h = localHour();
+  const { data } = await admin.from('crm_att_log').select('att_id,student_id,group_name,state,reason').eq('day', today).in('state', ['reasonable', 'unreasonable']).is('pushed_at', null).limit(300);
+  const L = (data || []) as any[];
+  if (!L.length) return { n: 0 };
+  const chats = await parChatsOf(L.map(x => String(x.student_id)));
+  const withP = L.filter(x => chats.get(String(x.student_id))?.length);
+  if (dry || c.parentPush !== true || h < 8 || h >= 21.5) return { n: L.length, linked: withP.length, sent: 0, ...(c.parentPush !== true ? { off: true } : {}) };
+  const names = await parNames(withP.map(x => String(x.student_id)));
+  let sent = 0;
+  for (const x of withP) for (const ch of chats.get(String(x.student_id)) || []) {
+    const r = await pubSend(ch, parAbsText(names.get(String(x.student_id)) || '', x), { reply_markup: { inline_keyboard: [[{ text: '✍️ Ustozga yozish', callback_data: `pr:q:${x.student_id}` }, { text: '📅 Davomat', callback_data: `pr:a:${x.student_id}` }]] } });
+    if (r?.ok) sent++;
+  }
+  await admin.from('crm_att_log').update({ pushed_at: new Date().toISOString() }).in('att_id', L.map(x => x.att_id));
+  return { n: L.length, linked: withP.length, sent };
+}
+const parPayText = (name: string, x: any) => `💳 <b>${esc(name || 'Farzandingiz')}</b> — to‘lov eslatmasi\n\n` +
+  `⚠️ To‘lanishi kerak: <b>${sum(x.must_pay)}</b>\n📚 Bu oy qolgan darslar: ${Number(x.lessons) || 0} ta\n\n` +
+  'To‘lovni markaz kassasida qilishingiz mumkin. To‘lagan bo‘lsangiz, bu xabarga e’tibor bermang 🙏';
+async function parPayTick(dry = false) {
+  const c = await agCfg(), today = ymdNow();
+  const { data: P } = await admin.from('crm_bot_parents').select('student_ids');
+  const ids = [...new Set(((P || []) as any[]).flatMap(p => (p.student_ids || []).map(String)))];
+  if (!ids.length) return { n: 0 };
+  const M: any[] = [];
+  for (let i = 0; i < ids.length; i += 300) {
+    const { data } = await admin.from('crm_edu_must').select('student_id,must_pay,lessons').in('student_id', ids.slice(i, i + 300)).eq('branch_id', PAR_BR).gt('must_pay', 0);
+    M.push(...(data || []));
+  }
+  const last = (await getSetting<Record<string, string>>('parPayLast', {})) || {};
+  const due = M.filter(x => !last[x.student_id] || last[x.student_id] <= parShift(today, -7));
+  if (dry || c.parentPush !== true) return { n: due.length, ...(c.parentPush !== true ? { off: true } : {}), ...(dry && due[0] ? { sample: stripHtml(parPayText('Ali Valiyev', due[0])) } : {}) };
+  const [names, chats] = await Promise.all([parNames(due.map(x => x.student_id)), parChatsOf(due.map(x => x.student_id))]);
+  let sent = 0;
+  for (const x of due) {
+    for (const ch of chats.get(String(x.student_id)) || []) {
+      const r = await pubSend(ch, parPayText(names.get(String(x.student_id)) || '', x), { reply_markup: { inline_keyboard: [[{ text: '💰 To‘lov holati', callback_data: `pr:p:${x.student_id}` }]] } });
+      if (r?.ok) sent++;
+    }
+    last[String(x.student_id)] = today;
+  }
+  await admin.from('crm_settings').upsert({ key: 'parPayLast', value: last });
+  return { n: due.length, sent };
+}
+// ✍️ Ota-ona savoliga ustoz javobi (tugma REGISTAN LC botidan shu botga yuborilgan xabarda)
+async function pqAsk(chatId: number, data: string, q: any) {
+  const id = Number(data.split(':')[1]);
+  const { data: r } = await admin.from('crm_parent_q').select('*').eq('id', id).maybeSingle();
+  if (!r) return void send(chatId, 'Savol topilmadi.', { reply_markup: menu() });
+  if (r.answered_at) return void send(chatId, `✅ Bu savolga javob berilgan${r.answered_by ? ` (${esc(r.answered_by)})` : ''}.`, { reply_markup: menu() });
+  const me = q.from?.id;
+  if (String(r.teacher_tg || '') !== String(me) && !['top', 'senior', 'service'].includes(role()) && !(await isAdmin(me))) return void send(chatId, '⛔ Bu savol boshqa ustozga yuborilgan.', { reply_markup: menu() });
+  await setSession(chatId, 'pq_ans', { id });
+  return void send(chatId, `✍️ <b>${esc(r.student_name || 'O‘quvchi')}</b>ning ota-onasiga javob yozing.\n\n<i>Savol: ${esc(r.text)}</i>\n\nJavob REGISTAN LC boti orqali boradi, raqamingiz ko‘rinmaydi.`, { reply_markup: CANCEL_KB });
+}
+async function pqStep(chatId: number, s: any, m: any, text: string) {
+  if (!text || text.startsWith('/')) { await send(chatId, '✍️ Javobni matn bilan yozing (yoki ❌ Bekor).'); return true; }
+  const { data: r } = await admin.from('crm_parent_q').update({ answer: text.slice(0, 1500), answered_at: new Date().toISOString(), answered_by: whoOf(m.from) })
+    .eq('id', Number(s.data?.id)).is('answered_at', null).select('*').maybeSingle();
+  await setSession(chatId, null);
+  if (!r) { await send(chatId, '⚠️ Savol topilmadi yoki unga javob berilgan.', { reply_markup: menu() }); return true; }
+  const ok = await pubSend(r.parent_chat, `👩‍🏫 <b>Ustoz javobi</b>${r.student_name ? ` · ${esc(r.student_name)}` : ''}${r.group_name ? ` (${esc(r.group_name)})` : ''}\n\n${esc(r.answer)}\n\n<i>Savolingiz: ${esc(String(r.text).slice(0, 300))}</i>`,
+    { reply_markup: { inline_keyboard: [[{ text: '✍️ Yana yozish', callback_data: `pr:q:${r.student_id}` }]] } });
+  await send(chatId, ok?.ok ? '✅ Javob ota-onaga yuborildi.' : '⚠️ Ota-onaga yetkazilmadi (botni to‘xtatgan bo‘lishi mumkin).', { reply_markup: menu() });
+  return true;
+}
+// 24 soat javobsiz savollar → Menejerlar guruhi (raqam va summalarsiz)
+async function pqEscalate(dry = false) {
+  const { data } = await admin.from('crm_parent_q').select('id,student_name,group_name,teacher_name,created_at').is('answered_at', null).is('escalated_at', null)
+    .lt('created_at', new Date(Date.now() - DAY).toISOString()).order('created_at').limit(20);
+  const L = (data || []) as any[];
+  if (!L.length) return { n: 0 };
+  const grp = await getSetting<number | null>('managersChatId', null);
+  const txt = `👨‍👩‍👧 <b>Ota-ona savollari javobsiz (24 soatdan oshdi)</b>\n\n${L.map((r, i) => `${i + 1}. ${esc(r.student_name || 'O‘quvchi')}${r.group_name ? ` — ${esc(r.group_name)}` : ''} · ustoz: ${esc(r.teacher_name || '—')}`).join('\n')}\n\nUstozdan javob berishini so‘rang (savol unga Markaz botida yuborilgan).`;
+  if (dry) return { n: L.length, text: stripHtml(txt).slice(0, 500) };
+  const to = grp ? [String(grp)] : await topIds();
+  for (const id of to) await send(id, txt).catch(() => null);
+  await admin.from('crm_parent_q').update({ escalated_at: new Date().toISOString() }).in('id', L.map(r => r.id));
+  return { n: L.length };
+}
+async function parSelfTest() {
+  const fails: string[] = [], chk = (n: string, v: boolean) => { if (!v) fails.push(n); };
+  chk('parDay 19Z', parDay('2026-12-23T19:00:00.000Z') === '2026-12-24');
+  chk('parDay 00Z', parDay('2026-12-24T00:00:00.000Z') === '2026-12-24');
+  chk('parShift', parShift('2026-12-01', -1) === '2026-11-30');
+  chk('abs matn', /kelmadi/.test(parAbsText('Ali', { state: 'unreasonable', group_name: 'G1' })) && /sababli: kasal/.test(parAbsText('Ali', { state: 'reasonable', reason: 'kasal' })));
+  chk('pay matn', /150 000/.test(parPayText('Ali', { must_pay: 150000, lessons: 3 })));
+  const [att, pay, esc2, chats] = await Promise.all([parAttSync(true), parPayTick(true), pqEscalate(true), parChatsOf(['__none__'])]);
+  chk('attLog', (att as any).ok === true);
+  chk('chats bo‘sh', chats.size === 0);
+  return { ok: !fails.length, fails, att, pay, esc: esc2 };
+}
 async function saTick2(sc: AgCfg, o: { today: string; h: number; wd: number; due: (k: string, c: boolean) => Promise<boolean>; kick: (job: string, b?: Record<string, unknown>) => Promise<any> }) {
   const res: Record<string, unknown> = {};
   if (await o.due('dpDay', sc.debtPilot !== false && o.wd !== 0 && o.h >= 10.5 && o.h < 19)) res.debtPilot = await o.kick('debtPilot');
@@ -16482,6 +16644,12 @@ async function saTick2(sc: AgCfg, o: { today: string; h: number; wd: number; due
   if (await o.due('toyRemL1', sc.toy !== false && dom === lastDom && o.h >= 10 && o.h < 14)) res.toyRem = await o.kick('toyRemind');
   if (await o.due('toyRemL2', sc.toy !== false && dom === lastDom && o.h >= 15 && o.h < 17.5)) res.toyRem = await o.kick('toyRemind');
   if (await o.due('toySendDay', sc.toy !== false && dom === lastDom && o.h >= 18 && o.h < 21)) res.toySend = await o.kick('toySend', { month: o.today.slice(0, 7) });
+  // 👨‍👩‍👧 Ota-ona paneli: davomat nusxasi har 10 daqiqada (7:00–22:00), to'lov eslatmasi 10:00, javobsiz savollar har soat
+  const parAt = Number(await getSetting<number>('parAttAt', 0)) || 0;
+  if (o.h >= 7 && o.h < 22 && Date.now() - parAt > 10 * 60_000) { await admin.from('crm_settings').upsert({ key: 'parAttAt', value: Date.now() }); res.parAtt = await o.kick('parAtt'); }
+  if (await o.due('parPayDay', o.wd !== 0 && o.h >= 10 && o.h < 19)) res.parPay = await o.kick('parPay');
+  const pqH = `${o.today}-${Math.floor(o.h)}`;
+  if (o.h >= 9 && o.h < 20 && (await getSetting<string>('pqEscHour', '')) !== pqH) { await admin.from('crm_settings').upsert({ key: 'pqEscHour', value: pqH }); res.pqEsc = await o.kick('pqEsc'); }
   const ea = await engArcStale().catch(e => String(e));
   if (ea) res.engArc = ea;
   return res;
@@ -16495,6 +16663,9 @@ async function saJob2(job: string, b: any): Promise<any> {
     case 'toyRemind': return toyRemind(String(b.month || toyMonth()), dry);
     case 'toySend': return toySend(String(b.month || toyMonth()), dry);
     case 'engZip': return engZipSaveTick(Number(b.id));
+    case 'parAtt': return parAttSync(dry);
+    case 'parPay': return parPayTick(dry);
+    case 'pqEsc': return pqEscalate(dry);
     case 'test': return { ok: true, fails: saSelfTest() };
     default: return { ok: false, error: `noma’lum ish: ${job}` };
   }
@@ -16646,6 +16817,7 @@ async function agCallback(chatId: number, data: string, q: any) {
     case 'tx': await agCfgSet({ trial: c.trial === false }); return agentPanel(chatId, q.from);
     case 'tp': await agCfgSet({ tattPush: c.tattPush === false }); return agentPanel(chatId, q.from);
     case 'ty': await agCfgSet({ toy: c.toy === false }); return agentPanel(chatId, q.from);
+    case 'pp': await agCfgSet({ parentPush: c.parentPush !== true }); return agentPanel(chatId, q.from);
     case 'dpl': return debtPilotList(chatId);
     case 'anm': {
       const brs = await finBranches(), i = data.split(':')[2];
@@ -17004,6 +17176,7 @@ Deno.serve(async req => {
     if (b.action === 'ncGuardTest') return new Response(JSON.stringify(await ncGuardSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'agentTest') return new Response(JSON.stringify(await agSelfTest(b).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'audTest') return new Response(JSON.stringify(await audSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
+    if (b.action === 'parTest') return new Response(JSON.stringify(await parSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'engTest') return new Response(JSON.stringify(await engSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'indTest') return new Response(JSON.stringify(await indSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'miniMenuSync') return new Response(JSON.stringify({ ok: true, ...(await miniMenuSync()) }), { headers: { 'Content-Type': 'application/json' } });
