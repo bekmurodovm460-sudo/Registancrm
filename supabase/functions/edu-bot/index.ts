@@ -8968,7 +8968,7 @@ async function engBase(chatId: number) {
 }
 async function engUpBooks(chatId: number) {
   const books = await engBooks();
-  await send(chatId, '📤 <b>Material yuklash</b> — qaysi kitob?', { reply_markup: { inline_keyboard: [...pairs(books.map(b => ib(`📘 ${b.title}`, `eng:ub:${b.code}`))), [ib('⬅️ English Department', 'eng:hub')]] } });
+  await send(chatId, '📤 <b>Material yuklash</b>\n\n📦 <b>ZIP / RAR</b> tashlasangiz — bot fayllarni nomi bo‘yicha kitob → unit → turga o‘zi saralaydi.\n📎 Katta videolarni <b>arxivsiz</b> tashlang — har biri nomidan joyiga tushadi.\n\nYoki qo‘lda: qaysi kitob?', { reply_markup: { inline_keyboard: [[ib('📦 ZIP/RAR tashlash', 'eng:zz'), ib('📎 Arxivsiz tashlash', 'eng:za')], ...pairs(books.map(b => ib(`📘 ${b.title}`, `eng:ub:${b.code}`))), [ib('⬅️ English Department', 'eng:hub')]] } });
 }
 async function engUpUnits(chatId: number, code: string) {
   const b = await engBook(code);
@@ -8977,7 +8977,7 @@ async function engUpUnits(chatId: number, code: string) {
   const st = (u: number) => { const ks = engSlots(b.units).filter(x => x.unit === u); const d = ks.filter(x => engSlotParts(M, u, x.kind).done).length; return d === ks.length ? '✅' : d || M.some(x => x.unit === u) ? '🟡' : '⚪'; };
   const rows: any[][] = [];
   for (let u = 1; u <= b.units; u += 4) rows.push(Array.from({ length: Math.min(4, b.units - u + 1) }, (_, i) => u + i).map(n => ib(`${st(n)} Unit ${n}`, `eng:uu:${code}:${n}`)));
-  rows.push([ib('➡️ Birinchi bo‘sh joydan boshlash', `eng:un:${code}`)], [ib('⬅️ Kitoblar', 'eng:up')]);
+  rows.push([ib('➡️ Birinchi bo‘sh joydan boshlash', `eng:un:${code}`)], [ib('📦 ZIP/RAR (shu kitob)', `eng:zz:${code}`), ib('📎 Arxivsiz (shu kitob)', `eng:za:${code}`)], [ib('⬅️ Kitoblar', 'eng:up')]);
   await send(chatId, `📤 <b>${esc(b.title)}</b> — unitni tanlang\n✅ to‘liq · 🟡 qisman · ⚪ bo‘sh`, { reply_markup: { inline_keyboard: rows } });
 }
 async function engUpUnit(chatId: number, code: string, u: number) {
@@ -9064,6 +9064,430 @@ async function engStep(chatId: number, s: any, m: any, text: string): Promise<bo
   }
   return false;
 }
+// ---------- 📦 ZIP/RAR avto-saralash (ENGZ) ----------
+// Rahbar/top arxiv tashlasa (ZIP yoki RAR, ≤20 MB): eng-unpack ro'yxatni beradi → engGuess fayl nomi va papkasidan
+// kitob → unit → turni aniqlaydi → natija ko'rsatiladi → «✅ Saqlash»: fayllar Telegram'ga qayta yuklanib (file_id) bazaga yoziladi.
+// Arxivsiz fayllar (eng_auto): nomi bo'yicha darhol joyiga tushadi — hajm cheklovi yo'q. Aniqlanmasa — tugmalar bilan so'raladi.
+type EngZItem = { path: string; size: number; book: string | null; unit: number | null; kind: EngKind | null; part: string; state: 'ok' | 'ask' | 'skip' | 'dup' | 'saved' | 'err'; why?: string; title?: string | null; mid?: number; f?: any };
+const ENGZ_TG_MAX = 20 * 1024 * 1024;
+const ENGZ_CHUNK = 10;
+const ENGZ_SKIP = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini|\.git)(\/|$)|(^|\/)\._/i;
+const ENGZ_ARC = /\.(zip|rar|7z|tar|gz|tgz|bz2|xz)$/i;
+const ENGZ_VID = /\.(mp4|m4v|mov|mkv|avi|webm|3gp|wmv)$/i;
+const ENGZ_AUD = /\.(mp3|m4a|wav|ogg|oga|opus|aac|wma|flac)$/i;
+const engZPart = (n: string) => /\.pdf$/i.test(n) ? 'pdf' : ENGZ_AUD.test(n) ? 'audio' : ENGZ_VID.test(n) ? 'video' : 'file';
+const engZMethod = (n: string) => /\.(mp3|m4a)$/i.test(n) ? 'audio' : /\.(mp4|m4v|mov)$/i.test(n) ? 'video' : 'document';
+const engIsArc = (d: any) => !!d && (/\.(zip|rar)$/i.test(String(d.file_name || '')) || /(^|\/)(zip|x-zip-compressed|x-rar|vnd\.rar|x-rar-compressed)$/i.test(String(d.mime_type || '')));
+const engZNorm = (s: string) => String(s || '').toLowerCase().replace(/[_\-.+()[\]{},;:!'"`’‘]+/g, ' ').replace(/\s+/g, ' ').trim();
+const engZBase = (n: string) => String(n || '').replace(/\.[a-z0-9]{2,5}$/i, '');
+const engZName = (p: string) => String(p || '').split('/').pop() || 'file';
+const engZShort = (p: string) => p.length > 64 ? '…' + p.slice(-62) : p;
+
+/** Bitta fayl yo'lidan kitob / unit / tur (sof funksiya). Papkalar ichkaridan tashqariga tekshiriladi. */
+function engGuess(path: string, books: EngBook[], hint?: string | null): Omit<EngZItem, 'path' | 'size'> {
+  const segs = String(path || '').replace(/\\/g, '/').split('/').filter(Boolean);
+  const file = segs[segs.length - 1] || '';
+  const base: Omit<EngZItem, 'path' | 'size'> = { book: null, unit: null, kind: null, part: engZPart(file), state: 'ask' };
+  if (!file || ENGZ_SKIP.test(path)) return { ...base, state: 'skip', why: 'tizim fayli' };
+  if (ENGZ_ARC.test(file)) return { ...base, state: 'skip', why: 'arxiv ichida arxiv — alohida yuboring' };
+  const S = [engZNorm(engZBase(file)), ...segs.slice(0, -1).reverse().map(engZNorm)];
+  const dirs = S.slice(1);
+  let book: string | null = null;
+  for (const s of S) { const c = engBookOf(s); if (c && books.some(b => b.code === c)) { book = c; break; } }
+  if (!book && hint && books.some(b => b.code === hint)) book = hint;
+  const B = books.find(b => b.code === book) || null;
+  let unit: number | null = null;
+  for (const s of S) {
+    const m = s.match(/\bunit\s*0*(\d{1,2})\b/) || s.match(/\bu\s?0*(\d{1,2})\b/) || s.match(/\b0*(\d{1,2})\s*unit\b/) || s.match(/\bmodule\s*0*(\d{1,2})\b/);
+    if (m) { unit = Number(m[1]); break; }
+  }
+  if (unit == null) for (const s of dirs) if (/^0*\d{1,2}$/.test(s)) { unit = Number(s); break; }
+  // Tur: aniq turlar (achievement, midterm, interim, worksheet) hamma papkada birinchi, umumiy «test» — keyin
+  let kind: EngKind | null = null, n: number | null = null;
+  for (const s of S) {
+    let m: RegExpMatchArray | null;
+    if ((m = s.match(/\bachiev\w*(?:\s*tests?)?(?:\s*(?:no|n|#))?\s*0*(\d{1,2})?\b/))) { kind = 'achievement'; n = m[1] ? Number(m[1]) : null; break; }
+    if ((m = s.match(/\bmid\s?terms?(?:\s*tests?)?(?:\s*(?:no|n|#))?\s*0*(\d{1,2})?\b/))) { kind = 'midterm'; n = m[1] ? Number(m[1]) : null; break; }
+    if (/\b(interim|final|end of (the )?(course|book|year|level))\b/.test(s)) { kind = 'interim'; break; }
+    if (/\b(work ?sheets?|ws|handouts?)\b/.test(s)) { kind = 'worksheet'; break; }
+  }
+  if (base.part === 'video') kind = 'video';
+  else if (!kind && (base.part === 'pdf' || base.part === 'file') && dirs.some(s => /\bvideos?\b/.test(s))) kind = 'worksheet';
+  if (!kind && S.some(s => /\b(unit ?tests?|tests?|quiz(zes)?|progress (check|test)s?|exams?)\b/.test(s))) kind = 'unit_test';
+  if (kind === 'achievement' && n) unit = 2 * n;
+  else if (kind === 'midterm' && n) unit = 5 * n;
+  else if (kind === 'interim' && B) unit = B.units;
+  const title = /\b(answer ?keys?|keys?|answers|javoblar|kalit\w*)\b/.test(S[0]) ? '🔑 Answer key' : null;
+  let why = '';
+  if (B && unit != null && !(unit >= 1 && unit <= B.units)) { why = `Unit ${unit} ${B.title}da yo‘q; `; unit = null; }
+  const miss = [!book && 'kitob', unit == null && 'unit', !kind && 'tur'].filter(Boolean);
+  return { ...base, book, unit, kind, title, state: miss.length ? 'ask' : 'ok', ...(miss.length ? { why: `${why}aniqlanmadi: ${miss.join(', ')}` } : {}) };
+}
+/** Arxiv ro'yxatini saralash: + bo'sh fayllar, + papkadoshlardan meros (masalan, test papkasidagi audio) */
+function engZipClassify(entries: { path: string; size: number }[], books: EngBook[], hint: string | null, arcName = ''): EngZItem[] {
+  let h = hint;
+  if (!h) { const c = engBookOf(engZNorm(engZBase(arcName))); if (c && books.some(b => b.code === c)) h = c; }
+  const items: EngZItem[] = entries.map(e => {
+    const g = engGuess(e.path, books, h);
+    return { path: e.path, size: Number(e.size) || 0, ...g, ...(g.state !== 'skip' && !(Number(e.size) > 0) ? { state: 'skip' as const, why: 'bo‘sh fayl' } : {}) };
+  });
+  const dir = (p: string) => p.split('/').slice(0, -1).join('/');
+  for (const it of items) {
+    if (it.state !== 'ask' || it.kind || !it.book) continue;
+    const sib = items.filter(x => x !== it && x.state === 'ok' && x.kind !== 'video' && x.book === it.book && dir(x.path) === dir(it.path) && (it.unit == null || x.unit === it.unit));
+    const ks = [...new Set(sib.map(x => `${x.kind}|${x.unit}`))];
+    if (ks.length === 1) { const [k, u] = ks[0].split('|'); it.kind = k as EngKind; it.unit = Number(u); it.state = 'ok'; delete it.why; }
+  }
+  return items;
+}
+// Bazada bor (shu joyda nomi va hajmi bir xil) yoki arxiv ichida takror → ♻️
+async function engZipDups(items: EngZItem[]) {
+  const seen = new Set<string>();
+  const byBook = new Map<string, any[]>();
+  for (const b of [...new Set(items.filter(x => x.state === 'ok').map(x => String(x.book)))]) byBook.set(b, await engMats(b));
+  for (const it of items) {
+    if (it.state !== 'ok') continue;
+    const nm = engZName(it.path), k = `${it.book}|${it.unit}|${it.kind}|${nm}|${it.size}`;
+    if (seen.has(k) || (byBook.get(String(it.book)) || []).some(m => m.unit === it.unit && m.kind === it.kind && m.file_name === nm && Number(m.file_size) === it.size)) { it.state = 'dup'; it.why = 'bazada bor'; }
+    seen.add(k);
+  }
+}
+async function engArcCall(action: string, body: Record<string, unknown>): Promise<any> {
+  try {
+    const r = await fetch(`${SUPABASE_URL}/functions/v1/eng-unpack`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') }, body: JSON.stringify({ action, ...body }), signal: AbortSignal.timeout(145_000)
+    });
+    return await r.json().catch(() => ({ ok: false, error: `Arxiv xizmati javob bermadi (HTTP ${r.status})` }));
+  } catch (e) { return { ok: false, error: /abort|timeout/i.test(String(e)) ? 'Arxiv xizmati kechikdi — qayta urinib ko‘ring' : String((e as Error)?.message || e) }; }
+}
+async function engZGet(id: number): Promise<any | null> {
+  if (!(id > 0)) return null;
+  const { data } = await admin.from('crm_eng_zip').select('*').eq('id', id).maybeSingle();
+  return data || null;
+}
+// O'qish → o'zgartirish → yozish (bir vaqtda bosilsa — qayta urinadi)
+async function engZMut(id: number, f: (z: any) => boolean | void): Promise<any | null> {
+  for (let t = 0; t < 4; t++) {
+    const z = await engZGet(id);
+    if (!z) return null;
+    if (f(z) === false) return z;
+    const now = new Date().toISOString();
+    const { data } = await admin.from('crm_eng_zip').update({ items: z.items, status: z.status, book: z.book, done: z.done, updated_at: now }).eq('id', id).eq('updated_at', z.updated_at).select('id');
+    if (data?.length) return { ...z, updated_at: now };
+  }
+  return null;
+}
+async function engZEdit(chatId: number, msgId: number | null | undefined, text: string, kb?: any): Promise<number | null> {
+  if (msgId) {
+    const r = await tg(await token(), 'editMessageText', { chat_id: chatId, message_id: msgId, text: text.slice(0, 4000), parse_mode: 'HTML', disable_web_page_preview: true, ...(kb ? { reply_markup: kb } : {}) }).catch(() => null);
+    if (r?.ok || /not modified/i.test(String(r?.description))) return msgId;
+  }
+  const r = await send(chatId, text, kb ? { reply_markup: kb } : {});
+  return r?.result?.message_id || null;
+}
+const engZLine = (it: EngZItem, books: EngBook[]) => `${esc(books.find(b => b.code === it.book)?.title || it.book || '?')} · ${esc(engLabel(String(it.kind), Number(it.unit)))} · ${ENG_PART[it.part] || it.part}${it.title ? ` · ${esc(it.title)}` : ''}`;
+function engBookStat(b: EngBook, M: any[]) {
+  const S = engSlots(b.units);
+  const c = (k: string) => { const ss = S.filter(x => x.kind === k); return `${ss.filter(x => engSlotParts(M, x.unit, k).here.length).length}/${ss.length}`; };
+  return `📝 ${c('unit_test')} · 🏆 ${c('achievement')} · 📊 ${c('midterm')} · 🎓 ${c('interim')} · 🎬 ${c('video')} · 📄 ${c('worksheet')}`;
+}
+
+// Rejimlar: 📦 arxiv kutish (eng_zip) va 📎 arxivsiz (eng_auto); kitobni oldindan tanlash ixtiyoriy
+async function engZMode(chatId: number, mode: 'zip' | 'auto', code?: string) {
+  const books = await engBooks();
+  const B = books.find(b => b.code === code) || null;
+  await setSession(chatId, mode === 'zip' ? 'eng_zip' : 'eng_auto', { book: B?.code || null, at: Date.now() });
+  const pick = !B ? pairs(books.map(b => ib(`📘 ${b.title}`, `eng:${mode === 'zip' ? 'zz' : 'za'}:${b.code}`))) : [];
+  const names = '💡 Nom namunalari: «Beginner/Unit 3/Unit 3 test.pdf», «Achievement test 2.mp3» (→ Unit 4), «Midterm 1» (→ Unit 5), «Final test» (→ oxirgi unit), «Unit 5 video.mp4», «Unit 5 worksheet.pdf».';
+  if (mode === 'zip') return void send(chatId, `📦 <b>ZIP / RAR tashlash</b>${B ? ` · 📘 ${esc(B.title)}` : ''}\n\nArxivni shu yerga yuboring (<b>20 MB gacha</b>). Bot ichidagi fayllarni nomi va papkasiga qarab kitob → unit → turga o‘zi ajratadi, natijani ko‘rsatadi — «✅ Saqlash» bosganingizdan keyin bazaga yoziladi.\n\n${names}${B ? '' : '\n\nKitob nomi arxiv yoki papka nomida bo‘lsa — o‘zi topadi. Bitta kitobniki bo‘lsa, pastdan tanlab qo‘yishingiz mumkin 👇'}`, { reply_markup: { inline_keyboard: [...pick, [ib('📎 Arxivsiz tashlash', `eng:za:${B?.code || ''}`), ib('⬅️ Kitoblar', 'eng:up')]] } });
+  return void send(chatId, `📎 <b>Arxivsiz tashlash</b>${B ? ` · 📘 ${esc(B.title)}` : ''}\n\nFayllarni bittalab yoki 10 tadan to‘plab yuboring (PDF, mp3, mp4). Har biri nomidan o‘zi joyiga tushadi — <b>hajm cheklovi yo‘q</b> (katta videolar uchun shu yo‘l). Aniqlanmasa — tugma bilan so‘rayman.\nCaption’ga «Unit 3 test» deb yozsangiz ham bo‘ladi.\n\n${names}\n\nOyna 3 soat ochiq.${B ? '' : ' Bitta kitobniki bo‘lsa, pastdan tanlang 👇'}`, { reply_markup: { inline_keyboard: [...pick, [ib('✅ Tugatdim', 'eng:ue')]] } });
+}
+
+/** Arxiv keldi: hajmni tekshirib, ro'yxatini olib saralaydi */
+async function engZipStart(chatId: number, m: any, s0: any) {
+  const d = m.document, name = String(d?.file_name || 'arxiv').slice(0, 200);
+  const hint = ['eng_zip', 'eng_auto', 'eng_up'].includes(String(s0?.step)) && s0?.data?.book ? String(s0.data.book) : null;
+  if (/\.(7z|tar|gz|tgz)$/i.test(name)) return void send(chatId, '📦 Faqat <b>ZIP</b> yoki <b>RAR</b> arxiv ochiladi. 7z/tar bo‘lsa — ZIP qilib qayta yuboring.');
+  if (Number(d?.file_size) > ENGZ_TG_MAX) {
+    return void send(chatId, `📦 <b>${esc(name)}</b> — ${mb(Number(d.file_size))}\n⚠️ Telegram bot faqat <b>20 MB gacha</b> arxivni ocha oladi.\n\nIkki yo‘l:\n1️⃣ Arxivni 20 MB dan kichik qismlarga bo‘lib yuboring (masalan, har kitob yoki 3–4 unitdan).\n2️⃣ Fayllarni <b>arxivsiz</b> tashlang — bot har birini nomidan o‘zi saralaydi, hajm cheklovi yo‘q (katta videolar uchun shu yo‘l).`, { reply_markup: { inline_keyboard: [[ib('📎 Arxivsiz tashlash rejimi', `eng:za:${hint || ''}`)]] } });
+  }
+  const src = /\.rar$/i.test(name) || /rar/i.test(String(d?.mime_type || '')) ? 'rar' : 'zip';
+  const st = await send(chatId, `📦 <b>${esc(name)}</b> ochilmoqda — fayllar nomi bo‘yicha saralanyapti ⏳`);
+  const { data: row, error } = await admin.from('crm_eng_zip').insert({ tg_id: m.from?.id || null, chat_id: chatId, src, file_id: d.file_id, file_name: name, file_size: d.file_size || null, book: hint, status: 'scan', msg_id: st?.result?.message_id || null }).select('id').single();
+  if (error || !row) return void send(chatId, `⚠️ Saqlanmadi: ${esc(error?.message || 'noma’lum xato')}`);
+  if (s0?.step === 'eng_zip') await setSession(chatId, null);
+  return engZipScan(Number(row.id));
+}
+async function engZipScan(id: number) {
+  const z = await engZGet(id);
+  if (!z) return;
+  const r = await engArcCall('list', { file_id: z.file_id });
+  if (!r?.ok) {
+    await admin.from('crm_eng_zip').update({ status: 'err', error: String(r?.error || '').slice(0, 300), updated_at: new Date().toISOString() }).eq('id', id);
+    return void engZEdit(z.chat_id, z.msg_id, `⚠️ <b>${esc(z.file_name)}</b> ochilmadi: ${esc(r?.error || 'noma’lum xato')}`);
+  }
+  const books = await engBooks();
+  const items = engZipClassify(r.entries || [], books, z.book, z.file_name);
+  await engZipDups(items);
+  const cnt = new Map<string, number>();
+  items.filter(x => x.state === 'ok' && x.book).forEach(x => cnt.set(String(x.book), (cnt.get(String(x.book)) || 0) + 1));
+  const top = [...cnt].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+  await admin.from('crm_eng_zip').update({ items, total: Number(r.total) || items.length, status: 'review', book: z.book || top, updated_at: new Date().toISOString() }).eq('id', id);
+  await engZEdit(z.chat_id, z.msg_id, `📦 <b>${esc(z.file_name)}</b> — ochildi ✅ (${src2(z.src)}, ${Number(r.total) || items.length} fayl)`);
+  return engZipView(z.chat_id, id);
+}
+const src2 = (s: string) => s === 'rar' ? 'RAR' : s === 'zip' ? 'ZIP' : 'fayl';
+async function engZipView(chatId: number, id: number) {
+  const z = await engZGet(id);
+  if (!z) return void send(chatId, 'Arxiv topilmadi.');
+  const books = await engBooks();
+  const bt = (c: string | null) => books.find(b => b.code === c)?.title || String(c || '?');
+  const I: EngZItem[] = z.items || [];
+  const c = (st: string) => I.filter(x => x.state === st).length;
+  const ok = I.filter(x => x.state === 'ok');
+  const lines: string[] = [];
+  for (const bk of [...new Set(ok.map(x => String(x.book)))]) {
+    const X = ok.filter(x => x.book === bk);
+    lines.push(`\n📘 <b>${esc(bt(bk))}</b>: ${X.length} ta`);
+    for (const u of [...new Set(X.map(x => Number(x.unit)))].sort((a, b) => a - b)) {
+      const U = X.filter(x => x.unit === u);
+      const ks = [...new Set(U.map(x => String(x.kind)))];
+      lines.push(`   Unit ${u}: ${ks.map(k => { const K = U.filter(x => x.kind === k), n = K.filter(x => x.part !== 'audio').length; return `${ENG_K[k as EngKind]?.icon || '📎'}${n > 1 ? `×${n}` : ''}${K.some(x => x.part === 'audio') ? '+🎧' : ''}`; }).join(' ')}`);
+    }
+  }
+  const nob = I.filter(x => x.state === 'ask' && !x.book).length;
+  const over = Number(z.total) > I.length ? `\n⚠️ Arxivda ${z.total} fayl — faqat birinchi ${I.length} tasi olindi.` : '';
+  const text = `📦 <b>${esc(z.file_name)}</b> — ${I.length} fayl\n\n✅ <b>Saralandi: ${ok.length}</b>${lines.join('\n')}\n\n` +
+    `❓ Aniqlanmadi: <b>${c('ask')}</b> · ♻️ Bazada bor: ${c('dup')} · ⏭ O‘tkazildi: ${c('skip')}${over}\n` +
+    `<i>📝 test · 🏆 achievement · 📊 midterm · 🎓 interim · 🎬 video · 📄 worksheet · 📎 boshqa</i>` +
+    (nob ? `\n\n📘 <b>${nob} ta faylning kitobi aniqlanmadi</b> — qaysi kitob? 👇` : '') +
+    (ok.length ? `\n\n«✅ Saqlash» bosilsa ${ok.length} ta fayl bazaga yoziladi${c('ask') ? ' (aniqlanmaganlarni oldin «❓» orqali joylashingiz mumkin)' : ''}.` : '');
+  const kb: any[][] = [];
+  if (z.status === 'review') {
+    if (nob) kb.push(...pairs(books.map(b => ib(`📘 ${b.title}`, `eng:zb:${id}:${b.code}`))));
+    kb.push([...(ok.length ? [ib(`✅ Saqlash (${ok.length})`, `eng:zs:${id}`)] : []), ...(c('ask') ? [ib(`❓ Aniqlanmaganlar (${c('ask')})`, `eng:zq:${id}`)] : [])]);
+    kb.push([ib('📋 Fayllar ro‘yxati', `eng:zl:${id}`), ib('❌ Bekor', `eng:zc:${id}`)]);
+  }
+  await sendLong(chatId, text, { reply_markup: { inline_keyboard: kb.filter(r => r.length) } });
+}
+async function engZipList(chatId: number, id: number) {
+  const z = await engZGet(id);
+  if (!z) return void send(chatId, 'Arxiv topilmadi.');
+  const books = await engBooks();
+  const I: EngZItem[] = z.items || [];
+  const ic: Record<string, string> = { ok: '✅', ask: '❓', dup: '♻️', skip: '⏭', saved: '💾', err: '⚠️' };
+  const order = ['ok', 'saved', 'ask', 'dup', 'err', 'skip'];
+  const L = [...I].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)).slice(0, 300).map(x => `${ic[x.state]} <code>${esc(engZShort(x.path))}</code>${(x.state === 'ok' || x.state === 'saved') ? `\n     → ${engZLine(x, books)}${x.mid ? ` #${x.mid}` : ''}` : x.why ? ` — ${esc(x.why)}` : ''}`);
+  await sendLong(chatId, `📋 <b>${esc(z.file_name)}</b> — fayllar\n\n${L.join('\n')}`, { reply_markup: { inline_keyboard: z.status === 'review' ? [[ib('⬅️ Natija', `eng:zv:${id}`)]] : [] } });
+}
+/** Aniqlanmagan fayllarni bittadan so'rash (kitob → unit → tur) */
+async function engZipAsk(chatId: number, id: number, msgId?: number) {
+  const z = await engZGet(id);
+  if (!z) return;
+  const I: EngZItem[] = z.items || [];
+  const i = I.findIndex(x => x.state === 'ask');
+  if (i < 0 || z.status !== 'review') {
+    if (z.src === 'direct') return engZDirectFinish(chatId, z, msgId);
+    if (msgId) await engZEdit(chatId, msgId, '✅ Aniqlanmagan fayllar qolmadi.');
+    return engZipView(chatId, id);
+  }
+  const it = I[i], left = I.filter(x => x.state === 'ask').length;
+  const books = await engBooks();
+  const B = books.find(b => b.code === it.book) || null;
+  let text = `❓ <b>${z.src === 'direct' ? 'Fayl joyi aniqlanmadi' : `${left} ta qoldi`}</b>\n<code>${esc(engZShort(it.path))}</code>\n${ENG_PART[it.part] || it.part}${it.size ? ` · ${mb(it.size)}` : ''}${B ? ` · 📘 ${esc(B.title)}` : ''}${it.unit ? ` · Unit ${it.unit}` : ''}${it.title ? ` · ${esc(it.title)}` : ''}\n\n`;
+  let kb: any[][];
+  if (!B) { text += 'Qaysi kitob?'; kb = pairs(books.map(b => ib(`📘 ${b.title}`, `eng:zb:${id}:${b.code}:${i}`))); }
+  else if (!it.unit) {
+    text += 'Qaysi unit?';
+    kb = [];
+    for (let u = 1; u <= B.units; u += 5) kb.push(Array.from({ length: Math.min(5, B.units - u + 1) }, (_, k) => u + k).map(n => ib(`Unit ${n}`, `eng:zu:${id}:${i}:${n}`)));
+  } else {
+    text += 'Qaysi tur?';
+    kb = pairs((Object.keys(ENG_K) as EngKind[]).map(k => ib(`${ENG_K[k].icon} ${engLabel(k, Number(it.unit)).replace(`Unit ${it.unit} · `, '')}`.slice(0, 40), `eng:zk:${id}:${i}:${engKc(k)}`)));
+    kb.push([ib('↩️ Unitni o‘zgartirish', `eng:zu:${id}:${i}:0`)]);
+  }
+  kb.push([ib('⏭ O‘tkazib yuborish', `eng:zx:${id}:${i}`), ...(z.src === 'direct' ? [] : [ib('⏹ Keyinroq', `eng:zv:${id}`)])]);
+  await engZEdit(chatId, msgId, text, { inline_keyboard: kb });
+}
+// Arxivsiz bitta fayl — joyi tanlangandan keyin darhol saqlanadi
+async function engZDirectFinish(chatId: number, z: any, msgId?: number) {
+  const it: EngZItem | undefined = (z.items || [])[0];
+  if (!it || it.state === 'saved') return;
+  if (it.state !== 'ok') {
+    await engZMut(z.id, x => { x.status = 'cancel'; });
+    return void engZEdit(chatId, msgId, `⏭ <code>${esc(engZShort(it.path))}</code> — saqlanmadi.`);
+  }
+  const books = await engBooks();
+  const r = await engZInsert(it, it.f || {}, { id: z.tg_id, name: tn(me()?.full_name || '') });
+  await engZMut(z.id, x => { x.items[0] = { ...x.items[0], state: r.id ? 'saved' : r.dup ? 'dup' : 'err', mid: r.id, why: r.error }; x.status = 'done'; });
+  await engZEdit(chatId, msgId, r.id ? `✅ #${r.id} ${engZLine(it, books)}` : r.dup ? `♻️ Bu fayl shu joyda allaqachon bor (${engZLine(it, books)}).` : `⚠️ Saqlanmadi: ${esc(r.error || '')}`);
+}
+async function engZInsert(it: EngZItem, f: any, by: { id: number | null; name: string }): Promise<{ id?: number; dup?: boolean; error?: string }> {
+  const { data, error } = await admin.from('crm_eng_materials').insert({
+    book: it.book, unit: it.unit, kind: it.kind, part: it.part, tg_type: f.tg_type || 'document', file_id: f.file_id, file_unique_id: f.file_unique_id || null,
+    file_name: f.file_name || engZName(it.path), mime: f.mime || null, file_size: f.size ?? f.file_size ?? it.size ?? null, url: null, title: it.title || f.title || null,
+    uploaded_by: by.id, uploaded_name: by.name || null
+  }).select('id').single();
+  if (error) return String(error.code) === '23505' ? { dup: true } : { error: error.message };
+  return { id: Number(data?.id) };
+}
+/** 📎 Arxivsiz rejim: kelgan fayl nomidan joyini topib darhol saqlaydi */
+async function engAutoSave(chatId: number, s: any, m: any): Promise<boolean> {
+  if (!engCanUpload()) return false;
+  const d = s.data || {};
+  if (!d.at || Date.now() - Number(d.at) > ENG_UP_TTL) { await setSession(chatId, null); await send(chatId, '⏰ Arxivsiz yuklash oynasi yopilgan — qaytadan oching.', { reply_markup: { inline_keyboard: [[ib('📎 Arxivsiz tashlash', `eng:za:${d.book || ''}`)]] } }); return true; }
+  const x = engPart(m);
+  if (!x || x.part === 'link') return false;
+  const ext = x.part === 'audio' ? 'mp3' : x.part === 'video' ? 'mp4' : x.part === 'pdf' ? 'pdf' : 'bin';
+  const name = String(x.file_name || (x.title ? `${x.title}.${ext}` : `${x.part}.${ext}`)).slice(0, 200);
+  const cap = engZNorm(String(m.caption || '')).replace(/\//g, ' ');
+  const books = await engBooks();
+  const path = `${cap ? cap + '/' : ''}${name}`;
+  const g = engGuess(path, books, d.book || null);
+  if (g.state === 'skip') { await send(chatId, `⏭ <code>${esc(name)}</code> — ${esc(g.why || '')}`); return true; }
+  const it: EngZItem = { path, size: Number(x.file_size) || 0, ...g, part: x.part, ...(x.part === 'video' ? { kind: 'video' as EngKind } : {}), f: { tg_type: x.tg_type, file_id: x.file_id, file_unique_id: x.file_unique_id, mime: x.mime, file_name: x.file_name || name, size: x.file_size, title: x.title } };
+  if (it.book && it.unit && it.kind) it.state = 'ok';
+  await setSession(chatId, 'eng_auto', { ...d, at: Date.now() }); // oyna har faylda yangilanadi
+  if (it.state === 'ok') {
+    const r = await engZInsert(it, it.f, { id: m.from?.id || null, name: tn(me()?.full_name || m.from?.first_name || '') });
+    await send(chatId, r.id ? `✅ #${r.id} ${engZLine(it, books)}` : r.dup ? `♻️ Allaqachon bor: ${engZLine(it, books)}` : `⚠️ Saqlanmadi: ${esc(r.error || '')}`, r.id ? { reply_markup: { inline_keyboard: [[ib('🗑 Xato joy — o‘chirish', `eng:ud:${r.id}`)]] } } : {});
+    return true;
+  }
+  const { data: row } = await admin.from('crm_eng_zip').insert({ tg_id: m.from?.id || null, chat_id: chatId, src: 'direct', file_id: x.file_id, file_name: name, file_size: x.file_size || null, book: d.book || null, items: [it], total: 1, status: 'review' }).select('id').single();
+  if (row) await engZipAsk(chatId, Number(row.id));
+  return true;
+}
+// ✅ Saqlash — fon ishi (bo'laklab): fayllar arxivdan ochilib, Telegram'ga jim yuklanadi va bazaga yoziladi
+async function engZipSaveStart(chatId: number, id: number) {
+  let n = 0, bad = '';
+  const z = await engZMut(id, x => {
+    if (x.status !== 'review') { bad = x.status; return false; }
+    n = (x.items || []).filter((i: EngZItem) => i.state === 'ok').length;
+    if (!n) return false;
+    x.status = 'saving'; x.done = 0;
+  });
+  if (!z) return void send(chatId, 'Arxiv topilmadi.');
+  if (bad) return void send(chatId, bad === 'saving' ? '⏳ Saqlash allaqachon ketmoqda.' : bad === 'done' ? '✅ Bu arxiv allaqachon saqlangan.' : 'Bu arxiv bekor qilingan.');
+  if (!n) return void send(chatId, 'Saqlanadigan fayl yo‘q.');
+  const st = await send(chatId, `⏳ <b>${esc(z.file_name)}</b> — saqlanmoqda: 0/${n}…\nFayllar arxivdan ochilib, bazaga yozilyapti. Bir necha daqiqa.`);
+  await admin.from('crm_eng_zip').update({ msg_id: st?.result?.message_id || null }).eq('id', id);
+  await saKick('engZip', { id });
+}
+async function engZipSaveTick(id: number): Promise<any> {
+  const stale = new Date(Date.now() - 4 * 60_000).toISOString();
+  const { data: z } = await admin.from('crm_eng_zip').update({ lock_at: new Date().toISOString() }).eq('id', id).eq('status', 'saving').or(`lock_at.is.null,lock_at.lt.${stale}`).select('*').maybeSingle();
+  if (!z) return { ok: true, skipped: true };
+  const I: EngZItem[] = z.items || [];
+  const todo = I.map((x, i) => ({ x, i })).filter(o => o.x.state === 'ok').slice(0, ENGZ_CHUNK);
+  const { data: u } = z.tg_id ? await admin.from('crm_edu_bot_users').select('full_name').eq('tg_id', z.tg_id).maybeSingle() : { data: null };
+  const by = { id: z.tg_id ? Number(z.tg_id) : null, name: tn(u?.full_name || '') };
+  let done = Number(z.done) || 0;
+  if (todo.length) {
+    const r = await engArcCall('send', { file_id: z.file_id, chat_id: z.chat_id, items: todo.map(o => ({ path: o.x.path, method: engZMethod(engZName(o.x.path)), name: engZName(o.x.path) })) });
+    for (const o of todo) {
+      const res = r?.ok ? (r.items || []).find((y: any) => y.path === o.x.path) : null;
+      if (!res?.ok) { I[o.i] = { ...o.x, state: 'err', why: String(res?.error || r?.error || 'yuklanmadi').slice(0, 160) }; done++; continue; }
+      const w = await engZInsert(o.x, { ...res, file_name: engZName(o.x.path) }, by);
+      I[o.i] = { ...o.x, state: w.id ? 'saved' : w.dup ? 'dup' : 'err', mid: w.id, why: w.dup ? 'bazada bor' : w.error };
+      done++;
+    }
+  }
+  const left = I.filter(x => x.state === 'ok').length;
+  await admin.from('crm_eng_zip').update({ items: I, done, lock_at: null, status: left ? 'saving' : 'done', updated_at: new Date().toISOString() }).eq('id', id);
+  if (left) {
+    await engZEdit(z.chat_id, z.msg_id, `⏳ <b>${esc(z.file_name)}</b> — saqlanmoqda: ${done}/${done + left}…`);
+    await saKick('engZip', { id });
+    return { ok: true, done, left };
+  }
+  const saved = I.filter(x => x.state === 'saved'), err = I.filter(x => x.state === 'err');
+  const books = await engBooks();
+  const stat: string[] = [];
+  for (const bk of [...new Set(saved.map(x => String(x.book)))]) {
+    const b = books.find(x => x.code === bk);
+    if (b) stat.push(`📘 <b>${esc(b.title)}</b>: ${engBookStat(b, await engMats(b.code))}`);
+  }
+  await engZEdit(z.chat_id, z.msg_id, `✅ <b>${esc(z.file_name)}</b> — saqlandi: <b>${saved.length}</b>${I.some(x => x.state === 'dup') ? ` · ♻️ bor edi: ${I.filter(x => x.state === 'dup').length}` : ''}${err.length ? ` · ⚠️ xato: ${err.length}` : ''}`);
+  await sendLong(z.chat_id, `📦 <b>${esc(z.file_name)}</b> — tayyor ✅\n💾 Bazaga yozildi: <b>${saved.length}</b> ta fayl${stat.length ? `\n\n${stat.join('\n')}\n<i>(to‘ldirilgan joylar / jami)</i>` : ''}${err.length ? `\n\n⚠️ Saqlanmadi (${err.length}):\n${err.slice(0, 10).map(x => `• <code>${esc(engZShort(x.path))}</code> — ${esc(x.why || '')}`).join('\n')}` : ''}\n\nUstozlar bu materiallarni «🇬🇧 English materiallar» → kitob → unit orqali darhol oladi.`, { reply_markup: { inline_keyboard: [[ib('📚 Kitoblar bazasi', 'eng:b'), ib('📤 Yana yuklash', 'eng:up')], [ib('📋 Fayllar ro‘yxati', `eng:zl:${id}`)]] } });
+  return { ok: true, done, saved: saved.length, err: err.length };
+}
+async function engZCallback(chatId: number, p: string[], q: any) {
+  const a = p[1], id = Number(p[2]), i = Number(p[3]);
+  const msgId = q?.message?.message_id;
+  if (a === 'zz' || a === 'za') return engZMode(chatId, a === 'zz' ? 'zip' : 'auto', p[2] || undefined);
+  if (a === 'zv') return engZipView(chatId, id);
+  if (a === 'zl') return engZipList(chatId, id);
+  if (a === 'zq') return engZipAsk(chatId, id);
+  if (a === 'zs') return engZipSaveStart(chatId, id);
+  if (a === 'zc') {
+    const z = await engZMut(id, x => { if (!['review', 'scan', 'err'].includes(x.status)) return false; x.status = 'cancel'; });
+    return void send(chatId, z?.status === 'cancel' ? '❌ Bekor qilindi — hech narsa saqlanmadi.' : 'Bekor qilib bo‘lmaydi (saqlash boshlangan yoki tugagan).');
+  }
+  const books = await engBooks();
+  if (a === 'zb') {
+    const code = p[3], one = p[4] !== undefined ? Number(p[4]) : null;
+    if (!books.some(b => b.code === code)) return;
+    await engZMut(id, x => {
+      if (x.status !== 'review') return false;
+      x.items = (x.items as EngZItem[]).map((it, j) => (one == null ? it.state === 'ask' && !it.book : j === one) ? { ...it, ...engGuess(it.path, books, code), ...(it.f ? { part: it.part, f: it.f } : {}), book: code } : it);
+      if (x.src === 'direct') x.items = x.items.map((it: EngZItem) => it.part === 'video' ? { ...it, kind: 'video' } : it).map((it: EngZItem) => it.book && it.unit && it.kind ? { ...it, state: 'ok' } : it);
+      if (!x.book) x.book = code;
+    });
+    const z = await engZGet(id);
+    if (z && z.src !== 'direct') { const I = z.items as EngZItem[]; await engZipDups(I); await engZMut(id, x => { x.items = I; }); }
+    return one == null ? engZipView(chatId, id) : engZipAsk(chatId, id, msgId);
+  }
+  if (a === 'zu' || a === 'zk' || a === 'zx') {
+    await engZMut(id, x => {
+      const it: EngZItem | undefined = x.items?.[i];
+      if (!it || it.state !== 'ask' || x.status !== 'review') return false;
+      if (a === 'zx') { it.state = 'skip'; it.why = 'o‘tkazib yuborildi'; return; }
+      if (a === 'zu') { const u = Number(p[4]), B = books.find(b => b.code === it.book); it.unit = u >= 1 && (!B || u <= B.units) ? u : null; if (it.kind === 'interim' && B && it.unit) it.unit = B.units; }
+      if (a === 'zk') { const k = ENG_KC[p[4]]; if (!k) return false; it.kind = k; }
+      if (it.book && it.unit && it.kind) { it.state = 'ok'; delete it.why; }
+    });
+    return engZipAsk(chatId, id, msgId);
+  }
+}
+
+// 🧪 Sof sinov: nomdan saralash
+function engZipSelfTest(): string[] {
+  const fails: string[] = [], chk = (n: string, v: boolean) => { if (!v) fails.push('engz: ' + n); };
+  const BK: EngBook[] = [['beginner', 'Beginner', 14], ['elementary', 'Elementary', 10], ['preint', 'Pre-Intermediate', 10], ['inter', 'Intermediate', 10], ['level1', 'Level 1 kids', 8], ['level2', 'Level 2 kids', 8], ['level3', 'Level 3 kids', 8]].map(([code, title, units], i) => ({ code: String(code), title: String(title), units: Number(units), sort: i, active: true }));
+  const g = (p: string, h: string | null = null) => engGuess(p, BK, h);
+  const is = (p: string, book: string | null, unit: number | null, kind: string | null, state = 'ok', h: string | null = null) => { const r = g(p, h); chk(`${p} → ${book}/${unit}/${kind}/${state} (${r.book}/${r.unit}/${r.kind}/${r.state})`, r.book === book && r.unit === unit && r.kind === kind && r.state === state); return r; };
+  is('Beginner/Unit 1/Unit 1 test.pdf', 'beginner', 1, 'unit_test');
+  chk('audio qism', is('Beginner/Unit 2/Achievement test 1.mp3', 'beginner', 2, 'achievement').part === 'audio');
+  is('Elementary/Achievement Test 3.pdf', 'elementary', 6, 'achievement');
+  is('Pre-Intermediate/Midterm 2/Midterm 2 audio.mp3', 'preint', 10, 'midterm');
+  is('Intermediate/Final test.pdf', 'inter', 10, 'interim');
+  is('Level 2 kids/Unit_05/Video worksheet.pdf', 'level2', 5, 'worksheet');
+  is('Beginner/Unit 3/Video/lesson.mp4', 'beginner', 3, 'video');
+  is('Beginner/Unit 3/Video/tasks.pdf', 'beginner', 3, 'worksheet');
+  is('Beginner/Achievement test 2/Test.pdf', 'beginner', 4, 'achievement');
+  is('Beginner/Unit 5/Midterm.pdf', 'beginner', 5, 'midterm');
+  is('Level 1/U1/WS.pdf', 'level1', 1, 'worksheet');
+  is('U7 test.pdf', 'beginner', 7, 'unit_test', 'ok', 'beginner');
+  is('1-unit test.pdf', 'elementary', 1, 'unit_test', 'ok', 'elementary');
+  is('Beginner/03/Quiz.pdf', 'beginner', 3, 'unit_test');
+  is('Unit 15 test.pdf', 'beginner', null, 'unit_test', 'ask', 'beginner');
+  is('Beginner/grammar notes.pdf', 'beginner', null, null, 'ask');
+  is('Unit 4 test.pdf', null, 4, 'unit_test', 'ask');
+  chk('macosx', g('__MACOSX/Beginner/._x.pdf').state === 'skip' && g('Beginner/.DS_Store').state === 'skip');
+  chk('ichki arxiv', g('Beginner/extra.rar').state === 'skip');
+  chk('answer key', g('Beginner/Unit 4/Unit 4 test answer key.pdf').title === '🔑 Answer key' && g('Beginner/Unit 4/answer sheet.pdf').title === null);
+  chk('pre-int ≠ inter', g('Pre-int/Unit 2 test.pdf').book === 'preint' && g('Intermediate/Unit 2 test.pdf').book === 'inter' && g('Upper-Intermediate/Unit 2 test.pdf').book === null);
+  // Arxiv darajasida: nomdan kitob, papkadoshdan meros, bo'sh fayl
+  const C = engZipClassify([{ path: 'Unit 4/Unit 4 test.pdf', size: 10 }, { path: 'Unit 4/Answer key.pdf', size: 5 }, { path: 'Unit 4/Track 01.mp3', size: 9 }, { path: 'Unit 4/lesson.mp4', size: 99 }, { path: 'Unit 5/empty.pdf', size: 0 }, { path: 'Unit 6/Track.mp3', size: 3 }], BK, null, 'Beginner book.zip');
+  chk('arxiv nomidan kitob', C.every(x => x.state === 'skip' || x.book === 'beginner'));
+  chk('meros: key + audio → unit test', C[1].kind === 'unit_test' && C[1].state === 'ok' && C[2].kind === 'unit_test' && C[2].unit === 4);
+  chk('video meros bermaydi', C[3].kind === 'video' && C[3].state === 'ok');
+  chk('bo‘sh fayl', C[4].state === 'skip');
+  chk('yolg‘iz audio so‘raladi', C[5].state === 'ask' && C[5].unit === 6 && C[5].kind === null);
+  chk('arxiv aniqlash', engIsArc({ file_name: 'A.ZIP' }) && engIsArc({ file_name: 'x', mime_type: 'application/vnd.rar' }) && !engIsArc({ file_name: 'a.pdf', mime_type: 'application/pdf' }));
+  chk('yuklash usuli', engZMethod('a.mp3') === 'audio' && engZMethod('b.MP4') === 'video' && engZMethod('c.pdf') === 'document' && engZMethod('d.wav') === 'document');
+  return fails;
+}
+
 // 👑 Rahbarlar (top): Globus ingliz tili ustozlaridan tayinlash
 async function engHeadsView(chatId: number) {
   const heads = await engHeads();
@@ -9120,8 +9544,9 @@ async function engCallback(chatId: number, data: string, s: any, q: any) {
     if (a === 'r') return engRisk(chatId);
     return engBase(chatId);
   }
-  if (['up', 'ub', 'uu', 'uo', 'us', 'un', 'uv', 'ud', 'ur', 'ue', 'bn'].includes(a)) {
+  if (['up', 'ub', 'uu', 'uo', 'us', 'un', 'uv', 'ud', 'ur', 'ue', 'bn', 'zz', 'za', 'zv', 'zl', 'zq', 'zs', 'zc', 'zb', 'zu', 'zk', 'zx'].includes(a)) {
     if (!up) return void send(chatId, '⛔ Material yuklash — English Department rahbari yoki top menejer.');
+    if (a.startsWith('z')) return engZCallback(chatId, p, q);
     if (a === 'up') { await setSession(chatId, null); return engUpBooks(chatId); }
     if (a === 'ub') return engUpUnits(chatId, p[2]);
     if (a === 'uu') return engUpUnit(chatId, p[2], Number(p[3]));
@@ -10569,7 +10994,10 @@ async function onMessage(m: any) {
   // 🇬🇧 English Department: material yuklash oynasida kelgan fayl (audio ham — AI ovoz aniqlashga ketmasin)
   if (m.chat.type === 'private' && !m.text && (m.audio || m.voice || m.video || m.document) && engCanUpload()) {
     const s0 = await getSession(chatId);
+    if (m.document && engIsArc(m.document) && (!s0.step || String(s0.step).startsWith('eng_'))) return void await engZipStart(chatId, m, s0);
     if (s0.step === 'eng_up' && await engUpSave(chatId, s0, m)) return;
+    if (s0.step === 'eng_auto' && await engAutoSave(chatId, s0, m)) return;
+    if (s0.step === 'eng_zip') return void await send(chatId, '📦 Bu arxiv emas — ZIP yoki RAR yuboring. Fayllarni bittalab tashlamoqchi bo‘lsangiz — «📎 Arxivsiz tashlash».', { reply_markup: { inline_keyboard: [[ib('📎 Arxivsiz tashlash', `eng:za:${s0.data?.book || ''}`)]] } });
   }
   if (m.chat.type === 'private' && (m.voice || m.audio || m.video_note) && !m.text && (ACCESS[B_AI] || []).includes(role())) {
     await typing(chatId);
@@ -15044,7 +15472,7 @@ async function agWatchSelfTest() {
   chk('davomat ovozi', attWatchVoice([{ name: 'x', teacher: 'Aziza Xidirova', start: '14:00' }]).includes('Aziza ustozning soat 14:00'));
   chk('ovozli vazifa', agMentioned(await agCfg(), { text: 'maqsud, Alini guruhdan chiqar', chat: { id: 1 } }) && agPayMsg('Ali Valiyev 500 ming naqd to‘ladi') && !agPayMsg('bugun havo yaxshi'));
   chk('qaytdi matni', followText([{ manager: 'Ramz Sheraliyev', outcome: 'came' }, { manager: 'Ramz Sheraliyev', outcome: 'absent' }]).includes('1/2 qaytdi (50%)'));
-  fails.push(...agAnalyzeSelfTest(), ...anomalySelfTest(), ...saSelfTest(), ...sa2SelfTest(), ...tattSelfTest(), ...toySelfTest());
+  fails.push(...agAnalyzeSelfTest(), ...anomalySelfTest(), ...saSelfTest(), ...sa2SelfTest(), ...tattSelfTest(), ...toySelfTest(), ...engZipSelfTest());
   const [watch, follow, week] = await Promise.all([attWatchTick(true).catch(e => ({ error: String(e) })), followTick(true).catch(e => ({ error: String(e) })), agWeeklyText().then(t => t.length).catch(() => -1)]);
   return { ok: !fails.length && !(watch as any).error && !(follow as any).error && week > 0, fails, watch, follow, weekLen: week };
 }
@@ -15872,6 +16300,7 @@ async function saJob2(job: string, b: any): Promise<any> {
     case 'trial': return trialTick(dry);
     case 'toyRemind': return toyRemind(String(b.month || toyMonth()), dry);
     case 'toySend': return toySend(String(b.month || toyMonth()), dry);
+    case 'engZip': return engZipSaveTick(Number(b.id));
     case 'test': return { ok: true, fails: saSelfTest() };
     default: return { ok: false, error: `noma’lum ish: ${job}` };
   }
