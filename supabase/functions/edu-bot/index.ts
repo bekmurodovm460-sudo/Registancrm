@@ -8968,7 +8968,8 @@ async function engBase(chatId: number) {
 }
 async function engUpBooks(chatId: number) {
   const books = await engBooks();
-  await send(chatId, '📤 <b>Material yuklash</b>\n\n📦 <b>ZIP / RAR</b> (1100 MB gacha) tashlasangiz — bot fayllarni nomi bo‘yicha kitob → unit → turga o‘zi saralaydi.\n📎 Katta videolarni <b>arxivsiz</b> tashlang — har biri nomidan joyiga tushadi.\n\nYoki qo‘lda: qaysi kitob?', { reply_markup: { inline_keyboard: [[ib('📦 ZIP/RAR tashlash', 'eng:zz'), ib('📎 Arxivsiz tashlash', 'eng:za')], ...pairs(books.map(b => ib(`📘 ${b.title}`, `eng:ub:${b.code}`))), [ib('⬅️ English Department', 'eng:hub')]] } });
+  const ghRow = (await isAdmin(als.getStore()?.from?.id)) && !(await getSecret('github_dispatch_token')) ? [[ib('🔑 GitHub kaliti (1 marta — katta arxivlar uchun)', 'eng:zg')]] : [];
+  await send(chatId, '📤 <b>Material yuklash</b>\n\n📦 <b>ZIP / RAR</b> (1100 MB gacha) tashlasangiz — bot fayllarni nomi bo‘yicha kitob → unit → turga o‘zi saralaydi.\n📎 Katta videolarni <b>arxivsiz</b> tashlang — har biri nomidan joyiga tushadi.\n\nYoki qo‘lda: qaysi kitob?', { reply_markup: { inline_keyboard: [[ib('📦 ZIP/RAR tashlash', 'eng:zz'), ib('📎 Arxivsiz tashlash', 'eng:za')], ...ghRow, ...pairs(books.map(b => ib(`📘 ${b.title}`, `eng:ub:${b.code}`))), [ib('⬅️ English Department', 'eng:hub')]] } });
 }
 async function engUpUnits(chatId: number, code: string) {
   const b = await engBook(code);
@@ -9227,12 +9228,15 @@ async function engZipStart(chatId: number, m: any, s0: any) {
 // ochadi, kerakli fayllarni Telegram'ga jim yuklaydi (file_id). Saralash, ko'rsatish va saqlash — shu yerda (engZipClassify…).
 // Runner edu-app'ga GitHub OIDC bilan ulanadi (faqat workflow_dispatch, ruxsat etilgan branch) → x-cron-secret → engArcHook.
 const GH_API_REPO = 'https://api.github.com/repos/bekmurodovm460-sudo/Registancrm';
+// Oldindan to'ldirilgan havola (GitHub rasmiy imkoniyati): nom, egasi, muddat va Actions: Read and write o'zi to'ladi — repo'ni tanlash qoladi
+const GH_KEY_URL = 'https://github.com/settings/personal-access-tokens/new?name=registan-bot&description=Markaz+boti%3A+katta+arxivlar&target_name=bekmurodovm460-sudo&expires_in=366&actions=write';
+const GH_KEY_IMG = 'https://raw.githubusercontent.com/bekmurodovm460-sudo/Registancrm/38b8f788ebb66855600b828cb04b5a549dd473db/brand/ghkey/';
 const GH_KEY_HELP = '🔑 <b>GitHub kaliti</b> — bir martalik sozlash (katta arxivlarni server ochishi uchun)\n\n' +
-  '1️⃣ github.com → o‘ng tepadagi rasm → <b>Settings</b> → pastda <b>Developer settings</b> → <b>Personal access tokens</b> → <b>Fine-grained tokens</b> → <b>Generate new token</b>.\n' +
-  '2️⃣ Token name: <code>registan-bot</code> · Expiration: <b>366 days</b>.\n' +
-  '3️⃣ Repository access: <b>Only select repositories</b> → <code>Registancrm</code>.\n' +
-  '4️⃣ Permissions → <b>Actions: Read and write</b> (boshqasi shart emas).\n' +
-  '5️⃣ <b>Generate token</b> → nusxa oling va <b>shu yerga yuboring</b> — xabar darhol o‘chiriladi, kalit faqat bazada saqlanadi.';
+  '1️⃣ Pastdagi <b>«🔗 GitHub’da kalit yaratish»</b> ni bosing (login so‘rasa — GitHub akkauntingiz bilan kiring). Nom, muddat va ruxsat <b>o‘zi to‘lgan</b> bo‘ladi.\n' +
+  '2️⃣ <b>Repository access</b> → <b>Only select repositories</b> → <code>Registancrm</code> ni tanlang.\n' +
+  '3️⃣ Pastga tushib yashil <b>Generate token</b> → oynada yana <b>Generate token</b>.\n' +
+  '4️⃣ Chiqqan kalitni (<code>github_pat_…</code>) nusxalab, <b>shu yerga yuboring</b> — xabar darhol o‘chiriladi, kalit faqat bazada saqlanadi.\n\n' +
+  '👆 Yuqoridagi 5 ta rasmda har qadam ko‘rsatilgan.';
 const engArcMsg = (name: string, size: number, line: string) => `📦 <b>${esc(name)}</b> — ${mb(size)}\n🖥 Katta arxiv serverda (GitHub) ochiladi — odatda 5–10 daqiqa. Natija shu yerga keladi.\n\n${line}`;
 async function engArcDispatch(): Promise<{ ok: boolean; error?: string }> {
   const tok = await getSecret('github_dispatch_token');
@@ -9280,7 +9284,9 @@ async function engArcNoKey(chatId: number, fromId: number | undefined, id: numbe
 async function ghKeyAsk(chatId: number, fromId?: number) {
   if (!await isAdmin(fromId)) return void send(chatId, '⛔ GitHub kalitini faqat owner kiritadi.');
   await setSession(chatId, 'gh_key', {});
-  return void send(chatId, GH_KEY_HELP, { reply_markup: CANCEL_KB });
+  await tg(await token(), 'sendMediaGroup', { chat_id: chatId, media: [1, 2, 3, 4, 5].map(n => ({ type: 'photo', media: `${GH_KEY_IMG}${n}.png` })) }).catch(() => null);
+  await send(chatId, GH_KEY_HELP, { reply_markup: { inline_keyboard: [[{ text: '🔗 GitHub’da kalit yaratish', url: GH_KEY_URL }]] } });
+  return void send(chatId, '✍️ Kalitni nusxalagach, shu yerga yuboring (yoki ❌ Bekor).', { reply_markup: CANCEL_KB });
 }
 async function ghKeyStep(chatId: number, m: any, text: string): Promise<boolean> {
   if (!await isAdmin(m.from?.id)) return false;
