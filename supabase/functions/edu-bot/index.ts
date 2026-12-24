@@ -13891,7 +13891,13 @@ async function agGroupHook(m: any): Promise<boolean> {
   }
   if (agIsOwner(c, m.from?.id) || !AG_STAFF.includes(role())) return false;
   const mentioned = agMentioned(c, voiced ? { ...m, text } : m), auto = !mentioned && agPayMsg(text, !!m.photo?.length);
-  if (!mentioned && !auto) return false;
+  if (!mentioned && !auto) {
+    // 💰 «Ism Familiya 100.000» — usul yozilmagan: avval guruhda so'raymiz
+    const ps = !voiced ? agPayShort(text) : null;
+    if (!ps || !(await agPayShortFind(ps.name))) return false;
+    await agPayAsk(m, text, ps);
+    return true;
+  }
   if (voiced) await send(m.chat.id, `🎙 Tushundim: «${esc(text.slice(0, 400))}»`, agRe(m.message_id)).catch(() => {});
   await agCreate(c, { source: 'group', chatId: m.chat.id, messageId: m.message_id, from: m.from, text: voiced ? `🎙 ${text}` : (text || '(rasm)'), photo: m.photo?.length ? m.photo[m.photo.length - 1].file_id : null, auto });
   return true;
@@ -13910,6 +13916,62 @@ function agPayMsg(text: string, photo = false): boolean {
   const pos = /to'?la(di|b|shdi|gan|ndi|dik|dim)\b|to'?lov\s+(qildi|qilindi|keldi|tushdi|bo'ldi|qildik|oldim|oldik)|pul\s+(berdi|tashladi|keldi|o'tkazdi|tushdi)|oplata|тўлади|тулади|оплатил|(naqd|karta|click|payme|uzum|terminal)\b/.test(t);
   const amount = /\d[\d\s.,]{2,}\d|\d+\s*(k|ming|mln|million)\b/.test(t);
   return pos && (amount || photo);
+}
+// 💰 Qisqa to'lov xabari: «Ism Familiya 100.000» — fe'l ham, usul ham yo'q (usulini guruhda so'raymiz)
+const AG_PS_STOP = new Set(['ertaga', 'bugun', 'kecha', 'indin', 'olib', 'dars', 'darsi', 'soat', 'guruh', 'guruhi', 'oy', 'oylik', 'oyi', 'narx', 'narxi', 'chegirma', 'qarz', 'qarzi', 'balans', 'kerak', 'yoq', "yo'q", 'emas', 'bor', 'jami', 'hammasi', 'qoldi', 'qolgan', 'avans', 'maosh', 'oylikka', 'xarajat', 'chiqim', 'kassa', 'inkassa', 'ijara', 'svet', 'gaz', 'internet', 'dekabr', 'yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'va', 'bilan', 'uchun', 'ham', 'yana', 'faqat', 'shu', 'bu', 'u', 'menga', 'sizga']);
+function agPayShort(text: string): { name: string; amount: number } | null {
+  const t = String(text || '').trim().replace(/[‘’`ʻʼ]/g, "'");
+  if (!t || t.length > 80 || /[?\n]/.test(t)) return null;
+  const low = t.toLowerCase();
+  if (/to'?lama(di|gan|ydi|sa)|to'?lov\s+(yo'q|qilmadi|qilmagan)|bermadi|bermagan|eslat|to'?lashi\s+kerak|тўламади|туламади/.test(low)) return null;
+  const ms = [...low.matchAll(/(\d+(?:[.,]\d+)?\s*(?:k|ming|mln|million)(?![\p{L}])|\d{1,3}(?:[ .,]\d{3})+(?!\d)|\d{4,9})(?:\s*(?:so'?m|сўм|сум))?/gu)];
+  if (ms.length !== 1) return null;
+  const raw = ms[0][1], unit = raw.match(/(k|ming|mln|million)$/)?.[1];
+  const amount = unit ? Number(raw.replace(/\s*(k|ming|mln|million)$/, '').replace(',', '.')) * (unit === 'mln' || unit === 'million' ? 1e6 : 1e3) : Number(raw.replace(/[ .,]/g, ''));
+  if (!Number.isFinite(amount) || amount < 10_000 || amount > 50_000_000) return null;
+  const at = ms[0].index || 0;
+  const words = (t.slice(0, at) + ' ' + t.slice(at + ms[0][0].length)).replace(/[,.:;!—–\-]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (words.length < 1 || words.length > 4) return null;
+  if (!words.every(w => /^[\p{L}']{2,}$/u.test(w) && !AG_PS_STOP.has(w.toLowerCase()) && !/(adi|ydi|ladi|moqda|yapti|gan|sin|ishdi|ibdi)$/i.test(w))) return null;
+  return { name: words.map(w => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(' '), amount: Math.round(amount) };
+}
+// Ism Globus o'quvchisiga mos kelsa — nechta (0 bo'lsa oddiy suhbat, aralashmaymiz)
+async function agPayShortFind(name: string): Promise<number> {
+  const ws = name.toLowerCase().replace(/[%_\\]/g, '').replace(/'/g, '_').split(/\s+/).filter(w => w.length >= 3).slice(0, 3);
+  if (!ws.length) return 0;
+  let q = admin.from('crm_edu_students').select('id', { count: 'exact', head: true }).eq('data->_branch->>id', DJ_BRANCH_ID);
+  for (const w of ws) q = q.ilike('full_name', `%${w}%`);
+  const { count } = await q;
+  return count || 0;
+}
+const AG_PQ_M: [string, string, string][] = [['n', '💵 Naqd', 'naqd'], ['k', '💳 Karta', 'karta'], ['c', '📱 Click', 'Click'], ['t', '🏧 Terminal', 'terminal'], ['p', '📲 Payme', 'Payme'], ['u', '🟣 Uzum', 'Uzum']];
+async function agPayAsk(m: any, text: string, ps: { name: string; amount: number }) {
+  const kb = [AG_PQ_M.slice(0, 3), AG_PQ_M.slice(3)].map(r => r.map(([k, l]) => ib(l, `agg:pq:${k}:${m.message_id}`)));
+  kb.push([ib('❌ To‘lov emas', `agg:pq:x:${m.message_id}`)]);
+  const r = await send(m.chat.id, `💰 <b>${esc(ps.name)}</b> — <b>${esc(sum(ps.amount))}</b>.\nBu to‘lovmi? Usulini tanlang:`, { ...agRe(m.message_id), reply_markup: { inline_keyboard: kb } });
+  const from = { id: m.from?.id, first_name: m.from?.first_name, last_name: m.from?.last_name, username: m.from?.username };
+  await admin.from('crm_settings').upsert({ key: `agPq:${m.message_id}`, value: { text, from, name: me()?.full_name || null, photo: m.photo?.length ? m.photo[m.photo.length - 1].file_id : null, at: Date.now(), askId: r?.result?.message_id || null } });
+}
+async function agPayAnswer(chatId: number, data: string, q: any) {
+  const [, k, mid] = data.split(':');
+  const msgId = Number(mid);
+  const edit = async (t: string) => tg(await token(), 'editMessageText', { chat_id: chatId, message_id: q.message?.message_id, text: t, parse_mode: 'HTML' }).catch(() => null);
+  if (!AG_STAFF.includes(role())) return;
+  const key = `agPq:${msgId}`;
+  const p = await getSetting<any>(key, null);
+  if (!p) return void edit(`${q.message?.text ? esc(String(q.message.text).split('\n')[0]) + '\n' : ''}<i>Bu savolga allaqachon javob berilgan.</i>`);
+  const { data: del } = await admin.from('crm_settings').delete().eq('key', key).select('key');
+  if (!del?.length) return; // boshqa a'zo bir vaqtda bosdi
+  const who = esc(me()?.full_name || [q.from?.first_name, q.from?.last_name].filter(Boolean).join(' ') || 'xodim');
+  const head = esc(String(q.message?.text || '').split('\n')[0]);
+  if (Date.now() - Number(p.at || 0) > 48 * 3600_000) return void edit(`${head}\n⌛ Muddati o‘tgan — to‘lovni qayta yozing.`);
+  if (k === 'x') return void edit(`${head}\nTushunarli, to‘lov sifatida qayd etilmadi. <i>(${who})</i>`);
+  const mt = AG_PQ_M.find(x => x[0] === k);
+  if (!mt) return;
+  await edit(`${head}\n✅ ${esc(mt[1])} — qayd etildi <i>(${who})</i>`);
+  const c = await agCfg();
+  if (!agOn(c)) return;
+  await agCreate(c, { source: 'group', chatId, messageId: msgId, from: p.from || q.from, text: `${String(p.text || '').trim()} ${mt[2]}`, photo: p.photo || null, auto: true });
 }
 // Savolmi? (savol belgisi yoki so'roq so'zlari) — savollar kuniga 200 tagacha, vazifa chegarasini yemaydi
 const agIsQuestion = (t: string) => /\?\s*$/.test(String(t).trim()) || /(^|[\s,])(qancha|nechta|necha|kim|kimlar|qaysi|qachon|qanday|nima(ga)?|qayerda|bormi|keldimi|to['‘’]?ladimi)([\s,?!.]|$)/i.test(String(t));
@@ -14805,6 +14867,7 @@ async function aggCallback(chatId: number, data: string, q: any) {
   const inGrp = !!grp && String(chatId) === String(grp);
   const priv = q.message?.chat?.type === 'private' && (agIsOwner(c, q.from?.id) || ['top', 'senior', 'service', 'finance', 'auditor'].includes(role()) || await isAdmin(q.from?.id));
   if (!inGrp && !priv) return;
+  if (data.startsWith('agg:pq:')) return inGrp ? agPayAnswer(chatId, data, q) : undefined;
   // Guruhda bir xil tugma 60 soniyada bir martadan ko'p javob bermaydi
   const k = `${chatId}|${data}`;
   if (inGrp && Date.now() - (aggLast.get(k) || 0) < 60_000) return;
@@ -14824,6 +14887,7 @@ async function aggCallback(chatId: number, data: string, q: any) {
       `Men reja tuzaman → ${esc(agOwnerName(c))} ✅ bosadi → bajaraman va shu yerga yozaman. Ma’lumot yetmasa — savol beraman, javobni shu xabarga reply qilib yozing.`);
     case 'pay': return void reply(`💰 <b>To‘lovni qanday yozaman</b>\n\nO‘quvchi ismi + summa + usul. «${esc(al)}» deb yozish shart emas, o‘zim tanib olaman:\n\n` +
       `• <i>Ali Valiyev 500 000 naqd to‘ladi</i>\n• <i>Malika Karimova Click orqali 450 000 to‘lov qildi</i>\n• <i>Jasur Toshev terminal 600 ming</i>\n• 📷 chek rasmi + izoh: <i>Sardor Rahimov, Payme</i>\n\n` +
+      `Usul yozilmasa (masalan <i>Ali Valiyev 500 000</i>) — usulini o‘zim so‘rayman, tugmani bosasiz.\n` +
       `Usullar: naqd, Click, Payme, Uzum, terminal, karta. Bir xil to‘lovni ikki marta yozmang — 3 kun ichidagi takrorni o‘zim rad etaman.\n«To‘lamadi», «to‘lashi kerak» kabi xabarlar to‘lov deb hisoblanmaydi.`);
     case 'nc': {
       const { data: t } = await admin.from('crm_agent_tasks').select('plan,result').eq('source', 'auto').gte('done_at', since);
@@ -17278,6 +17342,7 @@ async function saTick2(sc: AgCfg, o: { today: string; h: number; wd: number; due
   if (o.h >= 8 && o.h < 21.5 && Date.now() - hwAt > 30 * 60_000) { await admin.from('crm_settings').upsert({ key: 'hwRemAt', value: Date.now() }); res.hwRem = await o.kick('hwRem'); }
   // 🏆 Ustoz reytingi: joriy oy har kuni ertalab, o'tgan oy yakuni 1-sana 10:00
   if (await o.due('kpiCalcDay', o.h >= 7 && o.h < 9)) res.kpiCalc = await o.kick('kpiCalc');
+  if (await o.due('agPqClean', o.h >= 6)) { const { data: d } = await admin.from('crm_settings').delete().like('key', 'agPq:%').lt('updated_at', new Date(Date.now() - 2 * DAY).toISOString()).select('key'); res.agPqClean = d?.length || 0; }
   if (await o.due('kpiSnapDay', dom === 1 && o.h >= 10 && o.h < 13)) res.kpiSnap = await o.kick('kpiSnap');
   const ea = await engArcStale().catch(e => String(e));
   if (ea) res.engArc = ea;
@@ -17810,6 +17875,18 @@ Deno.serve(async req => {
     if (b.action === 'ncGuardTest') return new Response(JSON.stringify(await ncGuardSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'agentTest') return new Response(JSON.stringify(await agSelfTest(b).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'audTest') return new Response(JSON.stringify(await audSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
+    if (b.action === 'agPayShortTest') {
+      const cases: [string, boolean][] = [['ali valiyev 100.000', true], ['Ali Valiyev 500 ming', true], ['Sardor 1.5 mln', true], ['ertaga 100.000 olib keladi', false], ["Ali to'lamadi 100.000", false], ['soat 14:00 dars', false], ['100 000', false], ['Ali Valiyev 100 000?', false], ['guruh 2 ta 100.000', false]];
+      const fails: string[] = []; const out: any[] = [];
+      for (const [t, want] of cases) { const r = agPayShort(t); out.push({ t, r }); if (!!r !== want) fails.push(t); }
+      if (!agPayMsg('Ali Valiyev 100 000 naqd')) fails.push('agPayMsg naqd');
+      // Bazadagi istalgan Globus o'quvchisi ismi bilan (ism javobga chiqmaydi)
+      const { data: smp } = await admin.from('crm_edu_students').select('full_name').eq('data->_branch->>id', DJ_BRANCH_ID).not('full_name', 'is', null).limit(1);
+      const found = await agPayShortFind(agPayShort(`${String(smp?.[0]?.full_name || '').split(/\s+/).slice(0, 2).join(' ')} 100.000`)?.name || '');
+      if (!found) fails.push('find');
+      if (await agPayShortFind('Qwertyuiop Asdfghjkl')) fails.push('find-none');
+      return new Response(JSON.stringify({ ok: !fails.length, fails, found, amounts: out.map(x => x.r?.amount ?? null) }), { headers: { 'Content-Type': 'application/json' } });
+    }
     if (b.action === 'kpiTest') return new Response(JSON.stringify(await tkSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'hwTest') return new Response(JSON.stringify(await hwSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'hwAiProbe') return new Response(JSON.stringify(await hwAiProbe(b).catch(e => ({ ok: false, error: String((e as Error)?.message || e).slice(0, 300) }))), { headers: { 'Content-Type': 'application/json' } });
