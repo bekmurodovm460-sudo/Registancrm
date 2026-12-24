@@ -1138,6 +1138,8 @@ async function hwSubDone(chatId: number, from: any, subId: number, cancel: boole
   const { data: u } = await admin.from('crm_hw_sub').update({ status: 'queue', by_tg: from?.id, by_chat: chatId, updated_at: new Date().toISOString() }).eq('id', subId).eq('status', 'draft').select('id').maybeSingle();
   if (!u) return void send(chatId, '✅ Allaqachon topshirilgan.', { reply_markup: MENU });
   await send(chatId, `✅ <b>Qabul qilindi!</b>\n\n🤖 AI tekshiradi, keyin ustoz tasdiqlaydi — baho shu botga keladi.`, { reply_markup: MENU });
+  // AI tekshiruvini darhol boshlash (Markaz boti fonda bajaradi; bo'lmasa 10 daqiqalik navbat oladi)
+  await fetch(`${SUPABASE_URL}/functions/v1/edu-bot`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await getSecret('cron_secret') || '' }, body: JSON.stringify({ action: 'agAnalyze', job: 'hwAi' }), signal: AbortSignal.timeout(8000) }).catch(() => null);
 }
 // Guruh chatidagi havola: t.me/<bot>?start=hw<id> → ulangan bo'lsa topshirish, bo'lmasa raqam ulash
 async function hwDeep(chatId: number, from: any, hwId: number) {

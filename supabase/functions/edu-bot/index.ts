@@ -16899,11 +16899,14 @@ const HW_SYS = 'Sen Registan LC o‘quv markazining uy vazifasini tekshiruvchi y
 async function hwGrade(content: any[]): Promise<{ text: string; refusal?: boolean; via: string; usage?: any }> {
   const client = await aiClientGet();
   let err: any = null;
-  if (client) try {
+  if (client && Date.now() >= claudeDownUntil) try {
     const r: any = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 2000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'medium' }, system: HW_SYS, messages: [{ role: 'user', content }] } as any);
     if (r.stop_reason === 'refusal') return { text: '', refusal: true, via: 'claude' };
     return { text: (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n'), via: 'claude', usage: r.usage ? { in: r.usage.input_tokens, out: r.usage.output_tokens } : null };
-  } catch (e) { err = e; console.error('hw claude', String((e as Error)?.message || e).slice(0, 160)); }
+  } catch (e) {
+    err = e; console.error('hw claude', String((e as Error)?.message || e).slice(0, 160));
+    if (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message) || e instanceof Anthropic.AuthenticationError) claudeDownUntil = Date.now() + 30 * 60_000;
+  }
   if (!(await getSecret('gemini_api_key'))) throw err || new Error('AI kaliti yo‘q');
   const parts = content.map((c: any) => c.type === 'image' || c.type === 'document' ? { inline_data: { mime_type: c.source.media_type, data: c.source.data } } : { text: String(c.text || '') });
   const j: any = await gemCall(GEM_MODELS, { systemInstruction: { parts: [{ text: HW_SYS }] }, contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } }, 60_000);
@@ -16958,14 +16961,17 @@ async function hwAiOne(sub: any): Promise<string> {
 }
 async function hwAiTick(dry = false) {
   await admin.from('crm_hw_sub').update({ ai_at: null }).eq('status', 'queue').lt('ai_at', new Date(Date.now() - 10 * 60_000).toISOString());
-  const { data } = await admin.from('crm_hw_sub').select('id').eq('status', 'queue').is('ai_at', null).order('created_at').limit(3);
-  const ids = ((data || []) as any[]).map(x => x.id);
-  if (dry || !ids.length) return { n: ids.length };
-  const out = await Promise.all(ids.map(async id => {
-    const { data: sub } = await admin.from('crm_hw_sub').update({ ai_at: new Date().toISOString() }).eq('id', id).eq('status', 'queue').is('ai_at', null).select('*').maybeSingle();
-    return sub ? await hwAiOne(sub).catch(e => `xato: ${String(e).slice(0, 80)}`) : 'band';
-  }));
-  return { n: ids.length, out };
+  const t0 = Date.now(), out: string[] = [];
+  for (let round = 0; round < 6 && Date.now() - t0 < 80_000; round++) {
+    const { data } = await admin.from('crm_hw_sub').select('id').eq('status', 'queue').is('ai_at', null).order('created_at').limit(3);
+    const ids = ((data || []) as any[]).map(x => x.id);
+    if (dry || !ids.length) return round ? { n: out.length, out } : { n: ids.length };
+    out.push(...await Promise.all(ids.map(async id => {
+      const { data: sub } = await admin.from('crm_hw_sub').update({ ai_at: new Date().toISOString() }).eq('id', id).eq('status', 'queue').is('ai_at', null).select('*').maybeSingle();
+      return sub ? await hwAiOne(sub).catch(e => `xato: ${String(e).slice(0, 80)}`) : 'band';
+    })));
+  }
+  return { n: out.length, out };
 }
 // ⏰ Eslatmalar: muddatga 24 soat qolganda topshirmaganlarga (parentPush yoqilgan bo'lsa); muddat o'tgach ustozga yakun
 async function hwRemindTick(dry = false) {
