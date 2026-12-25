@@ -16,7 +16,7 @@ param([string]$EnrollCode)
 
 $ErrorActionPreference = 'Stop'
 $SyncUrl = 'https://bbnakgvgoydahagiwltn.supabase.co/functions/v1/device-sync'
-$AppDir = "$env:SystemDrive\RegistanOS"
+$AppDir = $PSScriptRoot  # same folder as index.html, wherever install(-simple).ps1 put it
 $StateDir = "$AppDir\state"
 $TokenFile = "$StateDir\token"
 $MessageFile = "$StateDir\message_id"
