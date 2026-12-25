@@ -1,4 +1,5 @@
 -- Avval 011_archive.sql ni qo'llang.
+set local check_function_bodies = off; -- gym_my_gym() gym_staff.gym_id ustunidan oldin yaratiladi
 -- 010: Ko'p zalli tizim (1-bosqich: baza).
 -- Hozirgi barcha ma'lumot 1-zal «Redbull Gym» ga bog'lanadi. gym_id ustunlari DEFAULT bilan qo'shiladi,
 -- shuning uchun eski kod (bot/ilova/CRM) o'zgartirilmasa ham 1-zal bilan ishlashda davom etadi.
