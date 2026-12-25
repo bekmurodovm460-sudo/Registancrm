@@ -109,6 +109,24 @@
         }
       ],
       "pkg": "uz.redbullgym.app"
+    },
+    {
+      "id": "globus",
+      "name": "Registan Globus",
+      "dev": "Registan LC · Qarshi Globus",
+      "category": "Vositalar",
+      "tag": "globus-v",
+      "asset": "Registan-Globus.apk",
+      "pkg": "uz.registan.globus",
+      "fallback": "https://github.com/bekmurodovm460-sudo/Registancrm/releases",
+      "icon": "img/globus.png",
+      "color": "#F26522",
+      "short": "Registan Qarshi Globus brauzeri",
+      "shots": [
+        "img/globus-1.jpg"
+      ],
+      "about": "Registan Qarshi Globus filialining brauzeri.\n\n🌐 Varaqlar, xatcho'plar va tarix.\n🔎 Manzil satridan qidirish.\n📊 Bosh sahifada CRM, Edutizim va boshqa havolalar.\n⬇️ Fayl yuklab olish va yuklash.",
+      "links": []
     }
   ]
 }
