@@ -76,10 +76,11 @@ final class Kiosk {
         if (dialer != null) packages.add(dialer);
         policy.setLockTaskPackages(admin, packages.toArray(new String[0]));
         if (Build.VERSION.SDK_INT >= 28) {
-            // Keep the lock screen, power menu, status bar and Home button usable.
-            policy.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_HOME
-                    | DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS
-                    | DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO
+            // No Home button (it could reveal another launcher) and no notification shade
+            // (some phones put an app switcher or settings shortcut in it). Only the status
+            // bar clock/battery, the lock screen and the power menu stay reachable, so the
+            // phone can still be locked, restarted or turned off.
+            policy.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO
                     | DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD
                     | DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS);
         }
