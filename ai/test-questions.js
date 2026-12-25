@@ -1,0 +1,26 @@
+// Sinov savollari: o'qitishda ishlatilmaydi.
+module.exports = [
+  ['Assalomu alaykum, ishlar qalay', 'salom'],
+  ['rahmat katta yordam boldi', 'rahmat'],
+  ['sen nima ish qilasan', 'yordam'],
+  ['maktabda hozir qancha o‘quvchi o‘qiyapti', 'oquvchi_soni'],
+  ['_sinf_ sinfida necha nafar bor', 'oquvchi_soni'],
+  ['sinflarimiz nechta', 'sinf_soni'],
+  ['_sinf_ sinfiga kim rahbarlik qiladi', 'sinf_rahbari'],
+  ['_sinf_ o‘qituvchisining raqami', 'sinf_rahbari'],
+  ['_sinf_ bolalari ro‘yxatini ber', 'royxat'],
+  ['_ism_ nechanchi sinfda o‘qiydi', 'oquvchi_malumoti'],
+  ['_ism_ ning raqamini top', 'oquvchi_malumoti'],
+  ['_parallel_ eng yaxshi uchta o‘quvchi', 'top'],
+  ['eng ko‘p ball olgan bolalar kimlar', 'top'],
+  ['_sinf_ sinfning o‘rtacha bahosi', 'ortacha_ball'],
+  ['qaysi sinf hammadan zo‘r', 'kuchli_sinf'],
+  ['telefon raqami yo‘q o‘quvchilarni chiqar', 'raqamsiz'],
+  ['bugun kassaga qancha pul tushdi', 'kassa'],
+  ['chegirmalar qancha bo‘ldi', 'kassa'],
+  ['kids mock da kim yaxshi natija oldi', 'kidsmock'],
+  ['bot orqali nechta ariza tushgan', 'arizalar'],
+  ['bugun ob-havo qanaqa', 'nomalum'],
+  ['menga ertak aytib ber', 'nomalum'],
+  ['osh retsepti', 'nomalum']
+];

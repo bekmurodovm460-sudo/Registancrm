@@ -22,6 +22,12 @@ supabase/
 netlify.toml
 ```
 
+## Registan AI
+
+CRM’ning chap pastidagi “✨ Registan AI” chat oynasi. Model **noldan** yozilgan kichik neyron tarmoq (`web/ai/model.js`, kutubxonasiz): u savol turini aniqlaydi, javobdagi raqamlar esa CRM ma’lumotidan hisoblanadi. Brauzerda ishlaydi, savollar tashqariga yuborilmaydi. U erkin suhbat qilmaydi va matn yozib bermaydi.
+
+Yangi savol turlarini o‘rgatish: `ai/data.js` ga misol qo‘shing (yangi tur bo‘lsa `web/ai/brain.js` da javobini ham yozing), so‘ng `node ai/train.js`. Sinov savollari `ai/test-questions.js` da.
+
 ## Birinchi ishga tushirish
 
 1. **Admin hisobi.** Saytni oching → “Yangi xodim — ro‘yxatdan o‘tish”. **Birinchi ro‘yxatdan o‘tgan foydalanuvchi avtomatik admin bo‘ladi**, keyingilari “kutilmoqda” holatida bo‘ladi va admin ularga “👥 Xodimlar” bo‘limida rol beradi. Shuning uchun saytni ishga tushirgan zahoti birinchi bo‘lib o‘zingiz ro‘yxatdan o‘ting.
