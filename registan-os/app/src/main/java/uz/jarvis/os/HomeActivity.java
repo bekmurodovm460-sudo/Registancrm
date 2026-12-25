@@ -43,7 +43,7 @@ import java.util.Locale;
 
 public class HomeActivity extends Activity {
     private static final int VOICE = 1;
-    private static final int ACCENT = Color.parseColor("#22D3EE");
+    private static final int ACCENT = Color.WHITE;
 
     private static final class App {
         String name;
@@ -64,7 +64,7 @@ public class HomeActivity extends Activity {
         super.onCreate(state);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#05080F"));
+        root.setBackgroundResource(R.drawable.brand_background);
         root.setPadding(dp(16), dp(16), dp(16), dp(16));
         root.setFitsSystemWindows(true);
 
@@ -77,16 +77,25 @@ public class HomeActivity extends Activity {
         root.addView(clock);
 
         TextView title = new TextView(this);
-        title.setText("JARVIS");
-        title.setLetterSpacing(0.6f);
-        title.setTextColor(Color.GRAY);
+        title.setText("REGISTAN OS");
+        title.setLetterSpacing(0.35f);
+        title.setTextColor(Color.WHITE);
         title.setGravity(Gravity.CENTER);
         root.addView(title);
+
+        TextView tagline = new TextView(this);
+        tagline.setText("you belong here!");
+        tagline.setTextColor(Color.parseColor("#D9FFFFFF"));
+        tagline.setGravity(Gravity.CENTER);
+        root.addView(tagline);
 
         LinearLayout bar = new LinearLayout(this);
         input = new EditText(this);
         input.setHint("Buyruq yozing: telegram och");
         input.setSingleLine(true);
+        input.setTextColor(Color.WHITE);
+        input.setHintTextColor(Color.parseColor("#B3FFFFFF"));
+        input.setBackgroundResource(R.drawable.pill);
         input.setImeOptions(EditorInfo.IME_ACTION_GO);
         input.setOnEditorActionListener((v, action, event) -> {
             run(input.getText().toString());
@@ -95,6 +104,9 @@ public class HomeActivity extends Activity {
         bar.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button all = new Button(this);
         all.setText("Ilovalar");
+        all.setAllCaps(false);
+        all.setTextColor(Color.WHITE);
+        all.setBackgroundResource(R.drawable.pill);
         all.setOnClickListener(v -> toggle());
         bar.addView(all);
 
@@ -133,7 +145,7 @@ public class HomeActivity extends Activity {
 
     private void say(String message) {
         toast(message);
-        voice.speak(message, TextToSpeech.QUEUE_FLUSH, null, "jarvis");
+        voice.speak(message, TextToSpeech.QUEUE_FLUSH, null, "registan");
     }
 
     private void offerDefaultHome() {
@@ -144,8 +156,8 @@ public class HomeActivity extends Activity {
         if (prefs.getBoolean("asked", false)) return;
         prefs.edit().putBoolean("asked", true).apply();
         new AlertDialog.Builder(this)
-                .setTitle("Jarvis OS")
-                .setMessage("Jarvis'ni asosiy bosh ekran qilasizmi?")
+                .setTitle("Registan OS")
+                .setMessage("Registan OS'ni asosiy bosh ekran qilasizmi?")
                 .setPositiveButton("Ha", (d, w) -> start(new Intent(Settings.ACTION_HOME_SETTINGS)))
                 .setNegativeButton("Keyinroq", null)
                 .show();
@@ -231,7 +243,7 @@ public class HomeActivity extends Activity {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uz-UZ")
-                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Jarvis eshitmoqda");
+                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Registan eshitmoqda");
         try {
             startActivityForResult(intent, VOICE);
         } catch (ActivityNotFoundException e) {

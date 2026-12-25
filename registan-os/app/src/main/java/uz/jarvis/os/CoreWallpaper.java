@@ -4,13 +4,14 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.service.wallpaper.WallpaperService;
 import android.view.SurfaceHolder;
 
-/** Live wallpaper: the Jarvis core with rotating arcs. */
+/** Live wallpaper: the Registan logo with rotating arcs. */
 public class CoreWallpaper extends WallpaperService {
     @Override
     public Engine onCreateEngine() {
@@ -22,6 +23,7 @@ public class CoreWallpaper extends WallpaperService {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Runnable frame = this::draw;
         private boolean visible;
+        private final Drawable logo = getDrawable(R.drawable.logo);
 
         @Override
         public void onVisibilityChanged(boolean isVisible) {
@@ -55,17 +57,17 @@ public class CoreWallpaper extends WallpaperService {
             float cx = canvas.getWidth() / 2f;
             float cy = canvas.getHeight() / 2f;
             float unit = canvas.getWidth() / 10f;
-            canvas.drawColor(Color.parseColor("#05080F"));
-            paint.setColor(Color.parseColor("#22D3EE"));
+            canvas.drawColor(Color.parseColor("#EE5A24"));
+            paint.setColor(Color.WHITE);
 
-            paint.setStyle(Paint.Style.FILL);
-            paint.setAlpha(220);
-            canvas.drawCircle(cx, cy, unit * (0.9f + 0.1f * (float) Math.sin(time / 600.0)), paint);
+            int half = Math.round(unit * (1.5f + 0.08f * (float) Math.sin(time / 600.0)));
+            logo.setBounds((int) cx - half, (int) cy - half, (int) cx + half, (int) cy + half);
+            logo.draw(canvas);
 
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(unit / 12);
             for (int i = 1; i <= 3; i++) {
-                float radius = unit * (1f + i * 0.8f);
+                float radius = unit * (1.2f + i * 0.8f);
                 float start = (time / (20f * i) * (i % 2 == 0 ? -1 : 1)) % 360;
                 RectF box = new RectF(cx - radius, cy - radius, cx + radius, cy + radius);
                 paint.setAlpha(200 - i * 45);

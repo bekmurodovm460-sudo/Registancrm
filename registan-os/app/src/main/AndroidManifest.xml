@@ -14,8 +14,8 @@
         </intent>
     </queries>
     <application
-        android:label="Jarvis OS"
-        android:icon="@drawable/icon"
+        android:label="Registan OS"
+        android:icon="@mipmap/icon"
         android:theme="@style/Jarvis">
         <activity
             android:name=".HomeActivity"
@@ -34,7 +34,7 @@
         </activity>
         <service
             android:name=".CoreWallpaper"
-            android:label="Jarvis yadrosi"
+            android:label="Registan yadrosi"
             android:exported="true"
             android:permission="android.permission.BIND_WALLPAPER">
             <intent-filter>

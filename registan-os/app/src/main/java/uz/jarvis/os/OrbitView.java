@@ -20,21 +20,23 @@ final class OrbitView extends View {
         void onSatellite(int index);
     }
 
-    private static final int ACCENT = Color.parseColor("#22D3EE");
+    private static final int ACCENT = Color.WHITE;
     private static final long TURN_MS = 90_000;
 
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<Drawable> satellites = new ArrayList<>();
     private final Listener listener;
+    private final Drawable logo;
     private float cx, cy, core, orbit, size;
 
     OrbitView(Context context, Listener listener) {
         super(context);
         this.listener = listener;
+        logo = context.getDrawable(R.drawable.logo);
         ring.setStyle(Paint.Style.STROKE);
         ring.setColor(ACCENT);
-        setContentDescription("Jarvis yadrosi: gapirish uchun bosing");
+        setContentDescription("Registan yadrosi: gapirish uchun bosing");
     }
 
     void setSatellites(List<Drawable> icons) {
@@ -52,8 +54,8 @@ final class OrbitView extends View {
         orbit = half * 0.76f;
         size = half * 0.3f;
         glow.setShader(new RadialGradient(cx, cy, Math.max(1, core * 1.6f),
-                new int[] {Color.WHITE, ACCENT, Color.TRANSPARENT},
-                new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                new int[] {0x66FFFFFF, 0x33FFFFFF, Color.TRANSPARENT},
+                new float[] {0f, 0.7f, 1f}, Shader.TileMode.CLAMP));
     }
 
     private double angle(int index) {
@@ -75,6 +77,9 @@ final class OrbitView extends View {
         float scale = 1f + 0.06f * pulse;
         canvas.scale(scale, scale, cx, cy);
         canvas.drawCircle(cx, cy, core * 1.6f, glow);
+        int half = Math.round(core * 1.25f);
+        logo.setBounds(Math.round(cx) - half, Math.round(cy) - half, Math.round(cx) + half, Math.round(cy) + half);
+        logo.draw(canvas);
         canvas.restore();
 
         for (int i = 0; i < satellites.size(); i++) {
