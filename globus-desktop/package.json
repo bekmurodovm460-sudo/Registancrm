@@ -1,0 +1,42 @@
+{
+  "name": "registan-globus",
+  "productName": "Registan Globus",
+  "version": "1.0.0",
+  "description": "Registan Qarshi Globus brauzeri",
+  "author": "Registan LC",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "dist": "electron-builder --win --x64 --publish never"
+  },
+  "build": {
+    "appId": "uz.registan.globus",
+    "productName": "Registan Globus",
+    "files": [
+      "src/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "artifactName": "Registan-Globus-Setup.exe",
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "Registan Globus"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

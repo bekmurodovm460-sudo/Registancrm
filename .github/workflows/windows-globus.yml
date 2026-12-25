@@ -1,0 +1,43 @@
+# Registan Globus brauzeri — Windows o'rnatuvchisi (Electron).
+# Natija: Actions artefakti; main'da esa release "globus-win-vN" → Registan-Globus-Setup.exe
+name: Windows (Registan Globus)
+
+on:
+  push:
+    paths:
+      - 'globus-desktop/**'
+      - '.github/workflows/windows-globus.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: globus-desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Yig'ish
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Registan-Globus-Windows
+          path: globus-desktop/dist/Registan-Globus-Setup.exe
+          if-no-files-found: error
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "globus-win-v${{ github.run_number }}" dist/Registan-Globus-Setup.exe \
+            --title "Registan Globus (Windows) ${{ github.run_number }}" --latest=false --notes "Registan Qarshi Globus brauzeri, Windows 10/11."

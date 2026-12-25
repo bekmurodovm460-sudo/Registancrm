@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Registan Globus</title>
+<style>
+  body{margin:0;height:84px;overflow:hidden;font:13px "Segoe UI",sans-serif;background:#f2f2f4;color:#1b1b1b;user-select:none}
+  #tabs{display:flex;gap:2px;height:36px;padding:4px 6px 0;box-sizing:border-box}
+  .tab{display:flex;align-items:center;flex:0 1 220px;min-width:40px;padding:0 4px 0 10px;border-radius:9px 9px 0 0;background:#e3e3e7;cursor:default}
+  .tab.on{background:#fff;box-shadow:inset 0 2px 0 #F26522}
+  .tab span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  button{border:0;background:none;border-radius:6px;cursor:pointer;font-size:16px;min-width:32px;height:32px;color:inherit}
+  button:hover{background:#0001}
+  button:disabled{opacity:.3;cursor:default;background:none}
+  .tab button{font-size:13px;min-width:22px;height:22px}
+  #bar{display:flex;align-items:center;gap:4px;height:48px;padding:0 8px;background:#fff;border-bottom:1px solid #ddd;box-sizing:border-box}
+  #address{flex:1;min-width:0;height:32px;border:2px solid transparent;border-radius:16px;background:#f2f2f4;padding:0 14px;outline:0;font:inherit;font-size:14px}
+  #address:focus{border-color:#F26522;background:#fff}
+</style>
+</head>
+<body>
+<div id="tabs"></div>
+<div id="bar">
+  <button data-do="back" title="Orqaga (Alt+←)">◀</button>
+  <button data-do="forward" title="Oldinga (Alt+→)">▶</button>
+  <button data-do="reload" title="Yangilash (F5)">⟳</button>
+  <button data-do="home" title="Bosh sahifa">⌂</button>
+  <input id="address" placeholder="Qidiring yoki sayt manzilini yozing" spellcheck="false">
+  <button data-do="bookmark" title="Xatcho‘pga qo‘shish (Ctrl+D)">☆</button>
+  <button data-do="menu" title="Menyu">⋮</button>
+</div>
+<script src="ui.js"></script>
+</body>
+</html>
