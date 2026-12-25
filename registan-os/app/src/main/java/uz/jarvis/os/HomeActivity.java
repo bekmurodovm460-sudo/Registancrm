@@ -188,13 +188,17 @@ public class HomeActivity extends Activity {
             say("Qulf rejimi yoqilmagan");
             return;
         }
+        if (center.enrolled()) {
+            // This phone is managed: only the centre's CRM may lift the lock.
+            say("Qulfni faqat markaz CRM orqali ochadi");
+            return;
+        }
         askPin("Chiqish uchun PIN", pin -> {
             if (!kiosk.checkPin(pin)) {
                 say("PIN noto'g'ri");
                 return;
             }
-            unlockedHere = center.enrolled();
-            kiosk.disable(!center.enrolled());
+            kiosk.disable(true);
             say("Qulf rejimi o'chirildi");
             rounds.run();
         });
