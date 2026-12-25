@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d4ed8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>PrinterGlobus</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:16px/1.4 system-ui,sans-serif;background:#f1f5f9;color:#0f172a;padding-bottom:70px}
+header{background:#1d4ed8;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5}
+header b{font-size:18px}header small{opacity:.85}
+main{padding:14px;max-width:560px;margin:auto}
+.card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px #0001}
+h3{margin:0 0 10px;font-size:15px;color:#475569}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:2px solid #cbd5e1;background:#fff;border-radius:999px;padding:9px 16px;font-size:16px;cursor:pointer}
+.chip.on{border-color:#1d4ed8;background:#dbeafe;color:#1d4ed8;font-weight:600}
+.lay{display:block;width:100%;text-align:left;border-radius:12px;margin-bottom:8px}
+input[type=text],input[type=number],textarea{width:100%;padding:12px;border:2px solid #cbd5e1;border-radius:10px;font:inherit}
+.btn{width:100%;border:0;background:#1d4ed8;color:#fff;border-radius:12px;padding:15px;font-size:17px;font-weight:600}
+.btn:disabled{opacity:.5}
+.pick{display:flex;gap:8px}.pick label{flex:1;text-align:center;padding:14px 6px;border:2px dashed #94a3b8;border-radius:12px;cursor:pointer;background:#f8fafc}
+.pick input{display:none}
+#fileName{margin-top:8px;font-weight:600;word-break:break-all}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;display:flex;border-top:1px solid #e2e8f0;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:none;padding:12px 4px;font-size:13px;color:#64748b}
+nav button.on{color:#1d4ed8;font-weight:700}
+nav span{display:block;font-size:22px}
+.row{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid #f1f5f9}
+.row:last-child{border:0}
+.st{font-size:12px;padding:3px 9px;border-radius:99px;white-space:nowrap;align-self:center}
+.sent{background:#fef9c3;color:#854d0e}.printing{background:#dbeafe;color:#1e40af}.done{background:#dcfce7;color:#166534}.cancelled{background:#fee2e2;color:#991b1b}
+.big{font-size:34px;font-weight:700;color:#1d4ed8}
+.warn{background:#fef3c7;color:#92400e;border-radius:10px;padding:10px;margin-bottom:12px;font-size:14px}
+.hide{display:none}
+#login{text-align:center;padding:40px 10px}
+#toast{position:fixed;left:12px;right:12px;bottom:84px;background:#0f172a;color:#fff;padding:13px;border-radius:12px;text-align:center;opacity:0;transition:.3s;pointer-events:none;z-index:9}
+#toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header><div><b>🖨 PrinterGlobus</b><br><small id="who"></small></div><button id="out" class="hide" style="background:none;border:1px solid #fff8;color:#fff;border-radius:8px;padding:6px 10px">Chiqish</button></header>
+<main>
+  <div id="login" class="card">
+    <p style="font-size:18px"><b>Chop etish uchun kiring</b></p>
+    <p style="color:#64748b">Telegram orqali kirasiz. Faqat printer guruhi a‘zolari foydalana oladi.</p>
+    <div id="tgbtn" style="display:flex;justify-content:center;min-height:50px"></div>
+    <p id="loginErr" style="color:#b91c1c"></p>
+  </div>
+
+  <section id="tab-send" class="hide">
+    <div id="offline" class="warn hide">⚠️ Printer kompyuteri hozir o‘chiq. So‘rov navbatda turadi, kompyuter yoqilgach chop etiladi.</div>
+    <div class="card"><h3>1. Fayl</h3>
+      <div class="pick">
+        <label>📁 Fayl tanlash<input id="f1" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,image/*"></label>
+        <label>📷 Rasmga olish<input id="f2" type="file" accept="image/*" capture="environment"></label>
+      </div>
+      <div id="fileName"></div>
+    </div>
+    <div class="card"><h3>2. Nusxa soni</h3>
+      <div class="chips" id="copies"></div>
+      <input id="copiesIn" type="number" min="1" max="200" placeholder="Boshqa son" style="margin-top:10px">
+    </div>
+    <div class="card" id="rangeCard"><h3>3. Betlar (ixtiyoriy)</h3>
+      <input id="range" type="text" placeholder="Hammasi. Masalan: 1-3, 5, 8-10" inputmode="text">
+    </div>
+    <div class="card" id="layCard"><h3>4. Qanday chiqarilsin</h3>
+      <button class="chip lay on" data-l="1">📄 1 bet = 1 varaq</button>
+      <button class="chip lay" data-l="2">📑 1 varaqqa 2 bet</button>
+      <button class="chip lay" data-l="3">📖 Kitobcha (printer ikki tomonlama)</button>
+      <button class="chip lay" data-l="4">📖 Kitobcha (qo‘lda aylantiraman)</button>
+    </div>
+    <div class="card"><h3>Izoh (ixtiyoriy)</h3><textarea id="note" rows="2" placeholder="Printer xodimiga izoh"></textarea></div>
+    <button class="btn" id="send" disabled>🖨 Chop etishga yuborish</button>
+  </section>
+
+  <section id="tab-queue" class="hide"><div class="card" id="qlist">Yuklanmoqda…</div></section>
+  <section id="tab-me" class="hide">
+    <div class="card"><h3>Bugun</h3><div class="big" id="day">0</div><small>varaq</small></div>
+    <div class="card"><h3>Shu oy</h3><div class="big" id="month">0</div><small>varaq</small></div>
+    <div class="card"><h3>Printer</h3><div id="pstat"></div></div>
+  </section>
+</main>
+<nav id="nav" class="hide">
+  <button data-t="send" class="on"><span>🖨</span>Yuborish</button>
+  <button data-t="queue"><span>⏳</span>Navbat</button>
+  <button data-t="me"><span>📊</span>Sarfim</button>
+</nav>
+<div id="toast"></div>
+<script>
+// Sozlamalar
+const API = 'https://bbnakgvgoydahagiwltn.supabase.co/functions/v1/print-app';
+const BOT = 'Printglobus_bot';
+const $ = id => document.getElementById(id);
+let auth = localStorage.getItem('pg_auth') || '', file = null, copies = 1, layout = 1;
+
+const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('on'); setTimeout(() => e.classList.remove('on'), 3200); };
+async function api(a, opt = {}) {
+  const r = await fetch(API + '?a=' + a, { method: 'POST', ...opt, headers: { 'x-tg-auth': auth, ...(opt.headers || {}) } });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { logout(); throw new Error('Qayta kiring'); }
+  if (!r.ok) throw new Error(j.message || j.error || 'Xatolik');
+  return j;
+}
+function logout() { auth = ''; localStorage.removeItem('pg_auth'); show(false); }
+function show(on) {
+  $('login').classList.toggle('hide', on); $('nav').classList.toggle('hide', !on); $('out').classList.toggle('hide', !on);
+  if (on) tab('send'); else { ['send', 'queue', 'me'].forEach(t => $('tab-' + t).classList.add('hide')); $('who').textContent = ''; mountWidget(); }
+}
+function tab(t) {
+  ['send', 'queue', 'me'].forEach(x => $('tab-' + x).classList.toggle('hide', x !== t));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  if (t === 'queue') loadQueue(); if (t === 'me' || t === 'send') loadMe();
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => tab(b.dataset.t));
+$('out').onclick = logout;
+
+window.onTelegramAuth = async u => {
+  auth = JSON.stringify(u);
+  try { await api('me'); localStorage.setItem('pg_auth', auth); show(true); }
+  catch (e) { auth = ''; $('loginErr').textContent = e.message; }
+};
+function mountWidget() {
+  const box = $('tgbtn'); if (box.firstChild) return;
+  const s = document.createElement('script');
+  s.src = 'https://telegram.org/js/telegram-widget.js?22'; s.async = true;
+  s.dataset.telegramLogin = BOT; s.dataset.size = 'large'; s.dataset.radius = '12'; s.dataset.onauth = 'onTelegramAuth(user)'; s.dataset.requestAccess = 'write';
+  box.appendChild(s);
+}
+
+async function loadMe() {
+  try {
+    const m = await api('me');
+    $('who').textContent = m.name; $('day').textContent = m.day; $('month').textContent = m.month;
+    $('offline').classList.toggle('hide', m.printerOnline);
+    $('pstat').textContent = (m.printerOnline ? '✅ Printer kompyuteri onlayn' : '❌ Printer kompyuteri oflayn') + ' · navbatda: ' + m.waiting;
+  } catch (e) { toast(e.message); }
+}
+const ST = { sent: 'Navbatda', printing: 'Chop etilmoqda', done: 'Tayyor', cancelled: 'Bekor' };
+async function loadQueue() {
+  try {
+    const { items } = await api('queue');
+    $('qlist').innerHTML = items.length ? items.map(i => `<div class="row"><div><b>#${i.id}</b> ${i.file_name || ''}<br><small>${i.copies} nusxa${i.layout === 2 ? ' · 2 bet' : i.layout >= 3 ? ' · kitobcha' : ''}${i.sheets ? ' · ' + i.sheets + ' varaq' : ''}</small></div><div style="text-align:right"><span class="st ${i.status}">${ST[i.status]}</span>${i.status === 'sent' ? `<br><a href="#" data-c="${i.id}" style="font-size:13px;color:#b91c1c">bekor qilish</a>` : ''}</div></div>`).join('') : 'Hali so‘rov yo‘q';
+    $('qlist').querySelectorAll('[data-c]').forEach(a => a.onclick = async e => { e.preventDefault(); await api('cancel', { body: JSON.stringify({ id: +a.dataset.c }) }); toast('Bekor qilindi'); loadQueue(); });
+  } catch (e) { toast(e.message); }
+}
+
+// Forma
+const CP = [1, 2, 5, 10, 15, 20, 30];
+$('copies').innerHTML = CP.map(n => `<button class="chip ${n === 1 ? 'on' : ''}" data-n="${n}">${n}</button>`).join('');
+$('copies').onclick = e => { const n = e.target.dataset.n; if (!n) return; copies = +n; $('copiesIn').value = ''; document.querySelectorAll('#copies .chip').forEach(c => c.classList.toggle('on', c.dataset.n === n)); };
+$('copiesIn').oninput = e => { const v = parseInt(e.target.value, 10); if (v > 0) { copies = Math.min(200, v); document.querySelectorAll('#copies .chip').forEach(c => c.classList.remove('on')); } };
+document.querySelectorAll('.lay').forEach(b => b.onclick = () => { layout = +b.dataset.l; document.querySelectorAll('.lay').forEach(x => x.classList.toggle('on', x === b)); });
+function pick(f) {
+  if (!f) return; file = f; $('fileName').textContent = '📎 ' + f.name + ' (' + (f.size / 1048576).toFixed(1) + ' MB)'; $('send').disabled = false;
+  const img = /\.(jpe?g|png)$/i.test(f.name) || f.type.startsWith('image/');
+  $('rangeCard').classList.toggle('hide', img); $('layCard').classList.toggle('hide', img);
+}
+$('f1').onchange = e => pick(e.target.files[0]); $('f2').onchange = e => pick(e.target.files[0]);
+$('send').onclick = async () => {
+  if (!file) return; $('send').disabled = true; $('send').textContent = 'Yuborilmoqda…';
+  const fd = new FormData();
+  let f = file; if (!/\.\w+$/.test(f.name)) f = new File([f], 'rasm-' + Date.now() + '.jpg', { type: f.type });
+  fd.append('file', f); fd.append('copies', copies); fd.append('layout', layout); fd.append('range', $('range').value); fd.append('note', $('note').value);
+  try {
+    const r = await api('submit', { body: fd });
+    toast(`✅ #${r.id} yuborildi${r.sheets ? ' (' + r.sheets + ' varaq)' : ''}`);
+    file = null; $('fileName').textContent = ''; $('range').value = ''; $('note').value = ''; $('f1').value = ''; $('f2').value = '';
+    $('send').disabled = true; tab('queue');
+  } catch (e) { toast('❌ ' + e.message); $('send').disabled = false; }
+  $('send').textContent = '🖨 Chop etishga yuborish';
+};
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (auth) api('me').then(() => show(true)).catch(() => show(false)); else show(false);
+setInterval(() => { if (auth && !$('tab-queue').classList.contains('hide')) loadQueue(); }, 8000);
+</script>
+</body>
+</html>
