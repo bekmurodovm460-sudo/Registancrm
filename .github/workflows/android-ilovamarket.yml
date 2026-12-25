@@ -1,0 +1,57 @@
+# IlovaMarket — o'z ilovalar do'konimizning Android ilovasi (sof Android, ~60 KB).
+#  • ANDROID_KEYSTORE_B64 secret bo'lsa: shu kalit bilan imzolanadi (yangilanishlar muammosiz)
+#  • bo'lmasa: debug kalit (har yig'ishda boshqa bo'ladi — yangilashda eski versiyani o'chirish kerak)
+# Natija: release "ilovamarket-vN" → IlovaMarket.apk (do'kon sahifasi eng oxirgisini o'zi topadi).
+name: Android APK (IlovaMarket)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ilovamarket-app/**'
+      - '.github/workflows/android-ilovamarket.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ilovamarket-app
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+      IM_BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Imzo kaliti (GitHub Secrets)
+        if: env.HAS_KEY == 'true'
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/im.p12"
+          echo "IM_KEYSTORE=$RUNNER_TEMP/im.p12" >> "$GITHUB_ENV"
+          echo "IM_KEYSTORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+      - name: Yig'ish
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/IlovaMarket.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IlovaMarket-apk
+          path: IlovaMarket.apk
+          if-no-files-found: error
+      - name: Release (do'kon shu yerdan oladi)
+        if: github.ref == 'refs/heads/main'
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ilovamarket-v${{ github.run_number }}"
+          gh release create "$TAG" IlovaMarket.apk --title "IlovaMarket 1.0.${{ github.run_number }}" --latest=false \
+            --notes "IlovaMarket — bizning ilovalar do'koni. Barcha ilovalarni bir bosishda o'rnatadi va yangilaydi."

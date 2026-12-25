@@ -1,0 +1,36 @@
+plugins { id 'com.android.application' }
+
+// CI: IM_BUILD=<run raqami>; imzo: IM_KEYSTORE (+ parol) bo'lsa release kalit bilan
+def imBuild = (System.getenv('IM_BUILD') ?: '1') as int
+def ks = System.getenv('IM_KEYSTORE')
+
+android {
+    namespace 'uz.ilovamarket.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'uz.ilovamarket.app'
+        minSdk 24
+        targetSdk 35
+        versionCode imBuild + 100
+        versionName "1.0.${imBuild}"
+    }
+    signingConfigs {
+        release {
+            if (ks) {
+                storeFile file(ks)
+                storeType 'pkcs12'
+                storePassword System.getenv('IM_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('IM_KEY_ALIAS') ?: 'akademiya'
+                keyPassword System.getenv('IM_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ks ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    lint { checkReleaseBuilds false; abortOnError false }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

@@ -1,0 +1,114 @@
+{
+  "store": "IlovaMarket",
+  "repo": "bekmurodovm460-sudo/Registancrm",
+  "apps": [
+    {
+      "id": "ilovamarket",
+      "self": true,
+      "name": "IlovaMarket",
+      "dev": "IlovaMarket",
+      "category": "Vositalar",
+      "tag": "ilovamarket-v",
+      "asset": "IlovaMarket.apk",
+      "pkg": "uz.ilovamarket.app",
+      "fallback": "https://github.com/bekmurodovm460-sudo/Registancrm/releases/latest",
+      "icon": "icon-192.png",
+      "color": "#6d28d9",
+      "short": "Ilovalar do'koni: bir bosishda o'rnatish va avtomatik yangilash",
+      "shots": [
+        "img/store-1.jpg",
+        "img/store-2.jpg"
+      ],
+      "about": "Bizning barcha ilovalarimiz bitta joyda.\n\n⬇️ Bir bosishda o'rnatish — fayl qidirish shart emas.\n🔄 Yangi versiya chiqsa, «Yangilash» tugmasi paydo bo'ladi.\n▶️ O'rnatilgan ilovani shu yerdan ochish.\n🔒 Faqat bizning rasmiy ilovalarimiz — begona fayl o'rnatilmaydi.\n🪶 Hajmi 100 KB dan kichik.",
+      "links": []
+    },
+    {
+      "id": "akademiya",
+      "name": "Kitobxonlik Akademiyasi",
+      "dev": "Laylo Pardayeva Kitobxonlik Akademiyasi",
+      "category": "Ta'lim",
+      "tag": "android-v",
+      "asset": "Kitobxonlik-Akademiyasi.apk",
+      "fallback": "https://github.com/bekmurodovm460-sudo/Registancrm/releases/download/android-v58/Kitobxonlik-Akademiyasi.apk",
+      "icon": "img/akademiya.png",
+      "banner": "img/akademiya-banner.jpg",
+      "color": "#7c3aed",
+      "short": "Onlayn darslar, kutubxona, «1+3» oila va kitobxonlik CRM",
+      "shots": [
+        "img/akademiya-1.jpg",
+        "img/akademiya-2.jpg",
+        "img/akademiya-3.jpg",
+        "img/akademiya-4.jpg",
+        "img/akademiya-5.jpg",
+        "img/akademiya-6.jpg",
+        "img/akademiya-7.jpg"
+      ],
+      "about": "Akademiya ustozlari, kutubxonachilar va xodimlari uchun rasmiy ilova.\n\n🎥 Onlayn darslar — bir bosishda HD dars, jadval, davomat va dars yozuvlari.\n🏛 Kutubxona — kitob berish va qaytarish, inventar, tadbirlar, hisobotlar.\n💞 «1+3» oila — ota-onalarga farzandining yutuqlari haqida xabarlar.\n📖 Kitoblar va testlar — audio, PDF, savol-javob, sertifikatlar.\n🎮 O'yinlar — zakovat, shahmat va mafiya darsda ham.\n🔐 Parolsiz kirish — Telegram botdan bir martalik kod.",
+      "links": [
+        {
+          "label": "🌐 Veb-versiya",
+          "url": "../"
+        },
+        {
+          "label": "🤖 Telegram bot",
+          "url": "https://t.me/Kitobchaxonbot"
+        },
+        {
+          "label": "🔒 Maxfiylik siyosati",
+          "url": "../privacy.html"
+        }
+      ],
+      "pkg": "uz.lpka.akademiya"
+    },
+    {
+      "id": "dokon",
+      "name": "Do'kon.uz",
+      "dev": "Do'kon.uz",
+      "category": "Biznes",
+      "tag": "dokon-v",
+      "asset": "Dokon-uz.apk",
+      "fallback": "https://github.com/bekmurodovm460-sudo/Registancrm/releases/download/dokon-v29/Dokon-uz.apk",
+      "icon": "img/dokon.png",
+      "color": "#0b7a66",
+      "short": "Savdo tizimi: kassa, ombor, qarz daftari va hisobotlar",
+      "shots": [
+        "img/dokon-1.jpg",
+        "img/dokon-2.jpg",
+        "img/dokon-3.jpg",
+        "img/dokon-4.jpg",
+        "img/dokon-5.jpg"
+      ],
+      "about": "Kichik va o'rta do'konlar uchun savdo tizimi.\n\n🛒 Kassa — tez sotuv, shtrixkod skaneri.\n📦 Ombor — qoldiq, tugayotgan tovarlar, rasm orqali tovar qo'shish.\n📒 Qarz daftari — mijozlar qarzi va muddatlari.\n📊 Hisobot va tahlil — savdo, foyda, eng ko'p sotilgan tovarlar.\n📑 Hujjatlar — nakladnoy, akt sverka, foyda va zarar.\n🏬 Filiallar, xodimlar, bonus kartalar.",
+      "links": [
+        {
+          "label": "🌐 Veb-versiya",
+          "url": "../dokon/"
+        }
+      ],
+      "pkg": "uz.dokon.savdo"
+    },
+    {
+      "id": "gym",
+      "name": "Redbull Gym",
+      "dev": "Redbull Gym",
+      "category": "Sport",
+      "tag": "gym-app",
+      "asset": "redbull-gym.apk",
+      "fallback": "https://github.com/bekmurodovm460-sudo/Registancrm/releases/download/gym-app/redbull-gym.apk",
+      "icon": "img/gym.png",
+      "color": "#dc2626",
+      "short": "Sport zal a'zolari uchun ilova: abonement, QR orqali kirish",
+      "shots": [
+        "img/gym-1.jpg"
+      ],
+      "about": "Sport zal a'zolari uchun ilova.\n\n🎫 Abonement va to'lovlar holati.\n📱 QR-kod orqali zalga kirish.\n🔑 Telefon raqami va Telegram bot orqali kirish.",
+      "links": [
+        {
+          "label": "🌐 Veb-versiya",
+          "url": "../sport/app/"
+        }
+      ],
+      "pkg": "uz.redbullgym.app"
+    }
+  ]
+}

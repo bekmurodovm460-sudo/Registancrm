@@ -6,6 +6,7 @@
   <title>O‘yinlar — Kitobxonlik Akademiyasi</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="config.js"></script>
+  <script src="scene.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&display=swap" rel="stylesheet">
   <style>
@@ -13,7 +14,7 @@
       --bg: #0f0c1f; --bg2: #1a1633; --soft: #251f47; --line: rgba(255,255,255,.09); --text: #f4f1ff; --hint: #a9a3cc;
       --a1: #8b5cf6; --a2: #ec4899; --a3: #f59e0b; --green: #22c55e; --red: #ef4444; --sky: #38bdf8;
       --grad: linear-gradient(135deg, #7c3aed 0%, #c026d3 50%, #f97316 100%);
-      --light: #eed8b5; --dark: #a7774f; --r: 18px;
+      --card: #1a1633; --light: #eed8b5; --dark: #a7774f; --r: 18px;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 Inter, system-ui, sans-serif; min-height: 100%; }
@@ -186,6 +187,7 @@
     const canAll = !LESSON || r.me.staff;
     const sub = k => { const s = st(k); return s ? (k === 'chess' ? `⭐ ${s.rating} · ${s.won}/${s.played}` : `🏆 ${s.won}/${s.played}`) : ''; };
     $('main').innerHTML = `
+      ${LESSON ? '' : sceneHero('game', 'Bugun kim yutadi? 🏆', 'Shahmat, mafiya va zakovat — do‘stlar bilan onlayn. Har g‘alaba — ball!', '', 118)}
       ${LESSON ? `<div class="card muted">${r.me.staff ? '👩‍🏫 Siz boshlovchisiz: o‘yin yarating — o‘quvchilar dars oynasida «🎮 O‘yinga qo‘shilish» tugmasini ko‘radi.' : '👇 Ustoz boshlagan o‘yinga qo‘shiling yoki do‘stingiz bilan shahmat o‘ynang.'}</div>` : ''}
       <div class="games3">
         <div class="gcard c1"><div class="e">♟</div><b>Shahmat</b><span>1v1 onlayn yoki 🤖 kompyuterga qarshi${sub('chess') ? '<br>' + sub('chess') : ''}</span><button class="btn sm" onclick="createSheet('chess')">Yaratish</button></div>
@@ -544,6 +546,7 @@
     const canNext = G.isHost && G.status !== 'done' && (!q || q.revealed);
     $('main').innerHTML = `
       ${G.status === 'lobby' ? lobbyBar() : ''}
+      ${G.status === 'done' && (st.winners || []).includes(my) ? `<div style="text-align:center">${scene('win', 170)}</div>` : ''}
       ${G.status === 'done' ? `<div class="result">🏁 O‘yin tugadi! ${(st.winners || []).length ? `G‘olib: ${st.winners.map(i => h(st.teams[i].name)).join(', ')}` : ''}</div>` : ''}
       ${G.status === 'lobby' ? `<div class="card muted">👥 ${G.joined ? (my !== null && my !== undefined ? `Siz «${h(st.teams[my].name)}» jamoasidasiz. Boshqa jamoaga o‘tish uchun ustiga bosing.` : 'Jamoani tanlang — ustiga bosing (tanlamasangiz avtomatik taqsimlanadi).') : 'Qo‘shiling va jamoa tanlang.'}</div>` : ''}
       <div class="teams">${teams}</div>
