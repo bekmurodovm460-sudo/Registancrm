@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Kompyuterlar — Registan LC</title>
+<style>
+  body{font:15px system-ui,sans-serif;max-width:760px;margin:0 auto;padding:16px;background:#f8fafc;color:#0f172a}
+  input,button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff}
+  button{cursor:pointer;font-weight:600}
+  .pc{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px;margin:10px 0}
+  .pc button{margin:6px 4px 0 0}
+  .muted{color:#64748b;font-size:13px}
+  table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}
+  td{border-bottom:1px solid #e2e8f0;padding:6px 4px;vertical-align:top;overflow-wrap:anywhere}
+  [hidden]{display:none}
+</style>
+</head>
+<body>
+<h2>🖥 Kompyuterlar</h2>
+<p id="msg" class="muted" role="status"></p>
+<form id="login" hidden>
+  <input id="email" type="email" placeholder="Email" autocomplete="email" required>
+  <input id="pass" type="password" placeholder="Parol" autocomplete="current-password" required>
+  <button>Kirish</button>
+</form>
+<div id="app" hidden>
+  <button id="code">➕ Ulash kodi</button>
+  <label><input type="checkbox" id="all"> Barchasini tanlash</label>
+  <div id="bulk"></div>
+  <div id="list"></div>
+  <section id="hist" hidden>
+    <h3 id="htitle"></h3>
+    <select id="hkind"><option value="">Hammasi</option><option value="site">Saytlar</option><option value="app">Dasturlar</option><option value="download">Yuklab olinganlar</option></select>
+    <input id="hq" placeholder="Qidirish">
+    <table><tbody id="hrows"></tbody></table>
+  </section>
+</div>
+<script src="config.js"></script>
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+const { SUPABASE_URL, SUPABASE_KEY } = window.CRM_CONFIG;
+// Alohida seans: CRM'dagi umumiy hisob bilan aralashmaydi
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'crm-pc-auth' } });
+const $ = id => document.getElementById(id);
+const say = t => { $('msg').textContent = t; };
+const KINDS = { lock: '🔒 Qulflash', message: '💬 Xabar', restart: '🔄 Qayta yoqish', shutdown: '⏻ O‘chirish', cancel: '✖ Bekor qilish' };
+const STATUS = { new: 'kutilmoqda', sent: 'yuborildi', done: 'bajarildi', failed: 'xato', expired: 'eskirdi' };
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const selected = new Set();
+let pcs = [];
+
+async function send(ids, kind) {
+  if (!ids.length) return say('Kompyuter tanlanmagan');
+  let payload = null;
+  if (kind === 'message') { payload = prompt('Xabar matni (500 belgigacha):')?.slice(0, 500); if (!payload) return; }
+  if ((kind === 'shutdown' || kind === 'restart') && !confirm(`${ids.length} ta kompyuter: ${KINDS[kind]}?`)) return;
+  const { error } = await sb.from('crm_pc_commands').insert(ids.map(pc_id => ({ pc_id, kind, payload })));
+  say(error ? 'Xato: ' + error.message : 'Buyruq yuborildi');
+  refresh();
+}
+const buttons = ids => Object.entries(KINDS).map(([k, t]) => el('button', { textContent: t, onclick: () => send(ids(), k) }));
+
+let histPc = null;
+const ICON = { site: '🌐', app: '🗔', download: '⬇' };
+async function history() {
+  if (!histPc) return;
+  let q = sb.from('crm_pc_events').select('at,user_name,kind,title,detail').eq('pc_id', histPc.id).order('at', { ascending: false }).limit(300);
+  if ($('hkind').value) q = q.eq('kind', $('hkind').value);
+  const s = $('hq').value.replace(/[^\p{L}\p{N} .\-_/:]/gu, '').trim();
+  if (s) q = q.or(`title.ilike."%${s}%",detail.ilike."%${s}%"`);
+  const { data, error } = await q;
+  if (error) return say('Xato: ' + error.message);
+  $('hist').hidden = false;
+  $('htitle').textContent = `📋 ${histPc.name} — tarix`;
+  $('hrows').replaceChildren(...data.map(e => el('tr', {},
+    el('td', { textContent: new Date(e.at).toLocaleString('uz') }),
+    el('td', { textContent: ICON[e.kind], title: e.user_name || '' }),
+    el('td', {}, el('div', { textContent: e.title || '' }), el('div', { className: 'muted', textContent: e.detail || '' })))));
+}
+$('hkind').onchange = $('hq').onchange = history;
+
+async function refresh() {
+  const [a, b] = await Promise.all([
+    sb.from('crm_pcs').select('id,name,os,user_name,last_seen').order('name'),
+    sb.from('crm_pc_commands').select('pc_id,kind,status,created_at').order('id', { ascending: false }).limit(200)
+  ]);
+  if (a.error || b.error) return say('Xato: ' + (a.error || b.error).message);
+  pcs = a.data;
+  $('list').replaceChildren(...pcs.map(p => {
+    const online = p.last_seen && Date.now() - Date.parse(p.last_seen) < 40000;
+    const last = b.data.find(c => c.pc_id === p.id);
+    const box = el('input', { type: 'checkbox', checked: selected.has(p.id), onchange: e => e.target.checked ? selected.add(p.id) : selected.delete(p.id) });
+    const del = el('button', { textContent: '🗑', title: 'Ro‘yxatdan o‘chirish', onclick: async () => {
+      if (!confirm(`${p.name} ro‘yxatdan o‘chirilsinmi?`)) return;
+      const { error } = await sb.from('crm_pcs').delete().eq('id', p.id);
+      if (error) say('Xato: ' + error.message);
+      selected.delete(p.id); refresh();
+    } });
+    return el('div', { className: 'pc' },
+      el('label', {}, box, ` ${online ? '🟢' : '⚪'} `, el('b', { textContent: p.name })),
+      el('div', { className: 'muted', textContent: `${p.user_name || ''} · ${p.os || ''} · ${p.last_seen ? new Date(p.last_seen).toLocaleString('uz') : 'ulanmagan'}` }),
+      el('div', { className: 'muted', textContent: last ? `Oxirgi: ${KINDS[last.kind]} — ${STATUS[last.status]}` : '' }),
+      ...buttons(() => [p.id]),
+      el('button', { textContent: '📋 Tarix', onclick: () => { histPc = p; history(); } }), del);
+  }));
+  if (!pcs.length) $('list').textContent = 'Hozircha kompyuter yo‘q (yoki sizga ruxsat berilmagan).';
+}
+
+$('bulk').append(...buttons(() => [...selected]));
+$('all').onchange = e => { selected.clear(); if (e.target.checked) pcs.forEach(p => selected.add(p.id)); refresh(); };
+$('code').onclick = async () => {
+  const { data, error } = await sb.rpc('crm_pc_new_code');
+  say(error ? 'Xato: ' + error.message : `Ulash kodi: ${data} (15 daqiqa, bitta kompyuter uchun)`);
+};
+$('login').onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value });
+  if (error) return say('Email yoki parol noto‘g‘ri');
+  start();
+};
+async function start() {
+  const { data } = await sb.auth.getSession();
+  $('login').hidden = !!data.session;
+  $('app').hidden = !data.session;
+  if (!data.session) return;
+  say(''); await refresh();
+  setInterval(refresh, 10000);
+}
+start();
+</script>
+</body>
+</html>

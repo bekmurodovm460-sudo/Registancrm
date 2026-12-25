@@ -44,3 +44,9 @@
   for = "/sport/*"
   [headers.values]
     X-Frame-Options = "DENY"
+
+# Kompyuterlarni boshqarish sahifasi
+[[headers]]
+  for = "/pc.html"
+  [headers.values]
+    X-Frame-Options = "DENY"
