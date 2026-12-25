@@ -13,10 +13,10 @@
   var NAV = [
     { t: 'Asosiy', items: [['kassa', '🛒', 'Kassa'], ['ombor', '📦', 'Ombor'], ['nasiya', '📒', 'Qarz daftari']] },
     { t: 'Moliya', items: [['pul', '💰', 'Kassalar'], ['@xarid', '🚚', 'Yetkazib beruvchilar'], ['@qayt', '↩️', 'Qaytarish']] },
-    { t: 'Boshqaruv', items: [['@inv', '🧮', 'Inventarizatsiya'], ['@bonus', '🎁', 'Bonus kartalar'], ['@filial', '🏬', 'Filiallar'], ['xodim', '👥', 'Xodimlar']] },
+    { t: 'Boshqaruv', items: [['@inv', '🧮', 'Inventarizatsiya'], ['@bonus', '🎁', 'Bonus kartalar'], ['@filial', '🏬', 'Filiallar'], ['@hujjat', '📑', 'Hujjatlar'], ['xodim', '👥', 'Xodimlar']] },
     { t: 'Nazorat', items: [['hisobot', '📊', 'Hisobot'], ['@tahlil', '📈', 'Tahlil']] }
   ];
-  var TITLE = { kassa: 'Kassa', ombor: 'Ombor', nasiya: 'Qarz daftari', pul: 'Kassalar', xodim: 'Xodimlar', hisobot: 'Hisobot', yana: 'Qo\u02bbshimcha bo\u02bblimlar', xarid: 'Yetkazib beruvchilar', qayt: 'Qaytarish', inv: 'Inventarizatsiya', tahlil: 'Tahlil hisobotlari', bonus: 'Bonus kartalar', filial: 'Filiallar' };
+  var TITLE = { kassa: 'Kassa', ombor: 'Ombor', nasiya: 'Qarz daftari', pul: 'Kassalar', xodim: 'Xodimlar', hisobot: 'Hisobot', yana: 'Qo\u02bbshimcha bo\u02bblimlar', xarid: 'Yetkazib beruvchilar', qayt: 'Qaytarish', inv: 'Inventarizatsiya', tahlil: 'Tahlil hisobotlari', bonus: 'Bonus kartalar', filial: 'Filiallar', hujjat: 'Hujjatlar' };
   var subCur = function () { return typeof dkSubCur === 'function' ? dkSubCur() : ''; };
   var allowedTab = function (k) { try { return tabs().indexOf(k) >= 0 || (k === 'pul' || k === 'xodim') && role() !== 'Sotuvchi' && role() !== 'Omborchi' && (k === 'pul' || role() === 'Direktor'); } catch (e) { return false; } };
   var allowedSub = function (k) { var s = (window.DK_SUB || []).filter(function (x) { return x[0] === k; })[0]; return s && s[4].indexOf(role()) >= 0; };
