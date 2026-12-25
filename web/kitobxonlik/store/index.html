@@ -77,6 +77,15 @@ h2{font-size:19px;margin:22px 0 10px;letter-spacing:-.2px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;z-index:60;box-shadow:var(--sh)}
 footer{color:var(--mut);font-size:13px;text-align:center;margin-top:34px}
 .skel{opacity:.55}
+.btn.busy{background:linear-gradient(90deg,var(--acc) var(--p,0%),#a78bfa var(--p,0%));pointer-events:none}
+.btn.open{background:var(--acc2)}
+.btn.upd{background:#ea580c}
+.promo{display:flex;gap:12px;align-items:center;margin-top:14px;padding:14px;border-radius:20px;color:#fff;background:linear-gradient(135deg,#6d28d9,#0d9488);box-shadow:var(--sh)}
+.promo img{width:52px;height:52px;border-radius:14px;background:#fff2}
+.promo .btn{background:#fff;color:#6d28d9}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:55;display:flex;align-items:flex-end;justify-content:center}
+.dlg>div{background:var(--card);border-radius:22px 22px 0 0;padding:20px 18px 26px;max-width:520px;width:100%}
+.dlg h3{margin:0 0 8px}.dlg .acts{display:flex;gap:10px;margin-top:16px}.dlg .acts .btn{flex:1;padding:12px}
 </style>
 </head>
 <body>
@@ -92,6 +101,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isAndroid = /Android/i.test(navigator.userAgent);
 let CAT = null, REL = {}, cat = 'all';
+const NATIVE = window.IlovaMarketNative || null;
+const ST = {};   // yuklash holati: {s:'download'|'install'|'confirm', p}
+const nget = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
 
 const mb = b => b ? (b / 1048576).toFixed(b > 1e8 ? 0 : 1) + ' MB' : '—';
 const num = n => n >= 1000 ? (n / 1000).toFixed(1).replace('.0', '') + ' ming' : String(n || 0);
@@ -120,10 +132,66 @@ function pickRelease(app, list) {
 }
 const info = app => REL[app.id] || { url: app.fallback };
 
+function status(a) {
+  if (!NATIVE || !a.pkg) return 'install';
+  let p = {}; try { p = JSON.parse(NATIVE.pkg(a.pkg)); } catch {}
+  if (!p.installed) return 'install';
+  const i = REL[a.id]; if (!i) return 'open';
+  if (/^\d/.test(i.version)) return p.versionName === i.version ? 'open' : 'update';
+  const rec = nget('im-inst-' + a.id);
+  return !rec || rec === i.at ? 'open' : 'update';
+}
+function btnState(a) {
+  const st = ST[a.id];
+  if (st) return { cls: 'busy', p: st.s === 'download' ? st.p : 100, t: st.s === 'download' ? `⬇ ${st.p}%` : 'O\'rnatilmoqda…' };
+  const s = status(a);
+  if (s === 'open') return { cls: 'open', t: 'Ochish' };
+  if (s === 'update') return { cls: 'upd', t: 'Yangilash' };
+  return { cls: '', t: 'O\'rnatish' };
+}
+function btnHTML(a, extra = '') {
+  const b = btnState(a);
+  return `<button data-app="${a.id}" class="btn ${extra} ${b.cls}" style="--p:${b.p || 0}%" onclick="act('${a.id}')">${b.t}</button>`;
+}
+function paint() {
+  document.querySelectorAll('[data-app]').forEach(el => {
+    const a = CAT.apps.find(x => x.id === el.dataset.app), b = btnState(a);
+    el.className = 'btn ' + (el.classList.contains('wide') ? 'wide ' : el.classList.contains('sm') ? 'sm ' : '') + b.cls;
+    el.style.setProperty('--p', (b.p || 0) + '%');
+    el.textContent = el.classList.contains('wide') && b.cls === '' ? '⬇️ ' + b.t : b.t;
+  });
+}
+function act(id) {
+  const a = CAT.apps.find(x => x.id === id);
+  if (NATIVE && a.pkg && !ST[id] && status(a) === 'open') return NATIVE.open(a.pkg);
+  install(id);
+}
+function dialog(title, text, acts) {
+  const d = document.createElement('div'); d.className = 'dlg';
+  d.innerHTML = `<div><h3>${title}</h3><div class="sub" style="font-size:15px">${text}</div><div class="acts"></div></div>`;
+  for (const [t, f, ghost] of acts) { const b = document.createElement('button'); b.className = 'btn' + (ghost ? ' ghost' : ''); b.textContent = t; b.onclick = () => { d.remove(); f && f(); }; d.querySelector('.acts').append(b); }
+  d.onclick = e => { if (e.target === d) d.remove(); };
+  document.body.append(d);
+}
+// Ilova (Android) dan keladigan holatlar
+window.IM_onState = (id, s, p) => {
+  const a = CAT && CAT.apps.find(x => x.id === id);
+  if (s === 'download' || s === 'install' || s === 'confirm') ST[id] = { s, p };
+  else delete ST[id];
+  if (s === 'done') { if (a && REL[id]) localStorage.setItem('im-inst-' + id, JSON.stringify(REL[id].at)); toast('✅ ' + (a ? a.name : 'Ilova') + ' o\'rnatildi'); }
+  if (s === 'cancel') toast('O\'rnatish bekor qilindi');
+  if (s === 'perm') dialog('Ruxsat kerak', 'Ochilgan oynada <b>«Shu manbadan ruxsat berish»</b>ni yoqing, so\'ng orqaga qaytib, yana <b>«O\'rnatish»</b>ni bosing. Bu faqat bir marta so\'raladi.', [['Tushunarli']]);
+  if (s === 'conflict' && a) dialog('Eski versiyani o\'chirish kerak', `Telefoningizdagi «${esc(a.name)}» boshqa kalit bilan imzolangan, shuning uchun ustidan yangilab bo\'lmaydi. Avval eski versiyani o\'chiring, keyin qayta o\'rnating.<br><br>⚠️ Ilovadagi saqlanmagan ma\'lumotlar o\'chadi.`, [['O\'chirish', () => NATIVE.uninstall(a.pkg)], ['Bekor', null, 1]]);
+  if (s.startsWith('error:')) toast('⚠️ Xato: ' + s.slice(6));
+  paint();
+};
+window.IM_refresh = () => { if (CAT) paint(); };
+
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2600); }
 function install(id) {
   const app = CAT.apps.find(a => a.id === id), i = info(app);
   if (isIOS) { toast('APK faqat Android uchun. iPhone\'da veb-versiyadan foydalaning.'); location.hash = '#/app/' + id; return; }
+  if (NATIVE) { ST[id] = { s: 'download', p: 0 }; paint(); NATIVE.install(id, i.url); return; }
   location.href = i.url;
   toast('⬇️ Yuklab olinmoqda… Tugagach, faylni oching.');
 }
@@ -134,7 +202,7 @@ function rowHTML(a) {
     <a class="t" href="#/app/${a.id}"><div class="nm">${esc(a.name)}</div>
     <div class="sub">${esc(a.category)} · ${mb(i.size)}</div>
     <div class="sub">${i.downloads != null ? '⬇ ' + num(i.downloads) + ' marta' : esc(a.short)}</div></a>
-    <button class="btn sm" onclick="install('${a.id}')">O'rnatish</button></div>`;
+    ${btnHTML(a, 'sm')}</div>`;
 }
 function heroHTML(a) {
   const art = a.banner ? `style="background-image:url('${a.banner}')"` : `style="background:linear-gradient(135deg,${a.color},${a.color}aa 60%,#0f0e1a)"`;
@@ -144,11 +212,14 @@ function heroHTML(a) {
 
 function home() {
   const q = $('#q').value.trim().toLowerCase();
-  const cats = ['all', ...new Set(CAT.apps.map(a => a.category))];
-  const list = CAT.apps.filter(a => (cat === 'all' || a.category === cat) && (!q || (a.name + ' ' + a.short + ' ' + a.category).toLowerCase().includes(q)));
+  const cats = ['all', ...new Set(CAT.apps.filter(a => !a.self).map(a => a.category))];
+  const vis = CAT.apps.filter(a => !a.self || (NATIVE && status(a) === 'update'));
+  const store = CAT.apps.find(a => a.self);
+  const list = vis.filter(a => (cat === 'all' || a.category === cat) && (!q || (a.name + ' ' + a.short + ' ' + a.category).toLowerCase().includes(q)));
   $('#app').innerHTML = `
+    ${!NATIVE && store && !isIOS ? `<div class="promo"><img src="${store.icon}" alt=""><div style="flex:1"><b>IlovaMarket ilovasi</b><div style="font-size:13px;opacity:.9">Barcha ilovalar bir bosishda o'rnatiladi va o'zi yangilanadi</div></div>${btnHTML(store, 'sm')}</div>` : ''}
     <div class="tabs">${cats.map(c => `<button class="tab ${c === cat ? 'on' : ''}" onclick="cat='${esc(c)}';home()">${c === 'all' ? '✨ Hammasi' : esc(c)}</button>`).join('')}</div>
-    ${!q && cat === 'all' ? `<h2>Tavsiya etamiz</h2><div class="hero">${CAT.apps.map(heroHTML).join('')}</div>` : ''}
+    ${!q && cat === 'all' ? `<h2>Tavsiya etamiz</h2><div class="hero">${CAT.apps.filter(a => !a.self).map(heroHTML).join('')}</div>` : ''}
     <h2>${q ? 'Qidiruv natijalari' : 'Barcha ilovalar'}</h2>
     <div class="grid">${list.map(rowHTML).join('') || '<div class="sub">Hech narsa topilmadi.</div>'}</div>
     ${howto()}
@@ -164,7 +235,7 @@ function howto() {
     <div class="sub" style="margin-top:8px">Yangilash uchun ham xuddi shunday: yangi versiyani o'rnatsangiz, ma'lumotlaringiz saqlanib qoladi.</div></div>`;
 }
 
-function detail(id) {
+function detail(id, keep) {
   const a = CAT.apps.find(x => x.id === id);
   if (!a) { location.hash = '#/'; return; }
   const i = info(a);
@@ -178,7 +249,8 @@ function detail(id) {
       <div class="st"><b>${esc(i.version || '—')}</b><span>versiya</span></div>
       <div class="st"><b>${dt(i.at)}</b><span>yangilangan</span></div>
     </div>
-    <button class="btn wide" onclick="install('${a.id}')">⬇️ O'rnatish</button>
+    ${btnHTML(a, 'wide')}
+    ${NATIVE && a.pkg && status(a) !== 'install' ? `<div style="text-align:right;margin-top:6px"><button class="sub" onclick="NATIVE.uninstall('${a.pkg}')">🗑 O'chirish</button></div>` : ''}
     ${isIOS ? `<div class="note">📱 Bu fayl Android uchun. iPhone'da veb-versiyani oching va <b>«Ulashish» → «Bosh ekranga qo'shish»</b> ni bosing — ilova kabi ishlaydi.</div>` : ''}
     <div class="links">${(a.links || []).map(l => `<a class="btn ghost sm" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join('')}
       <button class="btn ghost sm" onclick="share('${a.id}')">📤 Ulashish</button></div>
@@ -192,7 +264,7 @@ function detail(id) {
     ${howto()}`;
   const el = $('#qr');
   if (el && window.qrcode) { const q = qrcode(0, 'M'); q.addData(location.href); q.make(); el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0 }); }
-  scrollTo(0, 0);
+  if (!keep) scrollTo(0, 0);
 }
 function zoom(src) { const d = document.createElement('div'); d.className = 'lb'; d.innerHTML = `<img src="${src}" alt="">`; d.onclick = () => d.remove(); document.body.append(d); }
 async function share(id) {
@@ -200,7 +272,7 @@ async function share(id) {
   try { if (navigator.share) return await navigator.share({ title: a.name, text: a.short, url }); await navigator.clipboard.writeText(url); toast('🔗 Havola nusxalandi'); } catch {}
 }
 
-function route() { const m = location.hash.match(/^#\/app\/([\w-]+)/); m ? detail(m[1]) : home(); }
+function route(keep) { const m = location.hash.match(/^#\/app\/([\w-]+)/); m ? detail(m[1], keep) : home(); }
 $('#q').addEventListener('input', () => { if (location.hash.startsWith('#/app/')) location.hash = '#/'; else home(); });
 addEventListener('hashchange', route);
 
@@ -211,10 +283,10 @@ addEventListener('hashchange', route);
   try {
     const list = await loadReleases();
     for (const a of CAT.apps) { const r = pickRelease(a, list); if (r) REL[a.id] = r; }
-    route();
+    route(true);
   } catch (e) { console.warn('releases', e); }
 })();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!NATIVE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>
