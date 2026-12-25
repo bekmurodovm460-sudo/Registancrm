@@ -1,0 +1,17 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "uz.jarvis.os"
+    compileSdk 35
+    defaultConfig {
+        applicationId "uz.jarvis.os"
+        minSdk 26
+        targetSdk 35
+        versionCode 6
+        versionName "0.6"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
