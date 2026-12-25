@@ -1,0 +1,97 @@
+.dk-hub{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.dk-hubc{display:grid;gap:4px;text-align:left;padding:16px;border:0;border-radius:20px;background:var(--sf);box-shadow:var(--sh);color:var(--ink);font:inherit;cursor:pointer;transition:transform .12s}
+.dk-hubc:active{transform:scale(.97)}.dk-hubc i{font-style:normal;font-size:30px}.dk-hubc b{font-size:15px;line-height:1.25}.dk-hubc small{color:var(--mut)}
+.dk-pr{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.dk-line{display:grid;grid-template-columns:1fr 84px 96px 32px;gap:6px;align-items:center;padding:8px 0;border-bottom:1px dotted var(--ln)}
+.dk-line b{display:block;font-size:14px}.dk-line small{display:block}.dk-line input{width:100%;min-width:0}
+.dk-bar{margin:10px 0}.dk-bl{display:flex;justify-content:space-between;gap:8px}.dk-bl span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-bt{height:8px;border-radius:6px;background:var(--acs);margin:4px 0;overflow:hidden}.dk-bt i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--ac),var(--glow))}
+small.gain,b.gain{color:var(--ac);font-weight:700}small.debt{color:var(--er);font-weight:700}
+@media(max-width:420px){.dk-line{grid-template-columns:1fr 70px 84px 28px}}
+@media(max-width:700px){.dk-hub{grid-template-columns:repeat(2,1fr);gap:10px}.dk-hubc{padding:14px}.dk-hubc b{font-size:14px}.dk-hubc small{font-size:12px}}
+@media(max-width:700px){
+ .wrap{overflow:visible!important}
+ .wrap table,.wrap tbody{display:block;width:100%}
+ .wrap tr:first-child:has(th){display:none}
+ .wrap tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;background:var(--bg);border-radius:16px;padding:12px;margin:0 0 10px;border:0}
+ .wrap td{display:block;border:0!important;padding:0!important;min-width:0}
+ .wrap td::before{content:attr(data-l);display:block;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.03em;margin-bottom:2px}
+ .wrap td:first-child{grid-column:1/-1;font-weight:700;font-size:15px}
+ .wrap td:last-child:not([data-l]){grid-column:1/-1}
+ .wrap td:not([data-l])::before{display:none}
+ .wrap td input[type=date]{width:100%!important}.wrap td .sm{width:100%}.wrap td .sm input{min-width:0;flex:1}
+ .wrap td .btn{width:auto}
+}
+@media(max-width:700px){
+ .wrap tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%;box-sizing:border-box}
+ .wrap td input,.wrap td select{max-width:100%;min-width:0;width:100%;box-sizing:border-box}
+ .wrap td .sm{display:flex;gap:6px;width:100%}.wrap td .sm .btn{flex:none}
+}
+@media(max-width:700px){.wrap table{min-width:0!important}}
+
+/* ===== Kassalar (Edu tizim uslubi) ===== */
+.dk-kas{margin-bottom:6px}
+.dk-mrow{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 10px;scrollbar-width:none}
+.dk-mrow::-webkit-scrollbar{display:none}
+.dk-mc{flex:0 0 auto;min-width:130px;background:var(--deep);color:#fff;border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.dk-mc b{font-size:13px;font-weight:600;opacity:.85}.dk-mc span{font-size:17px;font-weight:800}
+.dk-mc a{font-size:12px;text-align:right;opacity:.75;cursor:pointer;text-decoration:underline}
+.dk-mc.add{align-items:center;justify-content:center;background:transparent;color:var(--ac);border:2px dashed var(--ac);font-weight:700;cursor:pointer;min-width:90px}
+.dk-main{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;background:linear-gradient(135deg,var(--deep),var(--ac));color:#fff;border-radius:18px;padding:16px 18px;margin-bottom:12px}
+.dk-nm{opacity:.85;font-size:14px}.dk-big{font-size:26px;font-weight:800;margin-top:2px}
+.dk-act{display:flex;gap:8px;flex-wrap:wrap}
+.dk-act button{border:0;border-radius:10px;padding:10px 14px;font-weight:700;color:#fff;cursor:pointer;font-size:14px}
+.dk-in{background:#2e9e4f}.dk-out{background:#e0452c}.dk-mv{background:#1e9de0}
+.dk-flt{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px}
+.dk-flt input,.dk-flt select{width:100%;min-width:0}
+.dk-sum{display:flex;gap:16px;flex-wrap:wrap;font-weight:700;margin:0 2px 10px}
+.dk-dir{background:linear-gradient(135deg,#3a2a6b,#6a4bc2)}.dk-dir small{opacity:.7;font-weight:400}
+.dk-sub{opacity:.85;font-size:13px;margin-top:4px;max-width:340px}
+.dk-pin{display:flex;gap:8px;align-items:center}.dk-pin input{width:130px;min-width:0}
+
+/* ===== Kassalar — Edu tizim tuzilishi ===== */
+.ek{display:grid;grid-template-columns:330px minmax(0,1fr);gap:16px;align-items:start;margin-bottom:8px}
+.ek-left{background:var(--card,#fff);border-radius:16px;padding:12px;box-shadow:0 2px 12px #0001}
+.ek-top{display:flex;gap:8px;margin-bottom:12px}
+.ek-add{flex:1;border:0;border-radius:10px;background:#3b63fb;color:#fff;font-weight:700;padding:11px;font-size:14px;cursor:pointer}
+.ek-eye{border:0;border-radius:10px;background:#e3e9ff;width:44px;font-size:16px;cursor:pointer}
+.ek-box{background:#0a5078;color:#fff;border-radius:14px;padding:14px;margin-bottom:12px;cursor:pointer;position:relative;border:3px solid transparent}
+.ek-box.on{border-color:#3b63fb;box-shadow:0 0 0 2px #3b63fb55}
+.ek-bn{font-size:15px;opacity:.95}.ek-bb{font-size:22px;font-weight:800;margin:4px 0 2px}.ek-bs{font-size:12px;opacity:.7}
+.ek-bt{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.ek-bt button{border:0;border-radius:8px;color:#fff;padding:8px 10px;font-weight:700;font-size:13px;cursor:pointer}
+.ek-bt .g{background:#2e7d32}.ek-bt .r{background:#e64a2e}.ek-bt .b{background:#29a8f0}.ek-bt button:disabled{opacity:.5}
+.ek-more{position:absolute;right:14px;top:12px;font-size:12px;opacity:.75;text-decoration:underline;cursor:pointer}
+.ek-right{min-width:0}
+.ek-tiles{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 10px;scrollbar-width:none}.ek-tiles::-webkit-scrollbar{display:none}
+.ek-tile{flex:0 0 auto;min-width:170px;background:#0a5078;color:#fff;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.ek-tile b{font-weight:600;font-size:15px}.ek-tile span{font-size:18px;font-weight:700}
+.ek-tile a{align-self:flex-end;font-size:12px;opacity:.85;cursor:pointer}
+.ek-tile.add{align-items:center;justify-content:center;background:transparent;color:#0a5078;border:2px dashed #0a5078;font-weight:700;cursor:pointer;min-width:90px}
+.ek-flt{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin:6px 0 12px}
+.ek-flt label{display:flex;flex-direction:column;font-size:11px;opacity:.9;gap:2px}
+.ek-flt input,.ek-flt select{width:100%;min-width:0}
+.ek-sumrow{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--card,#fff);border-radius:12px;padding:8px;margin-bottom:10px}
+.ek-tabs span{display:inline-block;background:#3b63fb;color:#fff;border-radius:8px;padding:8px 14px;font-weight:600;font-size:14px}
+.ek-pill{display:flex;gap:14px;align-items:center;background:#eef1f5;border-radius:10px;padding:8px 14px;font-weight:700;font-size:14px;color:#222}
+.ek-pill i{width:1px;height:18px;background:#bbb}
+.ek-tbl{background:var(--card,#fff);border-radius:14px;padding:8px 0;box-shadow:0 2px 12px #0001}
+.ek-cnt{text-align:right;padding:0 14px 6px;font-size:13px}
+.ek-izoh{display:inline-block;background:#8c8c8c;color:#fff;border-radius:8px;padding:5px 12px;font-size:13px}.ek-izoh.e{opacity:.5}
+.ek-tbl b.in{color:#1b8a3a}.ek-tbl b.out{color:#d8402a}.ek-tbl b.mv{color:#1e7fcf}
+.ek-gate{background:var(--card,#fff);border-radius:16px;padding:20px;text-align:center}
+.ek-gate h3{margin:0 0 6px}.ek-gate .dk-pin{justify-content:center}
+.ek-ok{border:0;border-radius:10px;background:#3b63fb;color:#fff;font-weight:700;padding:10px 16px;cursor:pointer}
+.ek-dirbar{display:flex;gap:8px;margin-bottom:8px;justify-content:flex-end}.ek-dirbar button{border:0;border-radius:8px;background:#e3e9ff;color:#243;padding:8px 12px;font-weight:600;cursor:pointer}
+#dk-drawer-bg{position:fixed;inset:0;background:#0007;z-index:9998}
+#dk-drawer{position:fixed;top:0;right:0;bottom:0;width:min(420px,100%);background:#fff;color:#1b2430;z-index:9999;display:flex;flex-direction:column;box-shadow:-8px 0 30px #0005;animation:ekIn .22s ease}
+@keyframes ekIn{from{transform:translateX(100%)}to{transform:none}}
+.ek-dh{background:#3b63fb;color:#fff;padding:18px 16px;display:flex;align-items:center;gap:14px;font-size:17px}
+.ek-dh button{border:0;background:transparent;color:#fff;font-size:22px;cursor:pointer}
+.ek-db{padding:14px 16px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.ek-db label{display:flex;flex-direction:column;gap:4px;font-size:14px}
+.ek-db input,.ek-db select{border:1px solid #d6dbe3;border-radius:8px;padding:10px;background:#f1f3f6;font-size:15px;width:100%;box-sizing:border-box}
+.ek-dbtn{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+.ek-dbtn .o{border:1px solid #cfd5dd;background:#fff;border-radius:8px;padding:9px 16px;cursor:pointer}
+.ek-dbtn .p{border:0;background:#3b63fb;color:#fff;border-radius:8px;padding:9px 18px;font-weight:700;cursor:pointer}
+@media(max-width:900px){.ek{grid-template-columns:1fr}.ek-left{padding:10px}}

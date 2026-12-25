@@ -1,0 +1,7 @@
+{
+  "appId": "uz.redbullgym.app",
+  "appName": "Redbull Gym",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "android": { "backgroundColor": "#0f1115" }
+}
