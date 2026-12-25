@@ -6629,10 +6629,29 @@ async function accountSave(chatId: number, s: Session, password: string, msgId?:
 }
 
 // ⚠️ Ketma-ket kelmayotganlar + oxirgi izoh (bot va Mini App uchun)
+// Faqat hozir FAOL o'quvchilar: filialda active va aynan shu guruhda active (arxiv / boshqa guruhga o'tganlar chiqariladi).
+// strict=false: bazada yozuvi topilmagan o'quvchi qoldiriladi (ro'yxatlar uchun); strict=true: chiqariladi (Edutizim'ga yozishdan oldin)
+async function eduActiveSG<T extends { studentId?: any; groupId?: any }>(rows: T[], branch: string | null = DJ_BRANCH_ID, strict = false): Promise<T[]> {
+  const ids = [...new Set(rows.map(x => String(x.studentId || '')).filter(Boolean))];
+  if (!ids.length) return rows;
+  const ok = new Set<string>(), known = new Set<string>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await admin.from('crm_edu_students').select('id,st:data->>_state,sts:data->_states,gl:data->groupsList').in('id', ids.slice(i, i + 200));
+    if (error) return strict ? [] : rows;
+    (data || []).forEach((r: any) => {
+      known.add(String(r.id));
+      const sts = (r.sts || {}) as Record<string, string>;
+      const st = branch && sts[branch] ? sts[branch] : (r.st || (Object.values(sts).includes('active') ? 'active' : ''));
+      if (st !== 'active') return;
+      ((r.gl || []) as any[]).filter(g => g?.state === 'active').forEach(g => ok.add(`${r.id}|${g._id}`));
+    });
+  }
+  return rows.filter(x => { const sid = String(x.studentId || ''); return ok.has(`${sid}|${x.groupId}`) || (!strict && !known.has(sid)); });
+}
 async function riskData(b: string | null) {
   const r = await eduByBranch('absenceRisk', { days: 21 }, b);
   if (!r.ok) return { ok: false as const, error: String(r.error || 'xato'), rows: [] as any[], cm: {} as Record<string, any[]> };
-  const rows = ((r.rows || []) as any[]).filter((x: any) => !isNcGroup(x.group));
+  const rows = await eduActiveSG(((r.rows || []) as any[]).filter((x: any) => !isNcGroup(x.group)), b);
   const cm = rows.length ? (await edu('commentsFor', { studentIds: rows.map((x: any) => x.studentId), limit: 1 })).comments || {} : {};
   return { ok: true as const, error: '', rows, cm: cm as Record<string, any[]> };
 }
@@ -14450,10 +14469,13 @@ async function ncMoveTick(dry = false, force = false) {
   // Kalit: o'quvchi + guruh + qoldirishning birinchi sanasi (shu ketma-ketlik bir marta taklif qilinadi)
   const key = (x: any) => `${x.studentId}:${x.groupId}:${String((x.dates || []).slice(-1)[0] || '').slice(0, 10)}`;
   const uniq = new Set<string>();
-  const rows = ((r.rows || []) as any[]).filter(x => Number(x.streak) === 2 && (!x.sgState || x.sgState === 'active') && String(x.groupId) !== nc.id && !isNcGroup(x.group))
-    .filter(x => { const k = `${x.studentId}|${x.groupId}`; if (uniq.has(k)) return false; uniq.add(k); return !seen.has(key(x)); })
+  const raw = ((r.rows || []) as any[]).filter(x => Number(x.streak) === 2 && (!x.sgState || x.sgState === 'active') && String(x.groupId) !== nc.id && !isNcGroup(x.group))
+    .filter(x => { const k = `${x.studentId}|${x.groupId}`; if (uniq.has(k)) return false; uniq.add(k); return !seen.has(key(x)); });
+  // Faqat faollar: arxivdagilar va boshqa guruhga o'tib bo'lganlar chiqariladi
+  const rows = (await eduActiveSG(raw, DJ_BRANCH_ID, true))
     .sort((a, b) => String(a.group).localeCompare(String(b.group)) || String(a.name).localeCompare(String(b.name)));
-  if (!rows.length) return { ok: true, nc: true, n: 0 };
+  const filtered = raw.length - rows.length;
+  if (!rows.length) return { ok: true, nc: true, n: 0, filtered };
   const rs = await edu('leaveReasons', { branchId: DJ_BRANCH_ID }).catch(() => null);
   const alt = ((rs?.reasons || []) as any[]).find(x => /aloqa/i.test(String(x.name || '')))?.id || null;
   const steps: AgStep[] = rows.map(x => ({
@@ -14464,7 +14486,7 @@ async function ncMoveTick(dry = false, force = false) {
   }));
   const parts: AgStep[][] = [];
   for (let i = 0; i < steps.length; i += NC_PART) parts.push(steps.slice(i, i + NC_PART));
-  if (dry) return { ok: true, nc: true, n: steps.length, parts: parts.length, alt: !!alt };
+  if (dry) return { ok: true, nc: true, n: steps.length, parts: parts.length, alt: !!alt, filtered };
   const head = `🔁 Notcoming xavfi · ${dmyY(today)} · ketma-ket 2 dars qoldirganlar → «${nc.name}» guruhiga o‘tkazish`;
   let made = 0;
   for (let i = 0; i < parts.length; i++) {
@@ -14475,7 +14497,7 @@ async function ncMoveTick(dry = false, force = false) {
   }
   rows.forEach(x => seenArr.push(key(x)));
   await admin.from('crm_settings').upsert({ key: 'ncMoveSeen', value: seenArr.slice(-3000) });
-  return { ok: true, n: steps.length, parts: made };
+  return { ok: true, n: steps.length, parts: made, filtered };
 }
 
 // ---------------- Bajarish (✅ dan keyin, aniq kod) ----------------
@@ -14535,6 +14557,9 @@ async function agRun(c: AgCfg, s: AgStep): Promise<{ ok: boolean; err?: string; 
         const v = await call('studentGroups', { studentId: p.studentId, branchId: br });
         return ((v?.groups || []) as any[]).find((x: any) => String(x.group?._id || x.groupId || '') === String(p.toGroupId) && !/archiv|left|remov|delet/i.test(String(x.state || '')));
       };
+      const sg0 = await call('studentGroups', { studentId: p.studentId, branchId: br });
+      const old = ((sg0?.groups || []) as any[]).find((x: any) => String(x.group?._id || x.groupId || '') === String(p.groupId));
+      if (!old || String(old.state || '') !== 'active') return { ok: false, err: '⚪ eski guruhida faol emas (arxiv yoki boshqa guruhda) — o‘tkazilmadi' };
       let added = false;
       if (!(await inNc())) {
         const a = await call('groupStudentAdd', { ...P, studentId: p.studentId, groupId: p.toGroupId, activatesAt: p.date, branchId: br });
@@ -14745,7 +14770,7 @@ async function attGuard(dry = false) {
   for (const b of brs) {
     const r = await edu('absenceRisk', { days: 21, ...(b.id ? { branchId: b.id } : {}) });
     if (!r?.ok) { errs.push(`${brShort(b.name) || 'asosiy'}: ${r?.error || 'xato'}`); continue; }
-    agNcPick(((r.rows || []) as any[]).filter((x: any) => !isNcGroup(x.group)), today).forEach((x: any) => cand.push({ ...x, _bid: b.id || null, _br: brShort(b.name).replace(/^Qarshi\s+/i, '') }));
+    agNcPick(await eduActiveSG(((r.rows || []) as any[]).filter((x: any) => !isNcGroup(x.group)), b.id || null), today).forEach((x: any) => cand.push({ ...x, _bid: b.id || null, _br: brShort(b.name).replace(/^Qarshi\s+/i, '') }));
   }
   // Guruh davomatidan aniq dars va belgi: avval tarixdagi id bo'yicha, bo'lmasa bugungi dars sanasi bo'yicha
   const byG = new Map<string, any[]>();
