@@ -62,14 +62,14 @@ public class CoreWallpaper extends WallpaperService {
             float cy = h / 2f;
             float unit = w / 10f;
 
-            paint.setShader(new LinearGradient(0, 0, w * 0.4f, h,
-                    Color.parseColor("#FF8A52"), Color.parseColor("#D9461A"), Shader.TileMode.CLAMP));
+            paint.setShader(new LinearGradient(0, 0, w * 0.5f, h,
+                    Color.parseColor("#2A1C16"), Color.parseColor("#1A1210"), Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, paint);
             paint.setShader(null);
 
             float glowR = unit * 2.4f;
             paint.setShader(new RadialGradient(cx, cy, glowR,
-                    new int[] {0x4DFFFFFF, 0x00FFFFFF}, new float[] {0f, 1f}, Shader.TileMode.CLAMP));
+                    new int[] {0x59EE5A24, 0x00EE5A24}, new float[] {0f, 1f}, Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, glowR, paint);
             paint.setShader(null);
             paint.setColor(Color.WHITE);

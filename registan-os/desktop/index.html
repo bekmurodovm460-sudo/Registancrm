@@ -8,18 +8,18 @@
   * { box-sizing: border-box; margin: 0; }
   body { height: 100vh; overflow: hidden; position: relative; isolation: isolate;
     font-family: -apple-system, "Segoe UI", sans-serif; color: #fff;
-    background: radial-gradient(120% 90% at 20% 15%, #FF7A3D 0%, #EE5A24 45%, #D9461A 100%); user-select: none; }
+    background: linear-gradient(135deg, #2A1C16 0%, #1A1210 100%); user-select: none; }
 
-  /* Soft drifting light, the same idea as the phone's aurora wallpaper */
-  .blob { position: fixed; z-index: -1; border-radius: 50%; filter: blur(60px); pointer-events: none; }
+  /* Soft drifting light: the brand orange as a faint warm glow, not a wall of colour */
+  .blob { position: fixed; z-index: -1; border-radius: 50%; filter: blur(70px); pointer-events: none; }
   .blob.b1 { width: 60vmax; height: 60vmax; left: 20vw; top: 45vh;
-    background: radial-gradient(circle, #ffffff2e 0%, #1a0a0055 45%, transparent 68%);
+    background: radial-gradient(circle, #EE5A2440 0%, #D9461A20 45%, transparent 68%);
     animation: drift1 26s ease-in-out infinite alternate; }
   .blob.b2 { width: 48vmax; height: 48vmax; left: 70vw; top: 10vh;
-    background: radial-gradient(circle, #ffffff26 0%, #1a0a0048 45%, transparent 68%);
+    background: radial-gradient(circle, #EE5A2433 0%, #D9461A1a 45%, transparent 68%);
     animation: drift2 22s ease-in-out infinite alternate; }
   .blob.b3 { width: 42vmax; height: 42vmax; left: 80vw; top: 80vh;
-    background: radial-gradient(circle, #ffffff20 0%, #1a0a0040 45%, transparent 68%);
+    background: radial-gradient(circle, #ffffff14 0%, #D9461A14 45%, transparent 68%);
     animation: drift3 30s ease-in-out infinite alternate; }
   @keyframes drift1 { from { translate: -10% -8%; } to { translate: 8% 10%; } }
   @keyframes drift2 { from { translate: 6% -4%; } to { translate: -8% 9%; } }
@@ -43,9 +43,9 @@
   .app:hover { background: #ffffff1a; }
   .app:active i { scale: .9; }
   .app i { display: grid; place-items: center; width: 60px; height: 60px; margin: 0 auto 6px; border-radius: 17px;
-    font-style: normal; font-size: 28px; transition: scale .18s, box-shadow .18s; box-shadow: 0 8px 18px #00000040,
-    inset 0 1px 0 #ffffff55; }
-  .app:hover i { scale: 1.1; box-shadow: 0 12px 24px #00000055, inset 0 1px 0 #ffffff70; }
+    font-style: normal; font-size: 24px; opacity: .92; transition: scale .18s, box-shadow .18s;
+    box-shadow: 0 6px 14px #00000035; }
+  .app:hover i { scale: 1.08; opacity: 1; box-shadow: 0 10px 20px #00000045; }
 
   .win { position: fixed; top: 64px; left: 50%; translate: -50% -10px; width: min(420px, 94vw);
     background: #ffffffee; color: #222; border-radius: 20px; box-shadow: 0 30px 70px #00000050;
@@ -82,10 +82,10 @@
 </section>
 
 <footer>
-  <button class="app" id="crm"><i style="background:#D9461A">R</i>Registan CRM</button>
-  <button class="app" data-open="calc"><i style="background:#3a3a3c">=</i>Kalkulyator</button>
-  <button class="app" data-open="notes"><i style="background:#F5A400">✎</i>Eslatmalar</button>
-  <button class="app" id="full"><i style="background:#1E78E0">⛶</i>To‘liq ekran</button>
+  <button class="app" id="crm"><i style="background:#8A3012">R</i>Registan CRM</button>
+  <button class="app" data-open="calc"><i style="background:#333336">=</i>Kalkulyator</button>
+  <button class="app" data-open="notes"><i style="background:#92602E">✎</i>Eslatmalar</button>
+  <button class="app" id="full"><i style="background:#2C4356">⛶</i>To‘liq ekran</button>
 </footer>
 
 <script>

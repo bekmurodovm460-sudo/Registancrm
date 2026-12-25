@@ -27,21 +27,19 @@ final class Tile extends Drawable {
         float radius = box.width() * 0.26f;
 
         paint.setShader(null);
-        paint.setColor(0x33000000);
+        paint.setColor(0x24000000);
         RectF shadow = new RectF(box);
-        shadow.offset(0, box.height() * 0.045f);
+        shadow.offset(0, box.height() * 0.04f);
         canvas.drawRoundRect(shadow, radius, radius, paint);
 
+        // A faint gradient, not a bright cartoon fill.
         paint.setShader(new LinearGradient(0, box.top, 0, box.bottom, from, to, Shader.TileMode.CLAMP));
         canvas.drawRoundRect(box, radius, radius, paint);
         paint.setShader(null);
 
-        paint.setColor(0x26FFFFFF);
-        canvas.drawRoundRect(box.left, box.top, box.right, box.top + box.height() * 0.5f, radius, radius, paint);
-
-        paint.setColor(0xFFFFFFFF);
+        paint.setColor(0xDBFFFFFF);
         paint.setTextAlign(Paint.Align.CENTER);
-        paint.setTextSize(box.width() * 0.52f);
+        paint.setTextSize(box.width() * 0.46f);
         canvas.drawText(glyph, box.centerX(), box.centerY() - (paint.ascent() + paint.descent()) / 2, paint);
     }
 

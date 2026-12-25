@@ -11,7 +11,7 @@ import android.view.View;
 
 /** Soft drifting light behind the home screen: simple, but never quite still. */
 final class Aurora extends View {
-    private static final int[] BLOB = {0x33FFFFFF, 0x661A0A00, 0x00000000};
+    private static final int[] BLOB = {0x4DEE5A24, 0x2ED9461A, 0x00000000};
     private final Paint base = new Paint();
     private final Paint blob = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final long start = System.currentTimeMillis();
@@ -23,8 +23,9 @@ final class Aurora extends View {
 
     @Override
     protected void onSizeChanged(int w, int h, int oldW, int oldH) {
-        base.setShader(new LinearGradient(0, 0, w * 0.4f, h,
-                Color.parseColor("#FF8A52"), Color.parseColor("#D9461A"), Shader.TileMode.CLAMP));
+        // A dark, muted base: the brand orange shows only as a faint warmth, not a wall of colour.
+        base.setShader(new LinearGradient(0, 0, w * 0.5f, h,
+                Color.parseColor("#2A1C16"), Color.parseColor("#1A1210"), Shader.TileMode.CLAMP));
     }
 
     @Override
