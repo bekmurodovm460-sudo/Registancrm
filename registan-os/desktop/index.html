@@ -62,6 +62,12 @@
   #keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   @keyframes rise { from { opacity: 0; translate: 0 14px; } to { opacity: 1; translate: 0 0; } }
   [hidden] { display: none !important; }
+
+  #lock { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; text-align: center;
+    background: #120b08f2; backdrop-filter: blur(6px); gap: 10px; }
+  #lock .glyph { font-size: 64px; }
+  #lock h1 { font-size: 22px; font-weight: 800; }
+  #lock p { font-size: 13px; opacity: .75; max-width: 420px; }
 </style>
 </head>
 <body>
@@ -83,10 +89,18 @@
 
 <footer>
   <button class="app" id="crm"><i style="background:#B2430F">R</i>Registan CRM</button>
+  <button class="app" id="browser"><i style="background:#2E8BC9">🌐</i>Brauzer</button>
   <button class="app" data-open="calc"><i style="background:#34363B">=</i>Kalkulyator</button>
   <button class="app" data-open="notes"><i style="background:#A97615">✎</i>Eslatmalar</button>
-  <button class="app" id="full"><i style="background:#1C5C86">⛶</i>To‘liq ekran</button>
+  <button class="app" id="print"><i style="background:#2E9E6B">🖶</i>Chop etish</button>
+  <button class="app" id="full"><i style="background:#705F78">⛶</i>To‘liq ekran</button>
 </footer>
+
+<div id="lock" hidden>
+  <div class="glyph">🔒</div>
+  <h1>Bu kompyuterni Registan markazi qulfladi</h1>
+  <p>Ochish uchun markazga murojaat qiling. Qulf faqat CRM orqali olib tashlanadi.</p>
+</div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -117,6 +131,21 @@ document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => {
   setTimeout(() => { win.hidden = true; }, 180);
 });
 $('#full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+$('#browser').onclick = () => window.open('https://www.google.com', '_blank', 'noopener');
+$('#print').onclick = () => window.print();
+
+// On the Linux build, a local agent (agent.py) watches for a lock command from
+// the centre's CRM and marks /etc/registan-os/locked. It serves that as a tiny
+// local status endpoint; this page just polls it. On the Windows build there is
+// no such agent, so the fetch below always fails and the lock screen never shows.
+async function pollLock() {
+  try {
+    const r = await fetch('http://127.0.0.1:8765/status', { cache: 'no-store' });
+    const { locked } = await r.json();
+    $('#lock').hidden = !locked;
+  } catch { /* agent not running on this build; stay unlocked */ }
+}
+pollLock(); setInterval(pollLock, 4000);
 
 $('#crm').onclick = () => {
   let url = localStorage.getItem('crm');

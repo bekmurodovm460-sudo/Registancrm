@@ -1,0 +1,15 @@
+[Unit]
+Description=Registan OS management agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/registan-os/agent.py
+Restart=always
+RestartSec=20
+User=registan
+StandardOutput=append:/var/log/registan-os/agent.log
+StandardError=append:/var/log/registan-os/agent.log
+
+[Install]
+WantedBy=multi-user.target

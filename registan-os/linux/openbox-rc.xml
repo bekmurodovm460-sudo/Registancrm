@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Minimal Openbox config for the kiosk session: no window decorations,
+     no Alt-Tab switcher, no root-window right-click menu, no keybinding
+     that could raise another application on top of the kiosk window. -->
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <theme><name>Clearlooks</name></theme>
+  <applications>
+    <application class="*">
+      <decor>no</decor>
+      <maximized>true</maximized>
+      <fullscreen>true</fullscreen>
+    </application>
+  </applications>
+  <keyboard><keybind key="A-Tab"></keybind></keyboard>
+  <mouse>
+    <context name="Root">
+      <mousebind button="Right" action="Press"></mousebind>
+      <mousebind button="Middle" action="Press"></mousebind>
+    </context>
+  </mouse>
+</openbox_config>

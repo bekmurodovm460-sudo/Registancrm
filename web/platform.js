@@ -1715,22 +1715,23 @@ async function renderDevicesTab() {
   const el = document.getElementById('tab-devices');
   if (!isAdmin()) { el.innerHTML = card('Faqat admin uchun.'); return; }
   const { data, error } = await sb().from('crm_devices')
-    .select('id,name,owner_name,last_seen,battery,app_version,apps,allowed_apps,lock,lock_active,message,message_id,remove')
+    .select('id,name,kind,owner_name,last_seen,battery,app_version,apps,allowed_apps,lock,lock_active,message,message_id,remove')
     .order('created_at');
   if (error) { el.innerHTML = card(`Xato: ${esc(error.message)}`); return; }
   devices = data;
   el.innerHTML = card(`
     <div class="flex justify-between items-center gap-2 flex-wrap mb-3">
-      <h2 class="text-lg font-black text-slate-900">📱 Telefonlar (${devices.length})</h2>
+      <h2 class="text-lg font-black text-slate-900">📱💻 Qurilmalar (${devices.length})</h2>
       <div class="flex gap-2">
-        <button onclick="crmDeviceAdd()" class="${btn('[#F2642A]')}">➕ Telefon qo‘shish</button>
+        <button onclick="crmDeviceAdd('phone')" class="${btn('[#F2642A]')}">➕ Telefon qo‘shish</button>
+        <button onclick="crmDeviceAdd('computer')" class="${btn('slate-700')}">➕ Kompyuter qo‘shish</button>
         <button onclick="switchTab('devices')" class="${btn('slate-400')}">🔄 Yangilash</button>
       </div>
     </div>
-    <p class="text-[11px] text-slate-500 mb-3">Telefon Registan OS bosh ekrani ochiq turganda har daqiqada ulanadi.</p>
+    <p class="text-[11px] text-slate-500 mb-3">Qurilma Registan OS ochiq turganda har daqiqada ulanadi.</p>
     <div class="grid md:grid-cols-2 gap-3">${devices.map(d => `
       <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-2 text-xs">
-        <div class="font-black text-sm text-slate-900">${esc(d.name)} <span class="font-normal text-slate-500">${esc(d.owner_name || '')}</span></div>
+        <div class="font-black text-sm text-slate-900">${d.kind === 'computer' ? '💻' : '📱'} ${esc(d.name)} <span class="font-normal text-slate-500">${esc(d.owner_name || '')}</span></div>
         <div>🕒 ${d.last_seen ? esc(new Date(d.last_seen).toLocaleString('uz-UZ')) : 'hali ulanmagan'} · 🔋 ${d.battery ?? '—'}% · v${esc(d.app_version || '—')}</div>
         <div>Qulf: <b>${d.lock_active ? 'yoqilgan' : 'o‘chiq'}</b>${d.lock !== d.lock_active ? ' (buyruq kutilmoqda)' : ''} · Ilovalar: ${d.allowed_apps ? d.allowed_apps.length + ' ta ruxsat' : 'hammasi'}${d.remove ? ' · <b class="text-rose-600">chiqarilmoqda</b>' : ''}</div>
         <div class="flex gap-1.5 flex-wrap">
@@ -1758,15 +1759,17 @@ function askDevicePin() {
   return pin;
 }
 
-window.crmDeviceAdd = async () => {
-  const name = prompt('Telefon nomi (masalan: A54 - 1)');
+window.crmDeviceAdd = async (kind) => {
+  const name = prompt(kind === 'computer' ? 'Kompyuter nomi (masalan: Qabulxona - 1)' : 'Telefon nomi (masalan: A54 - 1)');
   if (!name) return;
   const owner = prompt('Kimga berilgan? (bo‘sh qoldirsa ham bo‘ladi)') || null;
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const code = [...crypto.getRandomValues(new Uint8Array(8))].map(b => abc[b % abc.length]).join('');
-  const { error } = await sb().from('crm_device_codes').insert({ code, name, owner_name: owner });
+  const { error } = await sb().from('crm_device_codes').insert({ code, name, owner_name: owner, kind });
   if (error) return alert('Xato: ' + error.message);
-  alert(`Kod: ${code}\n\nTelefonda Registan OS'da "ulash" deb yozing va kodni kiriting. Kod 15 daqiqa amal qiladi.`);
+  alert(kind === 'computer'
+    ? `Kod: ${code}\n\nKompyuterda install.sh skriptini ishga tushirganda shu kod so‘raladi. Kod 15 daqiqa amal qiladi.`
+    : `Kod: ${code}\n\nTelefonda Registan OS'da "ulash" deb yozing va kodni kiriting. Kod 15 daqiqa amal qiladi.`);
 };
 window.crmDeviceLock = async id => {
   const d = deviceById(id);
