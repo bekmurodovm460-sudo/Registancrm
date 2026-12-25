@@ -24,12 +24,24 @@ final class Tile extends Drawable {
     @Override
     public void draw(Canvas canvas) {
         RectF box = new RectF(getBounds());
-        paint.setShader(new LinearGradient(0, box.top, 0, box.bottom, from, to, Shader.TileMode.CLAMP));
-        canvas.drawRoundRect(box, box.width() * 0.23f, box.width() * 0.23f, paint);
+        float radius = box.width() * 0.26f;
+
         paint.setShader(null);
+        paint.setColor(0x33000000);
+        RectF shadow = new RectF(box);
+        shadow.offset(0, box.height() * 0.045f);
+        canvas.drawRoundRect(shadow, radius, radius, paint);
+
+        paint.setShader(new LinearGradient(0, box.top, 0, box.bottom, from, to, Shader.TileMode.CLAMP));
+        canvas.drawRoundRect(box, radius, radius, paint);
+        paint.setShader(null);
+
+        paint.setColor(0x26FFFFFF);
+        canvas.drawRoundRect(box.left, box.top, box.right, box.top + box.height() * 0.5f, radius, radius, paint);
+
         paint.setColor(0xFFFFFFFF);
         paint.setTextAlign(Paint.Align.CENTER);
-        paint.setTextSize(box.width() * 0.55f);
+        paint.setTextSize(box.width() * 0.52f);
         canvas.drawText(glyph, box.centerX(), box.centerY() - (paint.ascent() + paint.descent()) / 2, paint);
     }
 
