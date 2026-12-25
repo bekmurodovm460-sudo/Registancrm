@@ -11,6 +11,7 @@ import android.os.BatteryManager;
 import android.provider.AlarmClock;
 import android.provider.MediaStore;
 import android.speech.tts.TextToSpeech;
+import android.text.InputType;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -40,6 +41,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 public class HomeActivity extends Activity {
     private static final int VOICE = 1;
@@ -57,6 +59,7 @@ public class HomeActivity extends Activity {
     private EditText input;
     private OrbitView orbit;
     private TextToSpeech voice;
+    private Kiosk kiosk;
     private GridView grid;
 
     @Override
@@ -125,6 +128,7 @@ public class HomeActivity extends Activity {
         root.addView(bar);
 
         setContentView(root);
+        kiosk = new Kiosk(this);
 
         voice = new TextToSpeech(this, status -> {
             if (status != TextToSpeech.SUCCESS) return;
@@ -146,6 +150,47 @@ public class HomeActivity extends Activity {
     private void say(String message) {
         toast(message);
         voice.speak(message, TextToSpeech.QUEUE_FLUSH, null, "registan");
+    }
+
+    private void lock() {
+        if (!kiosk.allowed()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Qulf rejimi")
+                    .setMessage("Avval kompyuterdan bir marta ruxsat berish kerak:\n\n"
+                            + "adb shell dpm set-device-owner uz.jarvis.os/.KioskAdmin")
+                    .setPositiveButton("Tushunarli", null)
+                    .show();
+        } else if (kiosk.enabled()) {
+            say("Qulf rejimi allaqachon yoqilgan");
+        } else {
+            askPin("Yangi PIN (kamida 4 ta raqam). Unutmang!", pin -> {
+                if (pin.length() < 4) {
+                    say("PIN juda qisqa");
+                    return;
+                }
+                kiosk.enable(pin);
+                say("Qulf rejimi yoqildi");
+            });
+        }
+    }
+
+    private void unlock() {
+        if (!kiosk.enabled()) {
+            say("Qulf rejimi yoqilmagan");
+            return;
+        }
+        askPin("Chiqish uchun PIN", pin -> say(kiosk.disable(pin) ? "Qulf rejimi o'chirildi" : "PIN noto'g'ri"));
+    }
+
+    private void askPin(String title, Consumer<String> done) {
+        EditText pin = new EditText(this);
+        pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(pin)
+                .setPositiveButton("OK", (d, w) -> done.accept(pin.getText().toString()))
+                .setNegativeButton("Bekor", null)
+                .show();
     }
 
     private void offerDefaultHome() {
@@ -196,6 +241,7 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         loadApps();
+        kiosk.resume();
     }
 
     private void loadApps() {
@@ -296,6 +342,12 @@ public class HomeActivity extends Activity {
                 start(new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
                         .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
                                 new ComponentName(this, CoreWallpaper.class)));
+                break;
+            case LOCK:
+                lock();
+                break;
+            case UNLOCK:
+                unlock();
                 break;
             case SETTINGS:
                 start(new Intent(Settings.ACTION_SETTINGS));
