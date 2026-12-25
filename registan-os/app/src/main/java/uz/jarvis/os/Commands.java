@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 
 /** Turns a spoken or typed phrase into an action. Has no Android dependencies. */
 final class Commands {
-    enum Type { OPEN_APP, DIAL, SEARCH_WEB, SETTINGS, TORCH_ON, TORCH_OFF, TIME, BATTERY, CAMERA, MUSIC, ALARM, WALLPAPER, LOCK, UNLOCK }
+    enum Type { OPEN_APP, DIAL, SEARCH_WEB, SETTINGS, TORCH_ON, TORCH_OFF, TIME, BATTERY, CAMERA, MUSIC, ALARM, WALLPAPER, LOCK, UNLOCK, ENROLL }
 
     static final class Command {
         final Type type;
@@ -47,6 +47,7 @@ final class Commands {
             Pattern.compile("(?:soat )?(\\d{1,2})(?:[: ](\\d{2}))? ?(?:ga|da) budilnik( qo'y)?");
 
     private static Command builtIn(String text) {
+        if (text.matches("markazga ulash|ulash")) return new Command(Type.ENROLL, "");
         if (text.matches("qulf rejimi( yoq)?")) return new Command(Type.LOCK, "");
         if (text.matches("chiqish|qulf rejimini o'chir")) return new Command(Type.UNLOCK, "");
         if (text.matches("(fonar|chiroq)(ni)?( yoq)?")) return new Command(Type.TORCH_ON, "");

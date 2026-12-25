@@ -34,11 +34,23 @@ final class Kiosk {
     }
 
     boolean enabled() {
+        return prefs.getBoolean("on", false);
+    }
+
+    void setPin(String pin) {
+        prefs.edit().putString("pin", pin).commit();
+    }
+
+    boolean hasPin() {
         return prefs.contains("pin");
     }
 
-    void enable(String pin) {
-        prefs.edit().putString("pin", pin).commit();
+    boolean checkPin(String pin) {
+        return pin.equals(prefs.getString("pin", null));
+    }
+
+    void enable() {
+        prefs.edit().putBoolean("on", true).commit();
         IntentFilter home = new IntentFilter(Intent.ACTION_MAIN);
         home.addCategory(Intent.CATEGORY_HOME);
         home.addCategory(Intent.CATEGORY_DEFAULT);
@@ -54,6 +66,11 @@ final class Kiosk {
         Intent launchable = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         for (ResolveInfo info : activity.getPackageManager().queryIntentActivities(launchable, 0)) {
             packages.add(info.activityInfo.packageName);
+        }
+        Set<String> permitted = Center.allowedApps(activity);
+        if (permitted != null) {
+            permitted.add(activity.getPackageName());
+            packages.retainAll(permitted);
         }
         String dialer = activity.getSystemService(TelecomManager.class).getDefaultDialerPackage();
         if (dialer != null) packages.add(dialer);
@@ -72,19 +89,16 @@ final class Kiosk {
         }
     }
 
-    /** Unlocks and gives up device owner, so the app can be uninstalled again. */
+    /** Unlocks. Giving up device owner lets the app be uninstalled; managed phones keep it. */
     @SuppressWarnings("deprecation")
-    boolean disable(String pin) {
-        if (!pin.equals(prefs.getString("pin", null))) return false;
-        prefs.edit().clear().commit();
-        if (allowed()) {
-            ActivityManager manager = activity.getSystemService(ActivityManager.class);
-            if (manager.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE) {
-                activity.stopLockTask();
-            }
-            policy.clearPackagePersistentPreferredActivities(admin, activity.getPackageName());
-            policy.clearDeviceOwnerApp(activity.getPackageName());
+    void disable(boolean releaseOwner) {
+        prefs.edit().putBoolean("on", false).commit();
+        if (!allowed()) return;
+        ActivityManager manager = activity.getSystemService(ActivityManager.class);
+        if (manager.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE) {
+            activity.stopLockTask();
         }
-        return true;
+        policy.clearPackagePersistentPreferredActivities(admin, activity.getPackageName());
+        if (releaseOwner) policy.clearDeviceOwnerApp(activity.getPackageName());
     }
 }

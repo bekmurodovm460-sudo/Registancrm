@@ -23,6 +23,8 @@ import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.view.Gravity;
@@ -37,11 +39,16 @@ import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
 
 public class HomeActivity extends Activity {
@@ -60,6 +67,11 @@ public class HomeActivity extends Activity {
     private LinearLayout dock;
     private TextToSpeech voice;
     private Kiosk kiosk;
+    private Center center;
+    private TextView notice;
+    private final Handler timer = new Handler(Looper.getMainLooper());
+    private boolean unlockedHere;
+    private String savedPin = "";
     private GridView grid;
 
     @Override
@@ -86,6 +98,12 @@ public class HomeActivity extends Activity {
         clock.setTextColor(Color.WHITE);
         clock.setGravity(Gravity.CENTER);
         root.addView(clock);
+
+        notice = new TextView(this);
+        notice.setTextColor(Color.WHITE);
+        notice.setGravity(Gravity.CENTER);
+        notice.setPadding(0, 0, 0, dp(8));
+        root.addView(notice);
 
         grid = new GridView(this);
         grid.setNumColumns(4);
@@ -118,6 +136,7 @@ public class HomeActivity extends Activity {
 
         setContentView(root);
         kiosk = new Kiosk(this);
+        center = new Center(this);
 
         voice = new TextToSpeech(this, status -> {
             if (status != TextToSpeech.SUCCESS) return;
@@ -157,7 +176,8 @@ public class HomeActivity extends Activity {
                     say("PIN juda qisqa");
                     return;
                 }
-                kiosk.enable(pin);
+                kiosk.setPin(pin);
+                kiosk.enable();
                 say("Qulf rejimi yoqildi");
             });
         }
@@ -168,7 +188,16 @@ public class HomeActivity extends Activity {
             say("Qulf rejimi yoqilmagan");
             return;
         }
-        askPin("Chiqish uchun PIN", pin -> say(kiosk.disable(pin) ? "Qulf rejimi o'chirildi" : "PIN noto'g'ri"));
+        askPin("Chiqish uchun PIN", pin -> {
+            if (!kiosk.checkPin(pin)) {
+                say("PIN noto'g'ri");
+                return;
+            }
+            unlockedHere = center.enrolled();
+            kiosk.disable(!center.enrolled());
+            say("Qulf rejimi o'chirildi");
+            rounds.run();
+        });
     }
 
     private void askPin(String title, Consumer<String> done) {
@@ -231,12 +260,99 @@ public class HomeActivity extends Activity {
         super.onResume();
         loadApps();
         kiosk.resume();
+        rounds.run();
     }
 
-    private void loadApps() {
+    @Override
+    protected void onPause() {
+        timer.removeCallbacks(rounds);
+        super.onPause();
+    }
+
+    /** Checks in with the centre every minute while the home screen is showing. */
+    private final Runnable rounds = new Runnable() {
+        @Override
+        public void run() {
+            timer.removeCallbacks(this);
+            showNotice();
+            if (!center.enrolled()) return;
+            try {
+                JSONArray list = new JSONArray();
+                for (App app : installed()) list.put(new JSONObject().put("p", app.packageName).put("n", app.name));
+                JSONObject state = new JSONObject()
+                        .put("apps", list)
+                        .put("locked", kiosk.enabled())
+                        .put("unlocked_here", unlockedHere)
+                        .put("pin_saved", savedPin)
+                        .put("version", "0.6")
+                        .put("battery", getSystemService(BatteryManager.class)
+                                .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY));
+                center.sync(state, HomeActivity.this::obey);
+            } catch (JSONException e) {
+                throw new IllegalStateException(e);
+            }
+            timer.postDelayed(this, 60_000);
+        }
+    };
+
+    private void showNotice() {
+        notice.setText(center.enrolled() ? "Bu qurilmani Registan markazi boshqaradi" : "");
+    }
+
+    private void obey(JSONObject order) {
+        unlockedHere = false;
+        if (order.optBoolean("removed")) {
+            center.forget();
+            kiosk.disable(true);
+            loadApps();
+            showNotice();
+            say("Telefon markazdan chiqarildi");
+            return;
+        }
+        String pin = order.isNull("new_pin") ? "" : order.optString("new_pin");
+        if (!pin.isEmpty()) {
+            kiosk.setPin(pin);
+            savedPin = pin;
+        }
+        center.saveAllowed(order.optJSONArray("allowed_apps"));
+        loadApps();
+        boolean lock = order.optBoolean("lock");
+        if (lock && !kiosk.enabled() && kiosk.allowed() && kiosk.hasPin()) kiosk.enable();
+        else if (!lock && kiosk.enabled()) kiosk.disable(false);
+        else kiosk.resume();
+        if (!order.isNull("message") && center.isNewMessage(order.optInt("message_id"))) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Markazdan xabar")
+                    .setMessage(order.optString("message"))
+                    .setPositiveButton("Tushundim", null)
+                    .show();
+        }
+    }
+
+    private void enroll() {
+        if (center.enrolled()) {
+            say("Telefon allaqachon markazga ulangan");
+            return;
+        }
+        EditText code = new EditText(this);
+        code.setHint("Kod");
+        new AlertDialog.Builder(this)
+                .setTitle("Markazga ulash")
+                .setMessage("Ulangach markaz admini batareya, o'rnatilgan ilovalar ro'yxati va oxirgi aloqa vaqtini "
+                        + "ko'radi, ilovalarni cheklaydi, telefonni qulflaydi va xabar yuboradi.")
+                .setView(code)
+                .setPositiveButton("Roziman, ulash", (d, w) -> center.enroll(code.getText().toString().trim(), ok -> {
+                    say(ok ? "Telefon ulandi" : "Ulanmadi. Kod yoki internetni tekshiring");
+                    if (ok) rounds.run();
+                }))
+                .setNegativeButton("Bekor", null)
+                .show();
+    }
+
+    private List<App> installed() {
         PackageManager pm = getPackageManager();
         Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        apps.clear();
+        List<App> found = new ArrayList<>();
         for (ResolveInfo info : pm.queryIntentActivities(query, 0)) {
             if (info.activityInfo.packageName.equals(getPackageName())) continue;
             App app = new App();
@@ -248,7 +364,16 @@ public class HomeActivity extends Activity {
                     .addCategory(Intent.CATEGORY_LAUNCHER)
                     .setClassName(app.packageName, app.activity)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            apps.add(app);
+            found.add(app);
+        }
+        return found;
+    }
+
+    private void loadApps() {
+        apps.clear();
+        Set<String> permitted = Center.allowedApps(this);
+        for (App app : installed()) {
+            if (permitted == null || permitted.contains(app.packageName)) apps.add(app);
         }
         apps.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
         apps.add(0, crm());
@@ -357,6 +482,9 @@ public class HomeActivity extends Activity {
                 start(new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
                         .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
                                 new ComponentName(this, CoreWallpaper.class)));
+                break;
+            case ENROLL:
+                enroll();
                 break;
             case LOCK:
                 lock();
