@@ -1,0 +1,236 @@
+package uz.jarvis.os;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.speech.RecognizerIntent;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.GridView;
+import android.widget.LinearLayout;
+import android.widget.TextClock;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class HomeActivity extends Activity {
+    private static final int VOICE = 1;
+    private static final int ACCENT = Color.parseColor("#22D3EE");
+
+    private static final class App {
+        String name;
+        String packageName;
+        String activity;
+        Drawable icon;
+    }
+
+    private final List<App> apps = new ArrayList<>();
+    private final List<App> favourites = new ArrayList<>();
+    private EditText input;
+    private OrbitView orbit;
+    private GridView grid;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#05080F"));
+        root.setPadding(dp(16), dp(16), dp(16), dp(16));
+        root.setFitsSystemWindows(true);
+
+        TextClock clock = new TextClock(this);
+        clock.setFormat12Hour("HH:mm");
+        clock.setFormat24Hour("HH:mm");
+        clock.setTextSize(64);
+        clock.setTextColor(ACCENT);
+        clock.setGravity(Gravity.CENTER);
+        root.addView(clock);
+
+        TextView title = new TextView(this);
+        title.setText("JARVIS");
+        title.setLetterSpacing(0.6f);
+        title.setTextColor(Color.GRAY);
+        title.setGravity(Gravity.CENTER);
+        root.addView(title);
+
+        LinearLayout bar = new LinearLayout(this);
+        input = new EditText(this);
+        input.setHint("Buyruq yozing: telegram och");
+        input.setSingleLine(true);
+        input.setImeOptions(EditorInfo.IME_ACTION_GO);
+        input.setOnEditorActionListener((v, action, event) -> {
+            run(input.getText().toString());
+            return true;
+        });
+        bar.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button all = new Button(this);
+        all.setText("Ilovalar");
+        all.setOnClickListener(v -> toggle());
+        bar.addView(all);
+
+        orbit = new OrbitView(this, new OrbitView.Listener() {
+            @Override public void onCore() { listen(); }
+            @Override public void onSatellite(int index) { open(favourites.get(index)); }
+        });
+        root.addView(orbit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        grid = new GridView(this);
+        grid.setNumColumns(4);
+        grid.setVerticalSpacing(dp(16));
+        grid.setOnItemClickListener((parent, view, position, id) -> open(apps.get(position)));
+        grid.setVisibility(View.GONE);
+        root.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        root.addView(bar);
+
+        setContentView(root);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        loadApps();
+    }
+
+    private void loadApps() {
+        PackageManager pm = getPackageManager();
+        Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        apps.clear();
+        for (ResolveInfo info : pm.queryIntentActivities(query, 0)) {
+            if (info.activityInfo.packageName.equals(getPackageName())) continue;
+            App app = new App();
+            app.name = info.loadLabel(pm).toString();
+            app.packageName = info.activityInfo.packageName;
+            app.activity = info.activityInfo.name;
+            app.icon = info.loadIcon(pm);
+            apps.add(app);
+        }
+        apps.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
+        grid.setAdapter(new AppAdapter());
+        showFavourites();
+    }
+
+    /** The six most opened apps circle the core. */
+    private void showFavourites() {
+        SharedPreferences used = getSharedPreferences("used", MODE_PRIVATE);
+        List<App> sorted = new ArrayList<>(apps);
+        sorted.sort((a, b) -> used.getInt(b.packageName, 0) - used.getInt(a.packageName, 0));
+        favourites.clear();
+        favourites.addAll(sorted.subList(0, Math.min(6, sorted.size())));
+        List<Drawable> icons = new ArrayList<>();
+        for (App app : favourites) icons.add(app.icon.getConstantState().newDrawable().mutate());
+        orbit.setSatellites(icons);
+    }
+
+    private void toggle() {
+        boolean showGrid = grid.getVisibility() != View.VISIBLE;
+        grid.setVisibility(showGrid ? View.VISIBLE : View.GONE);
+        orbit.setVisibility(showGrid ? View.GONE : View.VISIBLE);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (grid.getVisibility() == View.VISIBLE) toggle();
+    }
+
+    private void listen() {
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uz-UZ")
+                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Jarvis eshitmoqda");
+        try {
+            startActivityForResult(intent, VOICE);
+        } catch (ActivityNotFoundException e) {
+            toast("Telefonda ovozni tanish xizmati yo'q");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request != VOICE || result != RESULT_OK || data == null) return;
+        List<String> heard = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+        if (heard != null && !heard.isEmpty()) run(heard.get(0));
+    }
+
+    private void run(String text) {
+        if (text.trim().isEmpty()) return;
+        List<String> names = new ArrayList<>();
+        for (App app : apps) names.add(app.name);
+        Commands.Command command = Commands.parse(text, names);
+        input.setText("");
+        switch (command.type) {
+            case OPEN_APP:
+                open(apps.get(names.indexOf(command.argument)));
+                break;
+            case DIAL:
+                start(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(command.argument))));
+                break;
+            case SETTINGS:
+                start(new Intent(Settings.ACTION_SETTINGS));
+                break;
+            default:
+                start(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://www.google.com/search?q=" + Uri.encode(command.argument))));
+        }
+    }
+
+    private void open(App app) {
+        SharedPreferences used = getSharedPreferences("used", MODE_PRIVATE);
+        used.edit().putInt(app.packageName, used.getInt(app.packageName, 0) + 1).apply();
+        start(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(app.packageName, app.activity)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    private void start(Intent intent) {
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            toast("Ochib bo'lmadi");
+        }
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private final class AppAdapter extends BaseAdapter {
+        @Override public int getCount() { return apps.size(); }
+        @Override public Object getItem(int position) { return apps.get(position); }
+        @Override public long getItemId(int position) { return position; }
+
+        @Override
+        public View getView(int position, View reused, ViewGroup parent) {
+            TextView cell = reused != null ? (TextView) reused : new TextView(HomeActivity.this);
+            App app = apps.get(position);
+            app.icon.setBounds(0, 0, dp(52), dp(52));
+            cell.setCompoundDrawables(null, app.icon, null, null);
+            cell.setText(app.name);
+            cell.setTextColor(Color.WHITE);
+            cell.setTextSize(12);
+            cell.setSingleLine(true);
+            cell.setGravity(Gravity.CENTER);
+            return cell;
+        }
+    }
+}
