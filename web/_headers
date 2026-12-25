@@ -16,3 +16,6 @@
 
 /kitobxonlik/index.html
   X-Frame-Options: DENY
+
+/markaz/*
+  X-Frame-Options: DENY

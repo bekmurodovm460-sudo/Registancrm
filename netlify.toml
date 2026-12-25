@@ -44,3 +44,9 @@
   for = "/sport/*"
   [headers.values]
     X-Frame-Options = "DENY"
+
+# O'quv markazlar CRM (/markaz/)
+[[headers]]
+  for = "/markaz/*"
+  [headers.values]
+    X-Frame-Options = "DENY"

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>O'quv markaz CRM</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--line:#e4e8f0;--text:#1d2433;--mut:#6b7385;--pri:#2f5bea;--red:#c92a2a;--green:#2b8a3e}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+.layout{display:flex;min-height:100vh}
+nav{width:210px;background:var(--card);border-right:1px solid var(--line);padding:14px;flex:none}
+nav b{display:block;margin-bottom:12px}
+nav a{display:block;padding:8px 10px;border-radius:8px;color:var(--text);text-decoration:none}
+nav a.on{background:var(--pri);color:#fff}
+main{flex:1;padding:20px;min-width:0}
+h1{font-size:21px;margin:0 0 14px}h2{font-size:16px;margin:22px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.stats b{display:block;font-size:19px;white-space:nowrap}.stats span,.mut{color:var(--mut)}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mut);font-weight:500;font-size:13px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+button,input,select{font:inherit;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text)}
+button{cursor:pointer}button.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+td button{padding:3px 8px}
+.neg{color:var(--red)}.pos{color:var(--green)}
+.note{background:#fff4d6;border:1px solid #f0d58a;border-radius:8px;padding:8px 12px;margin-bottom:12px}
+dialog{border:0;border-radius:12px;padding:18px;width:min(420px,94vw)}
+dialog::backdrop{background:#0006}
+label{display:block;margin-bottom:10px;font-size:13px;color:var(--mut)}
+label input,label select{display:block;width:100%;margin-top:3px;font-size:15px}
+.auth{max-width:360px;margin:8vh auto;padding:0 14px}
+@media(max-width:720px){.layout{display:block}nav{width:auto;display:flex;overflow-x:auto;gap:4px;border-right:0;border-bottom:1px solid var(--line);padding:8px}nav b{display:none}nav a{white-space:nowrap}main{padding:14px}}
+</style>
+</head>
+<body>
+<div id="app"><p class="auth">Yuklanmoqda…</p></div>
+<dialog id="dlg"></dialog>
+<script src="config.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
