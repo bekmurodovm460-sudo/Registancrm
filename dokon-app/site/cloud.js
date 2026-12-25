@@ -107,5 +107,5 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden) sync(); });
   window.addEventListener('online', function () { sync(); });
   if (cfg()) setTimeout(sync, 1500);
-  window.DokonCloud = { sync: sync, cfg: cfg };
+  window.DokonCloud = { sync: sync, cfg: cfg, connect: connect };
 })();
