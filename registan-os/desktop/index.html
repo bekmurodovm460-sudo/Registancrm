@@ -50,6 +50,14 @@
   .win { position: fixed; top: 64px; left: 50%; translate: -50% -10px; width: min(420px, 94vw);
     background: #ffffffee; color: #222; border-radius: 20px; box-shadow: 0 30px 70px #00000050;
     padding: 16px; opacity: 0; transition: opacity .18s ease, translate .18s ease; }
+  .win.wide { width: min(900px, 94vw); height: min(640px, 82vh); display: flex; flex-direction: column; }
+  .addressbar { display: flex; gap: 8px; margin-bottom: 10px; }
+  .addressbar input { flex: 1; border: 1px solid #0000001a; border-radius: 10px; padding: 10px 12px;
+    font: 14px inherit; }
+  .addressbar button { border: 0; border-radius: 10px; padding: 0 16px; background: #B2430F; color: #fff;
+    font-weight: 700; cursor: pointer; }
+  #browser iframe { flex: 1; width: 100%; border: 1px solid #0000001a; border-radius: 12px; background: #fff; }
+  #browser .hint { font-size: 11px; color: #8a8a93; margin-top: 6px; }
   .win.show { opacity: 1; translate: -50% 0; }
   .win h2 { display: flex; justify-content: space-between; align-items: center; font-size: 16px; margin-bottom: 12px; }
   .win h2 button { width: 30px; height: 30px; padding: 0; border-radius: 50%; background: #0000000f; font-size: 15px; }
@@ -86,10 +94,19 @@
   <h2>Eslatmalar <button data-close>✕</button></h2>
   <textarea placeholder="Eslatma yozing"></textarea>
 </section>
+<section class="win wide" id="browser" hidden>
+  <h2>Registan Brauzer <button data-close>✕</button></h2>
+  <div class="addressbar">
+    <input id="browser-url" placeholder="Manzil yoki qidiruv so'zi" value="https://www.wikipedia.org">
+    <button id="browser-go">O‘tish</button>
+  </div>
+  <iframe id="browser-frame" src="about:blank"></iframe>
+  <div class="hint">Ba'zi saytlar (masalan google.com) o'zini oynada ochishni taqiqlaydi va bu yerda yuklanmaydi.</div>
+</section>
 
 <footer>
   <button class="app" id="crm"><i style="background:#B2430F">R</i>Registan CRM</button>
-  <button class="app" id="browser"><i style="background:#2E8BC9">🌐</i>Brauzer</button>
+  <button class="app" data-open="browser"><i style="background:#2E8BC9">🌐</i>Registan Brauzer</button>
   <button class="app" data-open="calc"><i style="background:#34363B">=</i>Kalkulyator</button>
   <button class="app" data-open="notes"><i style="background:#A97615">✎</i>Eslatmalar</button>
   <button class="app" id="print"><i style="background:#2E9E6B">🖶</i>Chop etish</button>
@@ -131,8 +148,26 @@ document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => {
   setTimeout(() => { win.hidden = true; }, 180);
 });
 $('#full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-$('#browser').onclick = () => window.open('https://www.google.com', '_blank', 'noopener');
 $('#print').onclick = () => window.print();
+
+function browserGo() {
+  const input = $('#browser-url');
+  let value = input.value.trim();
+  if (!value) return;
+  if (!/^https?:\/\//i.test(value)) {
+    // not a URL: treat it as a search, or a bare domain typed without https://
+    value = /^[\w-]+(\.[\w-]+)+(\/.*)?$/.test(value)
+      ? 'https://' + value
+      : 'https://duckduckgo.com/?q=' + encodeURIComponent(value);
+  }
+  input.value = value;
+  $('#browser-frame').src = value;
+}
+$('#browser-go').onclick = browserGo;
+$('#browser-url').addEventListener('keydown', e => { if (e.key === 'Enter') browserGo(); });
+document.querySelector('[data-open="browser"]').addEventListener('click', () => {
+  if ($('#browser-frame').src === 'about:blank') browserGo();
+});
 
 // A local agent (agent.py on Linux, agent.ps1 on Windows) watches for a lock
 // command from the centre's CRM and writes status.json right next to this
