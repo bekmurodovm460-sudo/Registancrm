@@ -19,6 +19,7 @@ pgrep -f registan-agent.py >/dev/null || python3 "$APP_DIR/agent.py" >>"$LOG" 2>
 while true; do
     chromium --kiosk --kiosk-printing --noerrdialogs --disable-translate \
         --no-first-run --disable-infobars --overscroll-history-navigation=0 \
+        --allow-file-access-from-files \
         --app="file://$APP_DIR/index.html" >>"$LOG" 2>&1 || true
     # If Chromium crashes or is closed, come straight back: the user is never
     # left looking at a bare desktop.

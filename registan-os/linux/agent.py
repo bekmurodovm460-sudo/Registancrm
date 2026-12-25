@@ -6,25 +6,26 @@ computer shows up next to the phones in the CRM's "Qurilmalar" tab. One
 round trip a minute: send a status, receive what the centre wants, obey it.
 A failed request changes nothing; it is simply retried next round.
 
-Also runs a tiny local server on 127.0.0.1:8765 so the kiosk page (a plain
-file:// page, with no server-side code of its own) can ask "am I locked?"
-Unlocking is the centre's call alone: this agent exposes no way to clear the
-lock locally, matching the phone app's "qulfni faqat CRM ochadi" rule.
+Also writes a small status.json next to the kiosk page (a plain file://
+page, with no server-side code of its own) so it can ask "am I locked?" by
+fetching that file -- no local server needed, same-directory file:// fetch
+works in Chromium out of the box. Unlocking is the centre's call alone: this
+agent exposes no way to clear the lock locally, matching the phone app's
+"qulfni faqat CRM ochadi" rule.
 """
 import json
 import os
 import subprocess
-import threading
 import time
 import urllib.error
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SYNC_URL = "https://bbnakgvgoydahagiwltn.supabase.co/functions/v1/device-sync"
 STATE_DIR = "/etc/registan-os"
 TOKEN_FILE = os.path.join(STATE_DIR, "token")
 MESSAGE_FILE = os.path.join(STATE_DIR, "message_id")
 LOCK_FILE = os.path.join(STATE_DIR, "locked")
+STATUS_FILE = "/opt/registan-os/status.json"
 VERSION = "0.1"
 
 
@@ -69,6 +70,7 @@ def set_locked(locked: bool) -> None:
         write(LOCK_FILE, "")
     elif os.path.exists(LOCK_FILE):
         os.remove(LOCK_FILE)
+    write(STATUS_FILE, json.dumps({"locked": locked}))
 
 
 def installed_apps() -> list[dict]:
@@ -116,35 +118,13 @@ def round_trip() -> None:
         subprocess.run(["notify-send", "Markazdan xabar", answer["message"]], check=False)
 
 
-class StatusHandler(BaseHTTPRequestHandler):
-    def log_message(self, *args):  # the kiosk polls every few seconds; keep the log quiet
-        pass
-
-    def do_GET(self):
-        if self.path != "/status":
-            self.send_response(404)
-            self.end_headers()
-            return
-        body = json.dumps({"locked": is_locked()}).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Access-Control-Allow-Origin", "*")  # the kiosk page is a file:// page
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-
-def serve_status() -> None:
-    ThreadingHTTPServer(("127.0.0.1", 8765), StatusHandler).serve_forever()
-
-
 def main() -> None:
     import sys
     if len(sys.argv) > 1 and sys.argv[1] == "enroll":
         code = sys.argv[2] if len(sys.argv) > 2 else input("Ulash kodi: ").strip()
         print("Ulandi." if enroll(code) else "Kod noto'g'ri yoki eskirgan.")
         return
-    threading.Thread(target=serve_status, daemon=True).start()
+    set_locked(is_locked())  # status.json matches reality even before the first sync
     while True:
         round_trip()
         time.sleep(60)

@@ -134,16 +134,17 @@ $('#full').onclick = () => document.fullscreenElement ? document.exitFullscreen(
 $('#browser').onclick = () => window.open('https://www.google.com', '_blank', 'noopener');
 $('#print').onclick = () => window.print();
 
-// On the Linux build, a local agent (agent.py) watches for a lock command from
-// the centre's CRM and marks /etc/registan-os/locked. It serves that as a tiny
-// local status endpoint; this page just polls it. On the Windows build there is
-// no such agent, so the fetch below always fails and the lock screen never shows.
+// A local agent (agent.py on Linux, agent.ps1 on Windows) watches for a lock
+// command from the centre's CRM and writes status.json right next to this
+// page. Reading a sibling file:// file needs no server, just the browser's
+// --allow-file-access-from-files flag (set by both kiosk launchers). If no
+// agent is installed, the fetch fails and the lock screen simply never shows.
 async function pollLock() {
   try {
-    const r = await fetch('http://127.0.0.1:8765/status', { cache: 'no-store' });
+    const r = await fetch('status.json', { cache: 'no-store' });
     const { locked } = await r.json();
     $('#lock').hidden = !locked;
-  } catch { /* agent not running on this build; stay unlocked */ }
+  } catch { /* agent not installed; stay unlocked */ }
 }
 pollLock(); setInterval(pollLock, 4000);
 
