@@ -22,6 +22,13 @@ $BackupFile = "$AppDir\original-shell.txt"
 $PoliciesSystem = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 $PoliciesExplorer = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
 
+$edgeFound = (Test-Path "$env:ProgramFiles(x86)\Microsoft\Edge\Application\msedge.exe") -or
+             (Test-Path "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe")
+if (-not $edgeFound) {
+    Write-Host "Microsoft Edge topilmadi. Avval uni o'rnating, keyin qayta urinib ko'ring." -ForegroundColor Red
+    exit 1
+}
+
 Write-Host "== 1/6: Registan OS fayllari ko'chirilmoqda ($AppDir) ==" -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
 Copy-Item "$PSScriptRoot\..\desktop\index.html" -Destination $AppDir -Force
