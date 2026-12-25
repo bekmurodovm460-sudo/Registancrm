@@ -6632,7 +6632,7 @@ async function accountSave(chatId: number, s: Session, password: string, msgId?:
 async function riskData(b: string | null) {
   const r = await eduByBranch('absenceRisk', { days: 21 }, b);
   if (!r.ok) return { ok: false as const, error: String(r.error || 'xato'), rows: [] as any[], cm: {} as Record<string, any[]> };
-  const rows = (r.rows || []) as any[];
+  const rows = ((r.rows || []) as any[]).filter((x: any) => !isNcGroup(x.group));
   const cm = rows.length ? (await edu('commentsFor', { studentIds: rows.map((x: any) => x.studentId), limit: 1 })).comments || {} : {};
   return { ok: true as const, error: '', rows, cm: cm as Record<string, any[]> };
 }
@@ -13175,7 +13175,7 @@ async function audSelfTest() {
 // reja tuzadi (Claude), egasiga ✅/✏️/❌ kartasi yuboradi va ✅ dan keyin aniq kod bilan (LLM emas)
 // egasining SHAXSIY Edutizim akkauntidan bajaradi. Guruhga summa va telefon chiqmaydi.
 // =========================================================
-type AgCfg = { ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean; ncGuard?: boolean; absSms?: boolean; absSmsText?: string; attWatch?: boolean; voice?: boolean; weekly?: boolean; tattPush?: boolean; toy?: boolean; analyze?: boolean; anomaly?: boolean; forecast?: boolean; kpi?: boolean; debtPilot?: boolean; winback?: boolean; trial?: boolean; parentPush?: boolean; tkpi?: boolean };
+type AgCfg = { ncMove?: boolean; ownerTg?: number | null; ownerDigits?: string | null; ownerUser?: string | null; ownerName?: string | null; eduName?: string | null; aliases: string[]; daily: boolean; maxPerDay: number; phase2: boolean; ncGuard?: boolean; absSms?: boolean; absSmsText?: string; attWatch?: boolean; voice?: boolean; weekly?: boolean; tattPush?: boolean; toy?: boolean; analyze?: boolean; anomaly?: boolean; forecast?: boolean; kpi?: boolean; debtPilot?: boolean; winback?: boolean; trial?: boolean; parentPush?: boolean; tkpi?: boolean };
 // =====================================================================
 // 🛡 JARVIS — markaz tarmoq qo'riqchisi (faqat bot egasi uchun)
 //  • Internet: har 2 daqiqada router masofaviy manziliga TCP (2 ta ketma-ket xato = uzilish)
@@ -14401,15 +14401,81 @@ async function agCard(t: any) {
   const c = await agCfg();
   if (!c.ownerTg) return;
   const plan: AgStep[] = t.plan || [];
-  const src = t.source === 'daily' ? '💲 Kunlik narx nazorati' : t.source === 'private' ? '🔒 Shaxsiy' : '👥 Menejerlar guruhi';
+  const src = t.source === 'daily' ? '💲 Kunlik narx nazorati' : t.source === 'private' ? '🔒 Shaxsiy' : t.source === 'auto' ? '🤖 Avto' : '👥 Menejerlar guruhi';
   const txt = `📥 <b>Vazifa #${t.id}</b> · ${src}${t.from_name ? ` · 👤 ${esc(t.from_name)}` : ''}\n` +
     (t.source !== 'daily' ? `«${esc(String(t.text || '').slice(0, 700))}»\n` : '') +
     (t.summary ? `\n🤖${t.usage?.model === 'gemini' ? ' <i>Gemini (zaxira)</i>' : ''} ${esc(t.summary)}\n` : '') +
     (plan.length ? `\n<b>Reja (${plan.length}):</b>\n${plan.map((s, i) => `${i + 1}. ${s.line}`).join('\n')}\n\n<i>✅ bosilgach Edutizim’ga ${c.ownerDigits ? 'shaxsiy akkauntingizdan' : 'asosiy bot akkauntidan'} yoziladi.</i>` : '') +
     (!plan.length && t.status === 'done' ? `\nℹ️ <b>Tekshirildi — bajariladigan amal yo‘q.</b>` : '');
-  const rows: any[] = [...(plan.length && t.status === 'proposed' ? [[ib(`✅ Bajarish (${plan.length})`, `ag:ok:${t.id}`)]] : []), [ib('✏️ Tuzatish', `ag:ed:${t.id}`), ...(t.status === 'done' ? [] : [ib('❌ Rad etish', `ag:no:${t.id}`)])]];
+  const ncm = t.source === 'auto' && plan.some(s => s.type === 'gmove');
+  const rows: any[] = [...(plan.length && t.status === 'proposed' ? [[ib(`✅ Bajarish (${plan.length})`, `ag:ok:${t.id}`)]] : []), [...(ncm ? [] : [ib('✏️ Tuzatish', `ag:ed:${t.id}`)]), ...(t.status === 'done' ? [] : [ib('❌ Rad etish', `ag:no:${t.id}`)])]];
+  if (ncm && t.status === 'proposed') { const dr = plan.map((_, i) => ib(`🚫 ${i + 1}`, `ag:dr:${t.id}:${i}`)); for (let i = 0; i < dr.length; i += 5) rows.push(dr.slice(i, i + 5)); }
   if (t.status === 'failed' || (t.status === 'done' && !plan.length)) rows.push([ib('🔁 Qayta rejalash', `ag:rp:${t.id}`)]);
   await sendLong(c.ownerTg, txt, { reply_markup: { inline_keyboard: rows } });
+}
+
+// ---------------- 🔁 Notcoming xavfidagilar guruhi (Globus) ----------------
+// Ketma-ket 2 dars qoldirganlar shu guruhga o'tkaziladi. Bu guruh oddiy guruh hisoblanmaydi:
+// davomat eslatmasi, kelmaganlarga SMS, 3-dars himoyasi, narx nazorati, xavf ro'yxati va oylik hisobotdan chetlanadi
+const NC_GROUP_RE = /not\s*-?\s*coming|notcoming|xavf/i;
+function isNcGroup(name?: string | null) { return NC_GROUP_RE.test(String(name || '')); }
+const NC_PART = 7; // bitta tasdiqda nechta o'quvchi (Edutizim chaqiruvlari vaqt chegarasiga sig'ishi uchun)
+async function ncGroup(): Promise<{ id: string; name: string } | null> {
+  const { data } = await admin.from('crm_edu_groups').select('id,name,data').eq('data->_branch->>id', DJ_BRANCH_ID);
+  const rows = (data || []).filter((g: any) => !g.data?.state || g.data.state === 'active');
+  const saved = await getSetting<string | null>('ncGroupId', null);
+  const g = (saved && rows.find((x: any) => String(x.id) === String(saved))) || rows.find((x: any) => isNcGroup(x.name));
+  if (!g) return null;
+  if (String(saved) !== String(g.id)) await admin.from('crm_settings').upsert({ key: 'ncGroupId', value: String(g.id) });
+  return { id: String(g.id), name: String(g.name || 'Notcoming') };
+}
+const ncDates = (x: any) => ((x.dates || []) as string[]).map(d => dmy(Date.parse(d))).reverse().join(', ');
+async function ncMoveTick(dry = false, force = false) {
+  const c = await agCfg();
+  if (c.ncMove === false && !force) return { skipped: 'o‘chirilgan' };
+  if (!c.ownerTg) return { skipped: 'agent egasi ulanmagan' };
+  const today = ymdNow();
+  const nc = await ncGroup();
+  if (!nc) {
+    if (!dry && (await getSetting<string>('ncMissDay', '')) !== today) {
+      await admin.from('crm_settings').upsert({ key: 'ncMissDay', value: today });
+      await send(c.ownerTg, '🔁 <b>Notcoming guruhi topilmadi</b>\nEdutizim’da Globus filialida nomida «Notcoming» bo‘lgan guruh oching — bot uni soatlik sinxrondan keyin o‘zi topadi.');
+    }
+    return { ok: false, error: 'NC guruh topilmadi' };
+  }
+  const r = await edu('absenceRisk', { days: 21, branchId: DJ_BRANCH_ID });
+  if (!r?.ok) return { ok: false, error: String(r?.error || 'Edutizim xatosi').slice(0, 200) };
+  const seenArr = ((await getSetting<string[]>('ncMoveSeen', [])) || []) as string[];
+  const seen = new Set(seenArr);
+  // Kalit: o'quvchi + guruh + qoldirishning birinchi sanasi (shu ketma-ketlik bir marta taklif qilinadi)
+  const key = (x: any) => `${x.studentId}:${x.groupId}:${String((x.dates || []).slice(-1)[0] || '').slice(0, 10)}`;
+  const uniq = new Set<string>();
+  const rows = ((r.rows || []) as any[]).filter(x => Number(x.streak) === 2 && (!x.sgState || x.sgState === 'active') && String(x.groupId) !== nc.id && !isNcGroup(x.group))
+    .filter(x => { const k = `${x.studentId}|${x.groupId}`; if (uniq.has(k)) return false; uniq.add(k); return !seen.has(key(x)); })
+    .sort((a, b) => String(a.group).localeCompare(String(b.group)) || String(a.name).localeCompare(String(b.name)));
+  if (!rows.length) return { ok: true, nc: true, n: 0 };
+  const rs = await edu('leaveReasons', { branchId: DJ_BRANCH_ID }).catch(() => null);
+  const alt = ((rs?.reasons || []) as any[]).find(x => /aloqa/i.test(String(x.name || '')))?.id || null;
+  const steps: AgStep[] = rows.map(x => ({
+    type: 'gmove',
+    p: { studentId: String(x.studentId), groupId: String(x.groupId), group: x.group, toGroupId: nc.id, toGroup: nc.name, date: today, name: x.name, reasonAlt: alt, reason: `Notcoming xavfi guruhiga o‘tkazildi: ketma-ket 2 dars (${ncDates(x)})`, branchId: DJ_BRANCH_ID },
+    line: `🔁 <b>${esc(x.name)}</b> · ${esc(x.group)}${x.teacher ? ` (${esc(x.teacher)})` : ''} · qoldirdi: ${ncDates(x)}${Number(x.unreasonable) ? ` · sababsiz ${x.unreasonable}` : ' · sababli'}`,
+    gline: `• <b>${esc(x.name)}</b> — ${esc(x.group)}${x.teacher ? ` (${esc(x.teacher)})` : ''} · 2 dars: ${ncDates(x)}`
+  }));
+  const parts: AgStep[][] = [];
+  for (let i = 0; i < steps.length; i += NC_PART) parts.push(steps.slice(i, i + NC_PART));
+  if (dry) return { ok: true, nc: true, n: steps.length, parts: parts.length, alt: !!alt };
+  const head = `🔁 Notcoming xavfi · ${dmyY(today)} · ketma-ket 2 dars qoldirganlar → «${nc.name}» guruhiga o‘tkazish`;
+  let made = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const { data: t, error } = await admin.from('crm_agent_tasks').insert({ source: 'auto', chat_id: c.ownerTg, from_name: 'Avto', text: `${head}${parts.length > 1 ? ` (${i + 1}/${parts.length}-qism)` : ''}`, status: 'proposed', plan: parts[i], summary: `Har o‘quvchi avval «${nc.name}» ga qo‘shiladi, qo‘shilgani tekshiriladi, keyin eski guruhidan chiqariladi (arxivga tushmaydi). Keraksizini 🚫 bilan olib tashlang.` }).select('*').single();
+    if (error || !t) { console.error('ncMove insert', error?.message); continue; }
+    made++;
+    await agCard(t);
+  }
+  rows.forEach(x => seenArr.push(key(x)));
+  await admin.from('crm_settings').upsert({ key: 'ncMoveSeen', value: seenArr.slice(-3000) });
+  return { ok: true, n: steps.length, parts: made };
 }
 
 // ---------------- Bajarish (✅ dan keyin, aniq kod) ----------------
@@ -14423,7 +14489,7 @@ async function agRun(c: AgCfg, s: AgStep): Promise<{ ok: boolean; err?: string; 
   };
   const brOf = async (sid?: string) => p.branchId || (sid && !dry ? (await studentBranches([sid])).get(sid) : undefined) || undefined;
   const R = (r: any, note = '') => r?.ok ? { ok: true, note } : { ok: false, err: String(r?.error || 'Edutizim rad etdi').slice(0, 200) };
-  if (['gadd', 'gremove', 'freeze', 'unfreeze', 'attcancel', 'attset'].includes(s.type) && !c.phase2) return { ok: false, err: '2-bosqich amallari o‘chirilgan' };
+  if (['gadd', 'gremove', 'gmove', 'freeze', 'unfreeze', 'attcancel', 'attset'].includes(s.type) && !c.phase2) return { ok: false, err: '2-bosqich amallari o‘chirilgan' };
   switch (s.type) {
     case 'price': {
       const branchId = await brOf(p.studentId);
@@ -14462,6 +14528,29 @@ async function agRun(c: AgCfg, s: AgStep): Promise<{ ok: boolean; err?: string; 
     }
     case 'gadd': return R(await call('groupStudentAdd', { ...P, studentId: p.studentId, groupId: p.groupId, activatesAt: p.date, branchId: p.branchId || undefined }));
     case 'gremove': return R(await call('groupStudentRemove', { ...P, studentId: p.studentId, groupId: p.groupId, reasonId: p.reasonId, reason: p.reason, branchId: p.branchId || undefined }));
+    case 'gmove': {
+      // 🔁 Notcoming guruhiga o'tkazish: qo'shish → tekshirish → eski guruhdan chiqarish (xato bo'lsa qaytariladi)
+      const br = p.branchId || DJ_BRANCH_ID;
+      const inNc = async () => {
+        const v = await call('studentGroups', { studentId: p.studentId, branchId: br });
+        return ((v?.groups || []) as any[]).find((x: any) => String(x.group?._id || x.groupId || '') === String(p.toGroupId) && !/archiv|left|remov|delet/i.test(String(x.state || '')));
+      };
+      let added = false;
+      if (!(await inNc())) {
+        const a = await call('groupStudentAdd', { ...P, studentId: p.studentId, groupId: p.toGroupId, activatesAt: p.date, branchId: br });
+        if (!a?.ok) return { ok: false, err: `«${String(p.toGroup || 'NC')}» ga qo‘shilmadi: ${String(a?.error || 'Edutizim rad etdi').slice(0, 150)}` };
+        added = true;
+      }
+      const g = await inNc();
+      if (!g) return { ok: false, err: 'NC guruhga qo‘shilgani tasdiqlanmadi — eski guruhidan chiqarilmadi' };
+      let rm = await call('groupStudentRemove', { ...P, studentId: p.studentId, groupId: p.groupId, reason: p.reason, reasonId: null, branchId: br });
+      if (!rm?.ok && p.reasonAlt) rm = await call('groupStudentRemove', { ...P, studentId: p.studentId, groupId: p.groupId, reason: p.reason, reasonId: p.reasonAlt, branchId: br });
+      if (!rm?.ok) {
+        if (added) await call('groupStudentRemove', { ...P, studentId: p.studentId, groupId: p.toGroupId, reason: 'Xato: o‘tkazish bajarilmadi — qaytarildi', reasonId: p.reasonAlt || null, branchId: br }).catch(() => null);
+        return { ok: false, err: `eski guruhidan chiqarilmadi${added ? ' (NC ga qo‘shilishi qaytarildi)' : ''}: ${String(rm?.error || 'Edutizim rad etdi').slice(0, 150)}` };
+      }
+      return { ok: true, note: Number(g.price) > 0 ? `NC guruhdagi narxi: ${sum(Number(g.price))}` : '' };
+    }
     case 'freeze': return R(await call('groupStudentFreeze', { ...P, studentId: p.studentId, groupId: p.groupId, frozenTill: p.till, branchId: p.branchId || undefined }));
     case 'unfreeze': return R(await call('groupStudentUnfreeze', { ...P, studentId: p.studentId, groupId: p.groupId, branchId: p.branchId || undefined }));
     case 'attcancel': return R(await call('attendanceCancel', { ...P, groupId: p.groupId, lessonId: p.lessonId, attendanceIds: p.attendanceIds, branchId: p.branchId || undefined }));
@@ -14501,6 +14590,12 @@ async function agentExec(chatId: number, id: number, from: any) {
   await admin.from('crm_agent_tasks').update({ status, result: res, done_at: agNow(), updated_at: agNow() }).eq('id', id);
   if (okN) auditCache = null;
   await sendLong(chatId, `${status === 'done' ? '✅' : status === 'partial' ? '⚠️' : '❌'} <b>#${id}: ${okN}/${plan.length} bajarildi</b>\n\n${plan.map((s, i) => `${res[i].ok ? '✅' : '⚠️'} ${s.line}${res[i].ok ? (res[i].note ? `\n   <i>${esc(res[i].note)}</i>` : '') : `\n   ↳ ${esc(res[i].err || '')}`}`).join('\n')}`, { reply_markup: { inline_keyboard: [[ib('📜 Agent jurnali', 'ag:j:t:a:0')]] } });
+  if (t.source === 'auto' && plan.some(s => s.type === 'gmove')) {
+    if (res.some(r => /NotEnoughPermission|403/i.test(String(r.err || '')))) await send(chatId, '🔑 Edutizim bu akkauntga guruhga qo‘shish/chiqarish huquqini bermadi. Edutizim’da shu akkauntga huquq bering yoki agent panelida «🔗 Edutizim akkauntimni ulash» orqali o‘z akkauntingizni ulang, keyin qayta urinib ko‘ring.');
+    const grp = await getSetting<number | null>('managersChatId', null);
+    const okL = plan.filter((s, i) => s.type === 'gmove' && res[i].ok).map(s => s.gline);
+    if (grp && okL.length) await mgrPost(grp, `🔁 <b>Notcoming xavfi guruhiga o‘tkazildi (${okL.length})</b> — ketma-ket 2 dars qoldirgan:\n${okL.join('\n')}\n\n📞 Iltimos, har biriga qo‘ng‘iroq qilib sababini Edutizim izohiga yozing. Darsga qaytsa — eski guruhiga qaytariladi.`, null, true).catch(() => null);
+  }
   if (t.source === 'group') {
     const okL = plan.filter((_, i) => res[i].ok).map(s => `• ${s.gline}`), badL = plan.filter((_, i) => !res[i].ok).map(s => `• ${s.gline.replace(/ — .*$/, '')}`);
     await send(t.chat_id, agSafe(`${okN ? `✅ Bajarildi (${agOwnerName(c)} tasdiqladi):\n${okL.join('\n')}` : ''}${badL.length ? `${okN ? '\n\n' : ''}⚠️ Bajarilmadi — ${agOwnerName(c)} qo‘lda ko‘radi:\n${badL.join('\n')}` : ''}`), agRe(t.message_id));
@@ -14540,7 +14635,7 @@ async function agDailyCompute(branchId: string | null = null, opts: { left?: boo
   const steps: AgStep[] = [], asks: string[] = [], done = new Set<string>();
   const bl = await edu('bells');
   const bells: any[] = bl.ok ? bl.bells || [] : [];
-  for (const b of bells.filter(x => x.type === 'price')) {
+  for (const b of bells.filter(x => x.type === 'price' && !isNcGroup(x.group))) {
     const e = pols.get(String(b.studentId)), want = e?.pol.exp[String(b.groupId)];
     if (!e || e.pol.exc || !want) continue;
     const bs = (revert: boolean): AgStep => ({ type: 'bell', p: { id: b.id, revert, studentId: String(b.studentId), groupId: String(b.groupId), oldPrice: b.oldPrice, newPrice: b.newPrice, name: b.name, group: b.group, branchId: e.br }, line: revert ? `↩️ <b>${esc(b.name)}</b> · ${esc(b.group)}: ${sum(b.newPrice)} → <b>${sum(b.oldPrice)}</b> (eski narx, qoida) + 🔔 tozalash` : `🔔 <b>${esc(b.name)}</b> · ${esc(b.group)}: ${sum(b.oldPrice)} → ${sum(b.newPrice)} qoidaga mos — qo‘ng‘iroqcha tozalanadi`, gline: '' });
@@ -14552,7 +14647,7 @@ async function agDailyCompute(branchId: string | null = null, opts: { left?: boo
     if (e.pol.ask) { asks.push(`${e.st.name} — ${e.pol.ask}`); continue; }
     for (const g of e.st.groups) {
       const want = e.pol.exp[g.groupId];
-      if (g.state !== 'active' || !want || want === g.price || done.has(`${sid}:${g.groupId}`)) continue;
+      if (g.state !== 'active' || isNcGroup(g.group) || !want || want === g.price || done.has(`${sid}:${g.groupId}`)) continue;
       if (ign.some((x: any) => x.s === sid && x.g === g.groupId && Number(x.p) === Number(g.price))) continue;
       steps.push({ type: 'price', p: { studentId: sid, groupId: g.groupId, price: want, from: g.price, name: e.st.name, group: g.group, branchId: e.br }, line: `💲 <b>${esc(e.st.name)}</b> · ${esc(g.group)}: ${sum(g.price)} → <b>${sum(want)}</b> <i>(${esc(e.pol.why)})</i>`, gline: '' });
     }
@@ -14611,6 +14706,7 @@ async function agentPanel(chatId: number, from: any) {
     `👥 ${see}\n💲 Kunlik narx nazorati (09:00): ${c.daily ? '✅ yoqilgan' : '⏸ o‘chirilgan'}\n` +
     `🧩 Guruhga qo‘shish/chiqarish, muzlatish, davomat: ${c.phase2 ? '✅ yoqilgan' : '🔒 sinovdan keyin yoqiladi'}\n` +
     `🛡 3-dars himoyasi (19:00 gacha, faqat Globus): ${c.ncGuard !== false ? '✅ ketma-ket 3-darsni qoldirganning bugungi davomati avtomatik bekor qilinadi' : '⏸ o‘chirilgan'}\n` +
+    `🔁 2 dars → Notcoming guruhi (har kuni 20:30, ✅ bilan, faqat Globus): ${c.ncMove !== false ? '✅' : '⏸ o‘chirilgan'}\n` +
     `📩 Kelmaganlarga SMS (sababsiz, faqat Globus): ${c.absSms !== false ? `✅ ustoz belgilashi bilan o‘quvchi va ota-onaga · bugun ${await absSmsCount()} ta` : '⏸ o‘chirilgan'}\n` +
     `⏰ Davomat nazorati (+20 daq ustozga, +40 daq guruhga): ${c.attWatch !== false ? '✅' : '⏸ o‘chirilgan'} · 🔊 Ovozli eslatmalar: ${c.voice !== false ? '✅' : '⏸'} · 📈 Haftalik hisobot (Du 09:10): ${c.weekly !== false ? '✅' : '⏸'}\n` +
     `🧠 Kunlik tahlil (20:00 · sizga to‘liq, guruhga qisqa, ovoz bilan): ${c.analyze !== false ? '✅' : '⏸ o‘chirilgan'}\n` +
@@ -14624,7 +14720,7 @@ async function agentPanel(chatId: number, from: any) {
     const { data: acc } = c.ownerDigits ? { data: null } : await admin.from('crm_edu_accounts').select('full_name').eq('tg_id', chatId).eq('ok', true).maybeSingle();
     if (acc) rows.push([ib(`✅ «${String(acc.full_name || 'shu').slice(0, 24)}» akkauntini ishlatish`, 'ag:use')]);
     rows.push([ib(c.ownerDigits ? '🔄 Edutizim akkauntini qayta ulash' : '🔗 Edutizim akkauntimni ulash', 'ag:lnk')]);
-    rows.push([ib('✍️ Vazifa berish', 'ag:nw'), ib(`📋 Ochiq (${(open || []).length})`, 'ag:ls')], [ib('💲 Narxni hozir tekshirish', 'ag:pc'), ib(c.daily ? '⏸ Kunlikni o‘chirish' : '▶️ Kunlikni yoqish', 'ag:dl')], [ib('🏷 Istisnolar', 'ag:exl'), ib('📜 Jurnal', 'ag:j:t:a:0')], [ib(c.ncGuard !== false ? '⏸ 3-dars himoyasini o‘chirish' : '🛡 3-dars himoyasini yoqish', 'ag:ng')], [ib(c.absSms !== false ? '⏸ Kelmaganlar SMS’ini o‘chirish' : '📩 Kelmaganlar SMS’ini yoqish', 'ag:sm'), ib('📩 Bugungi SMS’lar', 'ag:sl')], [ib(c.attWatch !== false ? '⏸ Davomat nazoratini o‘chirish' : '⏰ Davomat nazoratini yoqish', 'ag:aw'), ib(c.voice !== false ? '🔇 Ovozni o‘chirish' : '🔊 Ovozni yoqish', 'ag:vc')], [ib('📈 Haftalik hisobot', 'ag:wk'), ib('🔁 Qaytdi/qaytmadi', 'agg:back')], [ib('🧠 Tahlil hozir', 'ag:an'), ib(c.analyze !== false ? '⏸ Kunlik tahlilni o‘chirish' : '🧠 Kunlik tahlilni yoqish', 'ag:az')], [ib('🚨 Anomaliyalar', 'ag:anm'), ib('🔮 Prognoz', 'ag:fc'), ib('🎯 KPI', 'ag:kp')], [ib(c.anomaly !== false ? '⏸ Anomaliya' : '🚨 Anomaliya', 'ag:ax'), ib(c.forecast !== false ? '⏸ Prognoz' : '🔮 Prognoz', 'ag:fx'), ib(c.kpi !== false ? '⏸ KPI' : '🎯 KPI', 'ag:kx')], ...saPanelRows(c), [ib('📣 Guruhga o‘zini tanishtirish', 'ag:in')]);
+    rows.push([ib('✍️ Vazifa berish', 'ag:nw'), ib(`📋 Ochiq (${(open || []).length})`, 'ag:ls')], [ib('💲 Narxni hozir tekshirish', 'ag:pc'), ib(c.daily ? '⏸ Kunlikni o‘chirish' : '▶️ Kunlikni yoqish', 'ag:dl')], [ib('🏷 Istisnolar', 'ag:exl'), ib('📜 Jurnal', 'ag:j:t:a:0')], [ib(c.ncGuard !== false ? '⏸ 3-dars himoyasini o‘chirish' : '🛡 3-dars himoyasini yoqish', 'ag:ng')], [ib('🔁 2 dars → NC: hozir', 'ag:nmr'), ib(c.ncMove !== false ? '⏸ NC o‘tkazishni o‘chirish' : '▶️ NC o‘tkazishni yoqish', 'ag:nm')], [ib(c.absSms !== false ? '⏸ Kelmaganlar SMS’ini o‘chirish' : '📩 Kelmaganlar SMS’ini yoqish', 'ag:sm'), ib('📩 Bugungi SMS’lar', 'ag:sl')], [ib(c.attWatch !== false ? '⏸ Davomat nazoratini o‘chirish' : '⏰ Davomat nazoratini yoqish', 'ag:aw'), ib(c.voice !== false ? '🔇 Ovozni o‘chirish' : '🔊 Ovozni yoqish', 'ag:vc')], [ib('📈 Haftalik hisobot', 'ag:wk'), ib('🔁 Qaytdi/qaytmadi', 'agg:back')], [ib('🧠 Tahlil hozir', 'ag:an'), ib(c.analyze !== false ? '⏸ Kunlik tahlilni o‘chirish' : '🧠 Kunlik tahlilni yoqish', 'ag:az')], [ib('🚨 Anomaliyalar', 'ag:anm'), ib('🔮 Prognoz', 'ag:fc'), ib('🎯 KPI', 'ag:kp')], [ib(c.anomaly !== false ? '⏸ Anomaliya' : '🚨 Anomaliya', 'ag:ax'), ib(c.forecast !== false ? '⏸ Prognoz' : '🔮 Prognoz', 'ag:fx'), ib(c.kpi !== false ? '⏸ KPI' : '🎯 KPI', 'ag:kx')], ...saPanelRows(c), [ib('📣 Guruhga o‘zini tanishtirish', 'ag:in')]);
   } else if (['top', 'auditor'].includes(role()) || await isAdmin(from?.id)) rows.push([ib('📜 Agent jurnali', 'ag:j:t:a:0')]);
   if (c.ownerTg && !own && await isAdmin(from?.id)) rows.push([ib('♻️ Egani almashtirish', 'ag:rst')]);
   await send(chatId, txt, { reply_markup: { inline_keyboard: rows } });
@@ -14649,7 +14745,7 @@ async function attGuard(dry = false) {
   for (const b of brs) {
     const r = await edu('absenceRisk', { days: 21, ...(b.id ? { branchId: b.id } : {}) });
     if (!r?.ok) { errs.push(`${brShort(b.name) || 'asosiy'}: ${r?.error || 'xato'}`); continue; }
-    agNcPick(r.rows || [], today).forEach((x: any) => cand.push({ ...x, _bid: b.id || null, _br: brShort(b.name).replace(/^Qarshi\s+/i, '') }));
+    agNcPick(((r.rows || []) as any[]).filter((x: any) => !isNcGroup(x.group)), today).forEach((x: any) => cand.push({ ...x, _bid: b.id || null, _br: brShort(b.name).replace(/^Qarshi\s+/i, '') }));
   }
   // Guruh davomatidan aniq dars va belgi: avval tarixdagi id bo'yicha, bo'lmasa bugungi dars sanasi bo'yicha
   const byG = new Map<string, any[]>();
@@ -14748,7 +14844,7 @@ async function absSmsTick(dry = false) {
   for (const b of brs) {
     const r = await edu('absences', { fromDate: `${today}T00:00:00.000Z`, toDate: `${today}T23:59:59.999Z`, branchId: b.id });
     if (!r?.ok) { out.errs.push(String(r?.error || 'xato')); continue; }
-    const pick = absSmsPick(r.rows || [], today, done).slice(0, 60);
+    const pick = absSmsPick(((r.rows || []) as any[]).filter((x: any) => !isNcGroup(x.group)), today, done).slice(0, 60);
     out.picked += pick.length;
     if (dry) { out.sample = pick.slice(0, 3).map((x: any) => absFill(c.absSmsText || ABS_SMS_DEF, x, today)); continue; }
     if (!pick.length) continue;
@@ -15318,7 +15414,7 @@ async function toyGroups(emp: string | null) {
   let q = admin.from('crm_edu_groups').select('id,name,data').eq('data->_branch->>id', DJ_BRANCH_ID);
   if (emp) q = q.eq('data->>teacherId', emp);
   const { data } = await q;
-  return toLessons(data || []).sort((a, b) => a.name.localeCompare(b.name));
+  return toLessons(data || []).filter(l => !isNcGroup(l.name)).sort((a, b) => a.name.localeCompare(b.name));
 }
 async function toyRows(ym: string, gids: string[]) {
   if (!gids.length) return [] as any[];
@@ -15569,7 +15665,7 @@ const hmMin = (t: string) => { const [h, m] = String(t || '').split(':').map(Num
 async function attWatchLessons() {
   const { data } = await admin.from('crm_edu_groups').select('id,name,data');
   const dnum = new Date(Date.now() + TZ).getUTCDay() + 1; // 1 = Yakshanba … 7 = Shanba (Edutizim courseDay)
-  return toLessons(data || []).filter(l => AG_NC_BRANCH.test(l.branchName) && l.days.includes(dnum) && /^\d{1,2}:\d{2}$/.test(l.start));
+  return toLessons(data || []).filter(l => AG_NC_BRANCH.test(l.branchName) && !isNcGroup(l.name) && l.days.includes(dnum) && /^\d{1,2}:\d{2}$/.test(l.start));
 }
 function attWatchPlan(lessons: Lesson[], marked: Set<string>, prev: Map<string, number>, nowMin: number) {
   const live = lessons.filter(l => { const s = hmMin(l.start), e = l.end ? hmMin(l.end) : s + 120; return nowMin >= s + 20 && nowMin <= Math.max(e, s + 60); });
@@ -15761,7 +15857,7 @@ async function agAnalyzeData() {
   if (!br) throw new Error('Globus filiali topilmadi');
   const bid = br.id;
   const { data: G } = await admin.from('crm_edu_groups').select('id,name,data');
-  const lessons = toLessons(G || []).filter(l => AG_NC_BRANCH.test(l.branchName));
+  const lessons = toLessons(G || []).filter(l => AG_NC_BRANCH.test(l.branchName) && !isNcGroup(l.name));
   const gInfo = new Map(lessons.map(l => [l.id, l]));
   const since7 = new Date(now - 7 * DAY).toISOString();
   const [snap, att, risk, tr, meta, debts, smsQ, watchQ, folQ, taskQ] = await Promise.all([
@@ -17342,6 +17438,8 @@ async function saTick2(sc: AgCfg, o: { today: string; h: number; wd: number; due
   if (o.h >= 8 && o.h < 21.5 && Date.now() - hwAt > 30 * 60_000) { await admin.from('crm_settings').upsert({ key: 'hwRemAt', value: Date.now() }); res.hwRem = await o.kick('hwRem'); }
   // 🏆 Ustoz reytingi: joriy oy har kuni ertalab, o'tgan oy yakuni 1-sana 10:00
   if (await o.due('kpiCalcDay', o.h >= 7 && o.h < 9)) res.kpiCalc = await o.kick('kpiCalc');
+  // 🔁 Ketma-ket 2 dars qoldirganlar → Notcoming guruhi (sizga ✅ bilan), Yakshanbadan tashqari
+  if (await o.due('ncMoveDay', sc.ncMove !== false && o.wd !== 0 && o.h >= 20.5 && o.h < 22)) res.ncMove = await o.kick('ncMove');
   if (await o.due('agPqClean', o.h >= 6)) { const { data: d } = await admin.from('crm_settings').delete().like('key', 'agPq:%').lt('updated_at', new Date(Date.now() - 2 * DAY).toISOString()).select('key'); res.agPqClean = d?.length || 0; }
   if (await o.due('kpiSnapDay', dom === 1 && o.h >= 10 && o.h < 13)) res.kpiSnap = await o.kick('kpiSnap');
   const ea = await engArcStale().catch(e => String(e));
@@ -17364,6 +17462,7 @@ async function saJob2(job: string, b: any): Promise<any> {
     case 'hwRem': return hwRemindTick(dry);
     case 'kpiCalc': { const r = await tkCompute(tkYm(), !dry); if (!r.ok && !dry) await admin.from('crm_settings').upsert({ key: 'kpiCalcDay', value: '' }); return r.ok ? { ok: true, n: r.n } : r; }
     case 'kpiSnap': return tkSnapTick(dry);
+    case 'ncMove': return ncMoveTick(dry, !!b.force);
     case 'test': return { ok: true, fails: saSelfTest() };
     default: return { ok: false, error: `noma’lum ish: ${job}` };
   }
@@ -17543,6 +17642,26 @@ async function agCallback(chatId: number, data: string, q: any) {
     }
     case 'v': { const { data: t } = await admin.from('crm_agent_tasks').select('*').eq('id', id).maybeSingle(); return t ? agCard(t) : void send(chatId, 'Topilmadi.'); }
     case 'ok': return agentExec(chatId, id, q.from);
+    case 'dr': {
+      if (!own) return void send(chatId, '⛔ Faqat agent egasi.');
+      const i = Number(data.split(':')[3]);
+      const { data: t0 } = await admin.from('crm_agent_tasks').select('*').eq('id', id).maybeSingle();
+      if (!t0 || t0.status !== 'proposed' || t0.source !== 'auto') return void send(chatId, `ℹ️ #${id}: ${t0 ? AG_ST[t0.status] || t0.status : 'topilmadi'}`);
+      const plan = ((t0.plan || []) as AgStep[]).filter((_, k) => k !== i);
+      if (!plan.length) { await admin.from('crm_agent_tasks').update({ status: 'rejected', plan, owner_note: 'hammasi olib tashlandi', updated_at: agNow() }).eq('id', id).eq('status', 'proposed'); return void send(chatId, `❌ #${id}: ro‘yxatda hech kim qolmadi — yopildi.`); }
+      const { data: t1 } = await admin.from('crm_agent_tasks').update({ plan, updated_at: t0.updated_at }).eq('id', id).eq('status', 'proposed').select('*').maybeSingle();
+      if (q.message?.message_id) await tg(await token(), 'deleteMessage', { chat_id: chatId, message_id: q.message.message_id }).catch(() => {});
+      return t1 ? agCard(t1) : void send(chatId, 'Vazifa o‘zgargan — qaytadan oching.');
+    }
+    case 'nm': if (!own) return void send(chatId, '⛔ Faqat agent egasi.'); await agCfgSet({ ncMove: c.ncMove === false }); return agentPanel(chatId, q.from);
+    case 'nmr': {
+      if (!own) return void send(chatId, '⛔ Faqat agent egasi.');
+      await send(chatId, '⏳ 2 dars qoldirganlar tekshirilmoqda…');
+      const r: any = await ncMoveTick(false, true).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }));
+      if (r?.ok && !r.n) return void send(chatId, '✅ Yangi ketma-ket 2 dars qoldirgan o‘quvchi yo‘q (avval taklif qilinganlar qayta chiqmaydi).');
+      if (!r?.ok) return void send(chatId, `⚠️ ${esc(String(r?.error || r?.skipped || 'xato'))}`);
+      return;
+    }
     case 'ed': await setSession(chatId, 'ag_ed', { id }); return void send(chatId, `✏️ #${id}: nimani o‘zgartirish kerak? Yozing — agent rejani qayta tuzadi.`, { reply_markup: CANCEL_KB });
     case 'no': await setSession(chatId, 'ag_no', { id }); return void send(chatId, `❌ #${id}: sababini yozing (guruhga ham boradi) yoki tugmani bosing:`, { reply_markup: { inline_keyboard: [[ib('🚫 Sababsiz rad etish', `ag:nn:${id}`)]] } });
     case 'nn': return agReject(chatId, id, '');
@@ -17875,6 +17994,7 @@ Deno.serve(async req => {
     if (b.action === 'ncGuardTest') return new Response(JSON.stringify(await ncGuardSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'agentTest') return new Response(JSON.stringify(await agSelfTest(b).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'audTest') return new Response(JSON.stringify(await audSelfTest().catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
+    if (b.action === 'ncMoveTest') return new Response(JSON.stringify(await ncMoveTick(true, true).catch(e => ({ ok: false, error: String((e as Error)?.message || e) }))), { headers: { 'Content-Type': 'application/json' } });
     if (b.action === 'agPayShortTest') {
       const cases: [string, boolean][] = [['ali valiyev 100.000', true], ['Ali Valiyev 500 ming', true], ['Sardor 1.5 mln', true], ['ertaga 100.000 olib keladi', false], ["Ali to'lamadi 100.000", false], ['soat 14:00 dars', false], ['100 000', false], ['Ali Valiyev 100 000?', false], ['guruh 2 ta 100.000', false]];
       const fails: string[] = []; const out: any[] = [];
