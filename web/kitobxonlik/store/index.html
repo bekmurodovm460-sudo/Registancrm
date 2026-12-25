@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>IlovaMarket — ilovalar do'koni</title>
+<meta name="description" content="IlovaMarket — bizning Android ilovalarimizni bepul yuklab oling: Kitobxonlik Akademiyasi, Do'kon.uz va boshqalar.">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta property="og:title" content="IlovaMarket — ilovalar do'koni">
+<meta property="og:description" content="Android ilovalarimizni bepul yuklab oling">
+<meta property="og:image" content="img/akademiya-banner.jpg">
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--ink:#16142b;--mut:#6b6a82;--line:#e7e6f0;--acc:#6d28d9;--acc2:#0d9488;--chip:#efeafe;--sh:0 6px 22px rgba(30,20,80,.08)}
+@media (prefers-color-scheme:dark){:root{--bg:#0f0e1a;--card:#1a1830;--ink:#f1f0fb;--mut:#a3a1bd;--line:#2c2a48;--chip:#2a2450;--sh:0 6px 22px rgba(0,0,0,.35)}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+.wrap{max-width:980px;margin:0 auto;padding:0 16px 40px}
+header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.hd{max-width:980px;margin:0 auto;padding:10px 16px;display:flex;gap:12px;align-items:center}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;font-size:19px;letter-spacing:-.3px;white-space:nowrap}
+.logo img{width:34px;height:34px}
+.logo b{background:linear-gradient(135deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.search{flex:1;display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 14px;min-width:0}
+.search input{border:0;outline:0;background:none;color:var(--ink);font:inherit;width:100%}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:14px 0 4px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{padding:7px 15px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-weight:600;font-size:14px;white-space:nowrap}
+.tab.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+h2{font-size:19px;margin:22px 0 10px;letter-spacing:-.2px}
+.hero{display:grid;grid-auto-flow:column;grid-auto-columns:min(88%,620px);gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px 2px 8px;scrollbar-width:none}
+.hero::-webkit-scrollbar{display:none}
+.hcard{scroll-snap-align:start;border-radius:22px;overflow:hidden;background:var(--card);box-shadow:var(--sh);display:block;position:relative}
+.hcard .art{aspect-ratio:1024/500;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center}
+.hcard .art img.big{width:30%;border-radius:24%;box-shadow:0 14px 30px rgba(0,0,0,.25)}
+.hcard .meta{display:flex;align-items:center;gap:10px;padding:12px 14px}
+.hcard .meta img{width:40px;height:40px;border-radius:11px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px}
+.row{display:flex;align-items:center;gap:13px;background:var(--card);border-radius:18px;padding:12px;box-shadow:var(--sh)}
+.row img.ic{width:62px;height:62px;border-radius:16px;flex:none}
+.row .t{flex:1;min-width:0}
+.nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{color:var(--mut);font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:999px;font-weight:700;padding:8px 16px;background:var(--acc);color:#fff;white-space:nowrap}
+.btn.sm{padding:7px 14px;font-size:13.5px}
+.btn.ghost{background:var(--chip);color:var(--acc)}
+@media (prefers-color-scheme:dark){.btn.ghost{color:#c4b5fd}}
+.btn.wide{width:100%;padding:13px;font-size:16px}
+.howto{background:var(--card);border-radius:18px;padding:14px 16px;box-shadow:var(--sh)}
+.howto ol{margin:6px 0 0;padding-left:20px}.howto li{margin:5px 0}
+/* detail */
+.back{display:inline-flex;align-items:center;gap:6px;margin:14px 0 4px;font-weight:600;color:var(--mut)}
+.top{display:flex;gap:16px;align-items:center;margin-top:8px}
+.top img{width:96px;height:96px;border-radius:24px;box-shadow:var(--sh)}
+.top h1{margin:0;font-size:25px;line-height:1.15;letter-spacing:-.4px}
+.dev{color:var(--acc2);font-weight:600;font-size:14px;margin-top:3px}
+.stats{display:flex;margin:18px 0;background:var(--card);border-radius:18px;box-shadow:var(--sh);overflow-x:auto}
+.st{flex:1;min-width:88px;text-align:center;padding:11px 6px;border-right:1px solid var(--line)}
+.st:last-child{border:0}
+.st b{display:block;font-size:15px}.st span{font-size:12px;color:var(--mut)}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.shots{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 10px;scroll-snap-type:x mandatory;scrollbar-width:thin}
+.shots img{height:360px;border-radius:16px;scroll-snap-align:start;box-shadow:var(--sh);cursor:zoom-in;background:var(--card)}
+.about{white-space:pre-line;background:var(--card);border-radius:18px;padding:14px 16px;box-shadow:var(--sh)}
+.two{display:grid;grid-template-columns:1fr;gap:12px}
+@media (min-width:760px){.two{grid-template-columns:1fr 260px}}
+.qr{background:var(--card);border-radius:18px;padding:16px;box-shadow:var(--sh);text-align:center}
+.qr svg{width:180px;height:180px;background:#fff;padding:10px;border-radius:12px}
+.note{background:#fff7ed;color:#9a3412;border-radius:14px;padding:10px 13px;font-size:14px;margin-top:10px}
+@media (prefers-color-scheme:dark){.note{background:#3b2410;color:#fdba74}}
+.lb{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
+.lb img{max-width:100%;max-height:100%;border-radius:14px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;z-index:60;box-shadow:var(--sh)}
+footer{color:var(--mut);font-size:13px;text-align:center;margin-top:34px}
+.skel{opacity:.55}
+</style>
+</head>
+<body>
+<header><div class="hd">
+  <a class="logo" href="#/"><img src="icon.svg" alt=""><b>IlovaMarket</b></a>
+  <label class="search"><span>🔍</span><input id="q" type="search" placeholder="Ilova qidirish" autocomplete="off"></label>
+</div></header>
+<main class="wrap" id="app"></main>
+<script src="qrcode.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/i.test(navigator.userAgent);
+let CAT = null, REL = {}, cat = 'all';
+
+const mb = b => b ? (b / 1048576).toFixed(b > 1e8 ? 0 : 1) + ' MB' : '—';
+const num = n => n >= 1000 ? (n / 1000).toFixed(1).replace('.0', '') + ' ming' : String(n || 0);
+const OY = ['yan', 'fev', 'mar', 'apr', 'may', 'iyun', 'iyul', 'avg', 'sen', 'okt', 'noy', 'dek'];
+const dt = s => { if (!s) return '—'; const d = new Date(s); return `${d.getDate()}-${OY[d.getMonth()]} ${d.getFullYear()}`; };
+
+async function loadReleases() {
+  const key = 'im-rel', c = JSON.parse(sessionStorage.getItem(key) || 'null');
+  if (c && Date.now() - c.t < 600000) return c.d;
+  const r = await fetch(`https://api.github.com/repos/${CAT.repo}/releases?per_page=100`, { headers: { Accept: 'application/vnd.github+json' } });
+  if (!r.ok) throw new Error(r.status);
+  const d = (await r.json()).map(x => ({ tag: x.tag_name, at: x.published_at, body: x.body, assets: x.assets.map(a => ({ name: a.name, size: a.size, n: a.download_count, url: a.browser_download_url })) }));
+  sessionStorage.setItem(key, JSON.stringify({ t: Date.now(), d }));
+  return d;
+}
+function pickRelease(app, list) {
+  const m = list.filter(r => r.tag === app.tag || (r.tag.startsWith(app.tag) && /^\d+$/.test(r.tag.slice(app.tag.length))));
+  const ver = r => +(r.tag.slice(app.tag.length) || 0);
+  m.sort((a, b) => ver(b) - ver(a) || new Date(b.at) - new Date(a.at));
+  const last = m.find(r => r.assets.some(a => a.name === app.asset));
+  if (!last) return null;
+  const a = last.assets.find(a => a.name === app.asset);
+  const total = m.reduce((s, r) => s + r.assets.filter(x => x.name.endsWith('.apk')).reduce((t, x) => t + x.n, 0), 0);
+  const v = last.tag.slice(app.tag.length);
+  return { url: a.url, size: a.size, at: last.at, body: last.body, downloads: total, version: v ? '1.0.' + v : dt(last.at) };
+}
+const info = app => REL[app.id] || { url: app.fallback };
+
+function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2600); }
+function install(id) {
+  const app = CAT.apps.find(a => a.id === id), i = info(app);
+  if (isIOS) { toast('APK faqat Android uchun. iPhone\'da veb-versiyadan foydalaning.'); location.hash = '#/app/' + id; return; }
+  location.href = i.url;
+  toast('⬇️ Yuklab olinmoqda… Tugagach, faylni oching.');
+}
+
+function rowHTML(a) {
+  const i = info(a);
+  return `<div class="row"><a href="#/app/${a.id}"><img class="ic" src="${a.icon}" alt=""></a>
+    <a class="t" href="#/app/${a.id}"><div class="nm">${esc(a.name)}</div>
+    <div class="sub">${esc(a.category)} · ${mb(i.size)}</div>
+    <div class="sub">${i.downloads != null ? '⬇ ' + num(i.downloads) + ' marta' : esc(a.short)}</div></a>
+    <button class="btn sm" onclick="install('${a.id}')">O'rnatish</button></div>`;
+}
+function heroHTML(a) {
+  const art = a.banner ? `style="background-image:url('${a.banner}')"` : `style="background:linear-gradient(135deg,${a.color},${a.color}aa 60%,#0f0e1a)"`;
+  return `<a class="hcard" href="#/app/${a.id}"><div class="art" ${art}>${a.banner ? '' : `<img class="big" src="${a.icon}" alt="">`}</div>
+    <div class="meta"><img src="${a.icon}" alt=""><div style="flex:1;min-width:0"><div class="nm">${esc(a.name)}</div><div class="sub">${esc(a.short)}</div></div></div></a>`;
+}
+
+function home() {
+  const q = $('#q').value.trim().toLowerCase();
+  const cats = ['all', ...new Set(CAT.apps.map(a => a.category))];
+  const list = CAT.apps.filter(a => (cat === 'all' || a.category === cat) && (!q || (a.name + ' ' + a.short + ' ' + a.category).toLowerCase().includes(q)));
+  $('#app').innerHTML = `
+    <div class="tabs">${cats.map(c => `<button class="tab ${c === cat ? 'on' : ''}" onclick="cat='${esc(c)}';home()">${c === 'all' ? '✨ Hammasi' : esc(c)}</button>`).join('')}</div>
+    ${!q && cat === 'all' ? `<h2>Tavsiya etamiz</h2><div class="hero">${CAT.apps.map(heroHTML).join('')}</div>` : ''}
+    <h2>${q ? 'Qidiruv natijalari' : 'Barcha ilovalar'}</h2>
+    <div class="grid">${list.map(rowHTML).join('') || '<div class="sub">Hech narsa topilmadi.</div>'}</div>
+    ${howto()}
+    <footer>IlovaMarket · barcha ilovalar bepul · xavfsiz: fayllar to'g'ridan-to'g'ri bizning serverimizdan</footer>`;
+  document.title = 'IlovaMarket — ilovalar do\'koni';
+}
+function howto() {
+  return `<h2>Qanday o'rnatiladi?</h2><div class="howto">
+    <ol><li><b>«O'rnatish»</b> tugmasini bosing — fayl yuklab olinadi.</li>
+    <li>Yuklab olingan faylni oching (bildirishnoma yoki «Fayllar» ilovasidan).</li>
+    <li>Telefon so'rasa: <b>«Sozlamalar» → «Shu manbadan ruxsat berish»</b> ni yoqing.</li>
+    <li><b>«O'rnatish»</b> ni bosing. Tayyor! 🎉</li></ol>
+    <div class="sub" style="margin-top:8px">Yangilash uchun ham xuddi shunday: yangi versiyani o'rnatsangiz, ma'lumotlaringiz saqlanib qoladi.</div></div>`;
+}
+
+function detail(id) {
+  const a = CAT.apps.find(x => x.id === id);
+  if (!a) { location.hash = '#/'; return; }
+  const i = info(a);
+  document.title = a.name + ' — IlovaMarket';
+  $('#app').innerHTML = `
+    <a class="back" href="#/">← Orqaga</a>
+    <div class="top"><img src="${a.icon}" alt=""><div><h1>${esc(a.name)}</h1><div class="dev">${esc(a.dev)}</div><div class="sub">${esc(a.category)} · Bepul · Reklamasiz</div></div></div>
+    <div class="stats">
+      <div class="st"><b>${i.downloads != null ? num(i.downloads) : '—'}</b><span>yuklab olingan</span></div>
+      <div class="st"><b>${mb(i.size)}</b><span>hajmi</span></div>
+      <div class="st"><b>${esc(i.version || '—')}</b><span>versiya</span></div>
+      <div class="st"><b>${dt(i.at)}</b><span>yangilangan</span></div>
+    </div>
+    <button class="btn wide" onclick="install('${a.id}')">⬇️ O'rnatish</button>
+    ${isIOS ? `<div class="note">📱 Bu fayl Android uchun. iPhone'da veb-versiyani oching va <b>«Ulashish» → «Bosh ekranga qo'shish»</b> ni bosing — ilova kabi ishlaydi.</div>` : ''}
+    <div class="links">${(a.links || []).map(l => `<a class="btn ghost sm" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join('')}
+      <button class="btn ghost sm" onclick="share('${a.id}')">📤 Ulashish</button></div>
+    <h2>Skrinshotlar</h2>
+    <div class="shots">${a.shots.map(s => `<img src="${s}" alt="" loading="lazy" onclick="zoom(this.src)">`).join('')}</div>
+    <div class="two">
+      <div><h2>Ilova haqida</h2><div class="about">${esc(a.about)}</div>
+      ${i.at ? `<h2>Yangi versiyada</h2><div class="about">${esc((i.body || '').split('\n').filter(l => l && !/O'rnatish|Sinov|o'chiring/i.test(l))[0] || 'Kichik tuzatishlar va yaxshilanishlar.')}<div class="sub" style="margin-top:6px">${dt(i.at)} · versiya ${esc(i.version)}</div></div>` : ''}</div>
+      <div>${!isAndroid ? `<h2>Telefonga</h2><div class="qr"><div id="qr"></div><div class="sub" style="margin-top:8px">Telefon kamerasi bilan skanerlang</div></div>` : ''}</div>
+    </div>
+    ${howto()}`;
+  const el = $('#qr');
+  if (el && window.qrcode) { const q = qrcode(0, 'M'); q.addData(location.href); q.make(); el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0 }); }
+  scrollTo(0, 0);
+}
+function zoom(src) { const d = document.createElement('div'); d.className = 'lb'; d.innerHTML = `<img src="${src}" alt="">`; d.onclick = () => d.remove(); document.body.append(d); }
+async function share(id) {
+  const a = CAT.apps.find(x => x.id === id), url = location.href.split('#')[0] + '#/app/' + id;
+  try { if (navigator.share) return await navigator.share({ title: a.name, text: a.short, url }); await navigator.clipboard.writeText(url); toast('🔗 Havola nusxalandi'); } catch {}
+}
+
+function route() { const m = location.hash.match(/^#\/app\/([\w-]+)/); m ? detail(m[1]) : home(); }
+$('#q').addEventListener('input', () => { if (location.hash.startsWith('#/app/')) location.hash = '#/'; else home(); });
+addEventListener('hashchange', route);
+
+(async () => {
+  $('#app').innerHTML = '<p class="sub skel" style="margin-top:30px">Yuklanmoqda…</p>';
+  CAT = await (await fetch('apps.json', { cache: 'no-cache' })).json();
+  route();
+  try {
+    const list = await loadReleases();
+    for (const a of CAT.apps) { const r = pickRelease(a, list); if (r) REL[a.id] = r; }
+    route();
+  } catch (e) { console.warn('releases', e); }
+})();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
