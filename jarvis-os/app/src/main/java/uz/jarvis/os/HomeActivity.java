@@ -1,6 +1,16 @@
 package uz.jarvis.os;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.WallpaperManager;
+import android.content.ComponentName;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.os.BatteryManager;
+import android.provider.AlarmClock;
+import android.provider.MediaStore;
+import android.speech.tts.TextToSpeech;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -25,8 +35,11 @@ import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 public class HomeActivity extends Activity {
     private static final int VOICE = 1;
@@ -43,6 +56,7 @@ public class HomeActivity extends Activity {
     private final List<App> favourites = new ArrayList<>();
     private EditText input;
     private OrbitView orbit;
+    private TextToSpeech voice;
     private GridView grid;
 
     @Override
@@ -99,6 +113,71 @@ public class HomeActivity extends Activity {
         root.addView(bar);
 
         setContentView(root);
+
+        voice = new TextToSpeech(this, status -> {
+            if (status != TextToSpeech.SUCCESS) return;
+            // Turkish reads Latin-script Uzbek tolerably when there is no Uzbek voice.
+            for (String tag : new String[] {"uz-UZ", "tr-TR"}) {
+                if (voice.setLanguage(Locale.forLanguageTag(tag)) >= TextToSpeech.LANG_AVAILABLE) return;
+            }
+            voice.setLanguage(Locale.getDefault());
+        });
+        if (state == null) offerDefaultHome();
+    }
+
+    @Override
+    protected void onDestroy() {
+        voice.shutdown();
+        super.onDestroy();
+    }
+
+    private void say(String message) {
+        toast(message);
+        voice.speak(message, TextToSpeech.QUEUE_FLUSH, null, "jarvis");
+    }
+
+    private void offerDefaultHome() {
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo current = getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
+        if (current != null && current.activityInfo.packageName.equals(getPackageName())) return;
+        SharedPreferences prefs = getSharedPreferences("setup", MODE_PRIVATE);
+        if (prefs.getBoolean("asked", false)) return;
+        prefs.edit().putBoolean("asked", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("Jarvis OS")
+                .setMessage("Jarvis'ni asosiy bosh ekran qilasizmi?")
+                .setPositiveButton("Ha", (d, w) -> start(new Intent(Settings.ACTION_HOME_SETTINGS)))
+                .setNegativeButton("Keyinroq", null)
+                .show();
+    }
+
+    private void torch(boolean on) {
+        CameraManager cameras = getSystemService(CameraManager.class);
+        try {
+            for (String id : cameras.getCameraIdList()) {
+                if (Boolean.TRUE.equals(cameras.getCameraCharacteristics(id)
+                        .get(CameraCharacteristics.FLASH_INFO_AVAILABLE))) {
+                    cameras.setTorchMode(id, on);
+                    say(on ? "Fonar yoqildi" : "Fonar o'chirildi");
+                    return;
+                }
+            }
+            say("Fonar topilmadi");
+        } catch (CameraAccessException | IllegalArgumentException e) {
+            say("Fonarni boshqarib bo'lmadi");
+        }
+    }
+
+    private void alarm(String time) {
+        if (time.isEmpty()) {
+            start(new Intent(AlarmClock.ACTION_SHOW_ALARMS));
+            return;
+        }
+        String[] parts = time.split(":");
+        // The clock app is shown so the user sees and confirms the alarm.
+        start(new Intent(AlarmClock.ACTION_SET_ALARM)
+                .putExtra(AlarmClock.EXTRA_HOUR, Integer.parseInt(parts[0]))
+                .putExtra(AlarmClock.EXTRA_MINUTES, Integer.parseInt(parts[1])));
     }
 
     @Override
@@ -175,10 +254,36 @@ public class HomeActivity extends Activity {
         input.setText("");
         switch (command.type) {
             case OPEN_APP:
+                say(command.argument + " ochilmoqda");
                 open(apps.get(names.indexOf(command.argument)));
                 break;
             case DIAL:
                 start(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(command.argument))));
+                break;
+            case TORCH_ON:
+            case TORCH_OFF:
+                torch(command.type == Commands.Type.TORCH_ON);
+                break;
+            case TIME:
+                say("Hozir soat " + new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date()));
+                break;
+            case BATTERY:
+                say("Batareya " + getSystemService(BatteryManager.class)
+                        .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + " foiz");
+                break;
+            case CAMERA:
+                start(new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA));
+                break;
+            case MUSIC:
+                start(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC));
+                break;
+            case ALARM:
+                alarm(command.argument);
+                break;
+            case WALLPAPER:
+                start(new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
+                        .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                                new ComponentName(this, CoreWallpaper.class)));
                 break;
             case SETTINGS:
                 start(new Intent(Settings.ACTION_SETTINGS));
