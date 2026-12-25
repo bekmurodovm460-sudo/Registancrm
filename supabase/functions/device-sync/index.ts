@@ -27,7 +27,7 @@ Deno.serve(async req => {
     if (!code) return reply({ error: 'bad code' }, 403);
     const token = crypto.randomUUID() + crypto.randomUUID();
     const { error } = await db.from('crm_devices')
-      .insert({ name: code.name, owner_name: code.owner_name, token_hash: await hash(token) });
+      .insert({ name: code.name, owner_name: code.owner_name, kind: code.kind, token_hash: await hash(token) });
     if (error) return reply({ error: 'server' }, 500);
     return reply({ token, name: code.name });
   }

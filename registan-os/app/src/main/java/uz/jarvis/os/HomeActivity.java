@@ -30,9 +30,11 @@ import android.speech.RecognizerIntent;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.OvershootInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.GridView;
 import android.widget.LinearLayout;
 import android.widget.TextClock;
@@ -77,39 +79,57 @@ public class HomeActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        FrameLayout stage = new FrameLayout(this);
+        stage.addView(new Aurora(this), new FrameLayout.LayoutParams(-1, -1));
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundResource(R.drawable.brand_background);
         root.setPadding(dp(16), dp(16), dp(16), dp(16));
         root.setFitsSystemWindows(true);
 
         TextClock date = new TextClock(this);
         date.setFormat12Hour("EEEE, d MMMM");
         date.setFormat24Hour("EEEE, d MMMM");
-        date.setTextColor(Color.WHITE);
+        date.setTextColor(Color.parseColor("#E8FFFFFF"));
+        date.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        date.setLetterSpacing(0.04f);
         date.setGravity(Gravity.CENTER);
         root.addView(date);
 
         TextClock clock = new TextClock(this);
         clock.setFormat12Hour("HH:mm");
         clock.setFormat24Hour("HH:mm");
-        clock.setTextSize(72);
+        clock.setTextSize(78);
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         clock.setTextColor(Color.WHITE);
+        clock.setShadowLayer(dp(18), 0, dp(4), 0x40000000);
         clock.setGravity(Gravity.CENTER);
         root.addView(clock);
 
+        TextView tagline = new TextView(this);
+        tagline.setText("you belong here!");
+        tagline.setTextColor(Color.parseColor("#CCFFFFFF"));
+        tagline.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tagline.setLetterSpacing(0.12f);
+        tagline.setTextSize(11);
+        tagline.setGravity(Gravity.CENTER);
+        tagline.setPadding(0, 0, 0, dp(6));
+        root.addView(tagline);
+
         notice = new TextView(this);
-        notice.setTextColor(Color.WHITE);
+        notice.setTextColor(Color.parseColor("#E8FFFFFF"));
+        notice.setBackgroundResource(R.drawable.notice_pill);
         notice.setGravity(Gravity.CENTER);
-        notice.setPadding(0, 0, 0, dp(8));
-        root.addView(notice);
+        LinearLayout.LayoutParams noticeParams = new LinearLayout.LayoutParams(-2, -2);
+        noticeParams.gravity = Gravity.CENTER_HORIZONTAL;
+        noticeParams.bottomMargin = dp(8);
+        root.addView(notice, noticeParams);
 
         grid = new GridView(this);
         grid.setNumColumns(4);
-        grid.setVerticalSpacing(dp(18));
+        grid.setVerticalSpacing(dp(20));
         grid.setVerticalScrollBarEnabled(false);
-        grid.setOnItemClickListener((parent, view, position, id) -> open(apps.get(position)));
+        grid.setOnItemClickListener((parent, view, position, id) -> bounce(view, () -> open(apps.get(position))));
         root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
 
         input = new EditText(this);
@@ -119,6 +139,7 @@ public class HomeActivity extends Activity {
         input.setTextColor(Color.WHITE);
         input.setHintTextColor(Color.parseColor("#B3FFFFFF"));
         input.setBackgroundResource(R.drawable.pill);
+        input.setElevation(dp(3));
         input.setImeOptions(EditorInfo.IME_ACTION_GO);
         input.setOnEditorActionListener((v, action, event) -> {
             run(input.getText().toString());
@@ -129,12 +150,14 @@ public class HomeActivity extends Activity {
 
         dock = new LinearLayout(this);
         dock.setBackgroundResource(R.drawable.dock);
-        dock.setPadding(dp(8), dp(12), dp(8), dp(12));
+        dock.setPadding(dp(10), dp(14), dp(10), dp(14));
+        dock.setElevation(dp(6));
         LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-1, -2);
-        below.topMargin = dp(10);
+        below.topMargin = dp(12);
         root.addView(dock, below);
 
-        setContentView(root);
+        stage.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(stage);
         kiosk = new Kiosk(this);
         center = new Center(this);
 
@@ -188,13 +211,17 @@ public class HomeActivity extends Activity {
             say("Qulf rejimi yoqilmagan");
             return;
         }
+        if (center.enrolled()) {
+            // This phone is managed: only the centre's CRM may lift the lock.
+            say("Qulfni faqat markaz CRM orqali ochadi");
+            return;
+        }
         askPin("Chiqish uchun PIN", pin -> {
             if (!kiosk.checkPin(pin)) {
                 say("PIN noto'g'ri");
                 return;
             }
-            unlockedHere = center.enrolled();
-            kiosk.disable(!center.enrolled());
+            kiosk.disable(true);
             say("Qulf rejimi o'chirildi");
             rounds.run();
         });
@@ -296,7 +323,17 @@ public class HomeActivity extends Activity {
     };
 
     private void showNotice() {
-        notice.setText(center.enrolled() ? "Bu qurilmani Registan markazi boshqaradi" : "");
+        boolean managed = center.enrolled();
+        notice.setText(managed ? "🔒 Bu qurilmani Registan markazi boshqaradi" : "");
+        notice.setVisibility(managed ? View.VISIBLE : View.GONE);
+    }
+
+    /** A small tap-down feel before an icon opens its app. */
+    private void bounce(View view, Runnable then) {
+        view.animate().scaleX(0.88f).scaleY(0.88f).setDuration(80).withEndAction(() ->
+                view.animate().scaleX(1f).scaleY(1f).setDuration(140)
+                        .setInterpolator(new OvershootInterpolator(5f))
+                        .withEndAction(then).start()).start();
     }
 
     private void obey(JSONObject order) {
@@ -377,10 +414,13 @@ public class HomeActivity extends Activity {
         }
         apps.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
         apps.add(0, crm());
-        apps.add(1, builtIn("Kalkulyator", "=", "#6B6B70", "#2C2C2E",
+        apps.add(1, builtIn("Kalkulyator", "=", "#63666E", "#34363B",
                 () -> startActivity(new Intent(this, CalcActivity.class))));
-        apps.add(2, builtIn("Eslatmalar", "✎", "#FFE066", "#F5A400",
+        apps.add(2, builtIn("Eslatmalar", "✎", "#E0A528", "#A97615",
                 () -> startActivity(new Intent(this, NotesActivity.class))));
+        if (!center.enrolled()) {
+            apps.add(3, builtIn("Markazga ulash", "⌁", "#3F6B8F", "#254A66", this::enroll));
+        }
         grid.setAdapter(new AppAdapter());
         fillDock();
     }
@@ -396,11 +436,11 @@ public class HomeActivity extends Activity {
     private void fillDock() {
         dock.removeAllViews();
         for (App app : new App[] {
-                builtIn("Telefon", "✆", "#5BE584", "#1FA34A", () -> start(new Intent(Intent.ACTION_DIAL))),
-                builtIn("Xabarlar", "✉", "#6EC6FF", "#1E78E0", () -> start(Intent.makeMainSelectorActivity(
+                builtIn("Telefon", "✆", "#2E9E6B", "#1F7350", () -> start(new Intent(Intent.ACTION_DIAL))),
+                builtIn("Xabarlar", "✉", "#2E8BC9", "#1C5C86", () -> start(Intent.makeMainSelectorActivity(
                         Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING))),
                 crm(),
-                builtIn("Yordamchi", "●", "#C792FF", "#6A3DE8", this::listen)}) {
+                builtIn("Yordamchi", "●", "#8A5CF0", "#5E3BB0", this::listen)}) {
             TextView cell = new TextView(this);
             bind(cell, app);
             cell.setOnClickListener(v -> app.launch.run());
@@ -409,7 +449,7 @@ public class HomeActivity extends Activity {
     }
 
     private App crm() {
-        return builtIn("Registan CRM", "R", "#FF7A3D", "#D9461A",
+        return builtIn("Registan CRM", "R", "#E2601F", "#B2430F",
                 () -> startActivity(new Intent(this, CrmActivity.class)));
     }
 

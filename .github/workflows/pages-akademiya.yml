@@ -3,6 +3,7 @@
 #         https://bekmurodovm460-sudo.github.io/Registancrm/sport/  (Redbull Gym CRM), /sport/app/ (a'zolar ilovasi)
 #         https://bekmurodovm460-sudo.github.io/Registancrm/dokon/  (Do'kon.uz)
 #         https://bekmurodovm460-sudo.github.io/Registancrm/crm/  (Registan LC CRM)
+#         https://bekmurodovm460-sudo.github.io/Registancrm/os/  (Registan OS kiosk, kompyuter uchun)
 # (Settings → Pages → Source: "GitHub Actions")
 name: Web sayt (GitHub Pages)
 
@@ -12,6 +13,7 @@ on:
     paths:
       - 'web/**'
       - 'dokon-app/site/**'
+      - 'registan-os/desktop/**'
       - '.github/workflows/pages-akademiya.yml'
   workflow_dispatch:
 
@@ -39,6 +41,7 @@ jobs:
           mkdir -p _site/sport && cp -r web/sport/. _site/sport/
           mkdir -p _site/dokon && cp -r dokon-app/site/. _site/dokon/
           mkdir -p _site/crm && cp -r web/. _site/crm/
+          mkdir -p _site/os && cp registan-os/desktop/index.html _site/os/
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

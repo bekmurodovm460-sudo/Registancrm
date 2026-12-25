@@ -2,8 +2,11 @@ package uz.jarvis.os;
 
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -54,10 +57,21 @@ public class CoreWallpaper extends WallpaperService {
 
         private void paintCore(Canvas canvas) {
             long time = SystemClock.uptimeMillis();
-            float cx = canvas.getWidth() / 2f;
-            float cy = canvas.getHeight() / 2f;
-            float unit = canvas.getWidth() / 10f;
-            canvas.drawColor(Color.parseColor("#EE5A24"));
+            int w = canvas.getWidth(), h = canvas.getHeight();
+            float cx = w / 2f;
+            float cy = h / 2f;
+            float unit = w / 10f;
+
+            paint.setShader(new LinearGradient(0, 0, w * 0.5f, h,
+                    Color.parseColor("#2A1C16"), Color.parseColor("#1A1210"), Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(null);
+
+            float glowR = unit * 2.4f;
+            paint.setShader(new RadialGradient(cx, cy, glowR,
+                    new int[] {0x59EE5A24, 0x00EE5A24}, new float[] {0f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, glowR, paint);
+            paint.setShader(null);
             paint.setColor(Color.WHITE);
 
             int half = Math.round(unit * (1.5f + 0.08f * (float) Math.sin(time / 600.0)));
