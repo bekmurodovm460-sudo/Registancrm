@@ -39,6 +39,18 @@ async function isMember(token: string, uid: number): Promise<boolean> {
   return ok;
 }
 
+const _adm = new Map<number, { ok: boolean; t: number }>();
+async function isAdminOf(token: string, uid: number): Promise<boolean> {
+  const pc = await getSecret('printer_chat_id');
+  if (!pc) return false;
+  const c = _adm.get(uid);
+  if (c && Date.now() - c.t < 120000) return c.ok;
+  const r = await tg(token, 'getChatMember', { chat_id: pc, user_id: uid });
+  const ok = !!r?.ok && ['creator', 'administrator'].includes(r.result?.status);
+  _adm.set(uid, { ok, t: Date.now() });
+  return ok;
+}
+
 function periodStart(kind: 'day' | 'month'): string {
   const d = new Date(Date.now() + 5 * 3600e3);
   const u = kind === 'day' ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) : Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
@@ -78,11 +90,56 @@ Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: H });
   const token = await getSecret('printer_bot_token');
   if (!token) return json({ error: 'Bot sozlanmagan' }, 503);
+  // 🖥 Printer kompyuteridagi agent (x-agent-key): buyruq olish, natija va holat hisoboti
+  const ak = req.headers.get('x-agent-key');
+  if (ak) {
+    const key = await getSecret('printer_agent_key');
+    if (!key || ak !== key) return json({ error: 'forbidden' }, 403);
+    const a = new URL(req.url).searchParams.get('a');
+    const b = await req.json().catch(() => ({}));
+    if (a === 'agent_poll') {
+      const { data } = await admin.from('crm_printer_cmds').select('*').eq('status', 'pending').order('id').limit(1);
+      const c = data?.[0];
+      if (!c) return json({ cmd: null });
+      const { data: lock } = await admin.from('crm_printer_cmds').update({ status: 'running' }).eq('id', c.id).eq('status', 'pending').select('id');
+      return json({ cmd: lock?.length ? { id: c.id, cmd: c.cmd, arg: c.arg } : null });
+    }
+    if (a === 'agent_result') {
+      await admin.from('crm_printer_cmds').update({ status: b.ok ? 'done' : 'error', result: String(b.result || '').slice(0, 300), done_at: new Date().toISOString() }).eq('id', +b.id);
+      return json({ ok: true });
+    }
+    if (a === 'agent_report') {
+      await admin.from('crm_secrets').upsert([{ key: 'printer_agent_info', value: JSON.stringify(b.info || {}) }, { key: 'printer_agent_seen', value: String(Date.now()) }]);
+      return json({ ok: true });
+    }
+    return json({ error: 'unknown' }, 404);
+  }
   const user = await verifyLogin(req.headers.get('x-tg-auth') || '', token);
   if (!user) return json({ error: 'auth' }, 401);
   if (!(await isMember(token, +user.id))) return json({ error: 'member', message: 'Siz printer guruhi a‘zosi emassiz' }, 403);
   const name = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username || String(user.id);
   const action = new URL(req.url).searchParams.get('a') || 'me';
+
+  const CMDS = ['test_page', 'clear_queue', 'pause_jobs', 'resume_jobs', 'pause_printer', 'resume_printer', 'set_printer', 'restart_spooler', 'refresh'];
+  if (action === 'ctl_status') {
+    const [info, seen, cmds, admin_] = await Promise.all([
+      getSecret('printer_agent_info'), getSecret('printer_agent_seen'),
+      admin.from('crm_printer_cmds').select('id,cmd,arg,status,result,by_name,created_at').order('id', { ascending: false }).limit(6),
+      isAdminOf(token, +user.id)
+    ]);
+    const ago = +seen ? (Date.now() - +seen) / 1000 : null;
+    let i: any = {}; try { i = JSON.parse(info || '{}'); } catch { /* */ }
+    return json({ online: ago != null && ago < 90, ago, info: i, isAdmin: admin_, cmds: cmds.data || [] });
+  }
+  if (action === 'ctl_cmd') {
+    if (!(await isAdminOf(token, +user.id))) return json({ error: 'Boshqaruv faqat printer guruhi administratorlari uchun' }, 403);
+    const b = await req.json().catch(() => ({}));
+    if (!CMDS.includes(b.cmd)) return json({ error: 'Noma‘lum buyruq' }, 400);
+    const { count } = await admin.from('crm_printer_cmds').select('id', { count: 'exact', head: true }).in('status', ['pending', 'running']);
+    if ((count || 0) >= 5) return json({ error: 'Oldingi buyruqlar bajarilmoqda, biroz kuting' }, 429);
+    const { data, error } = await admin.from('crm_printer_cmds').insert({ cmd: b.cmd, arg: b.arg ? String(b.arg).slice(0, 120) : null, by_name: name }).select('id').single();
+    return error ? json({ error: 'Saqlanmadi' }, 500) : json({ ok: true, id: data.id });
+  }
 
   if (action === 'me') {
     const [day, month, q, seen] = await Promise.all([

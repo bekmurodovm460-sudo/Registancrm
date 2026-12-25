@@ -78,6 +78,21 @@ nav span{display:block;font-size:22px}
   </section>
 
   <section id="tab-queue" class="hide"><div class="card" id="qlist">Yuklanmoqda…</div></section>
+  <section id="tab-ctl" class="hide">
+    <div class="card"><h3>Printer kompyuteri</h3><div id="cinfo">Yuklanmoqda…</div></div>
+    <div class="card hide" id="cbox"><h3>Boshqaruv</h3>
+      <select id="cprinter" style="width:100%;padding:12px;border:2px solid #cbd5e1;border-radius:10px;font:inherit;margin-bottom:8px"></select>
+      <button class="btn" style="margin-bottom:8px;background:#0f766e" data-cmd="set_printer">🖨 Shu printerni tanlash</button>
+      <button class="btn" style="margin-bottom:8px;background:#475569" data-cmd="test_page">🧪 Sinov sahifasini chiqarish</button>
+      <button class="btn" style="margin-bottom:8px;background:#b45309" data-cmd="pause_jobs">⏸ Yangi so‘rovlarni to‘xtatish</button>
+      <button class="btn" style="margin-bottom:8px;background:#15803d" data-cmd="resume_jobs">▶️ Davom ettirish</button>
+      <button class="btn" style="margin-bottom:8px;background:#b91c1c" data-cmd="clear_queue">🗑 Printer navbatini tozalash (tiqilib qolsa)</button>
+      <button class="btn" style="background:#7c3aed" data-cmd="restart_spooler">🔄 Chop etish xizmatini qayta ishga tushirish</button>
+    </div>
+    <div class="card"><h3>So‘nggi buyruqlar</h3><div id="clog">—</div></div>
+    <p id="cnote" class="warn hide">Boshqaruv tugmalari faqat printer guruhi administratorlariga ko‘rinadi.</p>
+  </section>
+
   <section id="tab-me" class="hide">
     <div class="card"><h3>Bugun</h3><div class="big" id="day">0</div><small>varaq</small></div>
     <div class="card"><h3>Shu oy</h3><div class="big" id="month">0</div><small>varaq</small></div>
@@ -88,6 +103,7 @@ nav span{display:block;font-size:22px}
   <button data-t="send" class="on"><span>🖨</span>Yuborish</button>
   <button data-t="queue"><span>⏳</span>Navbat</button>
   <button data-t="me"><span>📊</span>Sarfim</button>
+  <button data-t="ctl"><span>⚙️</span>Printer</button>
 </nav>
 <div id="toast"></div>
 <script>
@@ -108,12 +124,12 @@ async function api(a, opt = {}) {
 function logout() { auth = ''; localStorage.removeItem('pg_auth'); show(false); }
 function show(on) {
   $('login').classList.toggle('hide', on); $('nav').classList.toggle('hide', !on); $('out').classList.toggle('hide', !on);
-  if (on) tab('send'); else { ['send', 'queue', 'me'].forEach(t => $('tab-' + t).classList.add('hide')); $('who').textContent = ''; mountWidget(); }
+  if (on) tab('send'); else { ['send', 'queue', 'me', 'ctl'].forEach(t => $('tab-' + t).classList.add('hide')); $('who').textContent = ''; mountWidget(); }
 }
 function tab(t) {
-  ['send', 'queue', 'me'].forEach(x => $('tab-' + x).classList.toggle('hide', x !== t));
+  ['send', 'queue', 'me', 'ctl'].forEach(x => $('tab-' + x).classList.toggle('hide', x !== t));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-  if (t === 'queue') loadQueue(); if (t === 'me' || t === 'send') loadMe();
+  if (t === 'queue') loadQueue(); if (t === 'me' || t === 'send') loadMe(); if (t === 'ctl') loadCtl();
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => tab(b.dataset.t));
 $('out').onclick = logout;
@@ -173,6 +189,31 @@ $('send').onclick = async () => {
   } catch (e) { toast('❌ ' + e.message); $('send').disabled = false; }
   $('send').textContent = '🖨 Chop etishga yuborish';
 };
+
+
+// ⚙️ Printer boshqaruvi
+const CN = { test_page: 'Sinov sahifasi', clear_queue: 'Navbatni tozalash', pause_jobs: 'To‘xtatish', resume_jobs: 'Davom ettirish', pause_printer: 'Printerni pauza', resume_printer: 'Printerni davom', set_printer: 'Printer tanlash', restart_spooler: 'Spooler', refresh: 'Yangilash' };
+let ctlTimer = null;
+async function loadCtl() {
+  try {
+    const c = await api('ctl_status'), i = c.info || {};
+    $('cinfo').innerHTML = c.online
+      ? `✅ <b>Onlayn</b> · ${i.host || ''}<br>🖨 ${i.printer || '—'}<br>Holat: <b>${i.status || '—'}</b>${i.paused ? ' · ⏸ <b>pauza</b>' : ''}<br>Windows navbati: ${i.winJobs ?? 0} ta · ikki tomonlama: ${i.duplex ? 'bor' : 'yo‘q'}<br><small>oxirgi hisobot: ${i.at || ''}</small>`
+      : `❌ <b>Oflayn</b> — printer kompyuterida PrinterAgent.bat ishlamayapti${c.ago ? ' (' + Math.round(c.ago / 60) + ' daqiqa oldin ko‘rilgan)' : ''}`;
+    $('cbox').classList.toggle('hide', !c.isAdmin); $('cnote').classList.toggle('hide', c.isAdmin);
+    const sel = $('cprinter'), cur = sel.value;
+    sel.innerHTML = (i.printers || []).map(p => `<option ${p === i.printer ? 'selected' : ''}>${p}</option>`).join('');
+    if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+    $('clog').innerHTML = c.cmds.length ? c.cmds.map(x => `<div class="row"><div>${CN[x.cmd] || x.cmd}${x.arg ? ' · ' + x.arg : ''}<br><small>${x.result || ''}</small></div><span class="st ${x.status === 'done' ? 'done' : x.status === 'error' ? 'cancelled' : 'sent'}">${x.status === 'done' ? 'Bajarildi' : x.status === 'error' ? 'Xato' : 'Kutilmoqda'}</span></div>`).join('') : '—';
+    clearTimeout(ctlTimer);
+    if (c.cmds.some(x => x.status === 'pending' || x.status === 'running') && !$('tab-ctl').classList.contains('hide')) ctlTimer = setTimeout(loadCtl, 3000);
+  } catch (e) { toast(e.message); }
+}
+document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = async () => {
+  const cmd = b.dataset.cmd, arg = cmd === 'set_printer' ? $('cprinter').value : '';
+  if (cmd === 'clear_queue' && !confirm('Printer navbatidagi barcha ishlar o‘chiriladi. Davom etasizmi?')) return;
+  try { await api('ctl_cmd', { body: JSON.stringify({ cmd, arg }) }); toast('Buyruq yuborildi'); loadCtl(); } catch (e) { toast('❌ ' + e.message); }
+});
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (auth) api('me').then(() => show(true)).catch(() => show(false)); else show(false);

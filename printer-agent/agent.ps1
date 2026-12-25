@@ -169,6 +169,68 @@ function PrintJob($job) {
   PrintFile $f.path $copies ($job.layout -eq 3 -and $f.ext -eq '.pdf')
 }
 
+
+# ---------- 🖥 Ilovadan boshqarish (faqat chop etishga oid buyruqlar) ----------
+$ctlUrl = $url -replace 'print-bot$', 'print-app'
+$cfgFile = Join-Path $env:APPDATA 'printerglobus.json'
+if (Test-Path $cfgFile) { try { $sv = Get-Content $cfgFile -Raw | ConvertFrom-Json; if ($sv.printer) { $printer = $sv.printer } } catch {} }
+$script:paused = $false
+function CallCtl($a, $body) {
+  $p = @{ Uri = "$ctlUrl`?a=$a"; Method = 'Post'; Headers = @{ 'x-agent-key' = $key }; ContentType = 'application/json'; Body = ($body | ConvertTo-Json -Compress -Depth 6); UseBasicParsing = $true; TimeoutSec = 30 }
+  (Invoke-WebRequest @p).Content | ConvertFrom-Json
+}
+function PrinterState {
+  try {
+    $w = Get-CimInstance Win32_Printer -Filter ("Name='" + (PrinterName).Replace("'", "''") + "'")
+    $err = @{ 4 = 'Qogoz tugagan'; 5 = 'Toner kam'; 6 = 'Toner tugagan'; 7 = 'Qopqoq ochiq'; 8 = 'Qogoz tiqilgan'; 9 = 'Oflayn'; 10 = 'Servis kerak'; 11 = 'Chiqish trayi tolgan' }
+    if ($w.WorkOffline) { return 'Oflayn (printer ochiq yoki ulanmagan)' }
+    if ($w.DetectedErrorState -and $err.ContainsKey([int]$w.DetectedErrorState)) { return $err[[int]$w.DetectedErrorState] }
+    $st = @{ 3 = 'Tayyor'; 4 = 'Chop etilmoqda'; 5 = 'Isinmoqda'; 6 = 'Toxtatilgan'; 7 = 'Oflayn' }
+    if ($st.ContainsKey([int]$w.PrinterStatus)) { return $st[[int]$w.PrinterStatus] }
+    return 'Nomalum'
+  } catch { return 'Nomalum' }
+}
+function SendReport {
+  try {
+    $pn = PrinterName; $wj = 0
+    try { $wj = @(Get-PrintJob -PrinterName $pn -ErrorAction Stop).Count } catch {}
+    $info = @{ host = $env:COMPUTERNAME; printer = $pn; printers = @(Get-Printer | ForEach-Object { $_.Name }); status = (PrinterState); winJobs = $wj; duplex = (HasDuplex); paused = $script:paused; v = 3; at = (Get-Date -Format 'HH:mm:ss') }
+    [void](CallCtl 'agent_report' @{ info = $info })
+  } catch { Log "hisobot yuborilmadi: $_" Yellow }
+}
+function RunCmd($c) {
+  $pn = PrinterName
+  switch ($c.cmd) {
+    'test_page' { "PrinterGlobus sinov sahifasi`r`nVaqt: $(Get-Date)`r`nPrinter: $pn`r`nKompyuter: $env:COMPUTERNAME`r`nAgar shu sahifani oqiyotgan bolsangiz - printer ishlayapti." | Out-Printer -Name $pn; return 'Sinov sahifasi yuborildi' }
+    'clear_queue' { $j = @(Get-PrintJob -PrinterName $pn); $j | Remove-PrintJob; return "$($j.Count) ta ish ochirildi" }
+    'pause_jobs' { $script:paused = $true; return 'Yangi sorovlar qabul qilinmaydi (pauza)' }
+    'resume_jobs' { $script:paused = $false; return 'Davom ettirildi' }
+    'pause_printer' { [void](Invoke-CimMethod -InputObject (Get-CimInstance Win32_Printer -Filter ("Name='" + $pn.Replace("'", "''") + "'")) -MethodName Pause); return 'Printer navbati toxtatildi' }
+    'resume_printer' { [void](Invoke-CimMethod -InputObject (Get-CimInstance Win32_Printer -Filter ("Name='" + $pn.Replace("'", "''") + "'")) -MethodName Resume); return 'Printer navbati davom etdi' }
+    'set_printer' {
+      if (-not (Get-Printer -Name $c.arg -ErrorAction SilentlyContinue)) { throw "Bunday printer yoq: $($c.arg)" }
+      $script:printer = $c.arg; Set-Variable -Name printer -Value $c.arg -Scope Script
+      @{ printer = $c.arg } | ConvertTo-Json | Set-Content $cfgFile -Encoding UTF8
+      return "Printer tanlandi: $($c.arg)"
+    }
+    'restart_spooler' { Restart-Service Spooler -Force; return 'Chop etish xizmati (Spooler) qayta ishga tushdi' }
+    'refresh' { return 'Yangilandi' }
+    default { throw "Nomalum buyruq: $($c.cmd)" }
+  }
+}
+$script:lastReport = [DateTime]::MinValue
+function CtlTick {
+  try {
+    $c = (CallCtl 'agent_poll' @{}).cmd
+    if ($c) {
+      Log "buyruq: $($c.cmd) $($c.arg)" Cyan
+      try { $r = RunCmd $c; [void](CallCtl 'agent_result' @{ id = $c.id; ok = $true; result = $r }); $script:lastReport = [DateTime]::MinValue }
+      catch { [void](CallCtl 'agent_result' @{ id = $c.id; ok = $false; result = "$_" }) }
+    }
+    if (((Get-Date) - $script:lastReport).TotalSeconds -gt 45) { SendReport; $script:lastReport = Get-Date }
+  } catch { Log "boshqaruv xatosi: $_" Yellow }
+}
+
 # ---- ishga tushirish tekshiruvi ----
 Log '=== PrinterGlobus agenti v2 ===' Green
 try { [void](CallJson @{ action = 'next_check' }); Log 'Server: ulandi (kalit togri)' Green }
@@ -183,6 +245,8 @@ Log 'Oynani yopmang. Kutyapman...' Green
 $fails = 0
 while ($true) {
   try {
+    CtlTick
+    if ($script:paused) { Start-Sleep 3; continue }
     $job = (CallJson @{ action = 'next' }).job
     $fails = 0
     if (-not $job) { Start-Sleep 1; continue }
