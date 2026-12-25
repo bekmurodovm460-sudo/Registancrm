@@ -8,26 +8,26 @@
   * { box-sizing: border-box; margin: 0; }
   body { height: 100vh; overflow: hidden; position: relative; isolation: isolate;
     font-family: -apple-system, "Segoe UI", sans-serif; color: #fff;
-    background: linear-gradient(135deg, #2A1C16 0%, #1A1210 100%); user-select: none; }
+    background: linear-gradient(135deg, #230602 0%, #5C1608 55%, #9A3412 100%); user-select: none; }
 
-  /* A real aurora is never one colour: orange, teal and violet, each a faint glow on the dark base */
+  /* Registan CRM'ning o'z olov rangi: to'q behi, qizil-jigarrang va tilla sariq uyg'unlashadi */
   .blob { position: fixed; z-index: -1; border-radius: 50%; filter: blur(70px); pointer-events: none; }
   .blob.b1 { width: 60vmax; height: 60vmax; left: 20vw; top: 45vh;
-    background: radial-gradient(circle, #EE5A2440 0%, #D9461A20 45%, transparent 68%);
+    background: radial-gradient(circle, #F2642A55 0%, #D9461A28 45%, transparent 68%);
     animation: drift1 26s ease-in-out infinite alternate; }
   .blob.b2 { width: 48vmax; height: 48vmax; left: 70vw; top: 10vh;
-    background: radial-gradient(circle, #2E9E6B33 0%, #1F73501a 45%, transparent 68%);
+    background: radial-gradient(circle, #F2A02445 0%, #B9790A22 45%, transparent 68%);
     animation: drift2 22s ease-in-out infinite alternate; }
   .blob.b3 { width: 42vmax; height: 42vmax; left: 80vw; top: 80vh;
-    background: radial-gradient(circle, #8A5CF02e 0%, #5E3BB018 45%, transparent 68%);
+    background: radial-gradient(circle, #9A341255 0%, #5C160828 45%, transparent 68%);
     animation: drift3 30s ease-in-out infinite alternate; }
   @keyframes drift1 { from { translate: -10% -8%; } to { translate: 8% 10%; } }
   @keyframes drift2 { from { translate: 6% -4%; } to { translate: -8% 9%; } }
   @keyframes drift3 { from { translate: -6% 6%; } to { translate: 7% -7%; } }
 
   header { display: flex; justify-content: space-between; align-items: center; padding: 10px 20px;
-    background: linear-gradient(#0000003a, #00000014); font-weight: 700; font-size: 13px;
-    letter-spacing: .08em; border-bottom: 1px solid #ffffff22; }
+    background: linear-gradient(90deg, #23060280, #5C160860, #9A341240);
+    font-weight: 700; font-size: 13px; letter-spacing: .08em; border-bottom: 1px solid #F2642A40; }
   main { text-align: center; padding-top: 8vh; animation: rise .5s ease both; }
   #date { font-weight: 700; letter-spacing: .08em; opacity: .9; text-transform: capitalize; font-size: 15px; }
   #clock { font-size: clamp(72px, 11vw, 128px); font-weight: 200; letter-spacing: -2px; line-height: 1.05;
@@ -54,8 +54,8 @@
   .addressbar { display: flex; gap: 8px; margin-bottom: 10px; }
   .addressbar input { flex: 1; border: 1px solid #0000001a; border-radius: 10px; padding: 10px 12px;
     font: 14px inherit; }
-  .addressbar button { border: 0; border-radius: 10px; padding: 0 16px; background: #B2430F; color: #fff;
-    font-weight: 700; cursor: pointer; }
+  .addressbar button { border: 0; border-radius: 10px; padding: 0 16px;
+    background: linear-gradient(145deg,#F2642A,#9A3412); color: #fff; font-weight: 700; cursor: pointer; }
   #browser iframe { flex: 1; width: 100%; border: 1px solid #0000001a; border-radius: 12px; background: #fff; }
   #browser .hint { font-size: 11px; color: #8a8a93; margin-top: 6px; }
   .win.show { opacity: 1; translate: -50% 0; }
@@ -105,12 +105,12 @@
 </section>
 
 <footer>
-  <button class="app" id="crm"><i style="background:#B2430F">R</i>Registan CRM</button>
-  <button class="app" data-open="browser"><i style="background:#2E8BC9">🌐</i>Registan Brauzer</button>
-  <button class="app" data-open="calc"><i style="background:#34363B">=</i>Kalkulyator</button>
-  <button class="app" data-open="notes"><i style="background:#A97615">✎</i>Eslatmalar</button>
-  <button class="app" id="print"><i style="background:#2E9E6B">🖶</i>Chop etish</button>
-  <button class="app" id="full"><i style="background:#705F78">⛶</i>To‘liq ekran</button>
+  <button class="app" id="crm"><i style="background:linear-gradient(145deg,#F2642A,#9A3412)">R</i>Registan CRM</button>
+  <button class="app" data-open="browser"><i style="background:linear-gradient(145deg,#F2A024,#C1440E)">B</i>Registan Brauzer</button>
+  <button class="app" data-open="calc"><i style="background:linear-gradient(145deg,#5C1608,#230602)">=</i>Kalkulyator</button>
+  <button class="app" data-open="notes"><i style="background:linear-gradient(145deg,#F2A024,#B9790A)">✎</i>Eslatmalar</button>
+  <button class="app" id="print"><i style="background:linear-gradient(145deg,#C1440E,#5C1608)">🖶</i>Chop etish</button>
+  <button class="app" id="full"><i style="background:linear-gradient(145deg,#9A3412,#5C1608)">⛶</i>To‘liq ekran</button>
 </footer>
 
 <div id="lock" hidden>
