@@ -418,6 +418,9 @@ public class HomeActivity extends Activity {
                 () -> startActivity(new Intent(this, CalcActivity.class))));
         apps.add(2, builtIn("Eslatmalar", "✎", "#E0A528", "#A97615",
                 () -> startActivity(new Intent(this, NotesActivity.class))));
+        if (!center.enrolled()) {
+            apps.add(3, builtIn("Markazga ulash", "⌁", "#3F6B8F", "#254A66", this::enroll));
+        }
         grid.setAdapter(new AppAdapter());
         fillDock();
     }
