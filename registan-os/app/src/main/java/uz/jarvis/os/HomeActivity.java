@@ -15,6 +15,8 @@ import android.text.InputType;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Typeface;
+import android.text.TextUtils;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
@@ -28,7 +30,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.BaseAdapter;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.GridView;
 import android.widget.LinearLayout;
@@ -45,19 +46,18 @@ import java.util.function.Consumer;
 
 public class HomeActivity extends Activity {
     private static final int VOICE = 1;
-    private static final int ACCENT = Color.WHITE;
 
     private static final class App {
         String name;
         String packageName;
         String activity;
         Drawable icon;
+        Runnable launch;
     }
 
     private final List<App> apps = new ArrayList<>();
-    private final List<App> favourites = new ArrayList<>();
     private EditText input;
-    private OrbitView orbit;
+    private LinearLayout dock;
     private TextToSpeech voice;
     private Kiosk kiosk;
     private GridView grid;
@@ -71,31 +71,33 @@ public class HomeActivity extends Activity {
         root.setPadding(dp(16), dp(16), dp(16), dp(16));
         root.setFitsSystemWindows(true);
 
+        TextClock date = new TextClock(this);
+        date.setFormat12Hour("EEEE, d MMMM");
+        date.setFormat24Hour("EEEE, d MMMM");
+        date.setTextColor(Color.WHITE);
+        date.setGravity(Gravity.CENTER);
+        root.addView(date);
+
         TextClock clock = new TextClock(this);
         clock.setFormat12Hour("HH:mm");
         clock.setFormat24Hour("HH:mm");
-        clock.setTextSize(64);
-        clock.setTextColor(ACCENT);
+        clock.setTextSize(72);
+        clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        clock.setTextColor(Color.WHITE);
         clock.setGravity(Gravity.CENTER);
         root.addView(clock);
 
-        TextView title = new TextView(this);
-        title.setText("REGISTAN OS");
-        title.setLetterSpacing(0.35f);
-        title.setTextColor(Color.WHITE);
-        title.setGravity(Gravity.CENTER);
-        root.addView(title);
+        grid = new GridView(this);
+        grid.setNumColumns(4);
+        grid.setVerticalSpacing(dp(18));
+        grid.setVerticalScrollBarEnabled(false);
+        grid.setOnItemClickListener((parent, view, position, id) -> open(apps.get(position)));
+        root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        TextView tagline = new TextView(this);
-        tagline.setText("you belong here!");
-        tagline.setTextColor(Color.parseColor("#D9FFFFFF"));
-        tagline.setGravity(Gravity.CENTER);
-        root.addView(tagline);
-
-        LinearLayout bar = new LinearLayout(this);
         input = new EditText(this);
-        input.setHint("Buyruq yozing: telegram och");
+        input.setHint("Qidiruv yoki buyruq");
         input.setSingleLine(true);
+        input.setGravity(Gravity.CENTER);
         input.setTextColor(Color.WHITE);
         input.setHintTextColor(Color.parseColor("#B3FFFFFF"));
         input.setBackgroundResource(R.drawable.pill);
@@ -104,28 +106,15 @@ public class HomeActivity extends Activity {
             run(input.getText().toString());
             return true;
         });
-        bar.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button all = new Button(this);
-        all.setText("Ilovalar");
-        all.setAllCaps(false);
-        all.setTextColor(Color.WHITE);
-        all.setBackgroundResource(R.drawable.pill);
-        all.setOnClickListener(v -> toggle());
-        bar.addView(all);
+        root.addView(input, new LinearLayout.LayoutParams(-2, -2));
+        ((LinearLayout.LayoutParams) input.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
 
-        orbit = new OrbitView(this, new OrbitView.Listener() {
-            @Override public void onCore() { listen(); }
-            @Override public void onSatellite(int index) { open(favourites.get(index)); }
-        });
-        root.addView(orbit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-
-        grid = new GridView(this);
-        grid.setNumColumns(4);
-        grid.setVerticalSpacing(dp(16));
-        grid.setOnItemClickListener((parent, view, position, id) -> open(apps.get(position)));
-        grid.setVisibility(View.GONE);
-        root.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        root.addView(bar);
+        dock = new LinearLayout(this);
+        dock.setBackgroundResource(R.drawable.dock);
+        dock.setPadding(dp(8), dp(12), dp(8), dp(12));
+        LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-1, -2);
+        below.topMargin = dp(10);
+        root.addView(dock, below);
 
         setContentView(root);
         kiosk = new Kiosk(this);
@@ -254,35 +243,61 @@ public class HomeActivity extends Activity {
             app.name = info.loadLabel(pm).toString();
             app.packageName = info.activityInfo.packageName;
             app.activity = info.activityInfo.name;
-            app.icon = info.loadIcon(pm);
+            app.icon = new Rounded(info.loadIcon(pm));
+            app.launch = () -> start(new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClassName(app.packageName, app.activity)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             apps.add(app);
         }
         apps.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
+        apps.add(0, crm());
+        apps.add(1, builtIn("Kalkulyator", "=", "#6B6B70", "#2C2C2E",
+                () -> startActivity(new Intent(this, CalcActivity.class))));
+        apps.add(2, builtIn("Eslatmalar", "✎", "#FFE066", "#F5A400",
+                () -> startActivity(new Intent(this, NotesActivity.class))));
         grid.setAdapter(new AppAdapter());
-        showFavourites();
+        fillDock();
     }
 
-    /** The six most opened apps circle the core. */
-    private void showFavourites() {
-        SharedPreferences used = getSharedPreferences("used", MODE_PRIVATE);
-        List<App> sorted = new ArrayList<>(apps);
-        sorted.sort((a, b) -> used.getInt(b.packageName, 0) - used.getInt(a.packageName, 0));
-        favourites.clear();
-        favourites.addAll(sorted.subList(0, Math.min(6, sorted.size())));
-        List<Drawable> icons = new ArrayList<>();
-        for (App app : favourites) icons.add(app.icon.getConstantState().newDrawable().mutate());
-        orbit.setSatellites(icons);
+    private App builtIn(String name, String glyph, String from, String to, Runnable launch) {
+        App app = new App();
+        app.name = name;
+        app.icon = new Tile(glyph, Color.parseColor(from), Color.parseColor(to));
+        app.launch = launch;
+        return app;
     }
 
-    private void toggle() {
-        boolean showGrid = grid.getVisibility() != View.VISIBLE;
-        grid.setVisibility(showGrid ? View.VISIBLE : View.GONE);
-        orbit.setVisibility(showGrid ? View.GONE : View.VISIBLE);
+    private void fillDock() {
+        dock.removeAllViews();
+        for (App app : new App[] {
+                builtIn("Telefon", "✆", "#5BE584", "#1FA34A", () -> start(new Intent(Intent.ACTION_DIAL))),
+                builtIn("Xabarlar", "✉", "#6EC6FF", "#1E78E0", () -> start(Intent.makeMainSelectorActivity(
+                        Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING))),
+                crm(),
+                builtIn("Yordamchi", "●", "#C792FF", "#6A3DE8", this::listen)}) {
+            TextView cell = new TextView(this);
+            bind(cell, app);
+            cell.setOnClickListener(v -> app.launch.run());
+            dock.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+        }
     }
 
-    @Override
-    public void onBackPressed() {
-        if (grid.getVisibility() == View.VISIBLE) toggle();
+    private App crm() {
+        return builtIn("Registan CRM", "R", "#FF7A3D", "#D9461A",
+                () -> startActivity(new Intent(this, CrmActivity.class)));
+    }
+
+    private void bind(TextView cell, App app) {
+        app.icon.setBounds(0, 0, dp(58), dp(58));
+        cell.setCompoundDrawables(null, app.icon, null, null);
+        cell.setCompoundDrawablePadding(dp(4));
+        cell.setText(app.name);
+        cell.setTextColor(Color.WHITE);
+        cell.setTextSize(12);
+        cell.setSingleLine(true);
+        cell.setEllipsize(TextUtils.TruncateAt.END);
+        cell.setGravity(Gravity.CENTER);
     }
 
     private void listen() {
@@ -359,12 +374,7 @@ public class HomeActivity extends Activity {
     }
 
     private void open(App app) {
-        SharedPreferences used = getSharedPreferences("used", MODE_PRIVATE);
-        used.edit().putInt(app.packageName, used.getInt(app.packageName, 0) + 1).apply();
-        start(new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setClassName(app.packageName, app.activity)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        app.launch.run();
     }
 
     private void start(Intent intent) {
@@ -391,14 +401,7 @@ public class HomeActivity extends Activity {
         @Override
         public View getView(int position, View reused, ViewGroup parent) {
             TextView cell = reused != null ? (TextView) reused : new TextView(HomeActivity.this);
-            App app = apps.get(position);
-            app.icon.setBounds(0, 0, dp(52), dp(52));
-            cell.setCompoundDrawables(null, app.icon, null, null);
-            cell.setText(app.name);
-            cell.setTextColor(Color.WHITE);
-            cell.setTextSize(12);
-            cell.setSingleLine(true);
-            cell.setGravity(Gravity.CENTER);
+            bind(cell, apps.get(position));
             return cell;
         }
     }

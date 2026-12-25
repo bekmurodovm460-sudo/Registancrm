@@ -13,6 +13,7 @@
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
     </queries>
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="Registan OS"
         android:icon="@mipmap/icon"
@@ -42,6 +43,9 @@
             </intent-filter>
             <meta-data android:name="android.service.wallpaper" android:resource="@xml/wallpaper" />
         </service>
+        <activity android:name=".CrmActivity" android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity android:name=".CalcActivity" />
+        <activity android:name=".NotesActivity" />
         <receiver
             android:name=".KioskAdmin"
             android:exported="true"
