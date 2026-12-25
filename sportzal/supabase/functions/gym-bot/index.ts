@@ -1,7 +1,7 @@
 // Sport zal Telegram boti (webhook).
 // A'zo: ro'yxat · keldim · abonement/qarz · QR · tariflar+online to'lov · jadval · murabbiyga yozilish · to'lovlar · tashriflar · profil · fikr
 // Xodim (gym_staff.tg_user_id): statistika · kassa/chiqim · qarzdorlar · a'zo qidirish/kartasi · abonement sotish · qarz olish · yangi a'zo · bugungi PT
-import { addDays, admin, esc, fmtDT, getSecret, getSetting, sleep, money, notifyAdmin, payLink, send, tg, todayTk, webhookSecret, botToken } from '../_shared/common.ts';
+import { addDays, admin, esc, fmtDT, getSecret, getSetting, sha256Hex, sleep, money, notifyAdmin, payLink, send, tg, todayTk, webhookSecret, botToken } from '../_shared/common.ts';
 
 const DAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
 const METHODS = ['naqd', 'karta', 'click/payme', 'o\'tkazma'];
@@ -41,7 +41,16 @@ async function adminsView(chat: number) {
   const ids = await idList('bot_admins'), owners = await ownerIds();
   const info = await Promise.all(ids.map(async (id) => { const mm = (await admin.from('gym_members').select('name,phone').eq('tg_id', +id).maybeSingle()).data; const st = (await admin.from('gym_staff').select('role').eq('tg_user_id', +id).maybeSingle()).data; return { id, name: mm?.name || (st ? 'Xodim' : 'Noma\'lum'), phone: mm?.phone || '' }; }));
   return send(chat, '👑 <b>Adminlar</b>\n\n' + (info.map(x => `${owners.includes(x.id) ? '👑' : '🛡'} <b>${esc(x.name)}</b> ${esc(x.phone)} · <code>${x.id}</code>${owners.includes(x.id) ? ' (asoschi)' : ''}`).join('\n') || '—') + '\n\nYangi admin: ro\'yxatdan o\'tgan a\'zoning telefon raqami yoki Telegram ID\'sini yozasiz.',
-    ik([...info.filter(x => !owners.includes(x.id)).map(x => [{ text: `🗑 ${x.name}`, callback_data: `adx:${x.id}` }]), [{ text: '➕ Admin qo\'shish', callback_data: 'adn' }]]));
+    ik([...info.filter(x => !owners.includes(x.id)).map(x => [{ text: `🗑 ${x.name}`, callback_data: `adx:${x.id}` }]), [{ text: '➕ Admin qo\'shish', callback_data: 'adn' }], [{ text: '🔑 Ilova PIN-kodi (asoschi)', callback_data: 'adpin' }]]));
+}
+
+async function trainersView(chat: number, arc: boolean) {
+  const { data: tr } = await admin.from('gym_trainers').select('*').eq('archived', arc).order('name');
+  return send(chat, arc ? '🗄 <b>Arxivdagi murabbiylar</b>' : '🏋️ <b>Murabbiylar</b>', ik([...(tr || []).map((t: any) => [{ text: `${t.active ? '🟢' : '⚪️'} ${t.name} · ${money(t.pt_price)}`, callback_data: `tr:${t.id}` }]), arc ? [{ text: '← Faol murabbiylar', callback_data: 'arl:t0' }] : [{ text: '➕ Murabbiy qo\'shish', callback_data: 'trn' }, { text: '🗄 Arxiv', callback_data: 'arl:t1' }]]));
+}
+async function plansView(chat: number, arc: boolean) {
+  const { data: pl } = await admin.from('gym_plans').select('*').eq('archived', arc).order('price');
+  return send(chat, arc ? '🗄 <b>Arxivdagi tariflar</b>' : '🛠 <b>Tariflar</b>', ik([...(pl || []).map((p: any) => [{ text: `${p.active ? '🟢' : '⚪️'} ${p.name} · ${money(p.price)}`, callback_data: `pl:${p.id}` }]), arc ? [{ text: '← Faol tariflar', callback_data: 'arl:p0' }] : [{ text: '➕ Yangi tarif', callback_data: 'pln' }, { text: '🗄 Arxiv', callback_data: 'arl:p1' }]]));
 }
 
 // ---------- Admin: kassalar, ko'chirish, chiqim turlari ----------
@@ -156,7 +165,7 @@ async function subText(m: any) {
 }
 
 async function payButtons(memberId: number, planId: number) {
-  const pl = (await admin.from('gym_plans').select('*').eq('id', planId).eq('active', true).maybeSingle()).data; if (!pl) return null;
+  const pl = (await admin.from('gym_plans').select('*').eq('id', planId).eq('active', true).eq('archived', false).maybeSingle()).data; if (!pl) return null;
   const { data: p } = await admin.from('gym_payments').insert({ member_id: memberId, plan_id: pl.id, amount: pl.price, method: 'online', status: 'pending', note: pl.name }).select('id').single();
   const row = [];
   const pm = await payLink('payme', p!.id, pl.price), ck = await payLink('click', p!.id, pl.price);
@@ -172,8 +181,10 @@ async function memberCard(chat: number, id: number, staff: any) {
   const t = `👤 <b>${esc(m.name)}</b> ${m.tg_id ? '✈️' : ''}\n${esc(m.phone) || 'telefon yo\'q'}\n\n${m.plan_name ? `${esc(m.plan_name)}: ${m.start_date} → <b>${m.end_date}</b> (${m.status})${m.visits_left != null ? `\nQolgan mashg'ulot: ${m.visits_left}` : ''}` : 'Abonement yo\'q'}` +
     (debt ? `\n⚠️ Qarz: <b>${money(debt)}</b>` : '') + `\nOxirgi tashrif: ${m.last_visit ? fmtDT(m.last_visit) : '—'}`;
   const rows = [[{ text: '✅ Keldi', callback_data: `mci:${id}` }]];
+  if (m.archived) rows.length = 0;
   if (MONEY_ROLES.includes(staff.role)) { rows.push([{ text: '💵 Abonement sotish', callback_data: `mcs:${id}` }]); if (debt) { rows.push([{ text: `💳 Qarzni olish (${money(debt)})`, callback_data: `mcd:${id}` }]); rows.push([{ text: '🤝 To\'lov va\'dasi', callback_data: `mpr:${id}` }]); } rows.push([{ text: '💰 Kirim qabul qilish', callback_data: `kcm:${id}` }]); }
-  return send(chat, t, ik(rows));
+  if (staff.role === 'admin') rows.push([{ text: m.archived ? '♻️ Arxivdan chiqarish' : '🗄 Arxivga olish', callback_data: `mca:${id}` }]);
+  return send(chat, (m.archived ? '🗄 <i>Arxivda</i>\n' : '') + t, ik(rows));
 }
 
 async function onMessage(msg: any) {
@@ -224,9 +235,9 @@ async function onMessage(msg: any) {
     if (st?.mode === 'search' && staff) {
       await setState(chat, null);
       const s = text.replace(/[%,()]/g, '');
-      const { data } = await admin.from('gym_members_v').select('id,name,phone,status').or(`name.ilike.%${s}%,phone.ilike.%${s}%`).limit(8);
+      const { data } = await admin.from('gym_members_v').select('id,name,phone,status,archived').or(`name.ilike.%${s}%,phone.ilike.%${s}%`).limit(8);
       if (!data?.length) return send(chat, 'Topilmadi.', menu);
-      return send(chat, `Topildi: ${data.length}`, ik(data.map((x: any) => [{ text: `${x.name} · ${x.phone || ''} · ${x.status}`, callback_data: `mc:${x.id}` }])));
+      return send(chat, `Topildi: ${data.length}`, ik(data.map((x: any) => [{ text: `${x.archived ? '🗄 ' : ''}${x.name} · ${x.phone || ''} · ${x.archived ? 'arxiv' : x.status}`, callback_data: `mc:${x.id}` }])));
     }
     if (st?.mode === 'newname' && staff && MONEY_ROLES.includes(staff.role)) {
       await setState(chat, { mode: 'newphone', name: text.slice(0, 100) });
@@ -239,6 +250,23 @@ async function onMessage(msg: any) {
       await setState(chat, null);
       if (error) return send(chat, /duplicate|unique/i.test(error.message) ? 'Bu raqam allaqachon mavjud.' : 'Xatolik yuz berdi.', menu);
       await send(chat, '✅ A\'zo qo\'shildi.', menu); return memberCard(chat, data.id, staff);
+    }
+    if (st?.mode === 'adpin' && staff?.role === 'admin' && await isOwner(chat)) {
+      await tg('deleteMessage', { chat_id: chat, message_id: msg.message_id });
+      const mt = text.match(/^(\+?[\d\s()-]{9,17})\s+(\d{6,12})$/); const ph = mt ? normPhone(mt[1]) : null;
+      if (!mt || !ph) return send(chat, 'Format: <code>+998976592700 123456</code> (telefon va 6–12 xonali PIN). Qayta yozing yoki /cancel:');
+      const ex = (await admin.from('gym_members').select('id,tg_id').eq('phone', ph).maybeSingle()).data;
+      if (ex?.tg_id && ex.tg_id !== chat) return send(chat, '⚠️ Bu raqam boshqa Telegram hisobiga ulangan. Boshqa raqam yozing yoki /cancel:');
+      const mine = (await admin.from('gym_members').select('id,phone').eq('tg_id', chat).maybeSingle()).data;
+      if (mine && mine.phone !== ph) await admin.from('gym_members').update({ phone: ph }).eq('id', mine.id);
+      else if (!mine) {
+        if (ex) await admin.from('gym_members').update({ tg_id: chat }).eq('id', ex.id);
+        else await admin.from('gym_members').insert({ name: [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || 'Asoschi', phone: ph, tg_id: chat });
+      }
+      await admin.from('gym_secrets').upsert([{ key: 'owner_phone', value: ph }, { key: 'owner_pin_hash', value: await sha256Hex(`pin:${ph}:${mt[2]}`) }]);
+      await admin.from('gym_app_codes').delete().eq('phone', 'pin:' + ph);
+      await setState(chat, null);
+      return send(chat, `✅ PIN o'rnatildi. Ilovada <b>${ph}</b> va PIN bilan kodsiz kirishingiz mumkin («Asoschi PIN bilan kirish»). PIN xabaringiz o'chirildi.`, menu);
     }
     if (st?.mode === 'adadd' && staff?.role === 'admin' && await isOwner(chat)) {
       const raw = text.replace(/[\s()+-]/g, ''); if (!/^\d{5,15}$/.test(raw)) return send(chat, 'Telefon raqami (masalan <code>+998901234567</code>) yoki Telegram ID yozing:');
@@ -300,7 +328,7 @@ async function onMessage(msg: any) {
     }
     if (st?.mode === 'k_member' && staff && MONEY_ROLES.includes(staff.role)) {
       const s = text.replace(/[%,()]/g, '');
-      const { data } = await admin.from('gym_members_v').select('id,name,phone').or(`name.ilike.%${s}%,phone.ilike.%${s}%`).limit(8);
+      const { data } = await admin.from('gym_members_v').select('id,name,phone').eq('archived', false).or(`name.ilike.%${s}%,phone.ilike.%${s}%`).limit(8);
       if (!data?.length) return send(chat, 'Topilmadi. Boshqa ism/raqam yozing:');
       return send(chat, 'A\'zoni tanlang:', ik(data.map((x: any) => [{ text: `${x.name} · ${x.phone || ''}`, callback_data: `kmb:${x.id}` }])));
     }
@@ -378,7 +406,7 @@ async function onMessage(msg: any) {
       if (text === '📣 Xabar yuborish') { await setState(chat, { mode: 'bcast' }); return send(chat, 'Barcha a\'zolarga yuboriladigan xabar matnini yozing (bekor qilish: /cancel):'); }
       if (text === '⏰ Tugayotganlar') {
         const d = todayTk();
-        const { data } = await admin.from('gym_members_v').select('id,name,end_date').eq('status', 'faol').lte('end_date', addDays(d, 5)).order('end_date').limit(25);
+        const { data } = await admin.from('gym_members_v').select('id,name,end_date').eq('archived', false).eq('status', 'faol').lte('end_date', addDays(d, 5)).order('end_date').limit(25);
         if (!data?.length) return send(chat, 'Yaqin 5 kunda tugaydigan abonement yo\'q.', menu);
         return send(chat, '⏰ <b>5 kunda tugaydi</b>', ik(data.map((x: any) => [{ text: `${x.name} · ${x.end_date}`, callback_data: `mc:${x.id}` }])));
       }
@@ -387,12 +415,10 @@ async function onMessage(msg: any) {
         return send(chat, `🧾 <b>Bugun kelganlar: ${data?.length || 0}</b>\n\n` + ((data || []).map((x: any) => `• ${esc(x.member?.name)} ${esc(x.member?.phone)}`).join('\n') || '—'), menu);
       }
       if (text === '🏋️ Murabbiylarni boshqarish') {
-        const { data: tr } = await admin.from('gym_trainers').select('*').order('name');
-        return send(chat, '🏋️ <b>Murabbiylar</b>', ik([...(tr || []).map((t: any) => [{ text: `${t.active ? '🟢' : '⚪️'} ${t.name} · ${money(t.pt_price)}`, callback_data: `tr:${t.id}` }]), [{ text: '➕ Murabbiy qo\'shish', callback_data: 'trn' }]]));
+        return trainersView(chat, false);
       }
       if (text === '🛠 Tariflarni boshqarish') {
-        const { data: pl } = await admin.from('gym_plans').select('*').order('price');
-        return send(chat, '🛠 <b>Tariflar</b>', ik([...(pl || []).map((p: any) => [{ text: `${p.active ? '🟢' : '⚪️'} ${p.name} · ${money(p.price)}`, callback_data: `pl:${p.id}` }]), [{ text: '➕ Yangi tarif', callback_data: 'pln' }]]));
+        return plansView(chat, false);
       }
     }
     if (text === '🏋️ Bugungi PT') {
@@ -429,7 +455,7 @@ async function onMessage(msg: any) {
   }
   if (text === '✍️ Fikr bildirish') { await setState(chat, { mode: 'feedback' }); return send(chat, 'Fikr, taklif yoki shikoyatingizni yozing (bekor qilish: /cancel):'); }
   if (text === '💳 Tariflar') {
-    const { data: pl } = await admin.from('gym_plans').select('*').eq('active', true).order('price');
+    const { data: pl } = await admin.from('gym_plans').select('*').eq('active', true).eq('archived', false).order('price');
     return send(chat, '💳 <b>Tariflar</b> — online to\'lash uchun tanlang:\n\n' + (pl || []).map((p: any) => `• <b>${esc(p.name)}</b> — ${money(p.price)} (${p.days} kun${p.visits ? `, ${p.visits} mashg'ulot` : ''})`).join('\n') + '\n\nNaqd to\'lov — administratorda.',
       ik((pl || []).map((p: any) => [{ text: `${p.name} · ${money(p.price)}`, callback_data: `buy:${p.id}` }])));
   }
@@ -440,7 +466,7 @@ async function onMessage(msg: any) {
     return send(chat, '📅 <b>Dars jadvali</b>\n' + [1, 2, 3, 4, 5, 6, 0].filter(d => by[d]).map(d => `\n<b>${DAYS[d]}</b>\n` + by[d].map(c => `  ${c.time} — ${esc(c.title)}${c.trainer ? ` (${esc(c.trainer.name)})` : ''}`).join('\n')).join('\n'), menu);
   }
   if (text === '🏋️ Murabbiy') {
-    const { data: tr } = await admin.from('gym_trainers').select('*').eq('active', true).order('name');
+    const { data: tr } = await admin.from('gym_trainers').select('*').eq('active', true).eq('archived', false).order('name');
     const { data: my } = await admin.from('gym_pt').select('id,starts_at,trainer:gym_trainers(name)').eq('member_id', m.id).eq('status', 'booked').gt('starts_at', new Date().toISOString()).order('starts_at');
     let t = '🏋️ <b>Shaxsiy trening</b>\n';
     if (my?.length) t += '\nSizning yozilishlaringiz:\n' + my.map((x: any) => `• ${fmtDT(x.starts_at)} — ${esc(x.trainer.name)}`).join('\n') + '\n';
@@ -468,10 +494,11 @@ async function onCallback(cb: any) {
   const [m, staff] = [await memberByChat(chat), await staffByChat(chat)];
 
   // ----- xodim amallari -----
-  if (['mc', 'mci', 'mcs', 'mcp', 'mcm', 'mcd', 'mcdm', 'exp', 'exc', 'kr', 'ink', 'inkv', 'pr', 'prd', 'prp', 'prx', 'mpr', 'tgt', 'kt', 'kmb', 'km', 'kb', 'kskip', 'kok', 'kno', 'kcx', 'kh', 'kcm'].includes(k)) {
+  if (['mc', 'mci', 'mcs', 'mcp', 'mcm', 'mcd', 'mcdm', 'exp', 'exc', 'kr', 'ink', 'inkv', 'pr', 'prd', 'prp', 'prx', 'mpr', 'tgt', 'kt', 'kmb', 'km', 'kb', 'kskip', 'kok', 'kno', 'kcx', 'kh', 'kcm', 'mca'].includes(k)) {
     if (!staff || !MONEY_ROLES.includes(staff.role)) return send(chat, 'Ruxsat yo\'q.');
     const menu = menuFor(staff, m);
     if (k === 'mc') return memberCard(chat, +a, staff);
+    if (k === 'mca') { if (staff.role !== 'admin') return send(chat, 'Ruxsat yo\'q.'); const mm = (await admin.from('gym_members').select('archived').eq('id', +a).maybeSingle()).data; if (!mm) return; await admin.from('gym_members').update({ archived: !mm.archived }).eq('id', +a); return send(chat, mm.archived ? '♻️ Arxivdan chiqarildi.' : '🗄 Arxivga olindi.'); }
     if (k === 'exp') return kassaStart(chat, 'out');
     if (k === 'kh') return kassaHistory(chat, a);
     if (k === 'kcm') { const mm = (await admin.from('gym_members').select('id,name').eq('id', +a).maybeSingle()).data; return mm ? kassaStart(chat, 'in', mm) : undefined; }
@@ -527,7 +554,7 @@ async function onCallback(cb: any) {
       return send(chat, r.ok ? `✅ ${esc(r.name)} — qayd etildi.` : `⚠️ ${r.name ? esc(r.name) + ': ' : ''}${esc(r.error)}`);
     }
     if (k === 'mcs') {
-      const { data: pl } = await admin.from('gym_plans').select('*').eq('active', true).order('price');
+      const { data: pl } = await admin.from('gym_plans').select('*').eq('active', true).eq('archived', false).order('price');
       return send(chat, 'Tarifni tanlang:', ik((pl || []).map((p: any) => [{ text: `${p.name} · ${money(p.price)}`, callback_data: `mcp:${a}:${p.id}` }])));
     }
     if (k === 'mcp') return send(chat, 'To\'lov usuli (to\'liq to\'lov):', ik([METHODS.map((x, i) => ({ text: x, callback_data: `mcm:${a}:${b}:${i}` }))]));
@@ -553,16 +580,20 @@ async function onCallback(cb: any) {
   }
 
   // ----- admin amallari -----
-  if (['bcs', 'pl', 'plt', 'plp', 'pln', 'tr', 'trn', 'trp', 'trt', 'cbx', 'cbn', 'cbr', 'cbf', 'xs', 'xf', 'xt', 'xm', 'xok', 'xno', 'tty', 'ttd', 'ttn', 'adn', 'adx', 'ady'].includes(k)) {
+  if (['bcs', 'pl', 'plt', 'plp', 'pln', 'tr', 'trn', 'trp', 'trt', 'cbx', 'cbn', 'cbr', 'cbf', 'xs', 'xf', 'xt', 'xm', 'xok', 'xno', 'tty', 'ttd', 'ttn', 'adn', 'adx', 'ady', 'adpin', 'arl', 'tra', 'pla'].includes(k)) {
     if (staff?.role !== 'admin') return send(chat, 'Ruxsat yo\'q.');
-    if (k === 'adn' || k === 'adx' || k === 'ady') {
+    if (k === 'adn' || k === 'adx' || k === 'ady' || k === 'adpin') {
       if (!(await isOwner(chat))) return send(chat, '⚠️ Adminlarni faqat asoschi boshqara oladi.');
+      if (k === 'adpin') { await setState(chat, { mode: 'adpin' }); return send(chat, '🔑 <b>Ilova PIN-kodi</b>\n\nIlovaga kodsiz kirish uchun <b>telefon raqamingiz va PIN</b>ni bitta xabarda yozing:\n<code>+998976592700 123456</code>\n\nPIN 6–12 raqam. Xabaringiz xavfsizlik uchun avtomatik o\'chiriladi. Bekor qilish: /cancel'); }
       if (k === 'adn') { await setState(chat, { mode: 'adadd' }); return send(chat, '➕ Yangi adminning <b>telefon raqami</b> (u botda ro\'yxatdan o\'tgan bo\'lishi kerak) yoki <b>Telegram ID</b>\'sini yozing:'); }
       if (k === 'adx') return send(chat, `🗑 <code>${esc(a)}</code> adminlikdan olinsinmi?`, ik([[{ text: '🗑 Ha, olish', callback_data: `ady:${a}` }, { text: '↩️ Yo\'q', callback_data: 'xno' }]]));
       const owners = await ownerIds(); if (owners.includes(a)) return send(chat, '⚠️ Asoschini olib bo\'lmaydi.');
       await saveAdmins((await idList('bot_admins')).filter(x => x !== a));
       await send(+a, 'Sizning adminlik huquqingiz olib tashlandi.'); return send(chat, '🗑 Admin olib tashlandi.');
     }
+    if (k === 'arl') return a[0] === 't' ? trainersView(chat, a[1] === '1') : plansView(chat, a[1] === '1');
+    if (k === 'tra') { const t = (await admin.from('gym_trainers').select('archived').eq('id', +a).maybeSingle()).data; if (!t) return; await admin.from('gym_trainers').update({ archived: !t.archived }).eq('id', +a); return send(chat, t.archived ? '♻️ Murabbiy arxivdan chiqarildi.' : '🗄 Murabbiy arxivga olindi.'); }
+    if (k === 'pla') { const p = (await admin.from('gym_plans').select('archived').eq('id', +a).maybeSingle()).data; if (!p) return; await admin.from('gym_plans').update({ archived: !p.archived }).eq('id', +a); return send(chat, p.archived ? '♻️ Tarif arxivdan chiqarildi.' : '🗄 Tarif arxivga olindi.'); }
     if (k === 'xs') return transferStart(chat);
     if (k === 'cbn') { await setState(chat, { mode: 'cbnew' }); return send(chat, 'Yangi kassa nomini yozing (masalan: <code>Zahira kassa</code>):'); }
     if (k === 'cbx') { const b = (await admin.from('gym_cashboxes').select('*').eq('id', +a).maybeSingle()).data; if (!b) return;
@@ -606,18 +637,18 @@ async function onCallback(cb: any) {
     }
     if (k === 'trn') { await setState(chat, { mode: 'newtrainer' }); return send(chat, 'Murabbiy ismi va PT narxini yozing: <code>Ali Valiyev 150000</code>'); }
     if (k === 'tr') { const t = (await admin.from('gym_trainers').select('*').eq('id', +a).maybeSingle()).data; if (!t) return;
-      return send(chat, `<b>${esc(t.name)}</b>\nPT narxi: ${money(t.pt_price)}\nHolat: ${t.active ? '🟢 faol' : '⚪️ o\'chirilgan'}`, ik([[{ text: '💰 Narxni o\'zgartirish', callback_data: `trp:${t.id}` }, { text: t.active ? '⏸ O\'chirish' : '▶️ Yoqish', callback_data: `trt:${t.id}` }]])); }
+      return send(chat, `<b>${esc(t.name)}</b>\nPT narxi: ${money(t.pt_price)}\nHolat: ${t.active ? '🟢 faol' : '⚪️ o\'chirilgan'}`, ik([[{ text: '💰 Narxni o\'zgartirish', callback_data: `trp:${t.id}` }, { text: t.active ? '⏸ O\'chirish' : '▶️ Yoqish', callback_data: `trt:${t.id}` }], [{ text: t.archived ? '♻️ Arxivdan chiqarish' : '🗄 Arxivga olish', callback_data: `tra:${t.id}` }]])); }
     if (k === 'trp') { await setState(chat, { mode: 'trprice', id: +a }); return send(chat, 'Yangi PT narxini yozing (so\'mda):'); }
     if (k === 'trt') { const t = (await admin.from('gym_trainers').select('active').eq('id', +a).maybeSingle()).data; if (t) await admin.from('gym_trainers').update({ active: !t.active }).eq('id', +a); return send(chat, t?.active ? '⏸ Murabbiy o\'chirildi.' : '▶️ Murabbiy yoqildi.'); }
     if (k === 'pln') { await setState(chat, { mode: 'newplan' }); return send(chat, 'Yangi tarif: <code>Oylik 300000 30</code> (nomi, narx, kun):'); }
     if (k === 'pl') { const p = (await admin.from('gym_plans').select('*').eq('id', +a).maybeSingle()).data; if (!p) return;
-      return send(chat, `<b>${esc(p.name)}</b>\nNarx: ${money(p.price)} · ${p.days} kun\nHolat: ${p.active ? '🟢 faol' : '⚪️ o\'chirilgan'}`, ik([[{ text: '💰 Narxni o\'zgartirish', callback_data: `plp:${p.id}` }, { text: p.active ? '⏸ O\'chirish' : '▶️ Yoqish', callback_data: `plt:${p.id}` }]])); }
+      return send(chat, `<b>${esc(p.name)}</b>\nNarx: ${money(p.price)} · ${p.days} kun\nHolat: ${p.active ? '🟢 faol' : '⚪️ o\'chirilgan'}`, ik([[{ text: '💰 Narxni o\'zgartirish', callback_data: `plp:${p.id}` }, { text: p.active ? '⏸ O\'chirish' : '▶️ Yoqish', callback_data: `plt:${p.id}` }], [{ text: p.archived ? '♻️ Arxivdan chiqarish' : '🗄 Arxivga olish', callback_data: `pla:${p.id}` }]])); }
     if (k === 'plp') { await setState(chat, { mode: 'planprice', id: +a }); return send(chat, 'Yangi narxni yozing (so\'mda):'); }
     if (k === 'plt') { const p = (await admin.from('gym_plans').select('active').eq('id', +a).maybeSingle()).data; if (p) await admin.from('gym_plans').update({ active: !p.active }).eq('id', +a); return send(chat, p?.active ? '⏸ Tarif o\'chirildi.' : '▶️ Tarif yoqildi.'); }
     if (k === 'bcs') {
       const st = await getState(chat); await setState(chat, null);
       if (a === 'no' || st?.mode !== 'bcast_ok') return send(chat, 'Bekor qilindi.');
-      let q = admin.from('gym_members_v').select('tg_id,status').not('tg_id', 'is', null);
+      let q = admin.from('gym_members_v').select('tg_id,status').eq('archived', false).not('tg_id', 'is', null);
       if (a === 'act') q = q.eq('status', 'faol'); if (a === 'exp') q = q.neq('status', 'faol');
       const { data } = await q; let ok = 0;
       for (const x of data || []) { const r = await send(x.tg_id, st.text); if (r.ok) ok++; await sleep(60); }

@@ -36,11 +36,15 @@ function renderLogin(step = 1, phone = '') {
   <h1>Kuchli bo'l.<br><em>Har kuni.</em></h1>
   ${step === 1 ? `<p class="mut">Telefon raqamingizni kiriting. Tasdiqlash kodi Telegram botimizga yuboriladi.</p>
     <input id="ph" type="tel" inputmode="tel" placeholder="+998 90 123 45 67" value="${E(phone)}" autocomplete="tel"><br><br><button id="go">Kod yuborish</button>
-    <p class="mut center">Avval <a style="color:var(--ac)" href="https://t.me/${E(BOT)}" target="_blank" rel="noopener">@${E(BOT)}</a> botida ro'yxatdan o'ting</p>`
+    <p class="mut center">Avval <a style="color:var(--ac)" href="https://t.me/${E(BOT)}" target="_blank" rel="noopener">@${E(BOT)}</a> botida ro'yxatdan o'ting</p><p class="center"><a id="pinl" style="color:var(--mut);font-size:14px;cursor:pointer">🔑 Asoschi PIN bilan kirish</a></p>`
+  : step === 3 ? `<p class="mut">Asoschi uchun: telefon va PIN-kod (botda «👑 Adminlar → 🔑 Ilova PIN-kodi» orqali o'rnatiladi).</p>
+    <input id="ph" type="tel" inputmode="tel" placeholder="+998 90 123 45 67" value="${E(phone)}" autocomplete="tel"><br><br><input id="pn" type="password" inputmode="numeric" placeholder="PIN-kod" autocomplete="current-password"><br><br><button id="go">Kirish</button><br><br><button class="g" id="back">Orqaga</button>`
   : `<p class="mut">${E(phone)} raqami uchun kod Telegram botga yuborildi.</p>
     <input id="cd" inputmode="numeric" maxlength="6" placeholder="••••••" autocomplete="one-time-code" style="text-align:center;font-size:26px;letter-spacing:8px"><br><br><button id="go">Kirish</button><br><br><button class="g" id="back">Raqamni o'zgartirish</button>`}</div>`;
+  if (step === 3) { $('#go').onclick = () => act(async () => { const r = await api('pin_login', { phone: $('#ph').value.trim(), pin: $('#pn').value.trim() }); token = r.token; localStorage.setItem('gym-token', token); start(); }); $('#back').onclick = () => renderLogin(1, $('#ph').value); }
+  else if (step === 1) { $('#pinl').onclick = () => renderLogin(3, $('#ph').value); }
   if (step === 1) $('#go').onclick = () => act(async () => { const p = $('#ph').value.trim(); if (p.replace(/\D/g, '').length < 9) throw new Error('Raqam noto\'g\'ri'); await api('code', { phone: p }); renderLogin(2, p); });
-  else {
+  else if (step === 2) {
     $('#go').onclick = () => act(async () => { const r = await api('login', { phone, code: $('#cd').value.trim() }); token = r.token; localStorage.setItem('gym-token', token); start(); });
     $('#back').onclick = () => renderLogin(1, phone);
   }
@@ -144,8 +148,11 @@ async function adm() {
     <br><button class="g" id="nt">➕ Murabbiy qo'shish</button></div>
   <h3>Dars jadvali</h3><div class="card">${cls.map(c => `<div class="row" data-c="${c.id}" style="cursor:pointer"><span><b>${DAYS[c.weekday]} ${E(c.time)}</b><br><span class="mut">${E(c.title)}</span></span><span class="mut">✎</span></div>`).join('') || '<span class="mut">Jadval bo\'sh</span>'}<br><button class="g" id="nc">➕ Dars qo'shish</button></div>
   <h3>Kassa</h3><div class="card"><div class="row" style="border:0;padding:0"><span class="mut">Jami qoldiq</span><b>${M(kb.boxes.reduce((a, x) => a + Object.values(x.methods).reduce((c, v) => c + v, 0), 0))}</b></div><br><button id="ok2">🏦 Kassalar sahifasi</button></div>
+  <h3>Turniket</h3><div class="card"><button id="gt">🚪 Turniket sozlamalari</button></div>
   <h3>Sozlama</h3><div class="card"><button class="g" id="nk">📞 Aloqa matnini o'zgartirish</button></div>
-  <h3>A'zolar</h3><input id="mq" placeholder="Ism yoki telefon bo'yicha qidirish"><div id="ml" class="card" style="margin-top:10px"></div><button class="g" id="nm">➕ Yangi a'zo</button>`);
+  <h3>A'zolar</h3><input id="mq" placeholder="Ism yoki telefon bo'yicha qidirish"><div id="ml" class="card" style="margin-top:10px"></div><button class="g" id="nm">➕ Yangi a'zo</button> <button class="g" id="arcv">🗄 Arxiv</button>`);
+  const arcModal = () => act(async () => { const [ap, at, am] = await Promise.all([api('adm_plans', { archived: true }), api('adm_trainers', { archived: true }), api('adm_members', { q: '', archived: true })]); const row = (k, x, n) => `<div class="row"><span><b>${E(x.name)}</b><br><span class="mut">${n}</span></span><button class="g" data-r="${k}:${x.id}" style="width:auto">♻️</button></div>`; const m = modal(`<h3 style="margin-top:0">🗄 Arxiv</h3><h4>Tariflar</h4>${ap.map(x => row('plan', x, M(x.price))).join('') || '<span class="mut">Bo\'sh</span>'}<h4>Murabbiylar</h4>${at.map(x => row('trainer', x, E(x.phone || ''))).join('') || '<span class="mut">Bo\'sh</span>'}<h4>A'zolar</h4>${am.map(x => row('member', x, E(x.phone || ''))).join('') || '<span class="mut">Bo\'sh</span>'}<br><button class="g" id="x">Yopish</button>`); m.querySelector('#x').onclick = () => m.remove(); m.querySelectorAll('[data-r]').forEach(b => b.onclick = () => act(async () => { const [k, id] = b.dataset.r.split(':'); await api('adm_archive', { kind: k, id: +id, value: false }); m.remove(); toast('♻️ Arxivdan chiqarildi'); adm() })) });
+  $('#arcv').onclick = () => arcModal();
   const form = (title, fields, onSave, onDel, extra = []) => {
     const m = modal(`<h3 style="margin-top:0">${title}</h3>${fields.map(f => f.type === 'check' ? `<label class="mut"><input type="checkbox" id="f_${f.k}" ${f.v ? 'checked' : ''} style="width:auto"> ${f.l}</label><br><br>` : `<div class="mut">${f.l}</div><input id="f_${f.k}" value="${E(f.v ?? '')}" ${f.num ? 'inputmode="numeric"' : ''}><br><br>`).join('')}<button id="sv">Saqlash</button><br><br>${extra.map((e, i) => `<button class="g" data-ex="${i}">${e.t}</button><br><br>`).join('')}${onDel ? '<button class="g" id="dl" style="color:var(--bad)">🗑 O\'chirish</button><br><br>' : ''}<button class="g" id="x">Yopish</button>`);
     m.querySelector('#x').onclick = () => m.remove();
@@ -153,8 +160,8 @@ async function adm() {
     if (onDel) m.querySelector('#dl').onclick = () => confirm('Rostdan o\'chirilsinmi?') && act(async () => { await onDel(); m.remove(); toast('🗑 O\'chirildi'); (window.__ref || adm)(); });
     m.querySelector('#sv').onclick = () => act(async () => { const o = {}; fields.forEach(f => { const e = m.querySelector('#f_' + f.k); o[f.k] = f.type === 'check' ? e.checked : e.value.trim(); }); await onSave(o); m.remove(); toast('✅ Saqlandi'); (window.__ref || adm)(); });
   };
-  const planForm = p => form(p ? 'Tarifni tahrirlash' : 'Yangi tarif', [{ k: 'name', l: 'Nomi', v: p?.name }, { k: 'price', l: "Narxi (so'm)", v: p?.price, num: 1 }, { k: 'days', l: 'Necha kun', v: p?.days ?? 30, num: 1 }, { k: 'visits', l: "Mashg'ulot soni (bo'sh = cheksiz)", v: p?.visits ?? '', num: 1 }, { k: 'active', l: 'Faol', type: 'check', v: p ? p.active : true }], o => api('adm_plan_save', { ...o, id: p?.id }), p && (() => api('adm_plan_del', { id: p.id })));
-  const trForm = t => form(t ? 'Murabbiyni tahrirlash' : 'Yangi murabbiy', [{ k: 'name', l: 'Ism', v: t?.name }, { k: 'phone', l: 'Telefon', v: t?.phone ?? '' }, { k: 'pt_price', l: "PT narxi (so'm)", v: t?.pt_price ?? 0, num: 1 }, { k: 'active', l: 'Faol', type: 'check', v: t ? t.active : true }], o => api('adm_trainer_save', { ...o, id: t?.id }), t && (() => api('adm_trainer_del', { id: t.id })));
+  const planForm = p => form(p ? 'Tarifni tahrirlash' : 'Yangi tarif', [{ k: 'name', l: 'Nomi', v: p?.name }, { k: 'price', l: "Narxi (so'm)", v: p?.price, num: 1 }, { k: 'days', l: 'Necha kun', v: p?.days ?? 30, num: 1 }, { k: 'visits', l: "Mashg'ulot soni (bo'sh = cheksiz)", v: p?.visits ?? '', num: 1 }, { k: 'active', l: 'Faol', type: 'check', v: p ? p.active : true }], o => api('adm_plan_save', { ...o, id: p?.id }), p && (() => api('adm_plan_del', { id: p.id })), p ? [{ t: '🗄 Arxivga olish', f: () => api('adm_archive', { kind: 'plan', id: p.id, value: true }) }] : []);
+  const trForm = t => form(t ? 'Murabbiyni tahrirlash' : 'Yangi murabbiy', [{ k: 'name', l: 'Ism', v: t?.name }, { k: 'phone', l: 'Telefon', v: t?.phone ?? '' }, { k: 'pt_price', l: "PT narxi (so'm)", v: t?.pt_price ?? 0, num: 1 }, { k: 'active', l: 'Faol', type: 'check', v: t ? t.active : true }], o => api('adm_trainer_save', { ...o, id: t?.id }), t && (() => api('adm_trainer_del', { id: t.id })), t ? [{ t: '🗄 Arxivga olish', f: () => api('adm_archive', { kind: 'trainer', id: t.id, value: true }) }] : []);
   document.querySelectorAll('[data-p]').forEach(r => r.onclick = () => planForm(pl.find(x => x.id == r.dataset.p)));
   document.querySelectorAll('[data-t]').forEach(r => r.onclick = () => trForm(tr.find(x => x.id == r.dataset.t)));
   $('#np').onclick = () => planForm(null); $('#nt').onclick = () => trForm(null);
@@ -182,6 +189,16 @@ async function adm() {
   };
   window.__kb = kb; window.__ref = null; window.__kf = { cashForm, moveForm, form };
   $('#ok2').onclick = () => kassaPage();
+  $('#gt').onclick = () => act(async () => {
+    const g = await api('adm_gate_info');
+    const m = modal(`<h3 style="margin-top:0">🚪 Turniket</h3><p class="mut">Qurilma a'zoning QR kodini serverga yuboradi; abonement faol bo'lsa eshik ochiladi va tashrif yoziladi.</p>
+      <div class="mut">Holat</div><p>${g.has_key ? '🟢 Kalit yaratilgan' : '⚪️ Kalit yo\'q — qurilma o\'tkaza olmaydi'} · bugun turniketdan: <b>${g.today}</b></p>
+      <div class="mut">Qurilma manzili</div><input readonly value="${E(g.url || 'Manzil sozlanmagan')}" onclick="this.select()"><br><br>
+      <button id="gk">${g.has_key ? '🔄 Yangi kalit yaratish' : '🔑 Kalit yaratish'}</button><div id="gkv"></div>
+      <h4>So'nggi turniket kirishlari</h4>${g.recent.map(x => `<div class="row"><span>${E(x.member?.name || '')}</span><span class="mut">${E(new Date(x.at).toLocaleString('uz', { timeZone: 'Asia/Tashkent', dateStyle: 'short', timeStyle: 'short' }))}</span></div>`).join('') || '<span class="mut">Hali kirish yo\'q</span>'}<br><button class="g" id="x">Yopish</button>`);
+    m.querySelector('#x').onclick = () => m.remove();
+    m.querySelector('#gk').onclick = () => (!g.has_key || confirm('Eski kalit ishlamay qoladi, qurilmani qayta sozlash kerak. Davom etasizmi?')) && act(async () => { const r = await api('adm_gate_key'); if (r.error) throw new Error(r.error); m.querySelector('#gkv').innerHTML = `<p class="mut">Yangi kalit (faqat hozir ko'rinadi, qurilmaga kiriting):</p><input readonly value="${E(r.key)}" onclick="this.select()">`; });
+  });
   $('#nk').onclick = async () => { const i = await api('info'); form('Aloqa matni', [{ k: 'text', l: 'Matn (a\'zolar ko\'radi)', v: i.contact }], o => api('adm_contact_save', o)); };
   $('#nm').onclick = () => form("Yangi a'zo", [{ k: 'name', l: 'Ism' }, { k: 'phone', l: 'Telefon' }], o => api('adm_member_add', o));
   const memberModal = id => act(async () => {
@@ -193,15 +210,16 @@ async function adm() {
       <select id="sm" style="width:100%;padding:14px;border-radius:14px;background:#0f1218;color:#fff;border:1px solid var(--line)"><option>naqd</option><option>karta</option><option>click/payme</option><option>o'tkazma</option></select><br><br><button id="sell">Sotish</button>
       ${x.debt ? `<h3>Qarzni olish</h3><input id="dp" inputmode="numeric" value="${x.debt}"><br><br><button id="pay" class="ok">Qarz to'lovini qabul qilish</button>` : ''}
       <h3>Ma'lumotlarni tahrirlash</h3><div class="mut">Ism</div><input id="en" value="${E(x.name)}"><br><br><div class="mut">Telefon</div><input id="ep" value="${E(x.phone || '')}"><br><br><div class="mut">Tug'ilgan sana (YYYY-OO-KK)</div><input id="eb" value="${E(x.birth || '')}"><br><br><div class="mut">Murabbiy raqami: ${tr.map(t => t.id + '=' + t.name).join(', ')}</div><input id="et" inputmode="numeric" value="${x.trainer_id ?? ''}"><br><br><div class="mut">Izoh</div><input id="eo" value="${E(x.note || '')}"><br><br>
-      <button id="es" class="g">Saqlash</button><br><br><button id="ed" class="g" style="color:var(--bad)">🗑 A'zoni o'chirish</button><br><br><button id="xx" class="g">Yopish</button>`);
+      <button id="es" class="g">Saqlash</button><br><br><button id="ea" class="g">🗄 Arxivga olish</button><br><br><button id="ed" class="g" style="color:var(--bad)">🗑 A'zoni o'chirish</button><br><br><button id="xx" class="g">Yopish</button>`);
     const done = msg => { m.remove(); toast(msg); adm(); };
     m.querySelector('#xx').onclick = () => m.remove();
     m.querySelector('#sell').onclick = () => act(async () => { const r = await api('adm_sell', { member_id: id, plan_id: +m.querySelector('#sp').value, price: m.querySelector('#spr').value.trim(), paid: m.querySelector('#spd').value.trim(), method: m.querySelector('#sm').value }); if (r.error) throw new Error(r.error); done('✅ Sotildi: ' + (r.end || '')); });
     m.querySelector('#pay')?.addEventListener('click', () => act(async () => { await api('adm_pay_debt', { member_id: id, amount: m.querySelector('#dp').value, method: m.querySelector('#sm').value }); done('✅ Qarz to\'lovi qabul qilindi'); }));
     m.querySelector('#es').onclick = () => act(async () => { await api('adm_member_save', { id, name: m.querySelector('#en').value, phone: m.querySelector('#ep').value, birth: m.querySelector('#eb').value, trainer_id: m.querySelector('#et').value, note: m.querySelector('#eo').value }); done('✅ Saqlandi'); });
+    m.querySelector('#ea').onclick = () => act(async () => { await api('adm_archive', { kind: 'member', id, value: true }); done('🗄 Arxivga olindi'); });
     m.querySelector('#ed').onclick = () => confirm('A\'zo va uning barcha ma\'lumotlari o\'chiriladi. Davom etasizmi?') && act(async () => { await api('adm_member_del', { id }); done('🗑 O\'chirildi'); });
   });
-  const load = () => act(async () => { const r = await api('adm_members', { q: $('#mq').value }); $('#ml').innerHTML = r.map(x => `<div class="row" data-m="${x.id}" style="cursor:pointer"><span><b>${E(x.name)}</b><br><span class="mut">${E(x.phone || '')} · ${E(x.plan_name || 'abonement yo\'q')}${x.end_date ? ' → ' + E(x.end_date) : ''}</span></span>${badge(x.status || 'yangi')}</div>`).join('') || '<span class="mut">Topilmadi</span>'; $('#ml').querySelectorAll('[data-m]').forEach(r => r.onclick = () => memberModal(+r.dataset.m)); });
+  const load = () => act(async () => { const r = await api('adm_members', { q: $('#mq').value }); $('#ml').innerHTML = r.map((x, i) => `<div class="row" data-m="${x.id}" style="cursor:pointer;gap:10px"><span class="mut" style="min-width:24px;text-align:center">${i + 1}</span><span style="flex:1;min-width:0"><b>${E(x.name)}</b><br><span class="mut">${E(x.phone || '')}</span><br><span class="mut">${E(x.plan_name || 'abonement yo\'q')}${x.end_date ? ' · ' + E(String(x.end_date).slice(0, 10).split('-').reverse().join('.')) + ' gacha' : ''}</span></span>${badge(x.status || 'yangi')}</div>`).join('') || '<span class="mut">Topilmadi</span>'; $('#ml').querySelectorAll('[data-m]').forEach(r => r.onclick = () => memberModal(+r.dataset.m)); });
   let t0; $('#mq').oninput = () => { clearTimeout(t0); t0 = setTimeout(load, 300); }; load();
 }
 
