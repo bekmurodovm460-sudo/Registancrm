@@ -11,7 +11,10 @@ import android.view.View;
 
 /** Soft drifting light behind the home screen: simple, but never quite still. */
 final class Aurora extends View {
-    private static final int[] BLOB = {0x4DEE5A24, 0x2ED9461A, 0x00000000};
+    // Three different hues, like a real aurora, each fading to nothing.
+    private static final int[] ORANGE = {0x4DEE5A24, 0x2ED9461A, 0x00000000};
+    private static final int[] TEAL = {0x402E9E6B, 0x241F7350, 0x00000000};
+    private static final int[] VIOLET = {0x3A8A5CF0, 0x205E3BB0, 0x00000000};
     private final Paint base = new Paint();
     private final Paint blob = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final long start = System.currentTimeMillis();
@@ -34,20 +37,21 @@ final class Aurora extends View {
         canvas.drawRect(0, 0, w, h, base);
 
         double t = (System.currentTimeMillis() - start) / 1000.0;
-        drift(canvas, w, h, t, 0.00, 0.62, 0.30, 0.55);
-        drift(canvas, w, h, t, 0.33, 0.18, 0.68, 0.48);
-        drift(canvas, w, h, t, 0.66, 0.80, 0.82, 0.42);
+        drift(canvas, w, h, t, 0.00, 0.62, 0.30, 0.55, ORANGE);
+        drift(canvas, w, h, t, 0.33, 0.18, 0.68, 0.48, TEAL);
+        drift(canvas, w, h, t, 0.66, 0.80, 0.82, 0.42, VIOLET);
 
         postInvalidateOnAnimation();
     }
 
-    /** One soft blob, slowly orbiting a point unique to it. */
-    private void drift(Canvas canvas, int w, int h, double t, double phase, double ox, double oy, double scale) {
+    /** One soft blob of one colour, slowly orbiting a point unique to it. */
+    private void drift(Canvas canvas, int w, int h, double t, double phase, double ox, double oy, double scale,
+            int[] colors) {
         double angle = (t * 0.08 + phase) * 2 * Math.PI;
         float cx = (float) (ox * w + Math.cos(angle) * w * 0.12);
         float cy = (float) (oy * h + Math.sin(angle) * h * 0.10);
         float radius = (float) (Math.min(w, h) * scale);
-        blob.setShader(new RadialGradient(cx, cy, Math.max(1, radius), BLOB, new float[] {0f, 0.55f, 1f},
+        blob.setShader(new RadialGradient(cx, cy, Math.max(1, radius), colors, new float[] {0f, 0.55f, 1f},
                 Shader.TileMode.CLAMP));
         canvas.drawCircle(cx, cy, radius, blob);
     }

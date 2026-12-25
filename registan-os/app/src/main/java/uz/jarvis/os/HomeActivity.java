@@ -414,9 +414,9 @@ public class HomeActivity extends Activity {
         }
         apps.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
         apps.add(0, crm());
-        apps.add(1, builtIn("Kalkulyator", "=", "#5A5A5E", "#333336",
+        apps.add(1, builtIn("Kalkulyator", "=", "#63666E", "#34363B",
                 () -> startActivity(new Intent(this, CalcActivity.class))));
-        apps.add(2, builtIn("Eslatmalar", "✎", "#C98A4B", "#92602E",
+        apps.add(2, builtIn("Eslatmalar", "✎", "#E0A528", "#A97615",
                 () -> startActivity(new Intent(this, NotesActivity.class))));
         grid.setAdapter(new AppAdapter());
         fillDock();
@@ -433,11 +433,11 @@ public class HomeActivity extends Activity {
     private void fillDock() {
         dock.removeAllViews();
         for (App app : new App[] {
-                builtIn("Telefon", "✆", "#4F8F7A", "#30594A", () -> start(new Intent(Intent.ACTION_DIAL))),
-                builtIn("Xabarlar", "✉", "#4A6E8A", "#2C4356", () -> start(Intent.makeMainSelectorActivity(
+                builtIn("Telefon", "✆", "#2E9E6B", "#1F7350", () -> start(new Intent(Intent.ACTION_DIAL))),
+                builtIn("Xabarlar", "✉", "#2E8BC9", "#1C5C86", () -> start(Intent.makeMainSelectorActivity(
                         Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING))),
                 crm(),
-                builtIn("Yordamchi", "●", "#705F78", "#413649", this::listen)}) {
+                builtIn("Yordamchi", "●", "#8A5CF0", "#5E3BB0", this::listen)}) {
             TextView cell = new TextView(this);
             bind(cell, app);
             cell.setOnClickListener(v -> app.launch.run());
@@ -446,7 +446,7 @@ public class HomeActivity extends Activity {
     }
 
     private App crm() {
-        return builtIn("Registan CRM", "R", "#C9521F", "#8A3012",
+        return builtIn("Registan CRM", "R", "#E2601F", "#B2430F",
                 () -> startActivity(new Intent(this, CrmActivity.class)));
     }
 

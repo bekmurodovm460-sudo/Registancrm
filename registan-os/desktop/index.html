@@ -10,16 +10,16 @@
     font-family: -apple-system, "Segoe UI", sans-serif; color: #fff;
     background: linear-gradient(135deg, #2A1C16 0%, #1A1210 100%); user-select: none; }
 
-  /* Soft drifting light: the brand orange as a faint warm glow, not a wall of colour */
+  /* A real aurora is never one colour: orange, teal and violet, each a faint glow on the dark base */
   .blob { position: fixed; z-index: -1; border-radius: 50%; filter: blur(70px); pointer-events: none; }
   .blob.b1 { width: 60vmax; height: 60vmax; left: 20vw; top: 45vh;
     background: radial-gradient(circle, #EE5A2440 0%, #D9461A20 45%, transparent 68%);
     animation: drift1 26s ease-in-out infinite alternate; }
   .blob.b2 { width: 48vmax; height: 48vmax; left: 70vw; top: 10vh;
-    background: radial-gradient(circle, #EE5A2433 0%, #D9461A1a 45%, transparent 68%);
+    background: radial-gradient(circle, #2E9E6B33 0%, #1F73501a 45%, transparent 68%);
     animation: drift2 22s ease-in-out infinite alternate; }
   .blob.b3 { width: 42vmax; height: 42vmax; left: 80vw; top: 80vh;
-    background: radial-gradient(circle, #ffffff14 0%, #D9461A14 45%, transparent 68%);
+    background: radial-gradient(circle, #8A5CF02e 0%, #5E3BB018 45%, transparent 68%);
     animation: drift3 30s ease-in-out infinite alternate; }
   @keyframes drift1 { from { translate: -10% -8%; } to { translate: 8% 10%; } }
   @keyframes drift2 { from { translate: 6% -4%; } to { translate: -8% 9%; } }
@@ -82,10 +82,10 @@
 </section>
 
 <footer>
-  <button class="app" id="crm"><i style="background:#8A3012">R</i>Registan CRM</button>
-  <button class="app" data-open="calc"><i style="background:#333336">=</i>Kalkulyator</button>
-  <button class="app" data-open="notes"><i style="background:#92602E">✎</i>Eslatmalar</button>
-  <button class="app" id="full"><i style="background:#2C4356">⛶</i>To‘liq ekran</button>
+  <button class="app" id="crm"><i style="background:#B2430F">R</i>Registan CRM</button>
+  <button class="app" data-open="calc"><i style="background:#34363B">=</i>Kalkulyator</button>
+  <button class="app" data-open="notes"><i style="background:#A97615">✎</i>Eslatmalar</button>
+  <button class="app" id="full"><i style="background:#1C5C86">⛶</i>To‘liq ekran</button>
 </footer>
 
 <script>
